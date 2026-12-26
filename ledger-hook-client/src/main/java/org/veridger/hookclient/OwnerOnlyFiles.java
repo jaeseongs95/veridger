@@ -2,7 +2,9 @@
 
 package org.veridger.hookclient;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
@@ -23,6 +25,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileProtection;
 import org.veridger.files.OwnedPath;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * Creates the folders and files of the state folder so that no other account can reach them. The protection is the one of
@@ -37,6 +40,8 @@ import org.veridger.files.PathGuards;
  */
 @RequiredArgsConstructor
 public final class OwnerOnlyFiles {
+
+    private static final int COPY_BYTES = 64 * 1024;
 
     /** The protection that this instance gives to what it creates (the choice of {@code ledger-files}). */
     @Getter(AccessLevel.PACKAGE)
@@ -111,6 +116,7 @@ public final class OwnerOnlyFiles {
     }
 
     private void createDirectory(Path directory) throws IOException {
+        Path made = PinnedDirectory.real(directory);
         try {
             Files.createDirectory(directory, protection.directoryAttributes());
         } catch (FileAlreadyExistsException another) {
@@ -121,7 +127,7 @@ public final class OwnerOnlyFiles {
         try {
             require(directory);
         } catch (IOException failure) {
-            deleteQuietly(directory, failure);
+            deleteQuietly(made, failure);
             throw failure;
         }
     }
@@ -135,19 +141,33 @@ public final class OwnerOnlyFiles {
 
     /** A new file with this content; the protection is certain before the first byte is written. */
     public void writeNew(Path file, byte[] content) throws IOException {
+        writeNew(file, new ByteArrayInputStream(content));
+    }
+
+    /** As {@link #writeNew(Path, byte[])}, a copy of {@code source}, which is never held in memory as a whole. */
+    void copyNew(Path source, Path file) throws IOException {
+        try (InputStream content = Files.newInputStream(source)) {
+            writeNew(file, content);
+        }
+    }
+
+    private void writeNew(Path file, InputStream content) throws IOException {
+        Path made = PinnedDirectory.real(file);
         FileChannel channel = FileChannel.open(file, Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
                 protection.fileAttributes());
         try {
             try (FileChannel open = channel) {
                 require(file);
-                ByteBuffer remaining = ByteBuffer.wrap(content);
-                long written = 0;
-                while (written < content.length) {
-                    written += open.write(remaining);
+                byte[] piece = new byte[COPY_BYTES];
+                for (int count = content.read(piece); count >= 0; count = content.read(piece)) {
+                    ByteBuffer remaining = ByteBuffer.wrap(piece, 0, count);
+                    while (remaining.hasRemaining()) {
+                        open.write(remaining);
+                    }
                 }
             }
         } catch (IOException failure) {
-            deleteQuietly(file, failure);
+            deleteQuietly(made, failure);
             throw failure;
         }
     }
@@ -157,6 +177,7 @@ public final class OwnerOnlyFiles {
      * account's own, else the lock could be held by anybody.
      */
     public FileChannel openLockFile(Path file) throws IOException {
+        Path made = PinnedDirectory.real(file);
         try {
             FileChannel created = FileChannel.open(file, Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
                     protection.fileAttributes());
@@ -164,7 +185,7 @@ public final class OwnerOnlyFiles {
                 require(file);
             } catch (IOException failure) {
                 closeQuietly(created, failure);
-                deleteQuietly(file, failure);
+                deleteQuietly(made, failure);
                 throw failure;
             }
             return created;
@@ -202,9 +223,10 @@ public final class OwnerOnlyFiles {
         }
     }
 
-    private static void deleteQuietly(Path file, IOException primary) {
+    /** Deletes what this call has made, by its real path from before it was made, so that no link put in its way later is followed. */
+    private static void deleteQuietly(Path made, IOException primary) {
         try {
-            Files.deleteIfExists(file);
+            PinnedDirectory.discard(made);
         } catch (IOException deleteFailure) {
             primary.addSuppressed(deleteFailure);
         }

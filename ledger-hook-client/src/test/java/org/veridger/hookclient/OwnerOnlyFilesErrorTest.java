@@ -7,11 +7,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.fail;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -21,6 +23,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
@@ -112,6 +115,38 @@ class OwnerOnlyFilesErrorTest {
                     assertThat(failure.getSuppressed()[0]).hasMessageContaining("simulated CLOSE failure");
                     assertThat(failure.getSuppressed()[1]).hasMessageContaining("simulated DELETE failure");
                 });
+    }
+
+    @Test
+    @DisplayName("a folder that could not be made private is not deleted through a link that has taken the place of the folder above it meanwhile")
+    void createDirectoriesDeletesNothingBehindALink() throws IOException {
+        OwnerOnlyFiles hostProtection = OwnerOnlyFiles.forFolder(root, ProcessAccount.name().orElse(""));
+        Assumptions.assumeFalse(hostProtection.protection() instanceof FileProtection.Unprotected,
+                "the file system has neither POSIX permissions nor ACLs: there is no protection that could fail");
+        Path home = root.toRealPath();
+        Path above = Files.createDirectory(home.resolve("above"));
+        Path foreign = Files.createDirectories(home.resolve("outside").resolve("state"));
+        Path state = above.resolve("state");
+        FaultFileSystem swapped = new FaultFileSystem(FileSystems.getDefault()).exposed(path -> {
+            if (path.equals(state) && Files.isDirectory(above, LinkOption.NOFOLLOW_LINKS) && !Files.exists(home.resolve("aside"))) {
+                swap(above, home.resolve("aside"), home.resolve("outside"));
+            }
+            return path.equals(state);
+        });
+
+        assertThatThrownBy(() -> hostProtection.createDirectories(swapped.wrap(state))).isInstanceOf(IOException.class);
+
+        assertThat(home.resolve("aside")).as("the folder above it was swapped").isDirectory();
+        assertThat(foreign).isDirectory();
+    }
+
+    private static void swap(Path folder, Path aside, Path linked) {
+        try {
+            Files.move(folder, aside);
+            DirectoryLinks.createDirectoryLink(folder, linked);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     /** Opens the lock file and closes it again; the cases expect the open to fail, so a lock file that opens fails them. */
