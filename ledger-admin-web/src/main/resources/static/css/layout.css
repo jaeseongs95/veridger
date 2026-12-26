@@ -606,13 +606,13 @@
       text-decoration: none;
     }
 
-    .nav-list a:hover {
+    .nav-list a:not([aria-current="page"]):hover {
       background: var(--sidebar-hover);
       color: var(--sidebar-text-strong);
       text-decoration: none;
     }
 
-    .bottom-nav-item:hover {
+    .bottom-nav-item:not([aria-current]):hover {
       background: var(--bg-surface-subtle);
       color: var(--accent);
       text-decoration: none;

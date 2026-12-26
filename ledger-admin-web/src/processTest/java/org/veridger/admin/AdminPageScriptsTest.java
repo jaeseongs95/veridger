@@ -1430,7 +1430,8 @@ class AdminPageScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1565")
     @Test
-    @DisplayName("the current item of a row of links and the selected row of a grid keep their look under the pointer")
+    @DisplayName("the current item of a row of links or of a menu, the selected row of a grid and a button that is busy or "
+            + "disabled keep their look under the pointer")
     void theCurrentItemKeepsItsLookUnderThePointer() throws Exception {
         String body = """
                 <style>* { transition: none !important; }</style>
@@ -1440,9 +1441,19 @@ class AdminPageScriptsTest {
                 <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Kind</a></nav>
                 <a class="count-pill" id="pill" aria-current="true" href="#">Granted 3</a>
                 <a class="button secondary" id="other" href="#">Other</a>
+                <button type="button" id="primary" aria-busy="true">Save</button>
+                <button type="button" class="secondary" id="secondary" aria-busy="true">Show</button>
+                <button type="button" class="danger" id="danger" aria-busy="true">Delete</button>
+                <button type="button" class="ghost attachment-action" id="ghost" aria-busy="true">Details</button>
+                <button type="button" class="secondary danger-outline" id="outline" disabled>Revoke</button>
+                <button type="button" class="ghost attachment-action" id="other-button">Details</button>
                 <div class="veridger-grid tabulator"><div class="tabulator-table">
                   <div class="tabulator-row" id="row" data-vg-selected>Selected row</div>
                   <div class="tabulator-row" id="other-row">Other row</div></div></div>
+                <aside class="sidebar"><ul class="nav-list"><li><a id="menu" aria-current="page" href="#">Issues</a></li>
+                  <li><a id="other-menu" href="#">Tasks</a></li></ul></aside>
+                <nav class="bottom-nav"><a class="bottom-nav-item" id="bottom" aria-current="page" href="#">Issues</a>
+                  <a class="bottom-nav-item" id="other-bottom" href="#">Tasks</a></nav>
                 </main>
                 """;
         String scenario = """
@@ -1457,7 +1468,7 @@ class AdminPageScriptsTest {
                 const look = (id) => { const s = getComputedStyle(document.getElementById(id));
                   return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow].join(" | "); };
                 const results = {};
-                for (const id of ["tab", "view", "kind", "pill", "row", "other", "other-row"]) {
+                for (const { id } of document.querySelectorAll("#main [id]")) {
                   const before = look(id);
                   document.getElementById(id).classList.add("is-hovered");
                   results[id] = { before, hovered: look(id) };
@@ -1466,11 +1477,12 @@ class AdminPageScriptsTest {
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
-        for (String id : List.of("tab", "view", "kind", "pill", "row")) {
+        for (String id : List.of("tab", "view", "kind", "pill", "row", "menu", "bottom", "primary", "secondary", "danger", "ghost",
+                "outline")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as(id)
                     .isEqualTo(result.at("/" + id + "/before").asString());
         }
-        for (String id : List.of("other", "other-row")) {
+        for (String id : List.of("other", "other-row", "other-menu", "other-bottom", "other-button")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as("%s answers to the pointer", id)
                     .isNotEqualTo(result.at("/" + id + "/before").asString());
         }

@@ -2608,7 +2608,7 @@
     flex: none;
   }
 
-  :is(button, a.button).attachment-action {
+  .ghost.attachment-action {
     display: inline-grid;
     place-items: center;
     min-width: var(--control-h-sm);
@@ -2808,12 +2808,12 @@
       text-decoration: none;
     }
 
-    :is(button, a.button).attachment-action:hover {
+    .ghost.attachment-action:not([aria-busy="true"]):hover {
       color: var(--accent);
     }
   }
 
-  :is(button, a.button).attachment-action:focus-visible {
+  .ghost.attachment-action:focus-visible {
     color: var(--accent);
   }
 

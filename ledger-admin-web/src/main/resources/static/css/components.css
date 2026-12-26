@@ -2186,8 +2186,8 @@
       text-decoration: none;
     }
 
-    /* a disabled button does not answer the pointer: it keeps its look under it */
-    :where(button:not(.bottom-nav-item):not(:disabled):hover, a.button:hover, summary.button:hover) {
+    /* a button that is disabled or busy does not answer the pointer: it keeps its look under it */
+    :where(button:not(.bottom-nav-item, :disabled, [aria-busy="true"]):hover, a.button:hover, summary.button:hover) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
@@ -2195,25 +2195,27 @@
     }
 
     /* the link of the current page keeps its look under the pointer */
-    button.secondary:not(:disabled):hover, a.button.secondary:not([aria-current="page"]):hover, summary.button.secondary:hover {
+    button.secondary:not(:disabled, [aria-busy="true"]):hover,
+    a.button.secondary:not([aria-current="page"]):hover,
+    summary.button.secondary:hover {
       background: var(--bg-surface-subtle);
       border-color: var(--border-strong);
       color: var(--text-primary);
     }
 
-    button.secondary.custom-preset-btn[data-sensitive]:not(:disabled):hover {
+    button.secondary.custom-preset-btn[data-sensitive]:not(:disabled, [aria-busy="true"]):hover {
       background: var(--warning-bg);
       border-color: var(--warning-border);
       box-shadow: inset 0 0 0 1px var(--warning-border);
       color: var(--warning-text);
     }
 
-    button.ghost:not(:disabled):hover, a.button.ghost:hover, summary.button.ghost:hover {
+    button.ghost:not(:disabled, [aria-busy="true"]):hover, a.button.ghost:hover, summary.button.ghost:hover {
       background: var(--bg-surface-subtle);
       color: var(--text-primary);
     }
 
-    button.danger:not(:disabled):hover, a.button.danger:hover, summary.button.danger:hover {
+    button.danger:not(:disabled, [aria-busy="true"]):hover, a.button.danger:hover, summary.button.danger:hover {
       background: var(--danger-solid-hover);
       border-color: var(--danger-solid-hover);
       color: var(--danger-solid-text);
