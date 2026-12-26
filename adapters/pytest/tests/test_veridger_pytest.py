@@ -1936,6 +1936,9 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
     in_class = places[2:]
     assert [[test.place for test in vp._tests_below(names, tests)] for names in ("", "TestCls", "TestCls[a[0]]", "TestCls[1]::TestIn")
             ] == [places, in_class, in_class, in_class[-1:]]
+    # a class that was not collected loses all of its tests, also when its parameters read like the name of one of them
+    assert [test.place for test in vp._tests_below("TestCls[a]::test_foo[1]]", tests, uncollected=True)] == in_class
+    assert [test.place for test in vp._tests_below("TestCls[1]::TestIn", tests, uncollected=True)] == in_class[-1:]
 
     suite = _write(tmp_path, "route[v1]/test_api.py", f"import pytest\n{UNIT_MODULE}"
                    "@pytest.mark.parametrize('ip', ['fe80::1', 'a]::b', '[1]::c'])\n"

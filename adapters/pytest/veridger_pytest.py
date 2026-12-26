@@ -275,14 +275,16 @@ def is_run_of(names: str, place: Sequence[str]) -> bool:
     return bool(ends)
 
 
-def _tests_below(names: str, tests: list[SourceTest]) -> list[SourceTest]:
-    """The tests of the class or the function that the names of a nodeid lead to; all of them when it names the file alone."""
+def _tests_below(names: str, tests: list[SourceTest], uncollected: bool = False) -> list[SourceTest]:
+    """The tests of the class or the function that the names of a nodeid lead to; all of them when it names the file alone. The
+    names of a class with parameters can read like those of a function in it: of an ``uncollected`` place the tests of both are
+    taken, as each of them may be lost."""
     if not names:
         return tests
     depths = [max((depth for depth in range(1, len(test.place) + 1) if is_run_of(names, test.place[:depth])), default=0)
               for test in tests]
     deepest = max(depths, default=0)
-    return [test for test, depth in zip(tests, depths) if depth == deepest > 0]
+    return [test for test, depth in zip(tests, depths) if depth == deepest > 0 or uncollected and depth > 0]
 
 
 def _files_below(folder: Any) -> list[str] | str:
@@ -1222,7 +1224,7 @@ class VeridgerPytestPlugin:
         found: list[SourceTest] = []
         for file in [file_part] if files is None else files:
             try:
-                found.extend(_tests_below(names, self._source_tests(file)))
+                found.extend(_tests_below(names, self._source_tests(file), uncollected=True))
             except ValueError as unreadable:
                 self._add_unknown(f"the tests of a file that was not collected are not known: {unreadable}", skipped)
         return found
