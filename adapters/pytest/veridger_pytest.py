@@ -494,7 +494,8 @@ def result_of_runs(runs: Sequence[Run]) -> JoinedResult:
 
 class ResultFold:
     """Folds the attempts of one run: the same test with the same values, which the runner tried again. A pass at the end after a
-    failure is a flaky PASS; a failure that no later pass follows makes the gravest attempt count."""
+    failure is a flaky PASS; a failure that no later pass follows makes the gravest attempt count, with the first message that an
+    attempt with this outcome has."""
 
     def __init__(self):
         self.attempts = 0
@@ -527,7 +528,7 @@ class ResultFold:
             if self.worst is None or _OUTCOME_RANK[outcome] > _OUTCOME_RANK[self.worst]:
                 self.worst = outcome
                 self.worst_message = msg
-            elif self.worst_message is None and msg is not None:
+            elif outcome == self.worst and self.worst_message is None:
                 self.worst_message = msg
         if duration_ms is not None and duration_ms >= 0:
             self.duration_ms = min(_MAX_DURATION_MS, (self.duration_ms or 0) + int(duration_ms))
