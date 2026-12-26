@@ -218,6 +218,10 @@ exit /b 0
 rem A line is empty, a comment (any character, so it is taken out first), or the digest and the plain name of one file; no two
 rem names differ only in case. The gaps in the brackets are a space and a tab. VH_CHK gets the release of the first line.
 set "VH_CHK="
+rem A carriage return inside a line would hide what follows it, also in a comment; "copy /z" writes one, which a variable of a
+rem "for" keeps. At the end of a line nothing follows it.
+for /f %%R in ('copy /z "%~f0" nul') do "%VH_FINDSTR%" /r /c:"%%R." "%VH_STAGE%\SHA256SUMS" >nul
+if not "%ERRORLEVEL%"=="1" (echo install-hook.cmd: SHA256SUMS has a malformed line& exit /b 1)
 "%VH_FINDSTR%" /n "^" "%VH_STAGE%\SHA256SUMS" > "%VH_STAGE%\lines"
 "%VH_FINDSTR%" /b /c:"1:# veridger-release v" "%VH_STAGE%\lines" > "%VH_STAGE%\first"
 for /f "usebackq tokens=2*" %%A in ("%VH_STAGE%\first") do set "VH_CHK=%%B"
