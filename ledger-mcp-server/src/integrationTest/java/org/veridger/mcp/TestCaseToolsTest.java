@@ -256,6 +256,41 @@ class TestCaseToolsTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10276")
+    @Test
+    @DisplayName("ledger_batch takes the action and the entity of test_scope and test_tag in any case and an empty mode as INCLUDE, as it always has, although the schema lists one spelling; a value that is none of them is refused with its name")
+    void otherSpellingsStayValid(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
+        enableTests(scenario);
+        TestCaseCalls.create(session, project, "UNIT", "Case one", "milestones", List.of(MILESTONE));
+        String task = session.ok("ledger_task_save", Args.from(session.mapper(),
+                Calls.TaskSave.create(project, "scoped task", Scenario.AUTHOR)).with("milestone", MILESTONE),
+                WriteOutputs.Saved.class).id();
+        Map<String, Object> scope = Map.of("op", "test_scope", "project_id", project, "entity", "TASK", "id", task, "action", "ADD",
+                "mode", "", "kind", "KIND", "pattern", "UNIT", "reason", Scenario.REASON);
+        Map<String, Object> tag = Map.of("op", "test_tag", "project_id", project, "action", "CREATE", "code", "SLOW", "name", "slow",
+                "reason", Scenario.REASON);
+
+        session.ok("ledger_batch", batch(List.of(scope, tag)), JsonNode.class);
+
+        assertThat(Objects.requireNonNull(session.ok("ledger_tests", read(project, "view", "scope", "id", task),
+                TestOutputs.Tests.class).scope()).selectors()).extracting(TestOutputs.Selector::mode).containsExactly("INCLUDE");
+        for (Map<String, Object> op : List.of(scope, tag)) {
+            Map<String, Object> unknown = new HashMap<>(op);
+            unknown.put("action", "ERASE");
+            ToolError refused = session.failed("ledger_batch", batch(List.of(unknown)));
+            assertThat(refused.code()).isEqualTo("VALIDATION_FAILED");
+            assertThat(refused.issues()).extracting(ToolError.Issue::path).allSatisfy(path -> assertThat(path).endsWith("action"));
+        }
+    }
+
+    private static Map<String, Object> batch(List<Map<String, Object>> ops) {
+        Map<String, Object> arguments = call(Scenario.AUTHOR, "ops", ops);
+        arguments.remove("reason");
+        return arguments;
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0849")
     @Test
     @DisplayName("TCM-MCP-03: in one batch an agent gives a task of the milestone a test scope and asks for a waiver of a case; a reviewer approves the waiver with ledger_review, test_plan is rejected by ledger_review, and ledger_tests shows the waived case")

@@ -96,7 +96,7 @@ public final class ToolBindings {
         }
         Choice choice = element.getAnnotation(Choice.class);
         if (choice != null) {
-            choices.add(new ChoiceSlot(parameter, here, values(choice)));
+            choices.add(new ChoiceSlot(parameter, here, values(choice), choice.readByTheTool()));
         }
         Class<?> inner = list ? resolvable.getGeneric(0).resolve(Object.class) : raw;
         if (inner.isRecord()) {

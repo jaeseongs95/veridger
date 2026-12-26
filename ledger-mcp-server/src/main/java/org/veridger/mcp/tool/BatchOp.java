@@ -130,12 +130,12 @@ public sealed interface BatchOp {
 
     /** A selector added to or taken from the test scope of an issue or a task. */
     record TestScope(@JsonProperty("project_id") String projectId,
-            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "TASK"}) String entity,
+            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "TASK"}, readByTheTool = true) String entity,
             @JsonProperty("id") String id,
-            @JsonProperty("action") @Choice(from = TestScopeAction.class) String action,
+            @JsonProperty("action") @Choice(from = TestScopeAction.class, readByTheTool = true) String action,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
-            @JsonProperty("mode") @Choice(from = TestSelectorMode.class) String mode,
-            @JsonProperty("kind") @Choice(from = TestPatternKind.class) String kind,
+            @JsonProperty("mode") @Choice(from = TestSelectorMode.class, readByTheTool = true) String mode,
+            @JsonProperty("kind") @Choice(from = TestPatternKind.class, readByTheTool = true) String kind,
             @JsonProperty("pattern") String pattern, @JsonProperty("selector_no") Integer selectorNo,
             @JsonProperty("reason") String reason) implements BatchOp {
 
@@ -148,7 +148,7 @@ public sealed interface BatchOp {
 
     /** A tag of the test cases of a project made, renamed, retired or brought back. */
     record TestTag(@JsonProperty("project_id") String projectId,
-            @JsonProperty("action") @Choice(from = TestTagAction.class) String action,
+            @JsonProperty("action") @Choice(from = TestTagAction.class, readByTheTool = true) String action,
             @JsonProperty("code") String code, @JsonProperty("name") @Nullable String name,
             @JsonProperty("expected_version") @Nullable Long expectedVersion,
             @JsonProperty("reason") @Nullable String reason) implements BatchOp {
