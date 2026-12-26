@@ -7,9 +7,10 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 import java.nio.file.Path;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.ZoneOffset;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationClaims;
@@ -42,29 +44,33 @@ class CallAttestationsTest {
         return (ObjectNode) HOST.stampedPart(run);
     }
 
-    private static CallAttestations attestations(Path keys, Instant now) {
-        return new CallAttestations(HookContext.bean(JsonCodec.class), Clock.fixed(now, ZoneOffset.UTC), TestStores.open(keys));
+    private static CallAttestations attestations(Path keys, Clock clock) {
+        return new CallAttestations(HookContext.bean(JsonCodec.class), clock, TestStores.open(keys));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10165")
-    @Test
-    @DisplayName("what the program signs for a call has the author and the key of the hook's signature, and the tool, the arguments and the time of its own call")
-    void theCallsThatFollowAreSignedForTheSameSession(HookFixture fixture) {
+    @ParameterizedTest
+    @ValueSource(longs = {0, 60, 3600})
+    @DisplayName("what the program signs for a call has the author and the key of the hook's signature, the tool and the arguments of its own call, and the age that the hook's signature had when the call came, however old that is and however long the work has taken since: the server decides on it")
+    void theCallsThatFollowAreSignedForTheSameSession(long age, HookFixture fixture) {
         JsonNode call = signedByTheHook(fixture);
-        Instant later = HookFixture.NOW.plusSeconds(60);
+        AtomicReference<Instant> now = new AtomicReference<>(HookFixture.NOW.plusSeconds(age));
+        InstantSource time = now::get;
+        CallAttestations attestations = attestations(fixture.keyDirectory(), time.withZone(ZoneOffset.UTC));
         ObjectNode begin = (ObjectNode) Json.of("{\"operationKey\":\"k-1\",\"files\":[{\"size\":3}]}");
 
-        ObjectNode signed = attestations(fixture.keyDirectory(), later).verified(WriteTool.ARTIFACT_UPLOAD, call)
-                .signed(WriteTool.ARTIFACT_BEGIN, begin);
+        CallAttestations.Session session = attestations.verified(WriteTool.ARTIFACT_UPLOAD, call);
+        now.set(now.get().plusSeconds(600));
+        ObjectNode signed = session.signed(WriteTool.ARTIFACT_BEGIN, begin);
 
-        Attestations.verify(fixture.keyDirectory(), Attestations.Window.at(later), HOST.server(), HOST.author(HookFixture.HOST_ID),
-                "artifact_begin", begin, signed);
+        Attestations.verify(fixture.keyDirectory(), Attestations.Window.at(now.get().minusSeconds(age)), HOST.server(),
+                HOST.author(HookFixture.HOST_ID), "artifact_begin", begin, signed);
         signed.remove(Json.RESERVED_KEY);
         assertThat(signed).isEqualTo(begin);
     }
 
-    private static Arguments refused(String what, String code, WriteTool tool, Duration later, UnaryOperator<ObjectNode> changed) {
-        return Arguments.argumentSet(what, code, tool, later, changed);
+    private static Arguments refused(String what, String code, WriteTool tool, UnaryOperator<ObjectNode> changed) {
+        return Arguments.argumentSet(what, code, tool, changed);
     }
 
     /** The same claims with a signature of another key. */
@@ -76,29 +82,26 @@ class CallAttestationsTest {
     static Stream<Arguments> refusedCalls() {
         WriteTool upload = WriteTool.ARTIFACT_UPLOAD;
         return Stream.of(
-                refused("no attestation", "HOST_ATTESTATION_REQUIRED", upload, Duration.ZERO, call -> {
+                refused("no attestation", "HOST_ATTESTATION_REQUIRED", upload, call -> {
                     call.remove(Json.RESERVED_KEY);
                     return call;
                 }),
-                refused("no token", "ATTESTATION_MALFORMED", upload, Duration.ZERO,
+                refused("no token", "ATTESTATION_MALFORMED", upload,
                         call -> call.put(Json.RESERVED_KEY, "claude:session")),
-                refused("another signature", "ATTESTATION_SIGNATURE_INVALID", upload, Duration.ZERO, CallAttestationsTest::forged),
-                refused("another tool", "ATTESTATION_BINDING_MISMATCH", WriteTool.ARTIFACT_DOWNLOAD, Duration.ZERO,
+                refused("another signature", "ATTESTATION_SIGNATURE_INVALID", upload, CallAttestationsTest::forged),
+                refused("another tool", "ATTESTATION_BINDING_MISMATCH", WriteTool.ARTIFACT_DOWNLOAD,
                         UnaryOperator.identity()),
-                refused("other arguments", "ATTESTATION_BINDING_MISMATCH", upload, Duration.ZERO,
-                        call -> call.put("operationKey", "k-2")),
-                refused("too old", "ATTESTATION_TIME_WINDOW", upload, Duration.ofMinutes(5).plusSeconds(1),
-                        UnaryOperator.identity()));
+                refused("other arguments", "ATTESTATION_BINDING_MISMATCH", upload,
+                        call -> call.put("operationKey", "k-2")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10166")
     @ParameterizedTest
     @MethodSource("refusedCalls")
     @DisplayName("a call without a signature, or with one that is not for exactly this call, is refused with the code that the server has for it")
-    void aCallThatTheHookHasNotSignedIsRefused(String code, WriteTool tool, Duration later, UnaryOperator<ObjectNode> changed,
-            HookFixture fixture) {
+    void aCallThatTheHookHasNotSignedIsRefused(String code, WriteTool tool, UnaryOperator<ObjectNode> changed, HookFixture fixture) {
         ObjectNode call = changed.apply(signedByTheHook(fixture));
-        CallAttestations attestations = attestations(fixture.keyDirectory(), HookFixture.NOW.plus(later));
+        CallAttestations attestations = attestations(fixture.keyDirectory(), Clock.fixed(HookFixture.NOW, ZoneOffset.UTC));
 
         assertThatExceptionOfType(CallRefusedException.class).isThrownBy(() -> attestations.verified(tool, call))
                 .returns(code, CallRefusedException::code);
@@ -109,7 +112,7 @@ class CallAttestationsTest {
     @DisplayName("a call that another PC has signed is refused like a wrong signature")
     void aKeyOfAnotherPcIsRefused(HookFixture fixture, @TempDir Path other) {
         ObjectNode call = signedByTheHook(fixture);
-        CallAttestations attestations = attestations(other.resolve("keys"), HookFixture.NOW);
+        CallAttestations attestations = attestations(other.resolve("keys"), Clock.fixed(HookFixture.NOW, ZoneOffset.UTC));
 
         assertThatExceptionOfType(CallRefusedException.class)
                 .isThrownBy(() -> attestations.verified(WriteTool.ARTIFACT_UPLOAD, call))
