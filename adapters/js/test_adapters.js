@@ -2118,6 +2118,7 @@ test('a slash is a division or a regular expression by the grammar around it, ne
     'const a = b ? { v: 1 } / 2 : 3, c = "/";', 'const a = async function () {} / 2, b = "/";',
     'const a = [1].length / 2, b = "/";', 'switch (1) { case { v: 1 } / 2: break; }; const b = "/";',
     'type = 4\n/ 2; const b = "/";', 'type\n/ 2; const b = "/";', 'import.meta.x\n/ 2; const b = "/";', 'type T = A; const a = b\n/ 2, c = "/";',
+    'let a = b\n/ 2, c = "/";', 'var a, d = b\n/ 2, c = "/";', 'let a\nb\n/ 2; const c = "/";', 'const a = obj.break\n/ 2, c = "/";',
     'const a = b as number / 2, c = "/";', 'const a = (b as number\n/ 2), c = "/";', 'const a = (b) / 2, c = "/";', 'const of = 4, a = of / 2, b = "/";'
   ];
   const literal = '/test("GHOST", () => {})/';
@@ -2133,7 +2134,11 @@ test('a slash is a division or a regular expression by the grammar around it, ne
     `type N = A\n${literal}.test(x);`, `interface Box<T> { v: T }\n${literal}.test(x);`, `import { a } from "m"\n${literal}.test(x);`,
     `import "m"\n${literal}.test(x);`, `import type { A } from "m"\n${literal}.test(x);`, `import a\n  from "m"\n${literal}.test(x);`,
     `export { a } from "m"\n${literal}.test(x);`, `declare const q: { a: 1 }\n${literal}.test(x);`,
-    `function g(): Promise<void> { run(); } ${literal}.test(x);`, `function h() { return\n{ run(); } ${literal}.test(x); }`
+    `function g(): Promise<void> { run(); } ${literal}.test(x);`, `function h() { return\n{ run(); } ${literal}.test(x); }`,
+    ...['break', 'continue', 'break lbl', 'continue lbl', 'debugger', 'break /* why */', 'if (x) break'].flatMap((jump) => [
+      `lbl: for (;;) { ${jump}\n${literal}.test(x); }`, `lbl: for (;;) { ${jump}\n{ run(); } ${literal}.test(x); }`]),
+    `function* g() { yield\n{ run(); } ${literal}.test(x); }`, `let a\n${literal}.test(x);`, `var a = 1, b\n${literal}.test(x);`,
+    `let a: A | B\n${literal}.test(x);`, `let a: (x: A) => B\n${literal}.test(x);`
   ];
   for (const line of [...divisions, ...regexes]) {
     assert.deepStrictEqual(titlesOfSource('slash', `${line}\ntest('real', () => {});\n`), ['real'], line);

@@ -77,6 +77,10 @@ const CONTROL_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
 const OPERATOR_KEYWORDS = new Set([
   'return', 'throw', 'case', 'default', 'in', 'typeof', 'void', 'delete', 'await', 'yield', 'new', 'instanceof', 'extends'
 ]);
+/** Keywords that a line break ends the statement after. */
+const JUMP_KEYWORDS = new Set(['return', 'break', 'continue', 'debugger', 'yield']);
+/** The ones of them that no expression follows, but a label may. */
+const LABEL_KEYWORDS = new Set(['break', 'continue']);
 /** Keywords that a statement follows. */
 const STATEMENT_KEYWORDS = new Set(['else', 'do']);
 /** Keywords that a pattern or a list of names in braces may follow. */
@@ -107,6 +111,7 @@ function isKeyword(token, value) {
  * carries, from the moment it is added,
  *  - `operand`: a value has just ended (a '/' divides it),
  *  - `opensStatement`: a statement may start after it,
+ *  - `endsAtNewline`: a line break after it ends its statement, though no value has ended (`return`, `break label`),
  *  - `atStatementStart`: it is the first token of a statement (a name there with a ':' is a label),
  *  - `property`: a name after a '.' or the name of a member of an object or a class, which is never a keyword,
  *  - `close`: on an opening bracket, the index of the bracket that closes it.
@@ -122,11 +127,14 @@ class TokenContext {
   /**
    * `endsStatement`: the closing brace ends a statement, so nothing is left there for a '/' to divide. `declares`: the
    * statement read last is a declaration without a value (a type, an import), so a line after it starts a new statement.
-   * `asserts`: it holds the type of an `as`, which may go on up to here.
+   * `asserts`: it holds the type of an `as`, which may go on up to here. `declaring`: what a `let` or `var` has reached, the
+   * 'target' (a name with its type, which a new line may end) or its 'value'; null in any other statement.
    */
   static newFrame(opener, kind, endsStatement) {
-    return { opener, kind, endsStatement, control: false, forHead: false, conditions: 0, caseOpen: false, declaration: null, declares: false,
-      asserts: false };
+    return {
+      opener, kind, endsStatement, control: false, forHead: false, conditions: 0, caseOpen: false, declaration: null, declares: false,
+      asserts: false, declaring: null, isArrowOfType: false
+    };
   }
 
   get frame() {
@@ -147,7 +155,7 @@ class TokenContext {
     if (prev === undefined) {
       return !this.startsWithExpression;
     }
-    return prev.opensStatement || (newline && (prev.operand || isKeyword(prev, 'return')));
+    return prev.opensStatement || (newline && (prev.operand || Boolean(prev.endsAtNewline)));
   }
 
   expressionExpected(newline) {
@@ -162,7 +170,7 @@ class TokenContext {
 
   /** Whether a '/' at this place starts a regular expression. Throws when a statement and a division read alike. */
   regexMayStart(newline) {
-    const { declares, asserts, kind } = this.frame;
+    const { declares, asserts, declaring, kind } = this.frame;
     const prev = this.last;
     const isArrow = isPunctuator(prev, '>') && prev.glued && isPunctuator(this.tokens[this.tokens.length - 2], '=');
     // a '>' or a '}' that ends no value may still end the type
@@ -172,16 +180,20 @@ class TokenContext {
       throw new Error("a '/' after a type assertion reads as a division and as a regular expression: end the statement with ';' or "
         + 'put the assertion in parentheses');
     }
-    return this.valueMayStart() || (newline && declares);
+    return this.valueMayStart() || (newline && (declares || declaring === 'target'));
   }
 
   /** Keeps `declares` and `asserts` of the frame, before the token is added to it. */
-  noteStatement(type, value, { operand = true }, newline) {
+  noteStatement(type, value, { operand = true, property = false }, newline) {
     const { frame, last: prev } = this;
     const isCloser = type === 'punctuator' && Object.hasOwn(OPENER_OF, value);
     if (prev !== undefined && this.statementStarts(newline) && !isCloser && (type !== 'punctuator' || prev.opensStatement)) {
       frame.declares = false;
       frame.asserts = false;
+      frame.declaring = null;
+    }
+    if (!property) {
+      this.noteDeclaring(type, value);
     }
     const isName = type === 'ident' && operand;
     if (type === 'ident' && ASSERTION_WORDS.has(value)) {
@@ -196,6 +208,20 @@ class TokenContext {
     const opensNames = type === 'punctuator' && (value === '{' || value === '*') && isKeyword(prev, 'import');
     if ((type === 'string' && isKeyword(prev, 'from')) || (this.isDeclarationWord(prev) && (isName || type === 'string' || opensNames))) {
       frame.declares = true;
+    }
+  }
+
+  /** Keeps `declaring` of the frame: a comma starts the next name, and the '=' of an arrow in a type starts no value. */
+  noteDeclaring(type, value) {
+    const { frame, last: prev } = this;
+    if (type === 'ident' && (value === 'let' || value === 'var') && !isPunctuator(prev, '.')) {
+      frame.declaring = 'target';
+    } else if (frame.declaring !== null && type === 'punctuator' && '=,'.includes(value)) {
+      frame.isArrowOfType = value === '=' && frame.declaring === 'target';
+      frame.declaring = value === '=' ? 'value' : 'target';
+    } else if (frame.isArrowOfType && isPunctuator(prev, '=')) {
+      frame.declaring = value === '>' ? 'target' : 'value';
+      frame.isArrowOfType = false;
     }
   }
 
@@ -235,9 +261,12 @@ class TokenContext {
       frame.caseOpen = true;
     }
     const isForOf = name === 'of' && frame.forHead && prev !== undefined && prev.operand;
+    const isLabel = !spacing.newline && prev !== undefined && isKeyword(prev, prev.value) && LABEL_KEYWORDS.has(prev.value);
+    const endsAtNewline = isLabel || JUMP_KEYWORDS.has(name);
     this.add('ident', name, {
-      operand: !OPERATOR_KEYWORDS.has(name) && !STATEMENT_KEYWORDS.has(name) && !isForOf,
+      operand: !OPERATOR_KEYWORDS.has(name) && !STATEMENT_KEYWORDS.has(name) && !endsAtNewline && !isForOf,
       opensStatement: STATEMENT_KEYWORDS.has(name),
+      endsAtNewline,
       expressionExpected: this.expressionExpected(spacing.newline)
     }, spacing);
   }
