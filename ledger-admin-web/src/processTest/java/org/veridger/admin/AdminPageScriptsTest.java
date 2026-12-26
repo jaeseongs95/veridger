@@ -104,21 +104,25 @@ class AdminPageScriptsTest {
               await set(high);
               return high;
             };
-            // Makes the box narrower from the least width that its words need, for as long as every column is shown, and measures
-            // at each width how far each row of buttons reaches past its column.
+            // Looks for the least width of the box at which every column is shown, and measures at each such width on the way, that
+            // one included, how far each row of buttons reaches past its column.
             window.t.buttonsPastTheirColumn = async (box) => {
               const grid = box.querySelector(".veridger-grid");
-              const [over, step] = [[], 4];
-              for (let width = await window.t.narrowest(box); ; width -= step) {
+              const over = [];
+              let [low, high] = [0, Math.floor(box.getBoundingClientRect().width)];
+              while (high - low > 1) {
+                const width = Math.floor((low + high) / 2);
                 box.style.width = width + "px";
                 await window.t.frames();
-                if (grid.querySelector(".tabulator-responsive-collapse dd") !== null) { return { over }; }
+                if (grid.querySelector(".tabulator-responsive-collapse dd") !== null) { low = width; continue; }
+                high = width;
                 over.push([...grid.querySelectorAll(".attachment-actions")].map((group) => {
                   const cell = group.closest(".tabulator-cell");
                   const inner = cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
                   return group.getBoundingClientRect().right - inner;
                 }));
               }
+              return { over };
             };
             // drags the edge of a column as the mouse does
             window.t.drag = async (column, by) => {
@@ -2092,7 +2096,12 @@ class AdminPageScriptsTest {
                     await window.t.gridsReady();
                     const built = { ...window.t.asked };
                     document.getElementById("box").style.width = "600px";
-                    await window.t.frames();
+                    // the new widths change the height of the grid, which its observer tells in one of the next frames
+                    let asked;
+                    do {
+                      asked = window.t.asked.styles;
+                      await window.t.frames();
+                    } while (window.t.asked.styles !== asked);
                     window.t.done({ built, narrowed: { styles: window.t.asked.styles - built.styles,
                       boxes: window.t.asked.boxes - built.boxes },
                       rows: document.querySelectorAll(".tabulator-row").length,

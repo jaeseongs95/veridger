@@ -388,8 +388,12 @@ class AgentPipeTest {
             }
         };
 
-        List<String> answers = answersTo(INITIALIZE, INITIALIZED, CALL);
+        // reading what the server sends takes a slow machine longer than the calls get once the agent has left
+        CountDownLatch answered = new CountDownLatch(1);
+        ByteArrayOutputStream out = reading("\"id\":7", answered);
+        assertThat(pipe(out).run(inputUntil(answered, INITIALIZE, INITIALIZED, CALL))).isZero();
 
+        List<String> answers = out.toString(StandardCharsets.UTF_8).lines().toList();
         assertThat(answers).hasSize(2);
         assertThat(answers.getLast()).startsWith("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{").contains("SERVER_ANSWER_TOO_LARGE: ");
     }

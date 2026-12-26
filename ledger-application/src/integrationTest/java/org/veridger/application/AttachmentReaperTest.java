@@ -194,6 +194,8 @@ class AttachmentReaperTest {
         assertThat(Uploads.fileOf(ctx, free.row().storageKey())).doesNotExist();
         assertThat(uploads.quotaCounters().stagingBytes()).isEqualTo(uploads.declaredOpenBytes());
 
+        // the attempt has taken the folder for a file and let it be written only: its owner needs the way in again
+        assertThat(stuck.toFile().setExecutable(true)).isTrue();
         Files.delete(inside);
         assertThat(reaper.reap()).as("the next run").isEqualTo(1);
         assertThat(uploads.findById(held.id())).isEmpty();

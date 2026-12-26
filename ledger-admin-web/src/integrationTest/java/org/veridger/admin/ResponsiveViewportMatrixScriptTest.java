@@ -301,6 +301,13 @@ class ResponsiveViewportMatrixScriptTest {
                 problems.push("target-small: " + target);
               }
 
+              // The items of a menu belong to it: what stands between them, such as the form of an item, has no role of its own
+              for (const item of document.querySelectorAll("[role=menu] [role=menuitem]")) {
+                for (let at = item.parentElement; !at.matches("[role=menu]"); at = at.parentElement) {
+                  if (at.getAttribute("role") !== "none") { problems.push("menu-item-inside: " + at.outerHTML.slice(0, 80)); }
+                }
+              }
+
               // Compact 390x844 checks: first-fold h1, detail status button, adaptive table ARIA + cell labels
               if (vw === 390 && vh === 844) {
                 const h1 = document.querySelector("main h1");
