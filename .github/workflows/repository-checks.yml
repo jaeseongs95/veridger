@@ -67,8 +67,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries.sealed
-          key: libraries-${{ github.run_id }}
-          restore-keys: libraries-
+          key: sealed-libraries-${{ github.run_id }}
+          restore-keys: sealed-libraries-
           enableCrossOsArchive: true
 
       - name: Open the libraries
@@ -122,7 +122,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries.sealed
-          key: libraries-${{ github.run_id }}
+          key: sealed-libraries-${{ github.run_id }}
           enableCrossOsArchive: true
 
   ubuntu-group:
@@ -260,7 +260,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries.sealed
-          key: libraries-${{ github.run_id }}
+          key: sealed-libraries-${{ github.run_id }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
@@ -445,7 +445,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries.sealed
-          key: libraries-${{ github.run_id }}
+          key: sealed-libraries-${{ github.run_id }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
@@ -665,8 +665,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries.sealed
-          key: libraries-${{ github.run_id }}
-          restore-keys: libraries-
+          key: sealed-libraries-${{ github.run_id }}
+          restore-keys: sealed-libraries-
           enableCrossOsArchive: true
 
       - name: Open the libraries
@@ -759,7 +759,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .gradle/libraries.sealed
-          key: libraries-${{ github.run_id }}
+          key: sealed-libraries-${{ github.run_id }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
 
