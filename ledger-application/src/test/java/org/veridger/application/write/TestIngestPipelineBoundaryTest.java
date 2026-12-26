@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -55,6 +56,8 @@ import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -519,6 +522,45 @@ class TestIngestPipelineBoundaryTest {
         assertThat(reaper.reap()).isZero();
 
         verify(steps, never()).purge("ing-m");
+    }
+
+    @Test
+    @DisplayName("a chunk file that cannot be deleted keeps its uploaded file due, and the other files are purged in the same run")
+    void theReaperGoesOnPastAFileThatCannotBeDeleted() {
+        TestIngestSteps steps = mock(TestIngestSteps.class);
+        TestIngestStore store = mock(TestIngestStore.class);
+        TestIngestReaper reaper = new TestIngestReaper(steps, store, TestIngestProperties.defaults(), CLOCK);
+        String held = "a".repeat(32);
+        String free = "b".repeat(32);
+        String heldOrphan = "c".repeat(32);
+        String freeOrphan = "d".repeat(32);
+        when(steps.due(NOW, TestIngestReaper.BATCH)).thenReturn(List.of(read("ing-held"), read("ing-free")));
+        when(steps.fence(any(), eq(NOW))).thenReturn(true);
+        when(steps.chunks("ing-held")).thenReturn(List.of(chunk(held)));
+        when(steps.chunks("ing-free")).thenReturn(List.of(chunk(free)));
+        Instant old = NOW.minus(TestIngestProperties.defaults().abandonAfter()).minusSeconds(1);
+        when(store.list()).thenReturn(List.of(new AttachmentStore.StoredFile(StorageKey.of(heldOrphan), old),
+                new AttachmentStore.StoredFile(StorageKey.of(freeOrphan), old)));
+        when(steps.unrecorded(List.of(heldOrphan, freeOrphan))).thenReturn(List.of(heldOrphan, freeOrphan));
+        for (String stuck : List.of(held, heldOrphan)) {
+            when(store.remove(stuck)).thenThrow(new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR, List.of()));
+        }
+
+        assertThat(reaper.reap()).isEqualTo(1);
+
+        verify(steps, never()).purge("ing-held");
+        verify(steps).purge("ing-free");
+        verify(store).remove(free);
+        verify(store).remove(freeOrphan);
+    }
+
+    private static TestIngestRepository.Ingest read(String id) {
+        return ingest(id, null, TestIngestFormat.MANIFEST_NDJSON, TestIngestState.PARSED, 10, Sha256.ofText(id).hex(),
+                CI_AUTHOR.value(), NOW);
+    }
+
+    private static TestIngestRepository.Chunk chunk(String storageKey) {
+        return new TestIngestRepository.Chunk(0, storageKey, "k1", 10, Sha256.ofText(storageKey).hex());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7739")
