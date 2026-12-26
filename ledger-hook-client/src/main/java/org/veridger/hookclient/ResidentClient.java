@@ -124,24 +124,27 @@ public final class ResidentClient {
      * The answer to a request of an agent, as soon as its head is here; the caller closes it. A call and a stream take the time that
      * they take, so no wait for them ends; only the end of a session is not waited for so long.
      *
+     * @param method  the method of HTTP: POST sends a message, GET listens to the messages of the server, DELETE ends the session
+     * @param message the message, empty for a request that has none
      * @throws ResidentUnreachableException if the program has not taken the request
      * @throws IOException                  if the connection broke off after that
      */
-    McpAnswer mcp(ResidentAddress address, McpRequest request) throws ResidentException, IOException {
+    McpAnswer mcp(ResidentAddress address, String method, McpSession session, byte[] message)
+            throws ResidentException, IOException {
         HttpURLConnection connection = connection(address, MCP_PATH, CONNECT_TIMEOUT_MILLIS,
-                "DELETE".equals(request.method()) ? readTimeoutMillis : NO_TIMEOUT);
+                "DELETE".equals(method) ? readTimeoutMillis : NO_TIMEOUT);
         try {
-            connection.setRequestMethod(request.method());
+            connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", "application/json, text/event-stream");
-            if (request.session() != null) {
-                connection.setRequestProperty(MCP_SESSION, request.session());
+            if (session.id() != null) {
+                connection.setRequestProperty(MCP_SESSION, session.id());
             }
-            if (request.protocol() != null) {
-                connection.setRequestProperty(MCP_VERSION, request.protocol());
+            if (session.protocol() != null) {
+                connection.setRequestProperty(MCP_VERSION, session.protocol());
             }
-            if (request.message().length > 0) {
+            if (message.length > 0) {
                 connection.setRequestProperty("Content-Type", "application/json");
-                send(connection, request.message());
+                send(connection, message);
             }
             McpAnswer answer = new McpAnswer(connection);
             if (answer.status() == UNAUTHORIZED) {

@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
@@ -46,10 +47,6 @@ final class AgentPipe {
     /** The pause before the next stream: a server that is not there is not asked all the time. */
     private static final long LISTEN_AGAIN_SECONDS = 30;
 
-    /** The session with the server, from the first answer of the server on. */
-    private record Session(@Nullable String id, @Nullable String protocol) {
-    }
-
     private final SharedResident resident;
     private final PrintStream out;
     private final PrintStream err;
@@ -57,7 +54,7 @@ final class AgentPipe {
 
     /** What the agent has begun its session with, to begin it again. */
     private volatile byte[] beginning = new byte[0];
-    private volatile Session session = new Session(null, null);
+    private volatile McpSession session = McpSession.NONE;
 
     /** Carries the messages until the agent closes the input, and answers the exit code of the process. */
     int run(InputStream in) throws IOException {
@@ -96,14 +93,18 @@ final class AgentPipe {
     }
 
     /** A message of the agent: a request if it has a method and an id. */
-    private record Message(byte[] bytes, @Nullable String method, @Nullable String id) {
+    @Getter
+    private static final class Message {
+
+        private final byte[] bytes;
+        private final @Nullable String method;
+        private final @Nullable String id;
 
         Message(byte[] bytes) {
-            this(bytes, new String(bytes, StandardCharsets.UTF_8));
-        }
-
-        private Message(byte[] bytes, String text) {
-            this(bytes, JsonMember.of(text, "method"), JsonMember.of(text, "id"));
+            this.bytes = bytes;
+            String text = new String(bytes, StandardCharsets.UTF_8);
+            method = JsonMember.of(text, "method");
+            id = JsonMember.of(text, "id");
         }
 
         boolean isRequest() {
@@ -136,15 +137,15 @@ final class AgentPipe {
         boolean begins = INITIALIZE.equals(message.method());
         if (begins) {
             beginning = message.bytes();
-            session = new Session(null, null);
+            session = McpSession.NONE;
         }
-        Session used = session;
-        try (McpAnswer first = resident.send(post(used, message.bytes()))) {
+        McpSession used = session;
+        try (McpAnswer first = resident.send(POST, used, message.bytes())) {
             if (first.status() != UNKNOWN_SESSION || used.id() == null) {
                 return handedOn(message, begins, first);
             }
         }
-        try (McpAnswer second = resident.send(post(renewed(used), message.bytes()))) {
+        try (McpAnswer second = resident.send(POST, renewed(used), message.bytes())) {
             return handedOn(message, false, second);
         }
     }
@@ -173,31 +174,27 @@ final class AgentPipe {
 
     // ---- the session with the server ----
 
-    private McpRequest post(Session with, byte[] message) {
-        return new McpRequest(POST, with.id(), with.protocol(), message);
-    }
-
-    private static Session begun(McpAnswer answer, String line) {
+    private static McpSession begun(McpAnswer answer, String line) {
         String result = JsonMember.of(line, "result");
         String protocol = result == null ? null : JsonMember.of(result, "protocolVersion");
-        return new Session(answer.session(), protocol == null ? null : protocol.replace("\"", ""));
+        return new McpSession(answer.session(), protocol == null ? null : protocol.replace("\"", ""));
     }
 
     /** A new session in the place of one that the server does not know any more; the agent notices nothing of it. */
-    private synchronized Session renewed(Session unknown) throws ResidentException, IOException {
+    private synchronized McpSession renewed(McpSession unknown) throws ResidentException, IOException {
         if (!Objects.equals(session, unknown)) {
             // another message has begun it already
             return session;
         }
-        Session begun;
-        try (McpAnswer answer = resident.send(post(new Session(null, null), beginning))) {
+        McpSession begun;
+        try (McpAnswer answer = resident.send(POST, McpSession.NONE, beginning)) {
             String line = answer.next();
             if (answer.status() != OK || line == null || JsonMember.of(line, "result") == null) {
                 throw new IOException("the server has begun no session");
             }
             begun = begun(answer, line);
         }
-        resident.send(post(begun, INITIALIZED_MESSAGE)).close();
+        resident.send(POST, begun, INITIALIZED_MESSAGE).close();
         session = begun;
         startListening();
         return begun;
@@ -205,7 +202,7 @@ final class AgentPipe {
 
     /** Prints the messages that the server sends of its own accord, as long as the session is the same. */
     private void listen() {
-        Session own = session;
+        McpSession own = session;
         try {
             while (Objects.equals(own, session) && mayListenAgain(own)) {
                 TimeUnit.SECONDS.sleep(LISTEN_AGAIN_SECONDS);
@@ -216,9 +213,9 @@ final class AgentPipe {
     }
 
     /** Listens until the stream ends, and says whether the server can have another one for this session. */
-    private boolean mayListenAgain(Session own) {
+    private boolean mayListenAgain(McpSession own) {
         try {
-            Optional<McpAnswer> stream = resident.sendIfRunning(new McpRequest("GET", own.id(), own.protocol(), new byte[0]));
+            Optional<McpAnswer> stream = resident.sendIfRunning("GET", own);
             if (stream.isEmpty()) {
                 return true;
             }
@@ -251,10 +248,10 @@ final class AgentPipe {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
-        Session last = session;
+        McpSession last = session;
         try {
             if (last.id() != null) {
-                resident.sendIfRunning(new McpRequest("DELETE", last.id(), last.protocol(), new byte[0])).ifPresent(McpAnswer::close);
+                resident.sendIfRunning("DELETE", last).ifPresent(McpAnswer::close);
             }
         } catch (ResidentException | IOException failure) {
             err.println("ledger: the session was not ended at the server: " + failure.getMessage());

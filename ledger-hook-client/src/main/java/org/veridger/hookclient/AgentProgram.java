@@ -19,14 +19,12 @@ import org.veridger.files.OwnedPath;
  */
 final class AgentProgram {
 
-    private static final String FOLDER = "agent";
-
     private final ClientEnvironment environment;
     private final Path folder;
 
     AgentProgram(ClientEnvironment environment) {
         this.environment = environment;
-        this.folder = environment.home().resolve(".veridger").resolve(FOLDER);
+        this.folder = environment.home().resolve(".veridger").resolve("agent");
     }
 
     /** The jar that an agent runs. */

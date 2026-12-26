@@ -32,21 +32,21 @@ final class SharedResident {
      * The answer to a message of an agent. A program that has not taken it is waited for until it is gone, and the message goes to the
      * next one; a message that a program has taken is never sent again.
      */
-    McpAnswer send(McpRequest request) throws ResidentException, IOException {
+    McpAnswer send(String method, McpSession session, byte[] message) throws ResidentException, IOException {
         Optional<ResidentAddress> live = finder.live();
         ResidentAddress address = live.isPresent() ? live.orElseThrow() : started();
         try {
-            return client.mcp(address, request);
+            return client.mcp(address, method, session, message);
         } catch (ResidentUnreachableException notTaken) {
             launcher.awaitEndOf(address, Deadline.none());
-            return client.mcp(started(), request);
+            return client.mcp(started(), method, session, message);
         }
     }
 
-    /** As {@link #send}, but empty when no program runs: none is started for it. */
-    Optional<McpAnswer> sendIfRunning(McpRequest request) throws ResidentException, IOException {
+    /** As {@link #send} without a message, but empty when no program runs: none is started for it. */
+    Optional<McpAnswer> sendIfRunning(String method, McpSession session) throws ResidentException, IOException {
         Optional<ResidentAddress> live = finder.live();
-        return live.isPresent() ? Optional.of(client.mcp(live.orElseThrow(), request)) : Optional.empty();
+        return live.isPresent() ? Optional.of(client.mcp(live.orElseThrow(), method, session, new byte[0])) : Optional.empty();
     }
 
     private ResidentAddress started() throws ResidentException {
