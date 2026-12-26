@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.failedWith;
@@ -174,6 +176,14 @@ class OidcTrustAndVerifierBoundaryTest {
         String latinClaim = B64.encodeToString("{\"iss\":\"é\"}".getBytes(StandardCharsets.ISO_8859_1));
         assertThat(verifier.parseStructure(latinKid + "." + b64Payload + "." + b64Sig)).isEmpty();
         assertThat(verifier.parseStructure(b64Rs256 + "." + latinClaim + "." + b64Sig)).isEmpty();
+
+        // a member named twice is refused, whichever value a reader would take: in the header and in the payload
+        String twoAlgs = B64.encodeToString("{\"alg\":\"none\",\"alg\":\"RS256\"}".getBytes(StandardCharsets.UTF_8));
+        String twoSubjects = B64.encodeToString("{\"iss\":\"https://idp.example\",\"sub\":\"a\",\"sub\":\"b\"}"
+                .getBytes(StandardCharsets.UTF_8));
+        assertThat(verifier.parseStructure(b64Rs256 + "." + b64Payload + "." + b64Sig)).isPresent();
+        assertThat(verifier.parseStructure(twoAlgs + "." + b64Payload + "." + b64Sig)).isEmpty();
+        assertThat(verifier.parseStructure(b64Rs256 + "." + twoSubjects + "." + b64Sig)).isEmpty();
 
         String valid = signJwt("RS256", "k1", baseClaims(), Objects.requireNonNull(rsa2048).getPrivate());
         ParsedJwt p1 = verifier.parseStructure(valid).orElseThrow();
@@ -482,10 +492,10 @@ class OidcTrustAndVerifierBoundaryTest {
                 .satisfies(refusal("label", ValidationReason.MUST_BE_AT_MOST_CHARS, "120"));
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "bad\u0007label", "https://idp.example",
                 "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
-                .satisfies(refusal("label", ValidationReason.MUST_MATCH, "printable text"));
+                .satisfies(refusal("label", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007"));
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "bad\u202Elabel", "https://idp.example",
                 "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, null), ACTOR, () -> { }))
-                .satisfies(refusal("label", ValidationReason.MUST_MATCH, "printable text"));
+                .satisfies(refusal("label", ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E"));
 
         // Wildcard-only subject without rules, or only with rules that accept every value, rejected
         for (List<OidcClaimRule> rules : List.of(List.<OidcClaimRule>of(),
@@ -579,14 +589,40 @@ class OidcTrustAndVerifierBoundaryTest {
                 "veridger:demo", "repo:acme/*", List.of(protRule), true, false, "ref", "sha", null), 2L, ACTOR, () -> { });
         assertThat(updatedSame.state()).isEqualTo(OidcTrustState.ACTIVE);
         assertThat(updatedSame.version()).isEqualTo(3L);
+        // neither does a change of the metadata claims, nor a permission that is added
+        service.update("tp_1", new SavePolicyCommand("DEMO", "Main", "https://idp.example",
+                "veridger:demo", "repo:acme/*", List.of(protRule), true, true, "branch", null, null), 2L, ACTOR, () -> { });
         verify(exchanges, never()).revokeByTrustId(eq("tp_1"), any());
 
-        // Update downgrading allowSync from 1 to 0 revokes active exchange tokens; findById returns mapped model
+        // each change of what the policy accepts, and each withdrawal, revokes the exchange tokens by itself
+        when(trusts.findById("tp_1")).thenReturn(Optional.of(new PolicyRow("tp_1", "DEMO", "Main", "https://idp.example",
+                "veridger:demo", "repo:acme/*", existingRow.claimRulesJson(), 1, 1, "ref", "sha", OidcTrustState.ACTIVE, 2L,
+                ACTOR.value(), NOW, ACTOR.value(), NOW)));
+        OidcClaimRule otherRule = new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/release", 1);
+        int revocations = 0;
+        for (SavePolicyCommand narrower : List.of(
+                new SavePolicyCommand("DEMO", "Main", "https://other.example", "veridger:demo", "repo:acme/*", List.of(protRule),
+                        true, true, "ref", "sha", null),
+                new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:other", "repo:acme/*", List.of(protRule),
+                        true, true, "ref", "sha", null),
+                new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:demo", "repo:acme/app", List.of(protRule),
+                        true, true, "ref", "sha", null),
+                new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:demo", "repo:acme/*", List.of(otherRule),
+                        true, true, "ref", "sha", null),
+                new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:demo", "repo:acme/*",
+                        List.of(protRule, new OidcClaimRule("env", OidcClaimMatch.EXACT, "prod", 0)), true, true, "ref", "sha",
+                        null),
+                new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:demo", "repo:acme/*", List.of(protRule),
+                        false, true, "ref", "sha", null),
+                new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:demo", "repo:acme/*", List.of(protRule),
+                        true, false, "ref", "sha", null),
+                new SavePolicyCommand("DEMO", "Main", "https://idp.example", "veridger:demo", "repo:acme/*", List.of(protRule),
+                        true, true, "ref", "sha", OidcTrustState.PAUSED))) {
+            service.update("tp_1", narrower, 2L, ACTOR, () -> { });
+            verify(exchanges, times(++revocations)).revokeByTrustId(eq("tp_1"), any());
+        }
+        // findById returns the mapped model
         assertThat(service.findById(" tp_1 ")).isPresent();
-        service.update("tp_1", new SavePolicyCommand("DEMO", "Main3", "https://idp.example",
-                "veridger:demo", "repo:acme/*", List.of(protRule), false, true, "ref", "sha", OidcTrustState.PAUSED),
-                2L, ACTOR, () -> { });
-        verify(exchanges).revokeByTrustId(eq("tp_1"), any());
 
         // setState boundaries: null state, version conflict, transition to PAUSED revokes exchanges
         assertThatThrownBy(() -> service.setState("tp_1", null, 2L, ACTOR, () -> { }))
@@ -598,8 +634,25 @@ class OidcTrustAndVerifierBoundaryTest {
 
         when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(2L), any(), any())).thenReturn(true);
         service.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR, () -> { });
+        verify(exchanges, times(revocations + 1)).revokeByTrustId(eq("tp_1"), any());
         when(trusts.updateState(eq("tp_1"), eq(OidcTrustState.ACTIVE), eq(2L), any(), any())).thenReturn(true);
         service.setState("tp_1", OidcTrustState.ACTIVE, 2L, ACTOR, () -> { });
+
+        // a revoked policy is over: no change finds it, and the re-authentication is not spent
+        when(trusts.findById("tp_over")).thenReturn(Optional.of(new PolicyRow("tp_over", "DEMO", "Main", "https://idp.example",
+                "veridger:demo", "repo:acme/*", existingRow.claimRulesJson(), 0, 0, null, null, OidcTrustState.REVOKED, 2L,
+                ACTOR.value(), NOW, ACTOR.value(), NOW)));
+        AtomicInteger spent = new AtomicInteger();
+        for (OidcTrustState next : OidcTrustState.values()) {
+            assertThatThrownBy(() -> service.setState("tp_over", next, 2L, ACTOR, spent::incrementAndGet))
+                    .satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_over"));
+            assertThatThrownBy(() -> service.update("tp_over", new SavePolicyCommand("DEMO", "Main", "https://idp.example",
+                    "veridger:demo", "repo:acme/*", List.of(), false, false, null, null, next), 2L, ACTOR, spent::incrementAndGet))
+                    .satisfies(failedWith(LookupCode.NOT_FOUND, "oidc_trust", "tp_over"));
+        }
+        assertThat(spent).hasValue(0);
+        verify(trusts, never()).updateState(eq("tp_over"), any(), anyLong(), any(), any());
+        assertThat(service.findById("tp_over")).as("the lists and the pages still show it").isPresent();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7969")

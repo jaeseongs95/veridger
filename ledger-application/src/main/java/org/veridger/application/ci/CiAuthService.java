@@ -21,6 +21,7 @@ import org.veridger.domain.model.CiToken;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Unified CI Bearer authentication and database liveness verification for {@code vdu_} upload tokens and {@code vdc_}
@@ -46,10 +47,7 @@ public class CiAuthService {
 
     /** Authenticates a Bearer token from {@code /api/ci/**} against the database. */
     public Optional<CiCaller> authenticateBearer(@Nullable String rawToken) {
-        if (rawToken == null || rawToken.isBlank()) {
-            return Optional.empty();
-        }
-        String trimmed = rawToken.strip();
+        String trimmed = VisibleText.stripEdges(rawToken);
         if (trimmed.startsWith(CiToken.PREFIX)) {
             return tokenService.authenticate(trimmed);
         }
@@ -116,7 +114,7 @@ public class CiAuthService {
                         List.of(requiredScope.token(), projectId));
             }
             boolean allowSync = policy.allowSyncFlag() == 1;
-            if (credentialId != null && !credentialId.isBlank()) {
+            if (credentialId != null && VisibleText.hasVisibleGlyph(credentialId)) {
                 CiExchangeToken exchange = ciExchanges.findById(credentialId)
                         .filter(ex -> Objects.equals(ex.trustId(), trustId) && ex.isLive(now))
                         .orElseThrow(() -> new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of()));

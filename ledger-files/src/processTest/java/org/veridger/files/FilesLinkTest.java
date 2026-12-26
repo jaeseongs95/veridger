@@ -179,15 +179,30 @@ class FilesLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1678")
+    @Test
+    @DisplayName("a default temporary folder that the host names through a link is used by its real path, which goes through no link, so "
+            + "that further temporary paths can be made in the new folder")
+    void aDefaultTemporaryFolderNamedThroughALink(@TempDir Path temp) throws IOException {
+        Path target = Files.createDirectory(temp.resolve("real-tmp"));
+        Path linked = link(temp, "linked-tmp", target);
+
+        Path created = PrivateTemp.directoryInDefault(linked, "work-");
+
+        assertThat(created).isEmptyDirectory().hasParent(target.toRealPath());
+        assertThat(PrivateTemp.file(created, "out-", ".txt")).isEmptyFile();
+    }
+
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1403")
-    @DisplayName("a new temporary folder whose parent is a link is refused and deleted")
-    void aTemporaryFolderBehindALinkIsDeleted(@TempDir Path temp) throws IOException {
+    @DisplayName("a new temporary folder whose parent is a link is refused, and the entry of the same name behind the link stays: it need "
+            + "not be the folder that was made")
+    void aTemporaryFolderBehindALinkIsRefused(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-tmp"));
         Path linked = link(temp, "linked-tmp", target);
         Path created = Files.createDirectory(linked.resolve("child-temp"));
 
         assertThatThrownBy(() -> PrivateTemp.verifyDefaultParent(created)).isInstanceOf(FileSystemException.class);
-        assertThat(target.resolve("child-temp")).doesNotExist();
+        assertThat(target.resolve("child-temp")).isDirectory();
     }
 }

@@ -43,6 +43,9 @@ const BLANK_PATH_RE = new RegExp(`^${PATH_EDGE_CHARS}*$`);
 /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
 const DIRECTION_CONTROL_RE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
+/** The outcomes of a test, as a result line names them. */
+const Outcome = Object.freeze({ PASS: 'PASS', FAIL: 'FAIL', ERROR: 'ERROR', SKIP: 'SKIP' });
+
 const OUTCOME_RANK = Object.freeze({
   PASS: 0,
   SKIP: 1,
@@ -1011,6 +1014,7 @@ class TestCollection {
 }
 
 module.exports = {
+  Outcome,
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,
   MAX_NAME_BYTES,

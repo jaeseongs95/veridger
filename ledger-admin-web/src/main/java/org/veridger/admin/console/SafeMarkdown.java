@@ -32,6 +32,7 @@ import org.commonmark.renderer.html.HtmlWriter;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
+import org.veridger.admin.app.WebAddress;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -425,31 +426,18 @@ public class SafeMarkdown {
         }
     }
 
-    /** True only for {@code http://}, {@code https://}, or safe single-slash relative paths ({@code /...}). */
+    /** True only for an http or https address ({@link WebAddress}) or a safe single-slash path of this site ({@code /...}). */
     public static boolean isAllowedHref(@Nullable String destination) {
-        if (destination == null || destination.isBlank()) {
-            return false;
-        }
-        String trimmed = destination.strip();
-        if (trimmed.indexOf('\\') >= 0 || VisibleText.firstDisallowed(trimmed, false) >= 0) {
-            return false;
-        }
-        int schemeEnd = httpSchemeEnd(trimmed);
-        if (schemeEnd > 0) {
-            return trimmed.length() > schemeEnd;
-        }
-        return trimmed.startsWith("/") && !trimmed.startsWith("//");
+        return WebAddress.isUsable(destination) || isPathOfThisSite(destination);
     }
 
-    private static boolean isExternalHttp(String destination) {
-        return httpSchemeEnd(destination.strip()) > 0;
-    }
-
-    /** The length of the {@code http} or {@code https} scheme with its {@code ://} that starts {@code text} (any case); -1 for none. */
-    private static int httpSchemeEnd(String text) {
-        int separator = text.indexOf("://");
-        String scheme = separator < 0 ? "" : text.substring(0, separator);
-        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme) ? separator + 3 : -1;
+    private static boolean isPathOfThisSite(@Nullable String destination) {
+        if (destination == null) {
+            return false;
+        }
+        String path = destination.strip();
+        return path.startsWith("/") && !path.startsWith("//") && path.indexOf('\\') < 0
+                && VisibleText.firstDisallowed(path, false) < 0;
     }
 
     private static final class SafeAttributeProvider implements AttributeProvider {
@@ -540,7 +528,7 @@ public class SafeMarkdown {
             if (link.getTitle() != null && !link.getTitle().isBlank()) {
                 attrs.put("title", link.getTitle());
             }
-            if (isExternalHttp(clean)) {
+            if (WebAddress.isUsable(clean)) {
                 attrs.put("rel", "noopener noreferrer");
             }
             html.tag("a", context.extendAttributes(link, "a", attrs));

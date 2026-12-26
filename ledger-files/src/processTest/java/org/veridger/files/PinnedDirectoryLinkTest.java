@@ -13,6 +13,7 @@ import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -89,6 +90,45 @@ class PinnedDirectoryLinkTest {
             assertThat(pinned.readAllBytes("linked.txt", 64)).isEqualTo(bytes("data"));
             assertThat(pinned.listNames()).containsExactly("linked.txt");
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1679")
+    @Test
+    @DisplayName("a path that is given up is deleted in its own folder only: when a link to another folder has taken the place of a "
+            + "folder above it, the call fails and the entry of the same name behind the link stays")
+    void aPathIsGivenUpInItsOwnFolderOnly(@TempDir Path temp) throws IOException {
+        Path root = temp.toRealPath();
+        Path folder = Files.createDirectories(root.resolve("above").resolve("folder"));
+        Path file = Files.writeString(folder.resolve("work.tmp"), "mine");
+        Path empty = Files.createDirectory(folder.resolve("work"));
+        Path outside = Files.createDirectories(root.resolve("outside").resolve("folder"));
+        Path foreignFile = Files.writeString(outside.resolve("work.tmp"), "foreign");
+        Path foreignFolder = Files.createDirectory(outside.resolve("work"));
+        Path aside = Files.move(root.resolve("above"), root.resolve("aside"));
+        DirectoryLinks.createDirectoryLink(root.resolve("above"), root.resolve("outside"));
+
+        for (Path given : new Path[] {file, empty}) {
+            assertThatThrownBy(() -> PinnedDirectory.discard(given)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("symbolic link or reparse point");
+        }
+        assertThat(foreignFile).hasContent("foreign");
+        assertThat(foreignFolder).isDirectory();
+
+        for (String name : new String[] {"work.tmp", "work", "work"}) {
+            PinnedDirectory.discard(aside.resolve("folder").resolve(name));
+        }
+        assertThat(aside.resolve("folder")).isEmptyDirectory();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1680")
+    @Test
+    @DisplayName("a folder that is given up while it holds an entry is not deleted, and the failure says that it is not empty")
+    void aFolderWithAnEntryIsNotGivenUp(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.toRealPath().resolve("work"));
+        Path held = Files.createFile(folder.resolve("held"));
+
+        assertThatThrownBy(() -> PinnedDirectory.discard(folder)).isInstanceOf(DirectoryNotEmptyException.class);
+        assertThat(held).exists();
     }
 
     /** Makes a link; a proxy of the kernel can only pass an unchecked failure on. */

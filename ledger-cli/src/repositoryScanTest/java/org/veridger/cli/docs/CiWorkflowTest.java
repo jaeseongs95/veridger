@@ -89,6 +89,12 @@ class CiWorkflowTest {
         Map<?, ?> libraries = handedOver(build, "actions/cache/save@", "libraries-${{ github.run_id }}", collect);
         Map<?, ?> earlier = handedOver(build.subList(0, compile), "actions/cache/restore@", "libraries-${{ github.run_id }}", 0);
         assertThat(earlier.get("path")).as("where the libraries of the run before go").isEqualTo(libraries.get("path"));
+        assertThat(libraries.get("path")).as("what the script packs and opens").isEqualTo(SEALED_LIBRARIES);
+        assertThat(text(build.get(collect), "run")).contains("bash .github/scripts/hand-over-libraries.sh seal");
+        int opened = only(build, "run", OPEN_LIBRARIES);
+        assertThat(opened).isLessThan(compile).isGreaterThan(positionOfTheRestoring(build));
+        assertThat(String.valueOf(build.get(positionOfTheRestoring(build)).get("if")))
+                .as("a run without the secrets takes no entry that it cannot open").contains("env.NEXUS_MIRROR_URL != ''");
         assertThat("libraries-${{ github.run_id }}").startsWith(String.valueOf(earlier.get("restore-keys")));
 
         for (String name : List.of("ubuntu-group", "windows-group")) {
@@ -112,9 +118,48 @@ class CiWorkflowTest {
             Map<?, ?> taken = handedOver(before, "actions/cache/restore@", "libraries-${{ github.run_id }}", setUp);
             assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));
             assertThat(taken.get("enableCrossOsArchive")).as(name).isEqualTo(libraries.get("enableCrossOsArchive")).isEqualTo(true);
+            assertThat(only(before, "run", OPEN_LIBRARIES)).as(name).isGreaterThan(positionOfTheRestoring(before));
             assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("GRADLE_RO_DEP_CACHE")).as(name)
-                    .isEqualTo("${{ github.workspace }}/" + libraries.get("path"));
+                    .isEqualTo("${{ github.workspace }}/.gradle/libraries");
         }
+    }
+
+    /** The file into which the script packs the libraries, whose metadata name the package mirror, encrypted. */
+    private static final String SEALED_LIBRARIES = ".gradle/libraries.sealed";
+    private static final String OPEN_LIBRARIES = "bash .github/scripts/hand-over-libraries.sh open";
+    /** The paths that hold the downloaded libraries as Gradle keeps them. */
+    private static final Pattern PLAIN_LIBRARIES = Pattern.compile(
+            "modules-2|\\.gradle/?\\s*$|\\.gradle/caches/?\\s*$|\\.gradle/libraries/?\\s*$", Pattern.MULTILINE);
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8054")
+    @Test
+    @DisplayName("no step of a workflow puts the downloaded libraries, which name the package mirror, into a cache or an artifact as they are, and whoever takes the packed ones opens them")
+    void thePlainLibrariesLeaveNoJob() {
+        List<String> handOvers = new ArrayList<>();
+        for (String name : workflowNames()) {
+            for (Map.Entry<String, List<Map<?, ?>>> job : stepsOfEveryJob(".github/workflows/" + name).entrySet()) {
+                List<Map<?, ?>> steps = job.getValue();
+                for (Map<?, ?> step : steps) {
+                    String uses = text(step, "uses");
+                    if (step.get("with") instanceof Map<?, ?> with
+                            && (uses.startsWith("actions/cache") || uses.startsWith("actions/upload-artifact@"))) {
+                        assertThat(PLAIN_LIBRARIES.matcher(String.valueOf(with.get("path"))).find())
+                                .as("the path %s of %s in %s", with.get("path"), job.getKey(), name).isFalse();
+                        if (uses.startsWith("actions/cache/restore@")) {
+                            handOvers.add(name + ":" + job.getKey());
+                            assertThat(with.get("path")).isEqualTo(SEALED_LIBRARIES);
+                            assertThat(text(steps.get(steps.indexOf(step) + 1), "run")).isEqualTo(OPEN_LIBRARIES);
+                        }
+                    }
+                }
+            }
+        }
+        assertThat(handOvers).as("the jobs that take libraries were found").contains("repository-checks.yml:ubuntu-group");
+    }
+
+    /** The position of the first step that takes files out of the cache. */
+    private static int positionOfTheRestoring(List<Map<?, ?>> steps) {
+        return IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), "uses").startsWith("actions/cache/restore@")).findFirst().orElseThrow();
     }
 
     /** The inputs of the only step after the position {@code after} that hands over the files of this name or key with this action. */
@@ -430,6 +475,9 @@ class CiWorkflowTest {
                         Map<?, ?> with = step.get("with") instanceof Map<?, ?> map ? map : Map.of();
                         assertThat(with.get("cache-read-only")).as("cache-read-only of %s in %s", job.getKey(), name)
                                 .isEqualTo(CACHE_READ_ONLY);
+                        assertThat(with.get("gradle-home-cache-excludes"))
+                                .as("the libraries, which name the package mirror, stay out of the entry of %s in %s", job.getKey(), name)
+                                .isEqualTo("caches/modules-2");
                         assertThat(with.keySet().stream().map(String::valueOf).toList())
                                 .as("cache inputs of %s in %s", job.getKey(), name)
                                 .doesNotContain("cache-write-only", "cache-disabled", "cache-overwrite-existing");
