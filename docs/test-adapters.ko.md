@@ -101,7 +101,7 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 - **시험 밖의 실패.** 훅, 클래스, 파일, 폴더의 `conftest.py`에서 난 실패는 그것이 감싸는 번호 있는 시험 모두의 `ERROR`이며, `(outside the test)`라는 부분으로 적습니다. 그런 시험이 없으면 어댑터가 경고합니다. JUnit을 같은 JVM에서 다시 실행하면 거기서 실제로 실행되어 통과한 시험만 이 오류에서 벗어나고, 실행되지 않은 시험은 그대로 오류입니다.
 - **글.** 메시지는 내용이 있는 첫 줄만 2,000자(부분은 500자)까지 남깁니다. 스택 트레이스와 시험의 출력은 쓰지 않으며, 메시지 속 장부 ID는 `[id]`로 바꿉니다.
 - **프로젝트.** 파일에는 프로젝트를 적지 않습니다. 동기화하거나 올릴 때 지정합니다.
-- **쓰기.** 파일은 대상 옆에 먼저 쓴 뒤 바꿔 넣으므로 쓰다 만 파일이 남지 않습니다. 링크, UNC 경로, Windows 장치 이름은 출력 대상으로 받지 않습니다. 공백이나 제어 문자로 시작하거나 끝나는 경로도 거부합니다.
+- **쓰기.** 파일은 대상 옆에 먼저 쓴 뒤 바꿔 넣으므로 쓰다 만 파일이 남지 않습니다. 링크, UNC 경로, Windows 장치 이름은 출력 대상으로 받지 않습니다. 공백이나 제어 문자로 시작하거나 끝나는 경로, 글의 방향을 바꾸는 문자가 든 경로, 드라이브 이름이 아닌 콜론이 든 경로도 거부합니다.
 
 모든 생산자가 함께 따르는 규칙은 `adapters/contract/manifest-vectors.json`에 데이터로 한 번만 적혀 있으며, 모든 생산자와 서버를 이 파일로 시험합니다.
 
@@ -148,6 +148,8 @@ class CartTest {
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool`(기본값 `veridger-junit5-adapter`) |
 | `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version`(기본값 `18.0.0`) |
 
+어댑터는 속성을 JUnit의 설정 파라미터로 읽으므로 `junit-platform.properties`에 적어도 됩니다. 속성이 환경 변수보다 우선합니다.
+
 종류가 없거나 번호가 잘못되면 어댑터는 모든 문제를 표준 오류로 출력하고 두 파일 모두 쓰지 않습니다. 시험의 결과는 그대로입니다. 이때 Gradle 스크립트는 파일이 없다고 경고하고(문제를 읽으려면 태스크를 `--info`로 실행), Maven 래퍼 스크립트는 실패합니다.
 
 ### Gradle
@@ -180,7 +182,7 @@ class CartTest {
 - 프로젝트 루트는 루트 프로젝트의 폴더입니다.
 - `veridgerDiscoverTests`는 모든 시험 태스크를 다룹니다. 태스크마다 자기 클래스, 클래스패스, 태그로 찾고(`veridgerDiscover<Task>Cases`) 매니페스트 하나로 합칩니다. 시험도 함께 실행하는 빌드에서는 마지막에 쓰므로 전체 목록이 남습니다. 그 뒤에 `test`만 실행하면 같은 파일에 `test`의 목록만 쓰므로, 동기화하기 전에 목록을 다시 만드십시오.
 - 시험 태스크는 각자의 파일에 씁니다. 태스크 `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 씁니다. 이름은 init 스크립트면 `<project>-<task>-<name>`, `veridger-tests.gradle`이면 `<task>-<name>`입니다.
-- 한 태스크의 시험 JVM이 여럿이어도(`maxParallelForks`, `forkEvery`) 파일은 하나입니다. JVM마다 `build/veridger/parts/<task>`에 자기 조각을 쓰고, 시험이 끝나면 `veridgerJoin<Task>Files`가 합칩니다. 실패한 시험이 있어도 합칩니다. 끝까지 쓰지 못한 JVM이 있으면 파일을 만들지 않고 경고합니다.
+- 한 태스크의 시험 JVM이 여럿이어도(`maxParallelForks`, `forkEvery`) 파일은 하나입니다. JVM마다 `build/veridger/parts/<task>`에 자기 조각을 쓰고, 시험이 끝나면 `veridgerJoin<Task>Files`가 합칩니다. 실패한 시험이 있어도 합칩니다. 여러 클래스가 물려받은 시험은 JVM 하나에서 실행할 때와 결과가 같고, 클래스마다 부분 하나가 됩니다. 끝까지 쓰지 못한 JVM이 있으면 파일을 만들지 않고 경고합니다.
 - 프로젝트가 여럿인 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓고, `veridgerDiscoverTests`는 `<project>-<name>`에 씁니다. `<project>`는 루트 프로젝트이면 `root`이고, `:app:core`는 `_app_core`가 됩니다.
 - 이 이름에서 ASCII 영문자, 숫자, `.`이 아닌 문자는 `~`와 네 자리 16진수로 적습니다(`a_b`는 `a~005Fb`). 대소문자만 다른 두 이름 가운데 뒤의 것은 `~2`로 끝납니다.
 - 모든 프로젝트의 평가가 끝난 뒤에 만든 시험 태스크는 빠지게 되므로 빌드를 실패시킵니다.
@@ -205,7 +207,7 @@ mvn test-compile exec:java@veridger-discover -Pveridger-discover
 - 목록 수집은 빌드에 선언된 JUnit에 맞는 JUnit Platform launcher를 씁니다. 빌드에 launcher가 선언되지 않았으면 Maven이 가져오므로 JUnit BOM도 버전 지정도 필요 없습니다.
 - 프로파일은 JVM 하나를 재사용해 시험을 실행합니다. 그래야 `rerunFailingTestsCount`의 재시도를 한 시험의 시도로 셉니다.
 
-래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패합니다. 그래서 이전 실행의 파일이 이번 실행의 파일로 통과하지 않습니다. 링크나 정션 아래의 경로, UNC 경로와 장치 경로, 공백으로 시작하거나 끝나는 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
+래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패합니다. 그래서 이전 실행의 파일이 이번 실행의 파일로 통과하지 않습니다. 어댑터가 거부하는 경로([파일](#파일) 참고)와 링크, 정션, 파일을 거쳐 가는 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
@@ -249,6 +251,7 @@ java -cp path/to/ledger-test-adapter.jar \
 - suite가 다른 파일을 합치려면 출력의 `--suite`를 지정해야 합니다.
 - variant가 다른 파일은 합칠 수 있습니다. 이때 부분마다 자기 variant를 적고 헤더에는 적지 않습니다.
 - 값은 그대로 옮기고, 메시지, 경로, 프레임워크 이름 속 장부 ID만 `[id]`로 바꿉니다. 합친 결과가 서버가 읽는 길이보다 길면 거부합니다.
+- 입력 파일의 경로에도 출력과 같은 규칙을 적용합니다([파일](#파일) 참고). 링크 아래의 파일, UNC 경로, 장치 이름은 거부합니다.
 
 ## JavaScript와 TypeScript
 
