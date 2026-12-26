@@ -2704,7 +2704,7 @@ class ResponsiveViewportMatrixScriptTest {
                 List.of("GENERAL"), "AUTHOR", "DOCS", null, null, null, 20,
                 "Keep staged draft publish preview table compact",
                 "Staged draft row ensuring publish preview table renders with real data."));
-        RulesSnapshot ruleSnap = workRulesRead.readRules(project.project(), null, null, true, null, "json", "en", null);
+        RulesSnapshot ruleSnap = workRulesRead.readRules(project.project(), null, null, true, null, "json", "en");
         workRuleWrites.ack(Seeds.AUTHOR, new RulesAckCommand(UUID.randomUUID().toString(), project.project(),
                 ruleSnap.rulesRev(), ruleSnap.rulesSha256()));
         links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "issue_rule", issueId,

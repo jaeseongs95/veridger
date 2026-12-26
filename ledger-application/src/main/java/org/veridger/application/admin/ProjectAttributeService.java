@@ -186,7 +186,7 @@ public class ProjectAttributeService {
         if (next.isEmpty()) {
             return Optional.of(rulesPolicy.defaultAfterProjectLock());
         }
-        return Optional.of(Optional.ofNullable(next.getFirst().code()).map(CodeValue::value).map(rulesPolicy::parseCandidate)
+        return Optional.of(Optional.ofNullable(next.getFirst().code()).map(CodeValue::value).map(RulesEnforce::parseStored)
                 .orElse(RulesEnforce.NONE));
     }
 
@@ -219,7 +219,7 @@ public class ProjectAttributeService {
             List<ProjectAttrValue> next = input.rows(def, catalog, held);
             if (Objects.equals(ProjectAttrDef.RULES_ENFORCE, def.name())) {
                 String code = next.isEmpty() || next.getFirst().code() == null ? null : next.getFirst().code().value();
-                rulesPolicy.parseCandidate(code);
+                RulesEnforce.parseStored(code);
             }
             if (!sameRows(held, next)) {
                 rows.put(def.name(), next);

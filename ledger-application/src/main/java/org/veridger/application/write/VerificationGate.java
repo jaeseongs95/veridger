@@ -14,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
@@ -27,7 +28,7 @@ import org.springframework.stereotype.Component;
 /**
  * The one rule of a completion that needs a verification record: an issue that moves to {@code RESOLVED} and a task
  * that moves to {@code COMPLETED}, in a project whose {@code verify_required} is on, needs a latest standing verification record
- * of that issue or task that passed and that is not older than the last return of the work by a reviewer; otherwise the
+ * of that issue or task that passed and that is not older than the last return of the work by a reviewer that was not undone; otherwise the
  * completion is refused with {@code VERIFICATION_REQUIRED}. A retracted pass does not stand; a retracted failure does, until a
  * newer record passes, so nobody completes work by taking back the check that failed. Only the owner at the admin console can
  * complete without such a record, for a reason that is recorded with the completion; the reason of an agent changes nothing.
@@ -59,6 +60,7 @@ public class VerificationGate {
     }
 
     private final VerificationRepository verifications;
+    private final ReviewReversals reversals;
     private final Clock clock;
 
     /** Whether moving {@code entity} to {@code to} is no completion that the rule covers. */
@@ -95,10 +97,10 @@ public class VerificationGate {
         if (found.verdict() == VerificationVerdict.FAIL) {
             return new Status(required, VerificationGap.LATEST_FAILED, found.id(), found.verdict().name());
         }
-        OptionalLong returned = verifications.lastReturn(kind, id);
+        Optional<HistoryEntry> returned = reversals.lastReturn(entity, id);
         if (returned.isPresent()) {
             OptionalLong created = verifications.creation(found.id());
-            if (created.isPresent() && created.getAsLong() < returned.getAsLong()) {
+            if (created.isPresent() && created.getAsLong() < Objects.requireNonNull(returned.orElseThrow().id())) {
                 return new Status(required, VerificationGap.STALE_AFTER_RETURN, found.id(), found.verdict().name());
             }
         }

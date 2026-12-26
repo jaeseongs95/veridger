@@ -5,7 +5,11 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -14,6 +18,8 @@ import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.TestTrees;
 import org.veridger.application.tests.ingest.TestIngestStore;
+import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
@@ -24,6 +30,8 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("UNIT")
 class TestIngestFolderTest {
+
+    private static final byte[] CHUNK = "<testsuite/>".getBytes(StandardCharsets.UTF_8);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0482")
     @Test
@@ -39,13 +47,57 @@ class TestIngestFolderTest {
             assertThat(fixture.store().folder(TestIngestStore.FOLDER).listQuarantined()).isEmpty();
             assertThat(folder).as("listing makes nothing").doesNotExist();
 
-            byte[] bytes = "<testsuite/>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            String key = store.write(bytes, Sha256.ofBytes(bytes)).storageKey();
+            String key = store.write(CHUNK, Sha256.ofBytes(CHUNK)).storageKey();
             assertThat(folder).isDirectory();
             assertThat(store.list()).extracting(f -> f.key().hex()).containsExactly(key);
         } finally {
             fixture.close();
         }
+    }
+
+    @Test
+    @DisplayName("a chunk that does not have the SHA-256 it was announced with leaves no file behind")
+    void aRefusedChunkLeavesNoFile() {
+        StoreFixture fixture = StoreFixture.create();
+        try {
+            TestIngestStore store = new TestIngestStore(fixture.store(), fixture.keys(), fixture.storageKeys());
+
+            assertThatThrownBy(() -> store.write(CHUNK, Sha256.ofText("another chunk")))
+                    .isInstanceOfSatisfying(ConflictException.class,
+                            refused -> assertThat(refused.code()).isEqualTo(ConflictCode.ARTIFACT_HASH_MISMATCH));
+
+            assertThat(store.list()).isEmpty();
+        } finally {
+            fixture.close();
+        }
+    }
+
+    @Test
+    @DisplayName("the stream of the chunks refuses a range outside the buffer before anything else, as every InputStream does: "
+            + "for no bytes, and at its end")
+    void theStreamChecksTheRangeFirst() throws IOException {
+        StoreFixture fixture = StoreFixture.create();
+        try {
+            TestIngestStore store = new TestIngestStore(fixture.store(), fixture.keys(), fixture.storageKeys());
+            TestIngestStore.Stored chunk = store.write(CHUNK, Sha256.ofBytes(CHUNK));
+            try (InputStream in = store.open(List.of(chunk))) {
+                refusesABadRange(in);
+                assertThat(in.read(new byte[4], 4, 0)).isZero();
+                assertThat(in.readAllBytes()).isEqualTo(CHUNK);
+                assertThat(in.read(new byte[4], 0, 4)).isEqualTo(-1);
+                refusesABadRange(in);
+            }
+        } finally {
+            fixture.close();
+        }
+    }
+
+    private static void refusesABadRange(InputStream in) {
+        byte[] four = new byte[4];
+        assertThatThrownBy(() -> in.read(null, 0, 0)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> in.read(four, -1, 2)).isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> in.read(four, 5, 0)).isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> in.read(four, 2, 3)).isInstanceOf(IndexOutOfBoundsException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0483")

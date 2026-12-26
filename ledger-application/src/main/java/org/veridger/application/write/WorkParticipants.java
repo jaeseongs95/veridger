@@ -32,6 +32,7 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.SessionKey;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -154,7 +155,7 @@ class WorkParticipants {
                     case TASK -> json.read(entry.beforeData(), Snapshot.TaskRow.class).ownerActorId();
                     default -> null;
                 };
-                if (beforeOwner != null && !beforeOwner.isBlank()) {
+                if (beforeOwner != null && VisibleText.hasVisibleGlyph(beforeOwner)) {
                     owners.add(ActorId.ofStored(beforeOwner).sessionKey());
                 }
             }

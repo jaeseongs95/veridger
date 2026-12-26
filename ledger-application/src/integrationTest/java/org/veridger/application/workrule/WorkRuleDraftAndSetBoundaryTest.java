@@ -23,6 +23,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -38,6 +39,7 @@ import org.veridger.application.write.WriteResult.AdrResult;
 import org.veridger.application.write.WriteResult.RuleDecideResult;
 import org.veridger.application.write.WriteResult.RuleProposeResult;
 import org.veridger.application.write.WriteResult.RulesAckResult;
+import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -116,6 +118,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                 "12a not a numbered item",
                 "-NoSpaceBullet",
                 "-    ",
+                "- \u3164",
                 "### Unknown Heading Keeps Previous Kind",
                 "- 권장 코드 리뷰 체크리스트",
                 "# 보안",
@@ -474,7 +477,9 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThatThrownBy(() -> sets.setAllProjects(setRet, true, PUBLISH_REASON, TestOwners.OWNER))
                 .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setRet));
         // Already false -> no-op returns empty
-        assertThat(sets.setAllProjects(setA, false, PUBLISH_REASON, TestOwners.OWNER)).isEmpty();
+        AtomicInteger spentOnNothing = new AtomicInteger();
+        assertThat(sets.setAllProjects(setA, false, PUBLISH_REASON, TestOwners.OWNER, spentOnNothing::incrementAndGet)).isEmpty();
+        assertThat(spentOnNothing).as("a request that changes nothing keeps the re-authentication").hasValue(0);
 
         // 64 KiB canonical byte limit across two shared sets -> previewAllProjectsToggle and setAllProjects/linkSharedSet refuse RULES_LIMIT
         String big1 = "BG1" + s.code();
@@ -509,6 +514,14 @@ class WorkRuleDraftAndSetBoundaryTest {
             TogglePreview overPreview = sets.previewAllProjectsToggle(big2, true);
             assertThat(overPreview.limitExceeded()).isTrue();
             assertThat(overPreview.exceededProjects()).contains("ALL_PROJECTS");
+            WorkRuleReadRepository rows = s.bean(WorkRuleReadRepository.class);
+            int rulesNow = rows.compositionOf(s.projectId(), rows.findHead(s.projectId()).orElseThrow().revNo()).stream()
+                    .mapToInt(set -> rows.rulesOfSetRev(set.setCode(), set.setRevNo()).size()).sum();
+            assertThat(overPreview.projects()).filteredOn(project -> project.projectId().equals(s.projectId()))
+                    .singleElement().extracting(ProjectLimitStatus::totalRules)
+                    .as("the rules, not the sets, of the project with the ten rules of the second set").isEqualTo(rulesNow + 10);
+            assertThat(overPreview.maxObservedBytes()).isEqualTo(overPreview.projects().stream()
+                    .mapToInt(ProjectLimitStatus::canonicalBytes).max().orElseThrow());
             AtomicInteger spent = new AtomicInteger();
             assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", TestOwners.OWNER,
                     spent::incrementAndGet))

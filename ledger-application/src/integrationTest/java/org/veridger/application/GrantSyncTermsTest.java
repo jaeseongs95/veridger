@@ -140,6 +140,20 @@ class GrantSyncTermsTest {
                 .param(author).query(Long.class).single()).isEqualTo(2);
     }
 
+    @ParameterizedTest(name = "{1}")
+    @CsvSource({"'\t',U+0009", "'\u000B',U+000B", "'\u001F',U+001F", "'\u202E',U+202E"})
+    @DisplayName("an expiry of a character that does not show is refused and does not remove the expiry")
+    void anInvisibleExpiryIsNotNoExpiry(String expiresAt, String named, Scenario s) {
+        String author = "claude:terms-invisible-" + Scenario.uuid();
+        grant(s, author, SCOPES, MIDDLE, null);
+        Map<String, SessionGrant> before = live(s, author);
+
+        Expect.refused(() -> sync(s, author, SCOPES, expiresAt, null), "expires_at",
+                ValidationReason.CONTAINS_CONTROL_CHAR, named);
+
+        assertThat(live(s, author)).isEqualTo(before);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9618")
     @Test
     @DisplayName("an expiry in the past is refused and changes nothing")

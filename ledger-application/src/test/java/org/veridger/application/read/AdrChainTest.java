@@ -8,11 +8,14 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -82,6 +85,27 @@ class AdrChainTest {
         assertThat(detail.chain().entries().getFirst().depth()).isEqualTo(-AdrReadService.CHAIN_LIMIT);
         assertThat(detail.chain().entries().getLast().depth()).isEqualTo(AdrReadService.CHAIN_LIMIT);
         assertThat(detail.chain().current()).as("the end in force was not reached").isNull();
+    }
+
+    @Test
+    @DisplayName("a chain that is cut within a level reads no more: neither the other records of that level nor a level below it")
+    void aCutChainReadsNoMore() {
+        AdrRepository adrs = mock(AdrRepository.class);
+        int first = AdrReadService.CHAIN_LIMIT;
+        when(adrs.findById(id(1))).thenReturn(Optional.of(adr(1, AdrStatus.ACCEPTED, null)));
+        List<Adr> level = IntStream.rangeClosed(2, first).mapToObj(n -> adr(n, AdrStatus.SUPERSEDED, 1)).toList();
+        when(adrs.supersededBy(id(1))).thenReturn(level);
+        when(adrs.supersededBy(id(2))).thenReturn(List.of(adr(101, AdrStatus.SUPERSEDED, 2), adr(102, AdrStatus.SUPERSEDED, 2)));
+        when(adrs.links(any())).thenReturn(List.of());
+
+        AdrDetail detail = reads(adrs).detail(id(1).value());
+
+        assertThat(detail.chain().truncated()).isTrue();
+        assertThat(detail.chain().entries()).hasSize(AdrReadService.CHAIN_LIMIT + 1);
+        // the record that is read is asked for twice: for its own list and for the chain
+        verify(adrs, times(2)).supersededBy(id(1));
+        verify(adrs).supersededBy(id(2));
+        verify(adrs, times(3)).supersededBy(any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1253")

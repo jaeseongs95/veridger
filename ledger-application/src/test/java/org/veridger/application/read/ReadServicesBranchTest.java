@@ -186,6 +186,8 @@ class ReadServicesBranchTest {
         // Blank project rejected
         assertThatThrownBy(() -> service.issues(new IssuesQuery("  ", null, null, null, null, null, null, null)))
                 .satisfies(refusal("project", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> service.issues(new IssuesQuery("\t", null, null, null, null, null, null, null)))
+                .satisfies(refusal("project", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
 
         // Attention kind belonging to a different entity is rejected for issues, specs, and tasks
         assertThatThrownBy(() -> service.issues(new IssuesQuery("p1", null, null, null, null, "TASK_UNKNOWN", null, null)))
@@ -391,6 +393,11 @@ class ReadServicesBranchTest {
                 null, null, null, null)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK));
+        // so is one that shows nothing, and a control character is refused as what it is
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("\u3164"), null, null, null, null, null,
+                null))).satisfies(refusal("keywords", ValidationReason.MUST_NOT_BE_BLANK));
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("\u000B"), null, null, null, null, null,
+                null))).satisfies(refusal("keywords", ValidationReason.CONTAINS_CONTROL_CHAR, "U+000B"));
 
         // Unknown entity kind and unknown/null excluded state -> UNKNOWN_VALUE
         assertThatThrownBy(() -> service.search(new SearchQuery("p1", List.of("spec", "task", "criterion", "bogus"),

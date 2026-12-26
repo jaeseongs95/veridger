@@ -12,6 +12,7 @@ import org.veridger.domain.context.CallerScope;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Sole {@link McpCallerResolver} supporting both trust paths side by side:
@@ -37,7 +38,7 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
             rejectAttestationInOAuthSession(presented);
             return new Proof.Proven(oauthCaller.orElseThrow());
         }
-        if (presented != null && !presented.isBlank()) {
+        if (presented != null && VisibleText.hasVisibleGlyph(presented)) {
             return attestationVerifier.prove(presented, call, operationKey);
         }
         throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
@@ -50,14 +51,14 @@ public class CompositeMcpCallerResolver implements McpCallerResolver {
             rejectAttestationInOAuthSession(presented);
             return oauthCaller.orElseThrow();
         }
-        if (presented != null && !presented.isBlank()) {
+        if (presented != null && VisibleText.hasVisibleGlyph(presented)) {
             return attestationVerifier.verifyForWrite(presented, call, operationKey);
         }
         throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
     }
 
     private static void rejectAttestationInOAuthSession(@Nullable String presented) {
-        if (presented != null && !presented.isBlank()) {
+        if (VisibleText.hasVisibleGlyph(presented)) {
             throw new TrustException(TrustCode.ATTESTATION_BINDING_MISMATCH, List.of("session"),
                     Map.of("field", List.of("session")));
         }

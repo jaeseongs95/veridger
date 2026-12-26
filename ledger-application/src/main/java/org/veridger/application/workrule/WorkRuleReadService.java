@@ -60,6 +60,7 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleCanonical;
 import org.veridger.domain.workrule.WorkRuleCheckStatus;
@@ -94,17 +95,16 @@ public class WorkRuleReadService {
      * Drafts are never exposed. Overridden rules remain included in the list.
      */
     public RulesSnapshot readRules(String projectId, @Nullable String phase, @Nullable String role,
-            @Nullable Boolean includeText, @Nullable Long sinceRev, @Nullable String format, @Nullable String lang,
-            @Nullable List<String> fields) {
+            @Nullable Boolean includeText, @Nullable Long sinceRev, @Nullable String format, @Nullable String lang) {
         ProjectId id = ProjectId.of(projectId);
         if (!projects.existsById(id)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
         }
         WorkRuleFormat fmt = WorkRuleFormat.parseOrDefault("format", format);
         String language = WorkRuleMarkdown.parseLang(lang);
-        boolean hasFilter = (phase != null && !phase.isBlank()) || (role != null && !role.isBlank())
-                || sinceRev != null || (fields != null && !fields.isEmpty());
-        if (fmt == WorkRuleFormat.MARKDOWN && hasFilter) {
+        boolean ofOnePhase = !VisibleText.isBlank("phase", phase);
+        boolean ofOneRole = !VisibleText.isBlank("role", role);
+        if (fmt == WorkRuleFormat.MARKDOWN && (ofOnePhase || ofOneRole || sinceRev != null)) {
             throw ValidationException.invalid("format", ValidationReason.WORK_RULES_MARKDOWN_CONFLICT);
         }
 
@@ -126,10 +126,8 @@ public class WorkRuleReadService {
                     md);
         }
 
-        WorkRulePhase filterPhase = phase == null || phase.isBlank() ? null
-                : Tokens.parse("phase", phase, WorkRulePhase.values());
-        WorkRuleRole filterRole = role == null || role.isBlank() ? null
-                : Tokens.parse("role", role, WorkRuleRole.values());
+        WorkRulePhase filterPhase = ofOnePhase ? Tokens.parse("phase", phase, WorkRulePhase.values()) : null;
+        WorkRuleRole filterRole = ofOneRole ? Tokens.parse("role", role, WorkRuleRole.values()) : null;
         boolean withText = Boolean.TRUE.equals(includeText) || filterPhase != null;
 
         List<RuleVerRow> filtered = filterRules(allRules, filterPhase, filterRole);
@@ -155,7 +153,7 @@ public class WorkRuleReadService {
 
     /** The published rules of {@code projectId} as the document that {@code rules-export} writes, with the revision it shows. */
     public RulesExport exportRules(String projectId, @Nullable String lang) {
-        RulesSnapshot rules = readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(), lang, null);
+        RulesSnapshot rules = readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(), lang);
         return new RulesExport(rules.projectId(), rules.rulesRev(), rules.rulesSha256(), WorkRuleMarkdown.parseLang(lang),
                 Objects.requireNonNull(rules.markdown(), "markdown"));
     }
@@ -412,9 +410,8 @@ public class WorkRuleReadService {
             for (WaiverRow waiver : read.waiversOfTarget(targetEntity, targetId)) {
                 if (waiver.rulesRev() == revNo) {
                     for (String token : waiver.missingRules().split(",")) {
-                        String trimmed = token.trim();
-                        int at = trimmed.indexOf('@');
-                        waivedRuleIds.add(at >= 0 ? trimmed.substring(0, at) : trimmed);
+                        int at = token.indexOf('@');
+                        waivedRuleIds.add(at >= 0 ? token.substring(0, at) : token);
                     }
                 }
             }

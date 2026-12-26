@@ -768,6 +768,8 @@ class ReadQueryTest {
                         "RELATION_KIND", "PROJECT_KIND", "WORK_RULE_KIND", "RULES_ENFORCEMENT", "TEST_CASE_KIND");
         Expect.refused(() -> catalog.codes(new CodesQuery("X", null, null, null)), "group", ValidationReason.UNKNOWN_VALUE,
                 "X");
+        Expect.refused(() -> catalog.codes(new CodesQuery("\t", null, null, null)), "group",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8619")
