@@ -1675,28 +1675,61 @@ def test_a_folder_swapped_for_a_link_while_the_output_is_written_gets_no_output(
     assert list(aside.iterdir()) == []
 
 
+def test_a_failed_write_removes_no_file_of_somebody_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, outside = tmp_path / "out", tmp_path / "outside"
+    real_opened = vp._opened
+    foreign: list[Path] = []
+
+    @contextlib.contextmanager
+    def opened_and_swapped(*args: Any, **text: Any) -> Any:
+        with real_opened(*args, **text) as handle:
+            yield handle
+        [temporary] = folder.iterdir()
+        foreign.append(_write(outside, temporary.name, "of somebody else"))
+        folder.rename(tmp_path / "aside")
+        _link_or_junction(folder, outside)
+
+    monkeypatch.setattr(vp, "_opened", opened_and_swapped)
+    with pytest.raises(OSError, match="symlink or reparse point") as refused:
+        vp.write_ndjson_atomically(str(folder / "r.ndjson"), [vp.format_header_line()])
+    assert list(outside.iterdir()) == foreign
+    assert foreign[0].read_text(encoding="utf-8") == "of somebody else"
+    # the file that is left behind is named: as a note of the error, or on Python 3.10 as a warning
+    said = "".join(getattr(refused.value, "__notes__", ())) + capsys.readouterr().err
+    assert f"failed to remove temporary file {folder / foreign[0].name}" in said
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6989")
 def test_a_file_is_read_only_as_the_one_that_was_looked_at_and_below_plain_folders(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     file = _write(tmp_path, "sub/plain.txt", "looked at")
-    other = _write(tmp_path, "other.txt", "another")
+    other, later = _write(tmp_path, "other.txt", "another"), _write(tmp_path, "later.txt", "a later one")
     real_open = os.open
 
-    def another_file() -> None:
+    def another_file() -> Path:
         os.replace(other, file)
+        return file
 
-    def the_same_file_through_a_link() -> None:
+    def another_file_after_the_opening() -> Path:
+        # not every system replaces a file that is open, so the one that was looked at is opened where it is moved to
+        opened = file.rename(tmp_path / "opened.txt")
+        later.rename(file)
+        return opened
+
+    def the_same_file_through_a_link() -> Path:
         file.parent.rename(tmp_path / "aside")
         _link_or_junction(file.parent, tmp_path / "aside")
+        return file
 
     assert vp.read_plain_file(file, 100) == b"looked at"
-    # each change happens between the look at the file and its opening, and one check alone can see it
-    for change, refusal in ((another_file, "changed while it was read"), (the_same_file_through_a_link, "symlink or reparse point")):
+    # each change happens between the two looks at the file, and one check alone can see it
+    for change, refusal in ((another_file, "changed while it was read"), (another_file_after_the_opening, "changed while it was read"),
+                            (the_same_file_through_a_link, "symlink or reparse point")):
         def changing_open(path: Any, *args: Any, **kwargs: Any) -> int:
-            if Path(path) == file:
-                change()
-            return real_open(path, *args, **kwargs)
+            return real_open(change() if Path(path) == file else path, *args, **kwargs)
 
         with monkeypatch.context() as patched:
             patched.setattr(os, "open", changing_open)
@@ -1961,7 +1994,8 @@ def test_a_nodeid_that_leads_out_of_the_root_folder_of_pytest_gives_no_test(
     secret = _write(tmp_path, "outside/test_secret.py", _numbered_functions(["test_secret"]))
     project = tmp_path / "project"
     _write(project, "sub/test_own.py", _numbered_functions(["test_own"]))
-    for file in ("../outside/test_secret.py", "sub/../../outside/test_secret.py", secret.as_posix()):
+    # the last one comes back to a file of the project, but only by a way out of the folder
+    for file in ("../outside/test_secret.py", "sub/../../outside/test_secret.py", secret.as_posix(), "../project/sub/test_own.py"):
         plugin = _plugin(project)
         plugin.pytest_runtest_logreport(_report(f"{file}::test_secret", "???", "failed", "worker 'gw0' crashed"))
         assert (plugin.tests, plugin.results) == ([], []), file
@@ -1970,6 +2004,23 @@ def test_a_nodeid_that_leads_out_of_the_root_folder_of_pytest_gives_no_test(
         plugin.pytest_collectreport(SimpleNamespace(nodeid=file, failed=True, skipped=False, longreprtext="E   ImportError: x"))
         assert (plugin.tests, _finish(plugin)) == ([], 4), file
         assert not (project / "r.ndjson").exists(), file
+
+
+def test_a_nodeid_of_a_file_outside_the_project_gives_no_test(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The root folder of pytest may hold more than the project."""
+    _write(tmp_path, "other/test_other.py", _numbered_functions(["test_other"]))
+    project = tmp_path / "project"
+    _write(project, "sub/test_own.py", _numbered_functions(["test_own"]))
+    plugin = _plugin(project, nodeid_root=tmp_path)
+    plugin.pytest_runtest_logreport(_report("other/test_other.py::test_other", "???", "failed", "worker 'gw0' crashed"))
+    assert (plugin.tests, plugin.results) == ([], [])
+    assert "outside the project root" in capsys.readouterr().err
+    plugin.pytest_runtest_logreport(_report("project/sub/test_own.py::test_own", "???", "failed", "worker 'gw0' crashed"))
+    assert [(test.name, test.path) for test in plugin.tests] == [("sub.test_own.test_own", "sub/test_own.py")]
+    plugin.pytest_collectreport(
+        SimpleNamespace(nodeid="other/test_other.py", failed=True, skipped=False, longreprtext="E   ImportError: x"))
+    assert (len(plugin.tests), _finish(plugin)) == (1, 4)
+    assert not (project / "r.ndjson").exists()
 
 
 _DISABLED = {
