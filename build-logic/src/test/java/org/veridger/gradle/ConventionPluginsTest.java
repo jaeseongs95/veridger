@@ -61,6 +61,16 @@ class ConventionPluginsTest {
     }
 
     @org.junit.jupiter.api.Test
+    @DisplayName("the task veridgerSend takes the files of build/veridger, and reads the paths it is given from the folder of the project")
+    void theTaskThatSendsTheFilesIsAdded() {
+        project.getPluginManager().apply(VeridgerSendPlugin.class);
+
+        VeridgerSend send = project.getTasks().named("veridgerSend", VeridgerSend.class).get();
+        assertThat(send.getFolder().get().getAsFile()).isEqualTo(project.file("build/veridger"));
+        assertThat(send.getBaseDirectory().get().getAsFile()).isEqualTo(project.getProjectDir());
+    }
+
+    @org.junit.jupiter.api.Test
     @DisplayName("the integration tests of a database module get the test database and several JVMs; the suites without a database get neither")
     void theIntegrationTestsGetTheTestDatabase() {
         project.getPluginManager().apply(DatabaseTestsPlugin.class);

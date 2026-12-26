@@ -59,12 +59,12 @@ public class RootChecksPlugin implements Plugin<Project> {
      */
     private static void registerProductRuntime(Project root) {
         ObjectFactory objects = root.getObjects();
-        var modules = root.getConfigurations().dependencyScope("productModules", scope -> root.getChildProjects().keySet().stream()
-                .filter(module -> !VerifyRuntimeClasspath.TEST_PLATFORM.equals(":" + module))
-                .filter(module -> root.file(module + "/src/main/java").isDirectory())
-                .forEach(module -> scope.getDependencies().add(root.getDependencies().project(Map.of("path", ":" + module)))));
-        root.getConfigurations().resolvable("productRuntime", runtime -> {
-            runtime.extendsFrom(modules.get());
+        root.getConfigurations().register("productRuntime", runtime -> {
+            runtime.setCanBeConsumed(false);
+            root.getChildProjects().keySet().stream()
+                    .filter(module -> !VerifyRuntimeClasspath.TEST_PLATFORM.equals(":" + module))
+                    .filter(module -> root.file(module + "/src/main/java").isDirectory())
+                    .forEach(module -> runtime.getDependencies().add(root.getDependencies().project(Map.of("path", ":" + module))));
             runtime.attributes(attributes -> attributes
                     .attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.class, Usage.JAVA_RUNTIME))
                     .attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, Category.LIBRARY))

@@ -102,7 +102,7 @@ dependencies {
 }
 
 // The jar of the resident program for ledger-cli.jar, which carries the same file: the two then have the same build (ResidentJar).
-val residentJar = configurations.consumable("residentJar")
+val residentJar = configurations.register("residentJar") { isCanBeResolved = false }
 artifacts.add(residentJar.name, tasks.bootJar)
 
 // Plugin directories for the three hosts: manifests and README of clients/<client> plus lib/<both jars>.
@@ -128,7 +128,7 @@ val stageHookRuntime = tasks.register<Copy>("stageHookRuntime") {
     from(hookClientJar)
     into(layout.buildDirectory.dir("hook-runtime"))
 }
-val hookRuntime = configurations.consumable("hookRuntime")
+val hookRuntime = configurations.register("hookRuntime") { isCanBeResolved = false }
 for (jar in listOf(clientJarName, residentJarName)) {
     artifacts.add(hookRuntime.name, stageHookRuntime.map { it.destinationDir.resolve(jar) })
 }

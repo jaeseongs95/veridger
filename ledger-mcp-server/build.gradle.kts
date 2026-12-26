@@ -12,8 +12,7 @@ plugins {
 // only for the tests: the round trip test signs with the real hook, started as a process, and calls this server with
 // what it printed. It is not part of the server, and only the systemTest suite needs it. The hook module puts the two jars into one
 // folder and hands them over in its configuration hookRuntime.
-val hookRuntime = configurations.dependencyScope("hookRuntime")
-val hookRuntimeFiles = configurations.resolvable("hookRuntimeFiles") { extendsFrom(hookRuntime.get()) }
+val hookRuntime = configurations.register("hookRuntime") { isCanBeConsumed = false }
 
 dependencies {
     hookRuntime(project(path = ":ledger-client-resident", configuration = "hookRuntime"))
@@ -118,7 +117,7 @@ tasks.named<Test>("integrationTest") {
 tasks.named<Test>("systemTest") {
     // the path of the hook jar is passed in, never guessed
     jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
-        jars.from(hookRuntimeFiles)
+        jars.from(hookRuntime)
         propertyName = "ledger.hook.jar"
         filePrefix = "ledger-client-hook"
     })
@@ -151,5 +150,5 @@ tasks.bootJar {
 }
 
 // The jar for the system test, which runs the program.
-val programJar = configurations.consumable("programJar")
+val programJar = configurations.register("programJar") { isCanBeResolved = false }
 artifacts.add(programJar.name, tasks.bootJar)

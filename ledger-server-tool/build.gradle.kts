@@ -75,7 +75,7 @@ tasks.bootJar {
 }
 
 // The jar for the tests of another module that run the program.
-val programJar = configurations.consumable("programJar")
+val programJar = configurations.register("programJar") { isCanBeResolved = false }
 artifacts.add(programJar.name, tasks.bootJar)
 
 // The helpers of the small tests are used by the other suites too.
@@ -110,14 +110,13 @@ for ((suite, files) in repositoryFiles) {
 }
 
 // The host update migrates a database with the command line program of the new release, which this module does not build.
-val cliJar = configurations.dependencyScope("cliJar")
-val cliJarFiles = configurations.resolvable("cliJarFiles") { extendsFrom(cliJar.get()) }
+val cliJar = configurations.register("cliJar") { isCanBeConsumed = false }
 dependencies {
     cliJar(project(path = ":ledger-cli", configuration = "programJar"))
 }
 tasks.named<Test>("integrationTest") {
     jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
-        jars.from(cliJarFiles)
+        jars.from(cliJar)
         propertyName = "ledger.test.cli-jar"
         filePrefix = "ledger-cli"
     })

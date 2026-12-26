@@ -88,7 +88,7 @@ tasks.bootJar {
 }
 
 // The jar for the tests of another module that run the program.
-val programJar = configurations.consumable("programJar")
+val programJar = configurations.register("programJar") { isCanBeResolved = false }
 artifacts.add(programJar.name, tasks.bootJar)
 
 // The helpers of the small tests (the messages, the readers of the repository files) are used by the other suites too.
@@ -126,11 +126,9 @@ for ((suite, files) in repositoryFiles) {
     }
 }
 // The process tests run the built jar, and beside it the two jars of the hook, whose resident program it carries.
-val hookRuntime = configurations.dependencyScope("hookRuntime")
-val hookRuntimeFiles = configurations.resolvable("hookRuntimeFiles") { extendsFrom(hookRuntime.get()) }
+val hookRuntime = configurations.register("hookRuntime") { isCanBeConsumed = false }
 // The jar of the server side, which has the same commands.
-val serverToolJar = configurations.dependencyScope("serverToolJar")
-val serverToolJarFiles = configurations.resolvable("serverToolJarFiles") { extendsFrom(serverToolJar.get()) }
+val serverToolJar = configurations.register("serverToolJar") { isCanBeConsumed = false }
 dependencies {
     hookRuntime(project(path = ":ledger-client-resident", configuration = "hookRuntime"))
     serverToolJar(project(path = ":ledger-server-tool", configuration = "programJar"))
@@ -140,12 +138,12 @@ tasks.named<Test>("processTest") {
     val jar = programJarFile
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dledger.test.cli-jar=${jar.get().asFile.absolutePath}") })
     jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
-        jars.from(hookRuntimeFiles)
+        jars.from(hookRuntime)
         propertyName = "ledger.test.hook-jar"
         filePrefix = "ledger-client-hook"
     })
     jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
-        jars.from(serverToolJarFiles)
+        jars.from(serverToolJar)
         propertyName = "ledger.test.server-tool-jar"
         filePrefix = "ledger-server-tool"
     })

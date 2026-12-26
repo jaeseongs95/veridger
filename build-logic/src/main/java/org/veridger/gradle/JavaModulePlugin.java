@@ -165,7 +165,8 @@ public class JavaModulePlugin implements Plugin<Project> {
     /** Hands the files of the tests to the root project, which joins those of all modules, without a look into the tasks of the module. */
     private static void shareTestFiles(Project project) {
         DirectoryProperty build = project.getLayout().getBuildDirectory();
-        project.getConfigurations().consumable(TEST_RESULTS, configuration -> {
+        project.getConfigurations().register(TEST_RESULTS, configuration -> {
+            configuration.setCanBeResolved(false);
             configuration.getOutgoing().artifact(build.dir("jacoco"),
                     coverage -> coverage.builtBy(project.getTasks().withType(Test.class)));
             configuration.getOutgoing().artifact(build.dir("veridger"),
@@ -173,9 +174,12 @@ public class JavaModulePlugin implements Plugin<Project> {
         });
         TaskCollection<Task> discovery = project.getTasks()
                 .named(name -> name.startsWith("veridgerDiscover") && name.endsWith("Cases"));
-        project.getConfigurations().consumable(TEST_LISTS, configuration -> configuration.getOutgoing().artifacts(
-                project.provider(() -> discovery.stream().flatMap(task -> task.getOutputs().getFiles().getFiles().stream()).toList()),
-                list -> list.builtBy(discovery)));
+        project.getConfigurations().register(TEST_LISTS, configuration -> {
+            configuration.setCanBeResolved(false);
+            configuration.getOutgoing().artifacts(
+                    project.provider(() -> discovery.stream().flatMap(task -> task.getOutputs().getFiles().getFiles().stream()).toList()),
+                    list -> list.builtBy(discovery));
+        });
     }
 
     /**

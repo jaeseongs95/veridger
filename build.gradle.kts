@@ -93,17 +93,8 @@ val jacocoAggregateReport = tasks.register<JacocoReport>("jacocoAggregateReport"
         testResultFiles.matching { include("*.exec") },
         layout.buildDirectory.asFileTree.matching { include("jacoco-ci/**/*.exec") },
     )
-    sourceDirectories.from(productRuntime.map { runtime ->
-        runtime.incoming.artifactView {
-            withVariantReselection()
-            componentFilter { it is ProjectComponentIdentifier }
-            attributes {
-                attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.VERIFICATION))
-                attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
-                attribute(VerificationType.VERIFICATION_TYPE_ATTRIBUTE, objects.named(VerificationType.MAIN_SOURCES))
-            }
-        }.files
-    })
+    // the modules that productRuntime names; the folder of a module has its name
+    sourceDirectories.from(productRuntime.get().dependencies.map { "${it.name}/src/main/java" })
     classDirectories.from(productRuntime.map { runtime ->
         runtime.incoming.artifactView {
             componentFilter { it is ProjectComponentIdentifier }
@@ -119,16 +110,15 @@ val jacocoAggregateReport = tasks.register<JacocoReport>("jacocoAggregateReport"
 
 // The files of all test tasks for the ledger as one list and one file of results. The list is read from the compiled tests, so it is
 // complete whichever tests ran; the results are those that the last run of each task left. The task veridgerSend takes them on.
-val testAdapter = configurations.dependencyScope("testAdapter")
-val testAdapterFiles = configurations.resolvable("testAdapterFiles") {
-    extendsFrom(testAdapter.get())
+val testAdapter = configurations.register("testAdapter") {
+    isCanBeConsumed = false
     isTransitive = false
 }
 dependencies { testAdapter(project(":ledger-test-adapter")) }
 fun JavaExec.joinVeridgerFiles(mode: String, parts: FileCollection) {
     group = "verification"
     val out = layout.buildDirectory.file("veridger/java-$mode.ndjson")
-    classpath(testAdapterFiles)
+    classpath(testAdapter)
     mainClass = "org.veridger.adapter.junit5.VeridgerNdjsonMerger"
     inputs.files(parts).withPropertyName("parts")
     outputs.file(out)

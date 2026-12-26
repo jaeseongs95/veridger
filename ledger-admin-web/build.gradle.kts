@@ -132,5 +132,5 @@ tasks.bootJar {
 }
 
 // The jar for the system test, which runs the program.
-val programJar = configurations.consumable("programJar")
+val programJar = configurations.register("programJar") { isCanBeResolved = false }
 artifacts.add(programJar.name, tasks.bootJar)

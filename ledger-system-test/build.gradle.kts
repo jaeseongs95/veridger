@@ -14,9 +14,8 @@ plugins {
 // The jars that the tests start, each from the module that builds it: the programs, the client hook (the light client
 // ledger-client-hook.jar with the resident program next to it), and the test adapter that a user of the product puts on the class
 // path of their JUnit tests.
-val startedJars = configurations.dependencyScope("startedJars")
-val startedJarFiles = configurations.resolvable("startedJarFiles") {
-    extendsFrom(startedJars.get())
+val startedJars = configurations.register("startedJars") {
+    isCanBeConsumed = false
     isTransitive = false
 }
 
@@ -54,7 +53,7 @@ tasks.named<Test>("systemTest") {
         "ledger.test-adapter.jar" to "ledger-test-adapter",
     )) {
         jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
-            jars.from(startedJarFiles)
+            jars.from(startedJars)
             propertyName = property
             filePrefix = prefix
         })
