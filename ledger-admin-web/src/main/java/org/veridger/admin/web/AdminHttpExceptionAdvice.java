@@ -23,6 +23,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.veridger.domain.error.AdminCode;
@@ -89,7 +90,8 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private final AdminProblems problems;
     private final LocaleResolver locales;
     private final SecurityErrorPages securityPages;
-    private final RefusedPages refusedPages;
+    /** Only the console, whose pages are the ones that are read again, has it: not the setup mode, which has no database. */
+    private final ObjectProvider<RefusedPages> refusedPages;
 
     /**
      * Registers a form page to re-render with an inline error banner and preserved inputs if this request fails with a
@@ -203,7 +205,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             if (status < 500
                     && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery(var view, var model, var inputs, var saves)) {
                 Map<String, @Nullable Object> page = new LinkedHashMap<>(
-                        saves ? refusedPages.readAndSave(model) : refusedPages.read(model));
+                        saves ? refusedPages.getObject().readAndSave(model) : refusedPages.getObject().read(model));
                 page.put("formErrorDetail", detail);
                 page.put("formErrorCode", code);
                 if (AdminProblems.isOutdated(failure)) {

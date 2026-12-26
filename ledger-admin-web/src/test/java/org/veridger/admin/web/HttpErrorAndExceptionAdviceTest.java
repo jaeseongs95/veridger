@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
@@ -76,7 +77,8 @@ class HttpErrorAndExceptionAdviceTest {
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         locales.setDefaultLocale(Locale.ENGLISH);
         return new AdminHttpExceptionAdvice(problems, locales,
-                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales), new RefusedPages());
+                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales),
+                new StaticListableBeanFactory(Map.of("refusedPages", new RefusedPages())).getBeanProvider(RefusedPages.class));
     }
 
     private static MockHttpServletRequest dispatcherRequest(String accept) {

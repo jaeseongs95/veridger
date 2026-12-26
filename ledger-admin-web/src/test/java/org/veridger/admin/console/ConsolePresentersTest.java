@@ -28,6 +28,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -185,7 +186,8 @@ class ConsolePresentersTest {
         messages.setUseCodeAsDefaultMessage(true);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         AdminHttpExceptionAdvice advice = new AdminHttpExceptionAdvice(new AdminProblems(messages, new JdkIdGenerator()), locales,
-                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales), notedIn(readings));
+                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales),
+                new StaticListableBeanFactory(Map.of("refusedPages", notedIn(readings))).getBeanProvider(RefusedPages.class));
         return Objects.requireNonNull(MockMvcBuilders.standaloneSetup(new RefusedForm(registration)).setControllerAdvice(advice).build()
                 .perform(post("/form").accept(MediaType.TEXT_HTML)).andExpect(status().isBadRequest()).andReturn().getModelAndView());
     }
