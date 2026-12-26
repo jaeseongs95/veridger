@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -40,7 +41,7 @@ public abstract class VerifyThirdPartyNotices extends DefaultTask {
             throw new GradleException("THIRD_PARTY_NOTICES.md must state the project license AGPL-3.0-or-later");
         }
         List<String> missing = getRuntimeGroups().get().stream().sorted()
-                .filter(group -> !group.equals("org.veridger") && !names(content, group)).toList();
+                .filter(group -> !Objects.equals(group, "org.veridger") && !names(content, group)).toList();
         if (!missing.isEmpty()) {
             throw new GradleException("THIRD_PARTY_NOTICES.md is missing runtime dependency groups: " + missing);
         }

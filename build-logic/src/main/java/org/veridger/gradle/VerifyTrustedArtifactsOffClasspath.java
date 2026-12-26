@@ -6,6 +6,7 @@ import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -66,7 +67,7 @@ public abstract class VerifyTrustedArtifactsOffClasspath extends DefaultTask {
         try {
             XMLStreamReader reader = XmlFiles.factory().createXMLStreamReader(new StringReader(metadata));
             while (reader.hasNext()) {
-                if (reader.next() == XMLStreamConstants.START_ELEMENT && reader.getLocalName().equals("trust")) {
+                if (reader.next() == XMLStreamConstants.START_ELEMENT && Objects.equals(reader.getLocalName(), "trust")) {
                     patterns.add(filePattern(reader));
                 }
             }

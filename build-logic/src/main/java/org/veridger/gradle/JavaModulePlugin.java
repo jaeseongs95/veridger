@@ -6,6 +6,7 @@ import groovy.lang.GroovyObject;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
@@ -78,8 +79,8 @@ public class JavaModulePlugin implements Plugin<Project> {
         }
 
         // The analysis plugin of the root project gives every module this task.
-        project.getTasks().named(name -> name.equals("sonarResolver")).configureEach(task -> task.notCompatibleWithConfigurationCache(
-                "the classpath resolver of SonarQube must not be serialized into the configuration cache"));
+        project.getTasks().named(name -> Objects.equals(name, "sonarResolver")).configureEach(task ->
+                task.notCompatibleWithConfigurationCache("the classpath resolver of SonarQube must not be serialized into the configuration cache"));
 
         project.getExtensions().configure(JavaPluginExtension.class,
                 java -> java.getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25)));
@@ -258,11 +259,11 @@ public class JavaModulePlugin implements Plugin<Project> {
         // switch) runs the tests again and a cached result is never reused for other sources. Those tests are the repositoryScanTest
         // suite; only in a module whose tests are not split by size yet (no src/repositoryScanTest) are they in the built-in suite.
         // Every other suite has the source text as no input, so a comment does not run it again.
-        boolean readsTheSources = test.getName().equals(TestSuites.REPOSITORY_SCAN) || test.getName().equals("test")
+        boolean readsTheSources = Objects.equals(test.getName(), TestSuites.REPOSITORY_SCAN) || Objects.equals(test.getName(), "test")
                 && !project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory();
         // The small tests and the tests that read the repository compute and share nothing, so their classes run at the same time. One
         // such task has a thread for each processor already: more of them at the same time take the memory of a JVM each and end no sooner.
-        if (test.getName().equals("test") || test.getName().equals(TestSuites.REPOSITORY_SCAN)) {
+        if (Objects.equals(test.getName(), "test") || Objects.equals(test.getName(), TestSuites.REPOSITORY_SCAN)) {
             ConcurrentClasses.perProcessor(test);
             test.usesService(project.getGradle().getSharedServices().registerIfAbsent("ledgerTestProcessors",
                     TestProcessorsService.class, spec -> spec.getMaxParallelUsages().set(PROCESSOR_TASKS)));

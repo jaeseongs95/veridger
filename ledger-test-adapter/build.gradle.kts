@@ -81,24 +81,24 @@ val mavenRepositoryModules = listOf(libs.maven.surefire.plugin, libs.maven.suref
     .map { it.get().toString() } +
     providers.fileContents(layout.projectDirectory.file("maven-test-repository.txt")).asText.get().lines()
         .filter { it.isNotBlank() && !it.startsWith("#") }
+// the files of a module, each as the dependency that brings it: its jar and its POM, or the POM alone
+fun filesOf(module: String) = if (module.endsWith("@pom")) listOf(module) else listOf("$module@jar", "$module@pom")
 // file name -> its path in the layout of a Maven repository
 val mavenRepositoryPaths = mutableMapOf<String, String>()
+for (notation in mavenRepositoryModules.flatMap { filesOf(it) }) {
+    val (group, artifact, version, type) = notation.split(":", "@")
+    val file = "$artifact-$version.$type"
+    check(mavenRepositoryPaths.put(file, "${group.replace('.', '/')}/$artifact/$version/$file") == null) {
+        "two files of the Maven repository are named $file"
+    }
+}
+// The list is read while the project is configured, because the number of the configurations follows from it.
 val mavenRepositoryConfigurations = mavenRepositoryModules.groupBy { it.substringBeforeLast(":") }.values
     .flatMap { versions -> versions.withIndex() }.groupBy({ it.index }, { it.value }).map { (index, modules) ->
-        configurations.create("mavenRepository$index") {
+        configurations.register("mavenRepository$index") {
             isCanBeConsumed = false
             isTransitive = false
-            for (module in modules) {
-                val coordinates = module.removeSuffix("@pom")
-                val (group, artifact, version) = coordinates.split(":")
-                for (type in if (coordinates == module) listOf("jar", "pom") else listOf("pom")) {
-                    dependencies.add(project.dependencies.create("$coordinates@$type"))
-                    val file = "$artifact-$version.$type"
-                    check(mavenRepositoryPaths.put(file, "${group.replace('.', '/')}/$artifact/$version/$file") == null) {
-                        "two files of the Maven repository are named $file"
-                    }
-                }
-            }
+            modules.flatMap { filesOf(it) }.forEach { dependencies.add(project.dependencies.create(it)) }
         }
     }
 val unpackMaven = tasks.register<Sync>("unpackMaven") {
