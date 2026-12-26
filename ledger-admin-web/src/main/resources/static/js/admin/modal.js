@@ -21,10 +21,15 @@ export function isImeComposing() {
 /**
  * Registers {@code fill(trigger, dialog)} for the dialog {@code id}: it runs when a trigger opens that dialog, after the
  * errors of a previous attempt are cleared. With {@code afterParent}, it runs once the dialog that held the trigger is
- * closed (when the trigger does not keep it open).
+ * closed (when the trigger does not keep it open). A {@code fill} that holds elements of the page is registered with the
+ * {@code signal} of that page, and is forgotten with it.
  */
-export function onModalOpen(id, fill, { afterParent = false } = {}) {
-  openers.set(id, { fill, afterParent });
+export function onModalOpen(id, fill, { afterParent = false, signal } = {}) {
+  const opener = { fill, afterParent };
+  openers.set(id, opener);
+  signal?.addEventListener("abort", () => {
+    if (openers.get(id) === opener) { openers.delete(id); }
+  }, { once: true });
 }
 
 /** The element that opened {@code dialog}, if any. */

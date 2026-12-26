@@ -37,8 +37,9 @@ function moveFocus(event, menu) {
   items.at(to % items.length).focus();
 }
 
-/** Connects the menus of the page. */
+/** Connects the menus of the page; a browser without popovers shows their entries in the page, and there is nothing to open. */
 export function connectMenus(signal) {
+  if (typeof HTMLElement.prototype.showPopover !== "function") { return; }
   // these two events do not bubble
   const onToggle = (name, handler) => document.addEventListener(name, (event) => {
     if (!(event.target instanceof Element) || !event.target.matches(MENU)) { return; }

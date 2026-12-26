@@ -641,7 +641,7 @@ class AdminPageScriptsTest {
     void theProjectChoiceOfTheCompactBarWaitsForItsButton() throws Exception {
         String body = """
                 <main id="main">
-                <form class="list-filters" id="filters" method="get" action="tests/runs">
+                <form class="list-filters" id="filters" method="get" action="tests">
                   <div class="filter-field"><label for="project">Project</label>
                     <select id="project" name="project"><option value="p1" selected>P1</option><option value="p2">P2</option></select></div>
                   <button type="submit">Search</button>
@@ -998,7 +998,8 @@ class AdminPageScriptsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1554")
     @Test
     @DisplayName("a code editor that the page opens by itself keeps the alert of stored attributes that cannot be read, and "
-            + "one opened from its button does not show the attributes of the code before")
+            + "one opened from its button does not show the attributes of the code before; the same holds when the list of the "
+            + "operational attributes cannot be read")
     void unreadableCodeAttributesAreToldHoweverTheEditorOpens() throws Exception {
         String editor = """
                 <main id="main">
@@ -1009,7 +1010,7 @@ class AdminPageScriptsTest {
                 <dialog id="modal-code-editor" class="modal-dialog" data-open-on-load="%s">
                   <h2 id="modal-code-editor-title">Edit code</h2>
                   <p class="alert alert-danger" role="alert" data-modal-status hidden></p>
-                  <form id="code-editor-form" method="post" action="codes" data-operational-slots="{}" data-code-action="edit"
+                  <form id="code-editor-form" method="post" action="codes" data-operational-slots='%s' data-code-action="edit"
                         data-original-attrs='%s'>
                     <select id="group" name="group"><option value="ISSUE_CATEGORY">Issue category</option></select>
                     <input id="code" name="code">
@@ -1025,15 +1026,18 @@ class AdminPageScriptsTest {
                 const shown = () => ({ open: dialog.open, alert: status.hidden ? "" : status.textContent,
                   disabled: document.getElementById("save").disabled, slot: document.getElementById("slot").value });
                 """;
-        JsonNode alone = run(page(editor.formatted("true", "{\"slot1\": \"x\""), false), shown + """
-                await window.t.task();
-                window.t.done(shown());
-                """, "1280,900");
-        assertThat(alone.get("open").asBoolean()).isTrue();
-        assertThat(alone.get("alert").asString()).isEqualTo(UNREADABLE);
-        assertThat(alone.get("disabled").asBoolean()).isTrue();
+        for (String body : List.of(editor.formatted("true", "{}", "{\"slot1\": \"x\""),
+                editor.formatted("true", "{\"ISSUE_CATEGORY\": [\"slot1\"", "{}"))) {
+            JsonNode alone = run(page(body, false), shown + """
+                    await window.t.task();
+                    window.t.done(shown());
+                    """, "1280,900");
+            assertThat(alone.get("open").asBoolean()).isTrue();
+            assertThat(alone.get("alert").asString()).isEqualTo(UNREADABLE);
+            assertThat(alone.get("disabled").asBoolean()).isTrue();
+        }
 
-        JsonNode clicked = run(page(editor.formatted("false", "{}"), false), shown + """
+        JsonNode clicked = run(page(editor.formatted("false", "{}", "{}"), false), shown + """
                 document.getElementById("good").click();
                 const good = shown();
                 dialog.close();
@@ -1131,7 +1135,7 @@ class AdminPageScriptsTest {
     @DisplayName("a search or a project changed in the filter sheet shows in the compact filter bar too")
     void theCompactBarFollowsTheFilterSheet() throws Exception {
         String filters = """
-                <main id="main"><form class="list-filters" method="get" action="tests/runs">
+                <main id="main"><form class="list-filters" method="get" action="tests">
                 <div class="filter-field"><label for="field">Field</label>%s</div>
                 <button type="submit">Search</button></form></main>
                 """;
