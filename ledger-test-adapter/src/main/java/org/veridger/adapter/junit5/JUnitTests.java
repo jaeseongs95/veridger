@@ -108,9 +108,28 @@ final class JUnitTests {
      */
     TestEntry add(TestIdentifier identifier, TestPlan plan) {
         TestIdentifier node = declaringNode(identifier, plan);
-        String name = ManifestFormat.displayName(nameOf(node, plan));
-        return collection.add(new TestEntry(name, kindOf(node, plan, name), caseIdsOf(node, name), framework,
-                ManifestFormat.sanitizePath(pathOf(node, plan)), isDisabledInSource(identifier, plan)));
+        return add(nameOf(node, plan), sourcesAround(node, plan));
+    }
+
+    /**
+     * Adds the test of a method that stands in the tree of a discovery and not in its plan, such as one of a parameterized
+     * class.
+     *
+     * @param method  the source of the method
+     * @param classes the sources of the nodes around it, the nearest one first
+     */
+    void add(MethodSource method, List<TestSource> classes) {
+        List<TestSource> sources = new ArrayList<>(List.of(method));
+        sources.addAll(classes);
+        add(nameOf(method), sources);
+    }
+
+    /** Adds a test with the sources of its node and of the nodes around it, the nearest one first. */
+    private TestEntry add(String fullName, List<TestSource> sources) {
+        String name = ManifestFormat.displayName(fullName);
+        List<Class<?>> classes = classesAround(sources);
+        return collection.add(new TestEntry(name, kindOf(classes, name), caseIdsOf(sources, name), framework,
+                ManifestFormat.sanitizePath(pathOf(sources)), isDisabledInSource(sources, classes)));
     }
 
     /**
@@ -138,6 +157,18 @@ final class JUnitTests {
                 .flatMap(Optional::stream).toList();
     }
 
+    /** The sources of a node and of its ancestors, the nearest one first. */
+    private static List<TestSource> sourcesAround(TestIdentifier node, TestPlan plan) {
+        List<TestIdentifier> nodes = new ArrayList<>(List.of(node));
+        nodes.addAll(ancestors(node, plan));
+        return nodes.stream().flatMap(around -> around.getSource().stream()).toList();
+    }
+
+    /** The method of a node that is one: only the node itself can be, as no method stands around the node of a test. */
+    private static @Nullable Method methodOf(List<TestSource> sources) {
+        return !sources.isEmpty() && sources.getFirst() instanceof MethodSource source ? javaMethod(source) : null;
+    }
+
     /** The display names from below the class or the engine that has the node down to the node. */
     private static String displayPath(TestIdentifier node, TestPlan plan) {
         Deque<String> names = new ArrayDeque<>();
@@ -157,20 +188,21 @@ final class JUnitTests {
 
     private String nameOf(TestIdentifier node, TestPlan plan) {
         if (node.getSource().orElse(null) instanceof MethodSource source) {
-            Method method = javaMethod(source);
-            String owner = method == null ? source.getClassName() : method.getDeclaringClass().getName();
-            return owner + "." + source.getMethodName() + "(" + simpleParameterList(source.getMethodParameterTypes()) + ")";
+            return nameOf(source);
         }
-        String place = placeOf(node, plan);
+        String place = placeOf(sourcesAround(node, plan));
         return place == null ? displayPath(node, plan) : place + SEPARATOR + displayPath(node, plan);
     }
 
+    private static String nameOf(MethodSource source) {
+        Method method = javaMethod(source);
+        String owner = method == null ? source.getClassName() : method.getDeclaringClass().getName();
+        return owner + "." + source.getMethodName() + "(" + simpleParameterList(source.getMethodParameterTypes()) + ")";
+    }
+
     /** The class or the file that a test without a method stands in, or null. */
-    private @Nullable String placeOf(TestIdentifier node, TestPlan plan) {
-        List<TestIdentifier> around = new ArrayList<>(List.of(node));
-        around.addAll(ancestors(node, plan));
-        for (TestIdentifier place : around) {
-            TestSource source = place.getSource().orElse(null);
+    private @Nullable String placeOf(List<TestSource> sources) {
+        for (TestSource source : sources) {
             if (source instanceof ClassSource type) {
                 return type.getClassName();
             }
@@ -181,8 +213,8 @@ final class JUnitTests {
         return null;
     }
 
-    private List<String> caseIdsOf(TestIdentifier node, String name) {
-        Method method = node.getSource().orElse(null) instanceof MethodSource source ? javaMethod(source) : null;
+    private List<String> caseIdsOf(List<TestSource> sources, String name) {
+        Method method = methodOf(sources);
         VeridgerCase declared = method == null ? null : method.getAnnotation(VeridgerCase.class);
         if (declared == null) {
             return List.of();
@@ -196,8 +228,7 @@ final class JUnitTests {
     }
 
     /** The kind of the class that runs the test, or null when it states none or a wrong one, which is a problem. */
-    private @Nullable String kindOf(TestIdentifier node, TestPlan plan, String name) {
-        List<Class<?>> classes = classesAround(node, plan);
+    private @Nullable String kindOf(List<Class<?>> classes, String name) {
         if (classes.isEmpty()) {
             collection.addKindProblem(name + ": the kind of the test is missing, and it stands in no class that could state one: "
                     + "run it from a class with @VeridgerKind(\"UNIT\"), with the code of its kind");
@@ -226,15 +257,13 @@ final class JUnitTests {
     }
 
     /**
-     * The classes that a test runs in, from the class that has it to the top-level class. The classes come from the plan where
-     * it tells them, as a class may run the nested classes that its superclass declares.
+     * The classes that a test runs in, from the class that has it to the top-level class. The classes come from the sources
+     * where they tell them, as a class may run the nested classes that its superclass declares.
      */
-    private static List<Class<?>> classesAround(TestIdentifier node, TestPlan plan) {
-        List<TestIdentifier> nodes = new ArrayList<>(List.of(node));
-        nodes.addAll(ancestors(node, plan));
+    private static List<Class<?>> classesAround(List<TestSource> sources) {
         List<Class<?>> planned = new ArrayList<>();
-        for (TestIdentifier around : nodes) {
-            Class<?> type = around.getSource().map(JUnitTests::classOf).orElse(null);
+        for (TestSource source : sources) {
+            Class<?> type = classOf(source);
             if (type != null && !planned.contains(type)) {
                 planned.add(type);
             }
@@ -261,17 +290,12 @@ final class JUnitTests {
         };
     }
 
-    /**
-     * Whether the source switches off the method that {@code identifier} belongs to, its class or a class around it with
-     * {@code @Disabled} or {@code @Ignore}.
-     */
-    boolean isDisabledInSource(TestIdentifier identifier, TestPlan plan) {
-        TestIdentifier node = declaringNode(identifier, plan);
-        Method method = node.getSource().orElse(null) instanceof MethodSource source ? javaMethod(source) : null;
+    /** Whether the source switches off the method, its class or a class around it with {@code @Disabled} or {@code @Ignore}. */
+    private static boolean isDisabledInSource(List<TestSource> sources, List<Class<?>> classes) {
+        Method method = methodOf(sources);
         return method != null && isDisabled(method.getAnnotations())
-                || classesAround(node, plan).stream().anyMatch(type -> isDisabled(type.getAnnotations()))
-                || ancestors(node, plan).stream().flatMap(ancestor -> ancestor.getSource().stream()).map(JUnitTests::classOf)
-                        .anyMatch(type -> type != null && isDisabled(type.getAnnotations()));
+                || classes.stream().anyMatch(type -> isDisabled(type.getAnnotations()))
+                || sources.stream().map(JUnitTests::classOf).anyMatch(type -> type != null && isDisabled(type.getAnnotations()));
     }
 
     private static boolean isDisabled(Annotation[] annotations) {
@@ -319,7 +343,7 @@ final class JUnitTests {
         }
         if (node.getSource().orElse(null) instanceof MethodSource source) {
             Method method = javaMethod(source);
-            Class<?> inheriting = method == null ? null : inheritingClass(method, classesAround(node, plan));
+            Class<?> inheriting = method == null ? null : inheritingClass(method, classesAround(sourcesAround(node, plan)));
             if (inheriting != null) {
                 names.addFirst(inheriting.getName());
             }
@@ -339,20 +363,22 @@ final class JUnitTests {
         return null;
     }
 
-    private @Nullable String pathOf(TestIdentifier node, TestPlan plan) {
-        if (node.getSource().orElse(null) instanceof MethodSource source) {
-            Method method = javaMethod(source);
-            return sourceOfClass(method == null ? source.getClassName() : method.getDeclaringClass().getName());
-        }
-        List<TestIdentifier> around = new ArrayList<>(List.of(node));
-        around.addAll(ancestors(node, plan));
-        for (TestIdentifier place : around) {
-            TestSource source = place.getSource().orElse(null);
-            if (source instanceof FileSource file) {
-                return relativize(file.getFile().toPath());
-            }
-            if (source instanceof ClassSource type) {
-                return sourceOfClass(type.getClassName());
+    private @Nullable String pathOf(List<TestSource> sources) {
+        for (TestSource source : sources) {
+            switch (source) {
+                case MethodSource declared -> {
+                    Method method = javaMethod(declared);
+                    return sourceOfClass(method == null ? declared.getClassName() : method.getDeclaringClass().getName());
+                }
+                case FileSource file -> {
+                    return relativize(file.getFile().toPath());
+                }
+                case ClassSource type -> {
+                    return sourceOfClass(type.getClassName());
+                }
+                default -> {
+                    // the next one may be a class or a file
+                }
             }
         }
         return null;
