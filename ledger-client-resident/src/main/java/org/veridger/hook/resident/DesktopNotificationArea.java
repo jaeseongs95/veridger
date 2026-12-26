@@ -5,18 +5,24 @@ package org.veridger.hook.resident;
 import java.awt.AWTException;
 import java.awt.SystemTray;
 import java.awt.TrayIcon;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Component;
 
 /**
- * The notification area of the desktop, where the JDK finds one ({@link SystemTray#isSupported}). The JDK removes the icon when the
- * process ends, and adds it again when the taskbar starts later than the program or anew ({@link SystemTray}).
+ * The notification area of the desktop, where the JDK finds one ({@link SystemTray#isSupported}). The icon is removed when the
+ * application closes. The JDK adds it again when the taskbar starts later than the program or anew ({@link SystemTray}).
  *
  * <p>A program that was started in a session of its own has no desktop: {@code ResidentLauncher} starts it without a screen, so the
  * answer of the JDK is no. That is so on Linux and macOS, and the icon is one of Windows.
  */
 @Component
-final class DesktopNotificationArea implements NotificationArea {
+@Slf4j
+final class DesktopNotificationArea implements NotificationArea, DisposableBean {
+
+    /** The icon that the area has. */
+    private volatile @Nullable TrayIcon shown;
 
     @Override
     public boolean show(String text, @Nullable String warning) throws AWTException {
@@ -26,9 +32,19 @@ final class DesktopNotificationArea implements NotificationArea {
         TrayIcon icon = new TrayIcon(ProductIcon.image(), text);
         icon.setImageAutoSize(true);
         SystemTray.getSystemTray().add(icon);
+        shown = icon;
         if (warning != null) {
             icon.displayMessage(text, warning, TrayIcon.MessageType.WARNING);
         }
         return true;
+    }
+
+    @Override
+    public void destroy() {
+        TrayIcon icon = shown;
+        if (icon != null) {
+            SystemTray.getSystemTray().remove(icon);
+            LOG.info("the icon was removed from the notification area");
+        }
     }
 }
