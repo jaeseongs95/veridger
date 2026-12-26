@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -83,9 +84,11 @@ public class TestsController {
     }
 
     /** Form binding for {@code POST /tests}. */
-    public record NewCaseInput(String project, String kind, String title, String purpose, String preconditions,
-            String inputs, String steps, String expectedResult, String postconditions, String environment,
-            String priority, List<String> tags, List<String> milestoneIds, String operationKey) {
+    public record NewCaseInput(@Nullable String project, @Nullable String kind, @Nullable String title,
+            @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
+            @Nullable String priority, @Nullable List<String> tags, @Nullable List<String> milestoneIds,
+            @Nullable String operationKey) {
         NewCaseForm toForm() {
             return new NewCaseForm(project, kind, title, purpose, preconditions, inputs, steps, expectedResult,
                     postconditions, environment, priority, tags, milestoneIds, operationKey);
@@ -93,35 +96,37 @@ public class TestsController {
     }
 
     /** Form binding for {@code POST /tests/{id}/edit}. */
-    public record EditCaseInput(String projectId, Long expectedVersion, String title, String purpose,
-            String preconditions, String inputs, String steps, String expectedResult, String postconditions,
-            String environment, String priority, List<String> tags, String state, String reason, String operationKey) {
+    public record EditCaseInput(@Nullable String projectId, @Nullable Long expectedVersion, @Nullable String title,
+            @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
+            @Nullable String priority, @Nullable List<String> tags, @Nullable String state, @Nullable String reason,
+            @Nullable String operationKey) {
         EditCaseForm toForm(String id) {
             return new EditCaseForm(projectId, id, expectedVersion, title, purpose, preconditions, inputs, steps,
                     expectedResult, postconditions, environment, priority, tags, state, reason, operationKey);
         }
     }
 
-    private static final java.util.Map<String, String> CASE_INPUTS = java.util.Map.ofEntries(
-            java.util.Map.entry("project_id", "project"),
-            java.util.Map.entry("kind", "kind"),
-            java.util.Map.entry("title", "title"),
-            java.util.Map.entry("purpose", "purpose"),
-            java.util.Map.entry("preconditions", "preconditions"),
-            java.util.Map.entry("inputs", "inputs"),
-            java.util.Map.entry("steps", "steps"),
-            java.util.Map.entry("expected_result", "expectedResult"),
-            java.util.Map.entry("postconditions", "postconditions"),
-            java.util.Map.entry("environment", "environment"),
-            java.util.Map.entry("priority", "priority"),
-            java.util.Map.entry("tags", "tags"),
-            java.util.Map.entry("state", "state"),
-            java.util.Map.entry("reason", "reason"),
-            java.util.Map.entry("milestone_ids", "milestoneIds"));
+    static final Map<String, String> CASE_INPUTS = Map.ofEntries(
+            Map.entry("project_id", "project"),
+            Map.entry("kind", "kind"),
+            Map.entry("title", "title"),
+            Map.entry("purpose", "purpose"),
+            Map.entry("preconditions", "preconditions"),
+            Map.entry("inputs", "inputs"),
+            Map.entry("steps", "steps"),
+            Map.entry("expected_result", "expectedResult"),
+            Map.entry("postconditions", "postconditions"),
+            Map.entry("environment", "environment"),
+            Map.entry("priority", "priority"),
+            Map.entry("tags", "tags"),
+            Map.entry("state", "state"),
+            Map.entry("reason", "reason"),
+            Map.entry("milestone_ids", "milestoneIds"));
 
-    private static final java.util.Map<String, String> TAG_INPUTS = java.util.Map.of("code", "code", "name", "name");
+    private static final Map<String, String> TAG_INPUTS = Map.of("code", "code", "name", "name");
 
-    private static final java.util.Map<String, String> SPEC_INPUTS = java.util.Map.of("spec_id", "specId");
+    private static final Map<String, String> SPEC_INPUTS = Map.of("spec_id", "specId");
 
     private final TestScreens screens;
     private final TestPages testPages;

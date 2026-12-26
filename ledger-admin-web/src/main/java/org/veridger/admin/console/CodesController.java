@@ -45,7 +45,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class CodesController {
 
     /** The inputs of the form by the wire path of the failure; an attribute column is the name of its own input. */
-    private static final Map<String, String> CODE_INPUTS = codeInputs();
+    static final Map<String, String> CODE_INPUTS = codeInputs();
 
     private static Map<String, String> codeInputs() {
         Map<String, String> inputs = new HashMap<>(Map.of("confirm_impact", "confirmImpact", "confirm_reactivation",
