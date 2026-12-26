@@ -22,11 +22,11 @@
 <!--/*@thymesVar id="phases" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
 <!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
-<!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
 <!--/*@thymesVar id="reauthFresh" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="reauthMethod" type="java.lang.String"*/-->
 <!--/*@thymesVar id="reauthReturnTo" type="java.lang.String"*/-->
 <!--/*@thymesVar id="refusedDecision" type="org.veridger.application.admin.WorkRuleScreens.RefusedDecision"*/-->
+<!--/*@thymesVar id="refusedPublication" type="org.veridger.application.admin.WorkRuleScreens.RefusedPublication"*/-->
 <!--/*@thymesVar id="retireDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
 <!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
@@ -174,12 +174,12 @@
 
   <!-- TAB 2: Publish (requires re-auth when allProjects=true) -->
   <th:block th:if="${activeTab == 'publish'}">
-    <th:block th:replace="~{rule-fragments :: publishPanel(preview=${preview}, publishAction=@{/rule-sets/{code}/publish(code=${ruleSet.setCode()})}, hasLiveDelegated=false, requireReauth=${ruleSet.allProjects()}, reauthMethod=${reauthMethod}, reauthFresh=${reauthFresh}, reauthReturnTo=${reauthReturnTo}, publishReason=${publishReason})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: publishPanel(preview=${preview}, publishAction=@{/rule-sets/{code}/publish(code=${ruleSet.setCode()})}, hasLiveDelegated=false, requireReauth=${ruleSet.allProjects()}, reauthMethod=${reauthMethod}, reauthFresh=${reauthFresh}, reauthReturnTo=${reauthReturnTo}, draftRev=${draftRev}, publishReason=${refusedPublication?.reason()})}"></th:block>
   </th:block>
 
   <!-- TAB 3: Revisions -->
   <th:block th:if="${activeTab == 'revisions'}">
-    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, draftRev=${ruleSet.draftRev()}, tabUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()})}, revertAction=@{/rule-sets/{code}/revert(code=${ruleSet.setCode()})})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, draftRev=${draftRev}, tabUrl=@{/rule-sets/{code}(code=${ruleSet.setCode()})}, revertAction=@{/rule-sets/{code}/revert(code=${ruleSet.setCode()})})}"></th:block>
   </th:block>
 
   <!-- TAB 4: Proposals -->

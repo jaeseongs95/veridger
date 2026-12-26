@@ -12,29 +12,60 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.admin.update.UpdateService;
+import org.veridger.admin.update.UpdateStatus;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.rule.AdminSignInMethod;
+import org.veridger.domain.rule.AdrStatus;
+import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.AttributeFormat;
+import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeAttributeSlot;
+import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.rule.OAuthRevocationReason;
+import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.ProvidedPreset;
+import org.veridger.domain.rule.RelationEnd;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.rule.VerificationGap;
+import org.veridger.domain.rule.VerificationTargetStatus;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.workrule.RulesEnforce;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleLevel;
+import org.veridger.domain.workrule.WorkRulePhase;
+import org.veridger.domain.workrule.WorkRuleProposalState;
+import org.veridger.domain.workrule.WorkRuleRole;
+import org.veridger.domain.workrule.WorkRuleSetState;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
@@ -54,11 +85,11 @@ public class Labels {
     private static final String CODE_MAP_ATTR = Labels.class.getName() + ".codeMap";
 
     private static final Map<String, String> ADR_STATUS_KEYS = Map.of(
-            "PROPOSED", "adr.status.PROPOSED",
-            "ACCEPTED", "adr.status.ACCEPTED",
-            "REJECTED", "adr.status.REJECTED",
-            "SUPERSEDED", "adr.status.SUPERSEDED",
-            "DEPRECATED", "adr.status.DEPRECATED");
+            AdrStatus.PROPOSED.name(), "adr.status.PROPOSED",
+            AdrStatus.ACCEPTED.name(), "adr.status.ACCEPTED",
+            AdrStatus.REJECTED.name(), "adr.status.REJECTED",
+            AdrStatus.SUPERSEDED.name(), "adr.status.SUPERSEDED",
+            AdrStatus.DEPRECATED.name(), "adr.status.DEPRECATED");
 
     private static final Map<String, String> ADR_PART_KEYS = Map.of(
             "context", "adr.context",
@@ -72,26 +103,26 @@ public class Labels {
             "HISTORY", "criteria.detail.archivedSource.HISTORY");
 
     private static final Map<String, String> ATTENTION_KEYS = Map.ofEntries(
-            Map.entry("OPEN_WITH_DELIVERABLE", "attention.OPEN_WITH_DELIVERABLE"),
-            Map.entry("RESOLVED_WITHOUT_DELIVERABLE", "attention.RESOLVED_WITHOUT_DELIVERABLE"),
-            Map.entry("OPEN_NO_OWNER", "attention.OPEN_NO_OWNER"),
-            Map.entry("SPEC_COMPLETED_NOT_VERIFIED", "attention.SPEC_COMPLETED_NOT_VERIFIED"),
-            Map.entry("TASK_UNKNOWN", "attention.TASK_UNKNOWN"),
-            Map.entry("DONE_NOT_VERIFIED", "attention.DONE_NOT_VERIFIED"),
-            Map.entry("CRITERION_NOT_MET", "attention.CRITERION_NOT_MET"),
-            Map.entry("CRITERION_COMPLETED_NOT_VERIFIED", "attention.CRITERION_COMPLETED_NOT_VERIFIED"),
-            Map.entry("RESOLVED_TESTS_WAIVED", "attention.RESOLVED_TESTS_WAIVED"),
-            Map.entry("RESOLVED_THEN_FAILED", "attention.RESOLVED_THEN_FAILED"),
-            Map.entry("DONE_TESTS_WAIVED", "attention.DONE_TESTS_WAIVED"),
-            Map.entry("DONE_THEN_FAILED", "attention.DONE_THEN_FAILED"));
+            Map.entry(AttentionKind.OPEN_WITH_DELIVERABLE.name(), "attention.OPEN_WITH_DELIVERABLE"),
+            Map.entry(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE.name(), "attention.RESOLVED_WITHOUT_DELIVERABLE"),
+            Map.entry(AttentionKind.OPEN_NO_OWNER.name(), "attention.OPEN_NO_OWNER"),
+            Map.entry(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED.name(), "attention.SPEC_COMPLETED_NOT_VERIFIED"),
+            Map.entry(AttentionKind.TASK_UNKNOWN.name(), "attention.TASK_UNKNOWN"),
+            Map.entry(AttentionKind.DONE_NOT_VERIFIED.name(), "attention.DONE_NOT_VERIFIED"),
+            Map.entry(AttentionKind.CRITERION_NOT_MET.name(), "attention.CRITERION_NOT_MET"),
+            Map.entry(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED.name(), "attention.CRITERION_COMPLETED_NOT_VERIFIED"),
+            Map.entry(AttentionKind.RESOLVED_TESTS_WAIVED.name(), "attention.RESOLVED_TESTS_WAIVED"),
+            Map.entry(AttentionKind.RESOLVED_THEN_FAILED.name(), "attention.RESOLVED_THEN_FAILED"),
+            Map.entry(AttentionKind.DONE_TESTS_WAIVED.name(), "attention.DONE_TESTS_WAIVED"),
+            Map.entry(AttentionKind.DONE_THEN_FAILED.name(), "attention.DONE_THEN_FAILED"));
 
     private static final Map<String, String> TEST_CASE_STATE_KEYS = Map.of(
-            "ACTIVE", "tests.caseState.ACTIVE",
-            "RETIRED", "tests.caseState.RETIRED");
+            TestCaseState.ACTIVE.name(), "tests.caseState.ACTIVE",
+            TestCaseState.RETIRED.name(), "tests.caseState.RETIRED");
 
     private static final Map<String, String> TEST_TAG_STATE_KEYS = Map.of(
-            "ACTIVE", "tests.tagState.ACTIVE",
-            "RETIRED", "tests.tagState.RETIRED");
+            TestTagState.ACTIVE.name(), "tests.tagState.ACTIVE",
+            TestTagState.RETIRED.name(), "tests.tagState.RETIRED");
 
     private static final Map<String, String> TEST_PLAN_STATE_KEYS = Map.of(
             "STAGING", "tests.planState.STAGING",
@@ -108,44 +139,44 @@ public class Labels {
             "offline_access", "oauth.scope.offline_access");
 
     private static final Map<String, String> OAUTH_AUTH_METHOD_KEYS = Map.of(
-            "none", "oauth.authMethod.none",
-            "client_secret_post", "oauth.authMethod.client_secret_post",
-            "client_secret_basic", "oauth.authMethod.client_secret_basic");
+            OAuthClientAuthMethod.NONE.wireValue(), "oauth.authMethod.none",
+            OAuthClientAuthMethod.CLIENT_SECRET_POST.wireValue(), "oauth.authMethod.client_secret_post",
+            OAuthClientAuthMethod.CLIENT_SECRET_BASIC.wireValue(), "oauth.authMethod.client_secret_basic");
 
     private static final Map<String, String> OAUTH_AUTH_METHOD_HELP_KEYS = Map.of(
-            "none", "oauth.authMethod.help.none",
-            "client_secret_post", "oauth.authMethod.help.client_secret_post",
-            "client_secret_basic", "oauth.authMethod.help.client_secret_basic");
+            OAuthClientAuthMethod.NONE.wireValue(), "oauth.authMethod.help.none",
+            OAuthClientAuthMethod.CLIENT_SECRET_POST.wireValue(), "oauth.authMethod.help.client_secret_post",
+            OAuthClientAuthMethod.CLIENT_SECRET_BASIC.wireValue(), "oauth.authMethod.help.client_secret_basic");
 
     private static final Map<String, String> OAUTH_REG_KIND_KEYS = Map.of(
-            "DCR", "oauth.regKind.DCR",
-            "MANUAL", "oauth.regKind.MANUAL");
+            OAuthRegistrationKind.DCR.name(), "oauth.regKind.DCR",
+            OAuthRegistrationKind.MANUAL.name(), "oauth.regKind.MANUAL");
 
     private static final Map<String, String> OAUTH_REASON_KEYS = Map.of(
-            "OWNER_REVOKED", "oauth.reason.OWNER_REVOKED",
-            "CLIENT_REVOKED", "oauth.reason.CLIENT_REVOKED",
-            "TOKEN_REVOKED", "oauth.reason.TOKEN_REVOKED",
-            "REUSE_DETECTED", "oauth.reason.REUSE_DETECTED",
-            "CODE_REPLAY", "oauth.reason.CODE_REPLAY");
+            OAuthRevocationReason.OWNER_REVOKED.name(), "oauth.reason.OWNER_REVOKED",
+            OAuthRevocationReason.CLIENT_REVOKED.name(), "oauth.reason.CLIENT_REVOKED",
+            OAuthRevocationReason.TOKEN_REVOKED.name(), "oauth.reason.TOKEN_REVOKED",
+            OAuthRevocationReason.REUSE_DETECTED.name(), "oauth.reason.REUSE_DETECTED",
+            OAuthRevocationReason.CODE_REPLAY.name(), "oauth.reason.CODE_REPLAY");
 
     private static final Map<String, String> OAUTH_KEY_STATE_KEYS = Map.of(
-            "ACTIVE", "oauth.keyState.ACTIVE",
-            "VERIFY_ONLY", "oauth.keyState.VERIFY_ONLY",
-            "RETIRED", "oauth.keyState.RETIRED");
+            OAuthKeyState.ACTIVE.name(), "oauth.keyState.ACTIVE",
+            OAuthKeyState.VERIFY_ONLY.name(), "oauth.keyState.VERIFY_ONLY",
+            OAuthKeyState.RETIRED.name(), "oauth.keyState.RETIRED");
 
     private static final Map<String, String> CI_PERMISSION_KEYS = Map.of(
-            "test_upload", "ci.oidc.perm.test_upload",
-            "test_sync", "ci.oidc.perm.test_sync");
+            Scope.TEST_UPLOAD.token(), "ci.oidc.perm.test_upload",
+            Scope.TEST_SYNC.token(), "ci.oidc.perm.test_sync");
 
     private static final Map<String, String> CI_OIDC_STATE_KEYS = Map.of(
-            "ACTIVE", "ci.oidc.state.ACTIVE",
-            "PAUSED", "ci.oidc.state.PAUSED",
-            "REVOKED", "ci.oidc.state.REVOKED");
+            OidcTrustState.ACTIVE.name(), "ci.oidc.state.ACTIVE",
+            OidcTrustState.PAUSED.name(), "ci.oidc.state.PAUSED",
+            OidcTrustState.REVOKED.name(), "ci.oidc.state.REVOKED");
 
     private static final Map<String, String> SIGN_IN_METHOD_KEYS = Map.of(
-            "PASSKEY", "sessions.method.PASSKEY",
-            "OIDC", "sessions.method.OIDC",
-            "TOKEN", "sessions.method.TOKEN",
+            AdminSignInMethod.PASSKEY.name(), "sessions.method.PASSKEY",
+            AdminSignInMethod.OIDC.name(), "sessions.method.OIDC",
+            AdminSignInMethod.TOKEN.name(), "sessions.method.TOKEN",
             "CLI", "sessions.method.CLI",
             "DCR", "sessions.method.DCR",
             "SYSTEM", "sessions.method.SYSTEM",
@@ -164,16 +195,16 @@ public class Labels {
             "attachment_storage", "oauth.audit.subject.attachment_storage");
 
     private static final Map<String, String> CODE_DIRECTION_KEYS = Map.of(
-            "GIVEN", "codes.direction.GIVEN",
-            "CANONICAL", "codes.direction.CANONICAL");
+            CodeDirection.GIVEN.name(), "codes.direction.GIVEN",
+            CodeDirection.CANONICAL.name(), "codes.direction.CANONICAL");
 
     private static final Map<String, String> DELIVERABLE_ATTACHMENT_KEYS = Map.of(
             "yes", "deliverables.attachment.yes",
             "no", "deliverables.attachment.no");
 
     private static final Map<String, String> ISSUE_RELATION_END_KEYS = Map.of(
-            "a", "issue.relationEnd.a",
-            "b", "issue.relationEnd.b");
+            RelationEnd.A.token(), "issue.relationEnd.a",
+            RelationEnd.B.token(), "issue.relationEnd.b");
 
     /** The scopes that stood for several permissions at once: none is granted any more, and revoked grants keep the name. */
     private static final Map<String, String> RETIRED_SCOPE_KEYS = Map.of(
@@ -207,86 +238,86 @@ public class Labels {
             "rule", "grants.matrix.col.rule");
 
     private static final Map<String, String> GRANT_STATUS_KEYS = Map.of(
-            "ANY", "grants.status.ANY",
-            "GRANTED", "grants.status.GRANTED",
-            "NONE", "grants.status.NONE",
-            "EXPIRING", "grants.status.EXPIRING");
+            SessionListStatus.ANY.name(), "grants.status.ANY",
+            SessionListStatus.GRANTED.name(), "grants.status.GRANTED",
+            SessionListStatus.NONE.name(), "grants.status.NONE",
+            SessionListStatus.EXPIRING.name(), "grants.status.EXPIRING");
 
     private static final Map<String, String> GRANT_SORT_KEYS = Map.of(
-            "ALIAS", "grants.sort.ALIAS",
-            "RECENT", "grants.sort.RECENT",
-            "EXPIRY", "grants.sort.EXPIRY");
+            SessionListSort.ALIAS.name(), "grants.sort.ALIAS",
+            SessionListSort.RECENT.name(), "grants.sort.RECENT",
+            SessionListSort.EXPIRY.name(), "grants.sort.EXPIRY");
 
     private static final Map<String, String> SCOPE_DESC_KEYS = Map.ofEntries(
-            Map.entry("read", "grants.scope.desc.read"),
-            Map.entry("issue_create", "grants.scope.desc.issue_create"),
-            Map.entry("issue_update", "grants.scope.desc.issue_update"),
-            Map.entry("spec_create", "grants.scope.desc.spec_create"),
-            Map.entry("spec_update", "grants.scope.desc.spec_update"),
-            Map.entry("task_create", "grants.scope.desc.task_create"),
-            Map.entry("task_update", "grants.scope.desc.task_update"),
-            Map.entry("criterion_create", "grants.scope.desc.criterion_create"),
-            Map.entry("criterion_update", "grants.scope.desc.criterion_update"),
-            Map.entry("deliverable_create", "grants.scope.desc.deliverable_create"),
-            Map.entry("deliverable_update", "grants.scope.desc.deliverable_update"),
-            Map.entry("milestone_create", "grants.scope.desc.milestone_create"),
-            Map.entry("milestone_update", "grants.scope.desc.milestone_update"),
-            Map.entry("adr_create", "grants.scope.desc.adr_create"),
-            Map.entry("adr_update", "grants.scope.desc.adr_update"),
-            Map.entry("verification_record", "grants.scope.desc.verification_record"),
-            Map.entry("verify", "grants.scope.desc.verify"),
-            Map.entry("test_sync", "grants.scope.desc.test_sync"),
-            Map.entry("test_upload", "grants.scope.desc.test_upload"),
-            Map.entry("test_scope", "grants.scope.desc.test_scope"),
-            Map.entry("rule_propose", "grants.scope.desc.rule_propose"),
-            Map.entry("rule_publish", "grants.scope.desc.rule_publish"));
+            Map.entry(Scope.READ.token(), "grants.scope.desc.read"),
+            Map.entry(Scope.ISSUE_CREATE.token(), "grants.scope.desc.issue_create"),
+            Map.entry(Scope.ISSUE_UPDATE.token(), "grants.scope.desc.issue_update"),
+            Map.entry(Scope.SPEC_CREATE.token(), "grants.scope.desc.spec_create"),
+            Map.entry(Scope.SPEC_UPDATE.token(), "grants.scope.desc.spec_update"),
+            Map.entry(Scope.TASK_CREATE.token(), "grants.scope.desc.task_create"),
+            Map.entry(Scope.TASK_UPDATE.token(), "grants.scope.desc.task_update"),
+            Map.entry(Scope.CRITERION_CREATE.token(), "grants.scope.desc.criterion_create"),
+            Map.entry(Scope.CRITERION_UPDATE.token(), "grants.scope.desc.criterion_update"),
+            Map.entry(Scope.DELIVERABLE_ADD.token(), "grants.scope.desc.deliverable_create"),
+            Map.entry(Scope.DELIVERABLE_EDIT.token(), "grants.scope.desc.deliverable_update"),
+            Map.entry(Scope.MILESTONE_CREATE.token(), "grants.scope.desc.milestone_create"),
+            Map.entry(Scope.MILESTONE_UPDATE.token(), "grants.scope.desc.milestone_update"),
+            Map.entry(Scope.ADR_CREATE.token(), "grants.scope.desc.adr_create"),
+            Map.entry(Scope.ADR_UPDATE.token(), "grants.scope.desc.adr_update"),
+            Map.entry(Scope.VERIFICATION_REC.token(), "grants.scope.desc.verification_record"),
+            Map.entry(Scope.VERIFY.token(), "grants.scope.desc.verify"),
+            Map.entry(Scope.TEST_SYNC.token(), "grants.scope.desc.test_sync"),
+            Map.entry(Scope.TEST_UPLOAD.token(), "grants.scope.desc.test_upload"),
+            Map.entry(Scope.TEST_SCOPE.token(), "grants.scope.desc.test_scope"),
+            Map.entry(Scope.RULE_PROPOSE.token(), "grants.scope.desc.rule_propose"),
+            Map.entry(Scope.RULE_PUBLISH.token(), "grants.scope.desc.rule_publish"));
 
     private static final Map<String, String> SCOPE_HELP_KEYS = Map.ofEntries(
-            Map.entry("read", "grants.scope.help.read"),
-            Map.entry("issue_create", "grants.scope.help.issue_create"),
-            Map.entry("issue_update", "grants.scope.help.issue_update"),
-            Map.entry("spec_create", "grants.scope.help.spec_create"),
-            Map.entry("spec_update", "grants.scope.help.spec_update"),
-            Map.entry("task_create", "grants.scope.help.task_create"),
-            Map.entry("task_update", "grants.scope.help.task_update"),
-            Map.entry("criterion_create", "grants.scope.help.criterion_create"),
-            Map.entry("criterion_update", "grants.scope.help.criterion_update"),
-            Map.entry("deliverable_create", "grants.scope.help.deliverable_create"),
-            Map.entry("deliverable_update", "grants.scope.help.deliverable_update"),
-            Map.entry("milestone_create", "grants.scope.help.milestone_create"),
-            Map.entry("milestone_update", "grants.scope.help.milestone_update"),
-            Map.entry("adr_create", "grants.scope.help.adr_create"),
-            Map.entry("adr_update", "grants.scope.help.adr_update"),
-            Map.entry("verification_record", "grants.scope.help.verification_record"),
-            Map.entry("verify", "grants.scope.help.verify"),
-            Map.entry("test_sync", "grants.scope.help.test_sync"),
-            Map.entry("test_upload", "grants.scope.help.test_upload"),
-            Map.entry("test_scope", "grants.scope.help.test_scope"),
-            Map.entry("rule_propose", "grants.scope.help.rule_propose"),
-            Map.entry("rule_publish", "grants.scope.help.rule_publish"));
+            Map.entry(Scope.READ.token(), "grants.scope.help.read"),
+            Map.entry(Scope.ISSUE_CREATE.token(), "grants.scope.help.issue_create"),
+            Map.entry(Scope.ISSUE_UPDATE.token(), "grants.scope.help.issue_update"),
+            Map.entry(Scope.SPEC_CREATE.token(), "grants.scope.help.spec_create"),
+            Map.entry(Scope.SPEC_UPDATE.token(), "grants.scope.help.spec_update"),
+            Map.entry(Scope.TASK_CREATE.token(), "grants.scope.help.task_create"),
+            Map.entry(Scope.TASK_UPDATE.token(), "grants.scope.help.task_update"),
+            Map.entry(Scope.CRITERION_CREATE.token(), "grants.scope.help.criterion_create"),
+            Map.entry(Scope.CRITERION_UPDATE.token(), "grants.scope.help.criterion_update"),
+            Map.entry(Scope.DELIVERABLE_ADD.token(), "grants.scope.help.deliverable_create"),
+            Map.entry(Scope.DELIVERABLE_EDIT.token(), "grants.scope.help.deliverable_update"),
+            Map.entry(Scope.MILESTONE_CREATE.token(), "grants.scope.help.milestone_create"),
+            Map.entry(Scope.MILESTONE_UPDATE.token(), "grants.scope.help.milestone_update"),
+            Map.entry(Scope.ADR_CREATE.token(), "grants.scope.help.adr_create"),
+            Map.entry(Scope.ADR_UPDATE.token(), "grants.scope.help.adr_update"),
+            Map.entry(Scope.VERIFICATION_REC.token(), "grants.scope.help.verification_record"),
+            Map.entry(Scope.VERIFY.token(), "grants.scope.help.verify"),
+            Map.entry(Scope.TEST_SYNC.token(), "grants.scope.help.test_sync"),
+            Map.entry(Scope.TEST_UPLOAD.token(), "grants.scope.help.test_upload"),
+            Map.entry(Scope.TEST_SCOPE.token(), "grants.scope.help.test_scope"),
+            Map.entry(Scope.RULE_PROPOSE.token(), "grants.scope.help.rule_propose"),
+            Map.entry(Scope.RULE_PUBLISH.token(), "grants.scope.help.rule_publish"));
 
     private static final Map<String, String> MCP_STATE_KEYS = Map.of(
-            "UP", "mcp.state.UP",
-            "DOWN", "mcp.state.DOWN",
-            "NOT_CONFIGURED", "mcp.state.NOT_CONFIGURED");
+            McpStatus.State.UP.name(), "mcp.state.UP",
+            McpStatus.State.DOWN.name(), "mcp.state.DOWN",
+            McpStatus.State.NOT_CONFIGURED.name(), "mcp.state.NOT_CONFIGURED");
 
     private static final Map<String, String> MCP_REASON_KEYS = Map.of(
-            "NONE", "mcp.reason.NONE",
-            "REPORTS_DOWN", "mcp.reason.REPORTS_DOWN",
-            "UNREACHABLE", "mcp.reason.UNREACHABLE",
-            "TIMEOUT", "mcp.reason.TIMEOUT",
-            "HTTP_ERROR", "mcp.reason.HTTP_ERROR",
-            "INVALID_ANSWER", "mcp.reason.INVALID_ANSWER");
+            McpStatus.Reason.NONE.name(), "mcp.reason.NONE",
+            McpStatus.Reason.REPORTS_DOWN.name(), "mcp.reason.REPORTS_DOWN",
+            McpStatus.Reason.UNREACHABLE.name(), "mcp.reason.UNREACHABLE",
+            McpStatus.Reason.TIMEOUT.name(), "mcp.reason.TIMEOUT",
+            McpStatus.Reason.HTTP_ERROR.name(), "mcp.reason.HTTP_ERROR",
+            McpStatus.Reason.INVALID_ANSWER.name(), "mcp.reason.INVALID_ANSWER");
 
     private static final Map<String, String> MILESTONE_STATUS_KEYS = Map.of(
-            "ACTIVE", "milestones.status.ACTIVE",
-            "CLOSED", "milestones.status.CLOSED",
-            "ARCHIVED", "milestones.status.ARCHIVED");
+            MilestoneStatus.ACTIVE.name(), "milestones.status.ACTIVE",
+            MilestoneStatus.CLOSED.name(), "milestones.status.CLOSED",
+            MilestoneStatus.ARCHIVED.name(), "milestones.status.ARCHIVED");
 
     private static final Map<String, String> MILESTONE_READINESS_KEYS = Map.of(
-            "READY_TO_CLOSE", "milestones.readiness.READY_TO_CLOSE",
-            "EMPTY", "milestones.readiness.EMPTY",
-            "BLOCKED", "milestones.readiness.BLOCKED");
+            MilestoneReadinessState.READY_TO_CLOSE.name(), "milestones.readiness.READY_TO_CLOSE",
+            MilestoneReadinessState.EMPTY.name(), "milestones.readiness.EMPTY",
+            MilestoneReadinessState.BLOCKED.name(), "milestones.readiness.BLOCKED");
 
     private static final Map<String, String> NAV_KEYS = Map.ofEntries(
             Map.entry("overview", "nav.overview"),
@@ -313,82 +344,84 @@ public class Labels {
             Map.entry("error", "nav.error"));
 
     private static final Map<String, String> RULE_ACTION_KEYS = Map.of(
-            "ADD", "rules.action.ADD",
-            "CHANGE", "rules.action.CHANGE",
-            "RETIRE", "rules.action.RETIRE");
+            WorkRuleDraftAction.ADD.name(), "rules.action.ADD",
+            WorkRuleDraftAction.CHANGE.name(), "rules.action.CHANGE",
+            WorkRuleDraftAction.RETIRE.name(), "rules.action.RETIRE");
 
     private static final Map<String, String> RULE_ENFORCE_KEYS = Map.of(
-            "NONE", "rules.enforce.NONE",
-            "ACK", "rules.enforce.ACK",
-            "CHECK", "rules.enforce.CHECK");
+            RulesEnforce.NONE.name(), "rules.enforce.NONE",
+            RulesEnforce.ACK.name(), "rules.enforce.ACK",
+            RulesEnforce.CHECK.name(), "rules.enforce.CHECK");
 
     private static final Map<String, String> RULE_LEVEL_KEYS = Map.of(
-            "MUST", "rules.level.MUST",
-            "SHOULD", "rules.level.SHOULD");
+            WorkRuleLevel.MUST.name(), "rules.level.MUST",
+            WorkRuleLevel.SHOULD.name(), "rules.level.SHOULD");
 
     private static final Map<String, String> RULE_PHASE_KEYS = Map.of(
-            "BEFORE_COMPLETE", "rules.phase.BEFORE_COMPLETE",
-            "BEFORE_REVIEW", "rules.phase.BEFORE_REVIEW",
-            "BEFORE_RELEASE", "rules.phase.BEFORE_RELEASE",
-            "GENERAL", "rules.phase.GENERAL");
+            WorkRulePhase.BEFORE_COMPLETE.name(), "rules.phase.BEFORE_COMPLETE",
+            WorkRulePhase.BEFORE_REVIEW.name(), "rules.phase.BEFORE_REVIEW",
+            WorkRulePhase.BEFORE_RELEASE.name(), "rules.phase.BEFORE_RELEASE",
+            WorkRulePhase.GENERAL.name(), "rules.phase.GENERAL");
 
     private static final Map<String, String> RULE_PROPOSAL_STATE_KEYS = Map.of(
-            "PENDING", "rules.proposal.state.PENDING",
-            "ACCEPTED", "rules.proposal.state.ACCEPTED",
-            "REJECTED", "rules.proposal.state.REJECTED");
+            WorkRuleProposalState.PENDING.name(), "rules.proposal.state.PENDING",
+            WorkRuleProposalState.ACCEPTED.name(), "rules.proposal.state.ACCEPTED",
+            WorkRuleProposalState.REJECTED.name(), "rules.proposal.state.REJECTED");
 
     private static final Map<String, String> RULE_ROLE_KEYS = Map.of(
-            "ALL", "rules.role.ALL",
-            "AUTHOR", "rules.role.AUTHOR",
-            "REVIEWER", "rules.role.REVIEWER");
+            WorkRuleRole.ALL.name(), "rules.role.ALL",
+            WorkRuleRole.AUTHOR.name(), "rules.role.AUTHOR",
+            WorkRuleRole.REVIEWER.name(), "rules.role.REVIEWER");
 
     private static final Map<String, String> RULE_SET_STATE_KEYS = Map.of(
-            "ACTIVE", "rules.setState.ACTIVE",
-            "RETIRED", "rules.setState.RETIRED");
+            WorkRuleSetState.ACTIVE.name(), "rules.setState.ACTIVE",
+            WorkRuleSetState.RETIRED.name(), "rules.setState.RETIRED");
 
     private static final Map<String, String> STATUS_VERIFICATION_KEYS = Map.of(
-            "NONE", "status.verification.NONE",
-            "LATEST_FAILED", "status.verification.LATEST_FAILED",
-            "STALE_AFTER_RETURN", "status.verification.STALE_AFTER_RETURN");
+            VerificationGap.NONE.name(), "status.verification.NONE",
+            VerificationGap.LATEST_FAILED.name(), "status.verification.LATEST_FAILED",
+            VerificationGap.STALE_AFTER_RETURN.name(), "status.verification.STALE_AFTER_RETURN");
 
     private static final Map<String, String> TEST_SELECTOR_KIND_KEYS = Map.of(
-            "CASE", "testsCard.selector.kind.CASE",
-            "TAG", "testsCard.selector.kind.TAG",
-            "KIND", "testsCard.selector.kind.KIND");
+            TestPatternKind.CASE.name(), "testsCard.selector.kind.CASE",
+            TestPatternKind.TAG.name(), "testsCard.selector.kind.TAG",
+            TestPatternKind.KIND.name(), "testsCard.selector.kind.KIND");
 
     private static final Map<String, String> TEST_SELECTOR_MODE_KEYS = Map.of(
-            "INCLUDE", "testsCard.selector.mode.INCLUDE",
-            "EXCLUDE", "testsCard.selector.mode.EXCLUDE");
+            TestSelectorMode.INCLUDE.name(), "testsCard.selector.mode.INCLUDE",
+            TestSelectorMode.EXCLUDE.name(), "testsCard.selector.mode.EXCLUDE");
 
     private static final Map<String, String> UPDATE_AVAILABILITY_KEYS = Map.of(
-            "DISABLED", "updates.availability.DISABLED",
-            "UP_TO_DATE", "updates.availability.UP_TO_DATE",
-            "UPDATE_AVAILABLE", "updates.availability.UPDATE_AVAILABLE",
-            "SCHEMA_MIGRATION_REQUIRED", "updates.availability.SCHEMA_MIGRATION_REQUIRED",
-            "CHECK_FAILED", "updates.availability.CHECK_FAILED");
+            UpdateService.Availability.DISABLED.name(), "updates.availability.DISABLED",
+            UpdateService.Availability.UP_TO_DATE.name(), "updates.availability.UP_TO_DATE",
+            UpdateService.Availability.UPDATE_AVAILABLE.name(), "updates.availability.UPDATE_AVAILABLE",
+            UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED.name(), "updates.availability.SCHEMA_MIGRATION_REQUIRED",
+            UpdateService.Availability.CHECK_FAILED.name(), "updates.availability.CHECK_FAILED");
 
     private static final Map<String, String> UPDATE_QUEUE_KEYS = Map.of(
-            "IDLE", "updates.queue.IDLE",
-            "STAGING", "updates.queue.STAGING",
-            "PENDING", "updates.queue.PENDING",
-            "SUCCEEDED", "updates.queue.SUCCEEDED",
-            "ROLLED_BACK", "updates.queue.ROLLED_BACK",
-            "FAILED", "updates.queue.FAILED");
+            UpdateStatus.State.IDLE.name(), "updates.queue.IDLE",
+            UpdateStatus.State.STAGING.name(), "updates.queue.STAGING",
+            UpdateStatus.State.PENDING.name(), "updates.queue.PENDING",
+            UpdateStatus.State.SUCCEEDED.name(), "updates.queue.SUCCEEDED",
+            UpdateStatus.State.ROLLED_BACK.name(), "updates.queue.ROLLED_BACK",
+            UpdateStatus.State.RECOVERY_REQUIRED.name(), "updates.queue.RECOVERY_REQUIRED",
+            UpdateStatus.State.FAILED.name(), "updates.queue.FAILED",
+            UpdateStatus.State.UNKNOWN.name(), "updates.queue.UNKNOWN");
 
     private static final Map<String, String> VERIFICATION_CARD_STATUS_KEYS = Map.of(
-            "PASSED", "verificationCard.status.PASSED",
-            "NONE", "verificationCard.status.NONE",
-            "LATEST_FAILED", "verificationCard.status.LATEST_FAILED",
-            "STALE_AFTER_RETURN", "verificationCard.status.STALE_AFTER_RETURN");
+            VerificationTargetStatus.PASSED.name(), "verificationCard.status.PASSED",
+            VerificationTargetStatus.NONE.name(), "verificationCard.status.NONE",
+            VerificationTargetStatus.LATEST_FAILED.name(), "verificationCard.status.LATEST_FAILED",
+            VerificationTargetStatus.STALE_AFTER_RETURN.name(), "verificationCard.status.STALE_AFTER_RETURN");
 
     private static final Map<String, String> VERIFICATION_OUTCOME_KEYS = Map.of(
-            "PASS", "verification.outcome.PASS",
-            "FAIL", "verification.outcome.FAIL",
-            "NA", "verification.outcome.NA");
+            CheckOutcome.PASS.name(), "verification.outcome.PASS",
+            CheckOutcome.FAIL.name(), "verification.outcome.FAIL",
+            CheckOutcome.NA.name(), "verification.outcome.NA");
 
     private static final Map<String, String> VERIFICATION_RESULT_KEYS = Map.of(
-            "PASS", "verification.result.PASS",
-            "FAIL", "verification.result.FAIL");
+            VerificationVerdict.PASS.name(), "verification.result.PASS",
+            VerificationVerdict.FAIL.name(), "verification.result.FAIL");
 
     private final MessageSource messages;
     private final ChoiceLists choices;

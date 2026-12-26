@@ -80,7 +80,12 @@ public record Ledger(InstalledProduct product, Owner owner, OAuthProgram cloud) 
 
     /** Switches off that issues and tasks of the project need a passing check before they are reported as done. */
     void withoutChecks(String project) {
-        owner.send("/projects", "/projects/verification", List.of(new Input("id", project), new Input("required", "false")));
+        String page = owner.page("/projects");
+        Matcher version = Pattern.compile("action=\"/projects/verification\"(?:(?!</form>).)*?name=\"id\" value=\"" + project
+                + "\"(?:(?!</form>).)*?name=\"version\" value=\"(\\d+)\"", Pattern.DOTALL).matcher(page);
+        assertThat(version.find()).as("the page has the switch of the project").isTrue();
+        owner.sendFrom(page, "/projects/verification", List.of(new Input("id", project), new Input("version", version.group(1)),
+                new Input("required", "false")));
     }
 
     /** Gives the session its first permissions on the project; the form says which name of the session its page showed. */

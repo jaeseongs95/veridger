@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.write.Rows;
@@ -33,6 +34,7 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
@@ -82,6 +84,7 @@ public class ProjectAttributeService {
 
     private final ProjectAttrRepository attrs;
     private final ProjectRepository projects;
+    private final ProjectPinner pinner;
     private final CommonCodeRepository codes;
     private final WorkRuleEnforcementPolicy rulesPolicy;
     private final OwnerAuditWriter audit;
@@ -173,17 +176,18 @@ public class ProjectAttributeService {
 
     /**
      * Returns the target {@link RulesEnforce} if {@code plan} alters {@code rules_enforce} (the default when it clears the
-     * value), or empty otherwise.
+     * value), or empty otherwise. The caller holds the lock of the project.
      */
     public Optional<RulesEnforce> plannedRulesEnforce(@Nullable ValuesPlan plan) {
         if (plan == null || !plan.rows().containsKey(ProjectAttrDef.RULES_ENFORCE)) {
             return Optional.empty();
         }
         List<ProjectAttrValue> next = plan.rows().get(ProjectAttrDef.RULES_ENFORCE);
-        Optional<String> mode = next.isEmpty()
-                ? attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE).map(ProjectAttrDef::defaultValue)
-                : Optional.ofNullable(next.getFirst().code()).map(CodeValue::value);
-        return Optional.of(mode.map(rulesPolicy::parseCandidate).orElse(RulesEnforce.NONE));
+        if (next.isEmpty()) {
+            return Optional.of(rulesPolicy.defaultAfterProjectLock());
+        }
+        return Optional.of(Optional.ofNullable(next.getFirst().code()).map(CodeValue::value).map(rulesPolicy::parseCandidate)
+                .orElse(RulesEnforce.NONE));
     }
 
     /**
@@ -241,17 +245,31 @@ public class ProjectAttributeService {
 
     /** Refreshes stored milestone test standings when {@code plan} alters {@code test_cases} or {@code test_ci_gate}. */
     public void refreshStandingsIfAffected(@Nullable ValuesPlan plan) {
-        if (plan != null && (plan.rows().containsKey(ProjectAttrDef.TEST_CI_GATE)
-                || plan.rows().containsKey(ProjectAttrDef.TEST_CASES))) {
+        if (plan != null && plan.rows().keySet().stream().anyMatch(ProjectAttributeService::movesStandings)) {
             testStandings.refreshAllForProject(plan.projectId());
         }
+    }
+
+    /** Whether the value of the attribute decides which results the stored milestone test standings count. */
+    private static boolean movesStandings(String attr) {
+        return Objects.equals(ProjectAttrDef.TEST_CI_GATE, attr) || Objects.equals(ProjectAttrDef.TEST_CASES, attr);
+    }
+
+    /**
+     * Locks every project for a change of the default of {@code attr} and returns those that follow it. A write that counts
+     * results holds the lock of its project, so it has ended with the old default or starts with the new one.
+     */
+    private List<ProjectId> pinFollowers(String attr) {
+        projects.findAllByOrderByCode().stream().map(Project::id).sorted(LockOrder.PROJECT).forEach(pinner::pin);
+        return attrs.projectsFollowingDefault(attr);
     }
 
     /**
      * Adds a definition, or changes the one of that name. The {@code version} says which of the two the caller means: without
      * one the name must be free, so an add never changes a definition that is there; with one the definition must be there and
      * still have that version. A system attribute keeps its type, code group and number of values; a definition that projects
-     * hold values of keeps its type and code group too.
+     * hold values of keeps its type and code group too. A new default that decides which test results count is applied to the
+     * stored standings of every project that follows it, in the same transaction.
      *
      * @throws ValidationException SYSTEM_ATTRIBUTE when a change would alter the form of a system attribute
      * @throws LookupException NOT_FOUND when the definition to change is not there
@@ -297,10 +315,13 @@ public class ProjectAttributeService {
         if (Objects.equals(ProjectAttrDef.RULES_ENFORCE, name)) {
             rulesPolicy.requireDefaultAllowed(wanted);
         }
+        List<ProjectId> followers = movesStandings(name) && !Objects.equals(current.defaultValue(), wanted.defaultValue())
+                ? pinFollowers(name) : List.of();
         if (!attrs.updateDefinition(wanted, expected)) {
             long now = attrs.findDefinition(name).map(ProjectAttrDef::version).orElse(-1L);
             throw Rows.versionConflict("project_attr_def", name, expected, now);
         }
+        followers.forEach(project -> testStandings.refreshAllForProject(project.value()));
         audit.record(actor, OwnerAction.PROJECT_ATTR_DEF, name, "changed " + describe(wanted));
         return attrs.findDefinition(name).orElseThrow();
     }

@@ -72,12 +72,13 @@ class TestIngestSteps {
     record ChunkRecorded(Progress progress, boolean kept) {
     }
 
-    /** What the file and its run stand at before the file is read. */
-    record Start(AuthorId author, TestIngestRepository.Ingest file, TestRunRepository.Run run, boolean read) {
+    /** What the file and its run stand at before the file is read, for its author ({@code ciCredentialId}: of a CI caller). */
+    record Start(AuthorId author, @Nullable String ciCredentialId, TestIngestRepository.Ingest file, TestRunRepository.Run run,
+            boolean read) {
     }
 
-    /** A file of a manifest about to be read, for its author. */
-    record ManifestStart(AuthorId author, TestIngestRepository.Ingest file) {
+    /** A file of a manifest about to be read, for its author ({@code ciCredentialId}: of a CI caller). */
+    record ManifestStart(AuthorId author, @Nullable String ciCredentialId, TestIngestRepository.Ingest file) {
     }
 
     // ---------------------------------------------------------------- transfer
@@ -124,6 +125,7 @@ class TestIngestSteps {
         if (planned.chunks() > sequence) {
             return new ChunkRecorded(planned, false);
         }
+        authorizeWrite(owner, ciCredentialId, file);
         TestIngestRepository.Chunk chunk = new TestIngestRepository.Chunk((int) sequence, stored.storageKey(),
                 stored.keyId(), length, sha.hex());
         if (!ingests.insertChunk(file.id(), chunk, now())) {
@@ -181,6 +183,18 @@ class TestIngestSteps {
         return file;
     }
 
+    /**
+     * Every step that writes for the author passes here after the lock of the project: the row of the grant or of the CI
+     * credential is locked until the step ends, so nothing of the author is written once a revocation of it is done.
+     */
+    private void authorizeWrite(AuthorId author, @Nullable String ciCredentialId, TestIngestRepository.Ingest file) {
+        if (AuthorId.isCiSessionId(author.value())) {
+            ciAuth.authorizeWrite(author, ciCredentialId, file.projectId(), file.milestoneId(), scope(file));
+        } else {
+            gate.authorize(author, new Target(ProjectId.of(file.projectId()), scope(file)));
+        }
+    }
+
     private static Scope scope(TestIngestRepository.Ingest file) {
         return file.runId() == null ? Scope.TEST_SYNC : Scope.TEST_UPLOAD;
     }
@@ -211,7 +225,7 @@ class TestIngestSteps {
     public Start start(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, new Target(project, Scope.TEST_UPLOAD));
-        return loadStart(author, project, ingestId);
+        return loadStart(author, null, project, ingestId);
     }
 
     /** CI-authenticated variant of {@link #start}: re-verifies the CI credential in the database before reading chunks. */
@@ -220,12 +234,12 @@ class TestIngestSteps {
         caller.requireAccess(project.value(), Scope.TEST_UPLOAD);
         ciAuth.requireLive(caller.authorId(), caller.credentialId(), project.value(), caller.milestoneId(),
                 Scope.TEST_UPLOAD);
-        Start found = loadStart(caller.authorId(), project, ingestId);
+        Start found = loadStart(caller.authorId(), caller.credentialId(), project, ingestId);
         caller.requireMilestone(Objects.requireNonNull(found.file().milestoneId()));
         return found;
     }
 
-    private Start loadStart(AuthorId author, ProjectId project, String ingestId) {
+    private Start loadStart(AuthorId author, @Nullable String ciCredentialId, ProjectId project, String ingestId) {
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.projectId(), project.value())
                         && Objects.equals(i.createdBy(), author.value()) && i.runId() != null)
@@ -233,7 +247,7 @@ class TestIngestSteps {
         TestRunRepository.Run run = runs.run(Objects.requireNonNull(file.runId())).orElseThrow();
         if (run.state() == TestRunState.PUBLISHED
                 || run.state() == TestRunState.SEALED && file.state() == TestIngestState.STAGED) {
-            return new Start(author, file, run, true);
+            return new Start(author, ciCredentialId, file, run, true);
         }
         if (file.state() != TestIngestState.STAGED) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, file.state().name());
@@ -245,7 +259,7 @@ class TestIngestSteps {
         if (ingests.received(file.id()).bytes() != file.byteSize()) {
             throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(file.id()));
         }
-        return new Start(author, file, run, false);
+        return new Start(author, ciCredentialId, file, run, false);
     }
 
     /**
@@ -257,7 +271,7 @@ class TestIngestSteps {
     public ManifestStart startManifest(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, new Target(project, Scope.TEST_SYNC));
-        return loadManifestStart(author, project, ingestId);
+        return loadManifestStart(author, null, project, ingestId);
     }
 
     /** CI-authenticated variant of {@link #startManifest}: requires {@code test_sync} on a live OIDC exchange credential. */
@@ -266,10 +280,11 @@ class TestIngestSteps {
         caller.requireAccess(project.value(), Scope.TEST_SYNC);
         ciAuth.requireLive(caller.authorId(), caller.credentialId(), project.value(), caller.milestoneId(),
                 Scope.TEST_SYNC);
-        return loadManifestStart(caller.authorId(), project, ingestId);
+        return loadManifestStart(caller.authorId(), caller.credentialId(), project, ingestId);
     }
 
-    private ManifestStart loadManifestStart(AuthorId author, ProjectId project, String ingestId) {
+    private ManifestStart loadManifestStart(AuthorId author, @Nullable String ciCredentialId, ProjectId project,
+            String ingestId) {
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.projectId(), project.value())
                         && Objects.equals(i.createdBy(), author.value()) && i.runId() == null)
@@ -281,12 +296,13 @@ class TestIngestSteps {
         if (ingests.received(file.id()).bytes() != file.byteSize()) {
             throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(file.id()));
         }
-        return new ManifestStart(author, file);
+        return new ManifestStart(author, ciCredentialId, file);
     }
 
     /** The file of a manifest that cannot be read failed, with the problem and its line; a file read already stays as it is. */
     public void failManifest(ManifestStart start, IngestProblem problem, long line) {
         rows.pinProject(ProjectId.of(start.file().projectId()));
+        authorizeWrite(start.author(), start.ciCredentialId(), start.file());
         TestIngestRepository.Ingest file = ingests.find(start.file().id()).orElseThrow();
         if (file.state() == TestIngestState.STAGED) {
             ingests.markFailed(file.id(), IngestLimits.PARSER_VERSION, now().plus(limits.retention()), line > 0 ? line : null,
@@ -342,7 +358,7 @@ class TestIngestSteps {
      */
     public void writeShard(Start start, TestRunRepository.Shard planned, List<TestRunRepository.CaseResult> shard) {
         String runId = start.run().id();
-        rows.pinProject(ProjectId.of(start.run().projectId()));
+        pinForWrite(start);
         TestRunRepository.Run run = writableRun(runId);
         Optional<TestRunRepository.Shard> there = runs.shardsOf(runId).stream()
                 .filter(s -> s.shardNo() == planned.shardNo()).findFirst();
@@ -358,7 +374,7 @@ class TestIngestSteps {
     /** Seals the run once its {@code shards} are written; a run that another call sealed with the same shards stays as it is. */
     public void seal(Start start, int shards) {
         String runId = start.run().id();
-        rows.pinProject(ProjectId.of(start.run().projectId()));
+        pinForWrite(start);
         TestRunRepository.Run run = writableRun(runId);
         if (run.state() == TestRunState.SEALED) {
             if (run.expectedShards() != shards || runs.shards(runId) != shards) {
@@ -372,6 +388,11 @@ class TestIngestSteps {
         if (!runs.move(run, TestRunState.SEALED, shards)) {
             throw new IllegalStateException("the run changed under its project lock: " + runId);
         }
+    }
+
+    private void pinForWrite(Start start) {
+        rows.pinProject(ProjectId.of(start.run().projectId()));
+        authorizeWrite(start.author(), start.ciCredentialId(), start.file());
     }
 
     /** The run, open or sealed by another call; any other state ends the writing of its shards. */
@@ -397,7 +418,7 @@ class TestIngestSteps {
     }
 
     private void end(Start start, TestRunState state, @Nullable Long line, @Nullable String problem) {
-        rows.pinProject(ProjectId.of(start.run().projectId()));
+        pinForWrite(start);
         TestRunRepository.Run run = runs.run(start.run().id()).orElseThrow();
         if (run.state() == TestRunState.OPEN && runs.move(run, state, run.expectedShards())) {
             ingests.markFailed(start.file().id(), IngestLimits.PARSER_VERSION, now().plus(limits.retention()), line,

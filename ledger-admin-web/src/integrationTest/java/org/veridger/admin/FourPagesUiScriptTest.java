@@ -32,7 +32,6 @@ import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
-import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.admin.Shown;
 import org.veridger.application.write.RecordVerificationCommand;
@@ -97,7 +96,6 @@ class FourPagesUiScriptTest {
     private final Seeds seeds;
     private final GrantService grants;
     private final SessionAliasService aliases;
-    private final ProjectService projects;
     private final RecordVerificationService verifications;
     private final SaveService saves;
 
@@ -205,7 +203,7 @@ class FourPagesUiScriptTest {
         Seeded required = seeds.project();
         seeds.requireVerification(required);
         Seeded optional = seeds.project();
-        projects.setVerificationRequired(optional.project(), false, TestOwners.OWNER);
+        seeds.setVerificationRequired(optional, false);
         Browser owner = Browser.signedIn(mvc);
 
         for (int[] size : List.of(new int[] {1440, 900}, new int[] {390, 844})) {

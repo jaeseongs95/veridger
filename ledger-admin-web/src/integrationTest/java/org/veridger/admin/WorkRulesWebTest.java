@@ -35,7 +35,6 @@ import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
-import org.veridger.application.admin.ProjectService;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -89,7 +88,6 @@ class WorkRulesWebTest {
     private final WorkRuleSetService workRuleSets;
     private final WorkRuleWriteService workRuleWrites;
     private final GrantService grants;
-    private final ProjectService projects;
     private final OAuthAdminService oauthAdmin;
     private final TestSql jdbc;
 
@@ -468,7 +466,7 @@ class WorkRulesWebTest {
         String csrf = owner.csrfOf("/projects");
 
         // Turn verification_required OFF -> trying to set rules_enforce=CHECK via POST must fail
-        projects.setVerificationRequired(p.project(), false, TestOwners.OWNER);
+        seeds.setVerificationRequired(p, false);
         long ver = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", p.project())
                 .query(Long.class).single();
         owner.perform(owner.form("/projects/edit", Form.of(
@@ -485,7 +483,7 @@ class WorkRulesWebTest {
 
         // Create task before turning CHECK on (so author does not need an ACK yet), then set verification_required=Y + CHECK
         String taskId = seeds.task(p, "Owner completion CHECK test");
-        projects.setVerificationRequired(p.project(), true, TestOwners.OWNER);
+        seeds.setVerificationRequired(p, true);
         RuleSetView projectSet = workRulesRead.findProjectSet(p.project());
         seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10, "Verify check gate",

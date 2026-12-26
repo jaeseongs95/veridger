@@ -34,6 +34,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestScopeAction;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.IssueId;
@@ -93,16 +94,6 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         this.clock = clock;
     }
 
-    /** What a change of a scope does. */
-    enum Action implements Token {
-        ADD, REMOVE;
-
-        @Override
-        public String token() {
-            return name().toLowerCase(Locale.ROOT);
-        }
-    }
-
     /** The records that own a scope. */
     enum OwnerKind implements Token {
         ISSUE, TASK;
@@ -114,11 +105,11 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     }
 
     /** The change as read: an added selector, or the number of one to take away. */
-    record Change(Action action, @Nullable TestSelectorMode mode, @Nullable TestPatternKind kind,
+    record Change(TestScopeAction action, @Nullable TestSelectorMode mode, @Nullable TestPatternKind kind,
             @Nullable String pattern, @Nullable Integer selectorNo) {
 
         boolean adds() {
-            return action == Action.ADD;
+            return action == TestScopeAction.ADD;
         }
     }
 
@@ -266,11 +257,11 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
 
     private static Change change(TestScopeCommand c) {
         return switch (Tokens.parse("action", VisibleText.token(c.action()).toLowerCase(Locale.ROOT),
-                Action.values())) {
+                TestScopeAction.values())) {
             case ADD -> {
                 if (c.selectorNo() != null) {
                     throw ValidationException.invalid("selector_no", ValidationReason.EXISTS_ONLY_FOR,
-                            Action.REMOVE.token());
+                            TestScopeAction.REMOVE.token());
                 }
                 TestSelectorMode mode = VisibleText.isBlank("mode", c.mode()) ? TestSelectorMode.INCLUDE
                         : Tokens.parse("mode", c.mode(), TestSelectorMode.values());
@@ -278,7 +269,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                     throw ValidationException.invalid("kind", ValidationReason.REQUIRED);
                 }
                 TestPatternKind kind = Tokens.parse("kind", c.kind(), TestPatternKind.values());
-                yield new Change(Action.ADD, mode, kind, pattern(kind, c.pattern()), null);
+                yield new Change(TestScopeAction.ADD, mode, kind, pattern(kind, c.pattern()), null);
             }
             case REMOVE -> {
                 if (c.selectorNo() == null) {
@@ -289,9 +280,9 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                 }
                 if (c.pattern() != null || c.kind() != null || c.mode() != null) {
                     throw ValidationException.invalid(c.pattern() != null ? "pattern" : c.kind() != null ? "kind" : "mode",
-                            ValidationReason.EXISTS_ONLY_FOR, Action.ADD.token());
+                            ValidationReason.EXISTS_ONLY_FOR, TestScopeAction.ADD.token());
                 }
-                yield new Change(Action.REMOVE, null, null, null, c.selectorNo());
+                yield new Change(TestScopeAction.REMOVE, null, null, null, c.selectorNo());
             }
         };
     }

@@ -470,7 +470,7 @@ public class OAuthScreens {
     /** Updates {@code oauth_setting} within {@code ceiling}; changing DCR settings requires step-up re-authentication. */
     public void updateSetting(@Nullable SettingInput form, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
-        SettingInput preserved = form == null ? new SettingInput("ON", "", "", "", "", null) : form;
+        SettingInput preserved = form == null ? new SettingInput(OAuthOperationalState.ON.name(), "", "", "", "", null) : form;
         failure.show(() -> consoleModel(mcpResourceUrl, query,
                 new ManualClientInput("", "", OAuthClientAuthMethod.NONE.wireValue()), null, preserved, ceiling));
         OAuthOperationalState opState = parseOpState(preserved.opState());

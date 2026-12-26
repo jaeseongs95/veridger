@@ -53,16 +53,16 @@ class CiOidcExchangeSteps {
     }
 
     /**
-     * Atomically re-checks that {@code policyId} is still {@link OidcTrustState#ACTIVE}, consumes {@code jtiHash}
-     * to prevent replay, and persists the short-lived {@code vdc_} exchange token.
+     * Holds {@code policyId} while it is {@link OidcTrustState#ACTIVE}, consumes {@code jtiHash} to prevent replay, and persists
+     * the short-lived {@code vdc_} exchange token. A change of the policy waits for the hold, so it revokes this token with the
+     * others; behind a change the token follows the policy as it is now.
      */
     Commit commitExchange(String policyId, String projectId, String exchangeId, String tokenHash,
             VerifiedToken verified, Instant jtiExpiry, Instant issuedAt, Instant expiresAt) {
-        Optional<OidcTrustRepository.PolicyRow> policyOpt = trusts.findById(policyId);
-        if (policyOpt.isEmpty() || policyOpt.orElseThrow().state() != OidcTrustState.ACTIVE) {
+        if (!trusts.holdActive(policyId)) {
             return new Commit.PolicyInactive();
         }
-        OidcTrustRepository.PolicyRow livePolicy = policyOpt.orElseThrow();
+        OidcTrustRepository.PolicyRow livePolicy = trusts.findById(policyId).orElseThrow();
         if (!jtis.consume(policyId, verified.jtiHash(), jtiExpiry, issuedAt)) {
             return new Commit.TokenUsed();
         }

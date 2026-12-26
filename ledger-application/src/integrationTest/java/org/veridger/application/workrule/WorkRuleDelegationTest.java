@@ -216,7 +216,7 @@ class WorkRuleDelegationTest {
                 .isInstanceOfSatisfying(TrustException.class,
                         e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
         // Owner CAN decide it!
-        ownerDrafts.decideProposalAsOwner(overrideTargetProp.proposalId(), true, "Owner accepts retire", 0L,
+        ownerDrafts.decideProposalAsOwner(s.code(), overrideTargetProp.proposalId(), true, "Owner accepts retire", 0L,
                 s.shownDraftRev(s.code()), TestOwners.OWNER);
 
         // Revoking RULE_PUBLISH immediately blocks next delegated call while keeping published revision intact

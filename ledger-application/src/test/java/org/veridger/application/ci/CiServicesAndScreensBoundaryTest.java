@@ -512,6 +512,7 @@ class CiServicesAndScreensBoundaryTest {
                 "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW,
                 ACTOR.value(), NOW);
         when(trustService.listActiveByProjectAndIssuer("DEMO", "https://idp.example")).thenReturn(List.of(uploadPol));
+        when(trusts.holdActive("tp_up")).thenReturn(true);
         when(trusts.findById("tp_up")).thenReturn(Optional.of(liveUploadRow));
         when(verifier.verifyAgainst(validParsed, uploadPol))
                 .thenReturn(Optional.of(new VerifiedToken("repo:acme/a", null, null, "jti-h", NOW.plusSeconds(600))));
@@ -527,25 +528,15 @@ class CiServicesAndScreensBoundaryTest {
         assertThat(service.exchange("DEMO", "good", null).expiresInSeconds()).as("no requested lifetime")
                 .isEqualTo(CiOidcExchangeService.DEFAULT_TTL_SECONDS);
 
-        // Mid-flight policy pause between HTTP verification and commitExchange rejects cleanly
-        PolicyRow pausedRow = new PolicyRow("tp_up", "DEMO", "Up", "https://idp.example", "aud",
-                "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.PAUSED, 1L, ACTOR.value(), NOW,
-                ACTOR.value(), NOW);
-        when(trusts.findById("tp_up")).thenReturn(Optional.of(pausedRow));
-        assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
-                .isInstanceOf(TrustException.class)
-                .extracting(e -> ((TrustException) e).code())
-                .isEqualTo(TrustCode.CI_OIDC_REJECTED);
-
-        // Mid-flight missing policy rejects cleanly
-        when(trusts.findById("tp_up")).thenReturn(Optional.empty());
+        // A policy that is paused, revoked or gone between HTTP verification and commitExchange cannot be held: rejected cleanly
+        when(trusts.holdActive("tp_up")).thenReturn(false);
         assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
                 .isInstanceOf(TrustException.class)
                 .extracting(e -> ((TrustException) e).code())
                 .isEqualTo(TrustCode.CI_OIDC_REJECTED);
 
         // JTI replay returns empty from commitExchange -> CI_OIDC_REJECTED
-        when(trusts.findById("tp_up")).thenReturn(Optional.of(liveUploadRow));
+        when(trusts.holdActive("tp_up")).thenReturn(true);
         when(jtis.consume(eq("tp_up"), eq("jti-h"), any(), any())).thenReturn(false);
         assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
                 .isInstanceOf(TrustException.class)

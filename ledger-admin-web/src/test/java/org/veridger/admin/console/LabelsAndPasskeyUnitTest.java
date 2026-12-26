@@ -13,6 +13,8 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,6 +64,34 @@ import org.springframework.http.HttpStatus;
 import org.springframework.util.SimpleIdGenerator;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.update.UpdateService;
+import org.veridger.admin.update.UpdateStatus;
+import org.veridger.application.admin.SessionListSort;
+import org.veridger.application.admin.SessionListStatus;
+import org.veridger.domain.rule.AdrStatus;
+import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.CheckOutcome;
+import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.OAuthClientAuthMethod;
+import org.veridger.domain.rule.OAuthKeyState;
+import org.veridger.domain.rule.OAuthRegistrationKind;
+import org.veridger.domain.rule.OAuthRevocationReason;
+import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.rule.RelationEnd;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.rule.VerificationGap;
+import org.veridger.domain.rule.VerificationTargetStatus;
+import org.veridger.domain.rule.VerificationVerdict;
+import org.veridger.domain.workrule.RulesEnforce;
+import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRulePhase;
+import org.veridger.domain.workrule.WorkRuleProposalState;
+import org.veridger.domain.workrule.WorkRuleRole;
+import org.veridger.domain.workrule.WorkRuleSetState;
 
 /**
  * Exhaustive unit tests for {@link Labels} and {@link PasskeyRelyingParty} covering all enum/code localization branches,
@@ -96,6 +126,53 @@ class LabelsAndPasskeyUnitTest {
         for (String group : SessionAccessView.GROUPS) {
             assertThat(labels.grantGroup(group)).isNotBlank().isNotEqualTo(group);
             assertThat(labels.grantMatrixCol(group)).isNotBlank().isNotEqualTo(group);
+        }
+    }
+
+    @Test
+    @DisplayName("every constant of the states, kinds and results that a page shows has a Korean name of its own, among them the "
+            + "states of an update that needs recovery or cannot be read")
+    void everyConstantThatAPageShowsIsNamed() {
+        Labels labels = new Labels(adminMessages(), choicesOf(List.of()));
+        LocaleContextHolder.setLocale(Locale.KOREAN);
+
+        assertNamed(AdrStatus.values(), Enum::name, labels::adrStatus);
+        assertNamed(AttentionKind.values(), Enum::name, labels::attention);
+        assertNamed(TestCaseState.values(), Enum::name, labels::testCaseState);
+        assertNamed(TestTagState.values(), Enum::name, labels::testTagState);
+        assertNamed(OAuthClientAuthMethod.values(), OAuthClientAuthMethod::wireValue, labels::oauthAuthMethod);
+        assertNamed(OAuthClientAuthMethod.values(), OAuthClientAuthMethod::wireValue, labels::oauthAuthMethodHelp);
+        assertNamed(OAuthRegistrationKind.values(), Enum::name, labels::oauthRegKind);
+        assertNamed(OAuthRevocationReason.values(), Enum::name, labels::oauthReason);
+        assertNamed(OAuthKeyState.values(), Enum::name, labels::oauthKeyState);
+        assertNamed(OidcTrustState.values(), Enum::name, labels::ciOidcState);
+        assertNamed(CodeDirection.values(), Enum::name, labels::codeDirection);
+        assertNamed(RelationEnd.values(), RelationEnd::token, labels::issueRelationEnd);
+        assertNamed(SessionListStatus.values(), Enum::name, labels::grantStatus);
+        assertNamed(SessionListSort.values(), Enum::name, labels::grantSort);
+        assertNamed(McpStatus.State.values(), Enum::name, labels::mcpState);
+        assertNamed(MilestoneStatus.values(), Enum::name, labels::milestoneStatus);
+        assertNamed(MilestoneReadinessState.values(), Enum::name, labels::milestoneReadiness);
+        assertNamed(WorkRuleDraftAction.values(), Enum::name, labels::ruleAction);
+        assertNamed(RulesEnforce.values(), Enum::name, labels::ruleEnforce);
+        assertNamed(WorkRulePhase.values(), Enum::name, labels::rulePhase);
+        assertNamed(WorkRuleProposalState.values(), Enum::name, labels::ruleProposalState);
+        assertNamed(WorkRuleRole.values(), Enum::name, labels::ruleRole);
+        assertNamed(WorkRuleSetState.values(), Enum::name, labels::ruleSetState);
+        assertNamed(VerificationGap.values(), Enum::name, labels::statusVerification);
+        assertNamed(TestPatternKind.values(), Enum::name, labels::testSelectorKind);
+        assertNamed(TestSelectorMode.values(), Enum::name, labels::testSelectorMode);
+        assertNamed(UpdateService.Availability.values(), Enum::name, labels::updateAvailability);
+        assertNamed(UpdateStatus.State.values(), Enum::name, labels::updateQueue);
+        assertNamed(VerificationTargetStatus.values(), Enum::name, labels::verificationCardStatus);
+        assertNamed(CheckOutcome.values(), Enum::name, labels::verificationOutcome);
+        assertNamed(VerificationVerdict.values(), Enum::name, labels::verificationResult);
+    }
+
+    private static <E extends Enum<E>> void assertNamed(E[] constants, Function<E, String> value, UnaryOperator<String> label) {
+        for (E constant : constants) {
+            assertThat(label.apply(value.apply(constant))).as("%s.%s", constant.getDeclaringClass().getSimpleName(), constant.name())
+                    .isNotBlank().isNotEqualTo(value.apply(constant));
         }
     }
 
