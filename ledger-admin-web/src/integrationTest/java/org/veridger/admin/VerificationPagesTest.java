@@ -306,7 +306,7 @@ class VerificationPagesTest {
 
         String spec = seeds.spec(project, "Spec to check");
         assertThat(page(browser, "/specs/detail?id=" + spec)).contains("Specifications are completed without a verification record.");
-        projects.setVerificationRequired(project.project(), false, TestOwners.OWNER);
+        seeds.setVerificationRequired(project, false);
         assertThat(page(browser, "/tasks/detail?id=" + seeds.task(project, "Other task")))
                 .contains("This project does not require a verification record for completion.");
     }
@@ -376,6 +376,11 @@ class VerificationPagesTest {
         }
     }
 
+    private String versionOf(Seeded project) {
+        return projects.list().stream().filter(listed -> project.project().equals(listed.id().value())).findFirst()
+                .map(listed -> Long.toString(listed.version())).orElseThrow();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7929")
     @Test
     @DisplayName("VER-33: the projects page turns the rule of a project off and on; the change is kept and audited")
@@ -385,10 +390,10 @@ class VerificationPagesTest {
 
         String before = page(browser, "/projects");
         assertThat(before).contains("action=\"/projects/verification\"");
-        post(browser, "/projects", "/projects/verification", "id", project.project(), "required", "false")
+        post(browser, "/projects", "/projects/verification", "id", project.project(), "version", versionOf(project), "required", "false")
                 .andExpect(status().is3xxRedirection());
         assertThat(projects.verificationRequired(project.project())).isFalse();
-        post(browser, "/projects", "/projects/verification", "id", project.project(), "required", "true")
+        post(browser, "/projects", "/projects/verification", "id", project.project(), "version", versionOf(project), "required", "true")
                 .andExpect(status().is3xxRedirection());
         assertThat(projects.verificationRequired(project.project())).isTrue();
     }

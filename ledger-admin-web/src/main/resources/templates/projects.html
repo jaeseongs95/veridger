@@ -12,6 +12,7 @@
 <!--/*@thymesVar id="projectForm" type="org.veridger.application.admin.ProjectService.ProjectCommand"*/-->
 <!--/*@thymesVar id="projectUnackedCounts" type="java.util.Map<java.lang.String,java.lang.Integer>"*/-->
 <!--/*@thymesVar id="projects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
+<!--/*@thymesVar id="refusedRow" type="org.veridger.application.admin.ProjectScreens.RefusedRow"*/-->
 <!--/*@thymesVar id="typedAttrMain" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="typedAttrs" type="java.util.Map<java.lang.String,java.util.List<java.lang.String>>"*/-->
 <!--/*@thymesVar id="verificationOff" type="java.util.Set<java.lang.String>"*/-->
@@ -73,6 +74,7 @@
       </thead>
       <tbody id="project-rows" role="rowgroup">
         <tr th:each="p : ${projects}" data-search-item role="row"
+            th:with="rowVersion=${refusedRow?.id() == p.id() ? refusedRow.version() : p.version()}"
             th:classappend="${!p.active()} ? 'project-row-inactive'"
             th:attr="data-search-text=${p.id() + ' ' + p.displayName() + ' ' + p.code() + ' ' + p.title()},data-project-active=${p.active()}">
           <td class="cell-title col-p1" role="cell">
@@ -95,7 +97,7 @@
             <span class="cell-label" th:text="#{projects.default}">Default</span>
             <form method="post" th:action="@{/projects/default}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
-              <input type="hidden" name="version" th:value="${p.version()}">
+              <input type="hidden" name="version" th:value="${rowVersion}">
               <input type="hidden" name="primary" th:value="${!p.defaultProject()}">
               <input type="hidden" name="shown" th:value="${defaultShown}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
@@ -114,7 +116,7 @@
             <span class="cell-label" th:text="#{projects.status}">Usage status</span>
             <form method="post" th:action="@{/projects/active}" class="project-active-form">
               <input type="hidden" name="id" th:value="${p.id()}">
-              <input type="hidden" name="version" th:value="${p.version()}">
+              <input type="hidden" name="version" th:value="${rowVersion}">
               <input type="hidden" name="active" th:value="${!p.active()}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:attr="aria-pressed=${p.active()},title=${p.active()} ? #{projects.action.deactivate} : #{projects.action.activate}">
@@ -132,6 +134,7 @@
             <form method="post" th:action="@{/projects/verification}" class="project-active-form project-verify-form"
                   th:with="required=${!verificationOff.contains(p.id())}">
               <input type="hidden" name="id" th:value="${p.id()}">
+              <input type="hidden" name="version" th:value="${rowVersion}">
               <input type="hidden" name="required" th:value="${!required}">
               <button type="submit" class="ghost btn-sm project-toggle-btn"
                       th:attr="aria-pressed=${required},title=#{projects.verifyRequired.hint}">

@@ -16,6 +16,7 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.admin.ProjectService.VerificationCommand;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.application.workrule.WorkRuleDraftService;
@@ -124,6 +125,13 @@ public class Seeds {
     /** Turns on the rule that completions of the project need a passing verification record (the default of a new project). */
     public void requireVerification(Seeded seeded) {
         jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), true));
+    }
+
+    /** Turns that rule of the project on or off as the owner whose page shows the project as it is now. */
+    public void setVerificationRequired(Seeded seeded, boolean required) {
+        long version = projects.list().stream().filter(project -> seeded.project().equals(project.id().value())).findFirst()
+                .orElseThrow().version();
+        projects.setVerificationRequired(new VerificationCommand(seeded.project(), required, version), TestOwners.OWNER);
     }
 
     public String issue(Seeded seeded, String title) {

@@ -18,7 +18,6 @@ import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.admin.ProjectService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -187,8 +186,7 @@ class WorkRuleGatesTest {
         setEnforce(s, "CHECK");
 
         // Disabling verification_required while rules_enforce=CHECK is refused
-        assertThatThrownBy(() -> s.bean(ProjectService.class)
-                .setVerificationRequired(s.projectId(), false, TestOwners.OWNER))
+        assertThatThrownBy(() -> s.setVerificationRequired(s.projectId(), false))
                 .satisfies(refusal("verification_required", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
 
         // Publish 1 MUST+BEFORE_COMPLETE rule and 1 SHOULD+BEFORE_COMPLETE rule

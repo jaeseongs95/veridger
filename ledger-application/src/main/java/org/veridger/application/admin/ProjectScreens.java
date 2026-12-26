@@ -14,6 +14,7 @@ import org.veridger.application.admin.ProjectService.DefaultCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
+import org.veridger.application.admin.ProjectService.VerificationCommand;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.domain.model.CommonCode;
@@ -75,6 +76,13 @@ public class ProjectScreens {
                 case TEXT -> "text";
             };
         }
+    }
+
+    /**
+     * The project whose row sent a refused form, and the version that the row showed: the forms of the row keep it, so sending
+     * one again is refused too until the page is opened anew.
+     */
+    public record RefusedRow(String id, long version) {
     }
 
     private final ChoiceLists choices;
@@ -150,29 +158,37 @@ public class ProjectScreens {
                 inputs(parameters)), actor, failure);
     }
 
-    /** Toggles whether a project is active as the owner. */
+    /** Toggles whether a project is active as the owner; {@code failure} gets the list with the {@link RefusedRow}. */
     public void setActive(ActiveCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> PageModel.of(model(null, null)));
+        failure.show(() -> PageModel.of(modelAfterRow(command.id(), command.version())));
         projects.setActive(command, actor);
     }
 
     /**
      * Marks or unmarks the owner-selected default project of the console; {@code failure} gets the list with the {@link Shown} of
-     * the default that the refused form carried.
+     * the default that the refused form carried, and its {@link RefusedRow}.
      */
     public void setDefault(DefaultCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> {
-            Map<String, @Nullable Object> model = model(null, null);
+            Map<String, @Nullable Object> model = modelAfterRow(command.id(), command.version());
             model.put("defaultShown", command.shown());
             return PageModel.of(model);
         });
         projects.setDefault(command, actor);
     }
 
-    /** Turns the verification rule of a project on or off as the owner; {@code failure} gets the list. */
-    public void setVerificationRequired(String id, boolean required, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> PageModel.of(model(null, null)));
-        projects.setVerificationRequired(id, required, actor);
+    /** Turns the verification rule of a project on or off as the owner; {@code failure} gets the list with the {@link RefusedRow}. */
+    public void setVerificationRequired(VerificationCommand command, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        failure.show(() -> PageModel.of(modelAfterRow(command.id(), command.version())));
+        projects.setVerificationRequired(command, actor);
+    }
+
+    private Map<String, @Nullable Object> modelAfterRow(@Nullable String id, @Nullable Long version) {
+        Map<String, @Nullable Object> model = model(null, null);
+        if (id != null && version != null) {
+            model.put("refusedRow", new RefusedRow(id, version));
+        }
+        return model;
     }
 
     private String titleOf(String id) {
