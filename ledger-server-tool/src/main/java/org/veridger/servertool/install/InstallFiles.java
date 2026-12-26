@@ -224,8 +224,12 @@ final class InstallFiles {
         }
     }
 
-    /** Best-effort overwrite of a temporary secret file with zeros before deletion. */
+    /**
+     * Best-effort overwrite of a temporary secret file with zeros before deletion. Neither is done through a link or a junction
+     * that has taken the place of a folder above it since.
+     */
     static void wipeAndDelete(Path file) throws IOException {
+        PathGuards.requireNoLinkAncestors(file);
         try {
             Optional<BasicFileAttributes> attrs = PathGuards.readPlainIfPresent(file);
             if (attrs.isPresent() && attrs.orElseThrow().isRegularFile()) {
@@ -240,12 +244,13 @@ final class InstallFiles {
                 }
             }
         } finally {
-            Files.deleteIfExists(file);
+            PinnedDirectory.discard(file);
         }
     }
 
-    /** Recursively removes a plain directory tree without following symbolic links or reparse points. */
+    /** Recursively removes a plain directory tree without following symbolic links or reparse points, in it or above it. */
     static void deleteDirectoryNoFollow(Path directory) throws IOException {
+        PathGuards.requireNoLinkAncestors(directory);
         Optional<BasicFileAttributes> attrs = PathGuards.readPlainIfPresent(directory);
         if (attrs.isEmpty()) {
             return;
@@ -263,10 +268,10 @@ final class InstallFiles {
                 if (entryAttrs.isDirectory()) {
                     deleteDirectoryNoFollow(entry);
                 } else {
-                    Files.deleteIfExists(entry);
+                    PinnedDirectory.discard(entry);
                 }
             }
         }
-        Files.deleteIfExists(directory);
+        PinnedDirectory.discard(directory);
     }
 }

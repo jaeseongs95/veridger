@@ -105,11 +105,12 @@ public class PrivateFiles {
      * take it for a file that was there, and write to it as it is.
      */
     private FileChannel createOwn(Path file) throws IOException {
+        Path made = PinnedDirectory.real(file);
         // a creation never follows a link: a link already at the path makes it fail as an existing file
         FileChannel channel = FileChannel.open(file,
                 Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.READ, StandardOpenOption.WRITE),
                 attributesFor(file, false));
-        try (Checked created = new Checked(channel, file)) {
+        try (Checked created = new Checked(channel, made)) {
             settle(file);
             requireOwnFile(file);
             return created.pass();
@@ -174,7 +175,7 @@ public class PrivateFiles {
             }
             try (channel) {
                 if (created != null) {
-                    Files.deleteIfExists(created);
+                    PinnedDirectory.discard(created);
                 }
             }
         }
@@ -313,11 +314,12 @@ public class PrivateFiles {
 
     /** Settles a folder that was just made; one that stays exposed is deleted again, so no later request uses it as it is. */
     private void settleNew(Path directory) throws IOException {
+        Path made = PinnedDirectory.real(directory);
         try {
             settle(directory);
         } catch (IOException | InfrastructureException failure) {
             try {
-                Files.deleteIfExists(directory);
+                PinnedDirectory.discard(made);
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
             }

@@ -841,6 +841,7 @@ public final class HostUpdateApplyService {
             return;
         }
         try {
+            PathGuards.requireNoLinkAncestors(workDir);
             deleteRecursivelyNoFollow(workDir);
         } catch (IOException cleanupFailure) {
             output.warn("Could not remove temporary update directory: " + describe(cleanupFailure));
