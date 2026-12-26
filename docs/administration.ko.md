@@ -21,6 +21,9 @@
 주면 jar의 버전을 출력합니다. 이들은 표준 출력에 쓰고 설정·비밀·데이터베이스를 읽지 않은 채 종료 코드 `0`으로 끝납니다. 잘못된
 명령 줄은 종료 코드 `2`로 거부되며 보고에 사용법이 들어갑니다.
 
+표준 출력과 표준 오류의 글은 터미널의 인코딩을 따릅니다. 다른 프로그램이 출력을 읽거나 입력이 터미널이 아니어서 터미널 없이 실행되면
+둘 다 UTF-8입니다.
+
 비밀은 옵션으로 주지 않습니다. 제품의 비밀을 가리키는 옵션(`ledger.jdbc.password`, `ledger.mcp.token`,
 `ledger.admin.token`, `ledger.admin.agent-token`, OpenID Connect 등록의 클라이언트 시크릿. Spring Boot가
 같은 이름으로 묶는 모든 표기 포함)과, 어떤 설정이든 실을 수 있는 옵션 `spring.application.json`은 명령을 실행하기 전에

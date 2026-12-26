@@ -141,7 +141,7 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   example with a Java that has no screen, the program works the same. On Linux and macOS there is no icon.
 - A call that finds no program (after a `stop`, or after a restart of a PC on which no registration was made) starts one itself and
   is answered: this is the recovery, not the normal case. When the address file is missing, names a process that is gone (the process id and the start time
-  must both match, so a reused id is not taken for it) or does not answer, the client starts `java -jar` of a copy of the program,
+  must both match, so a reused id is not taken for it, and the process must not be one of another account) or does not answer, the client starts `java -jar` of a copy of the program,
   and only one starts even when several calls arrive together (a lock on the state folder; the program holds a second lock of its
   own). That start takes about a second, more on a loaded PC; a plugin that was copied by hand has no installer, so run `start`
   once after copying or updating it.
@@ -153,6 +153,11 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   `mcp-check --oauth`: it answers while a sign-in waits only, and takes the `state` of that sign-in only. A request of a page in a
   browser (with an `Origin` header) is refused with 403. The folder and its files are owner-only (POSIX permissions, or an ACL for
   the owner, chosen by what the file system can do).
+- What is already in `~/.veridger` is used only when it belongs to the account that runs the client and no other account can change
+  it. This holds for the folders, the address file, the file `connection` and the copy of the program. Links and junctions are
+  refused. On Windows, the system and the group of the administrators may have rights to them. If something is refused, the call
+  fails with its path and the reason: give the folder back to the account and take the rights of the others away, or remove
+  `resident` and `resident-runtime` as described below. The home folder itself may be a link and is not checked.
 - The file `connection` holds the address and the token of the server, the secret of the agents and their port. Only `connect` sets
   it: no environment variable and no setting changes the server that gets the token. After `connect` the program also listens on
   that port of `127.0.0.1`. `/mcp` is there at that port only (404 at the port of the hook calls) and takes the secret of the agents
@@ -167,7 +172,7 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   `java -jar ledger-client-hook.jar stop` and `java -jar ledger-client-hook.jar start` in that environment. The value is one of
   `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `OFF` or `ALL`, in any case. Any other value stops the start: `start` fails, and
   `resident.log` names the variable, its value and the accepted levels. The program reads no logging configuration file.
-- The program runs from a copy in `~/.veridger/resident-runtime/<build>/`, so a running program never locks the jars of the
+- The program runs from a copy in `~/.veridger/resident-runtime/<build>/`, which must be byte for byte the program file of the client, so a running program never locks the jars of the
   plugin folder: the plugin can be updated or removed at any time. A client whose program file is another build (an updated plugin)
   asks the running program to end and ends it if it does not. It then removes the copy of the old build once the old process has let
   go of it (Windows keeps the files of a process held a moment after it has ended), and starts the new one.

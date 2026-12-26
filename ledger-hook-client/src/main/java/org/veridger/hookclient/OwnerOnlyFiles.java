@@ -9,10 +9,8 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +21,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileProtection;
+import org.veridger.files.OwnedPath;
 import org.veridger.files.PathGuards;
 
 /**
@@ -33,8 +32,8 @@ import org.veridger.files.PathGuards;
  * ACL view, nothing to set where it has neither (the default protection of the user profile applies).
  *
  * <p>Every new folder and file is given the protection at creation and is checked before any content is written; a path that is
- * still open to others after that is refused. A folder or file that exists is used as it is: who owns it is not looked at (the
- * personal edition trusts the whole PC, as the key store does).
+ * still open to others after that is refused. A folder or file that is already there is used only when it is the account's own
+ * and no other account can change it ({@link OwnedPath}): what another account prepared is refused, never taken over.
  */
 @RequiredArgsConstructor
 public final class OwnerOnlyFiles {
@@ -70,49 +69,68 @@ public final class OwnerOnlyFiles {
     }
 
     /**
-     * The folder and the parents that are missing, each given the protection at creation. A path whose {@code ..} steps back over
-     * a link is refused, and a new folder that could not be made private is deleted again: the next call would use it as it is.
+     * The folder {@code directory} and the parents that are missing, each given the protection at creation. A path whose {@code ..}
+     * steps back over a link is refused, and a new folder that could not be made private is deleted again. The folder itself is the
+     * account's own when it is already there; the nearest folder above it that is there is the caller's choice and not looked at.
      */
     public void createDirectories(Path directory) throws IOException {
         PathGuards.requirePlainStepsBack(directory);
         Path normalized = directory.toAbsolutePath().normalize();
-        if (existingDirectory(normalized)) {
-            return;
-        }
         List<Path> missing = new ArrayList<>();
         Path current = normalized;
         while (current != null && !Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
             missing.add(current);
             current = current.getParent();
         }
+        if (missing.isEmpty()) {
+            requireOwnDirectory(normalized);
+        }
         for (int i = missing.size() - 1; i >= 0; i--) {
-            Path next = missing.get(i);
-            try {
-                Files.createDirectory(next, protection.directoryAttributes());
-            } catch (FileAlreadyExistsException existing) {
-                if (!Files.isDirectory(next, LinkOption.NOFOLLOW_LINKS)) {
-                    throw existing;
-                }
-                continue;
-            }
-            try {
-                require(next);
-            } catch (IOException failure) {
-                deleteQuietly(next, failure);
-                throw failure;
+            createDirectory(missing.get(i));
+        }
+    }
+
+    /**
+     * {@link #createDirectories} for a folder below {@code home}: every folder between the two that is already there is the
+     * account's own too, so nobody can put another folder in the place of one of them. The home itself is the choice of the
+     * account and may be reached through a link; it is made when it is missing.
+     */
+    void createDirectoriesBelow(Path home, Path directory) throws IOException {
+        if (!Files.isDirectory(home)) {
+            createDirectories(home);
+        }
+        Path current = home;
+        for (Path name : home.relativize(directory)) {
+            current = current.resolve(name);
+            if (Files.exists(current, LinkOption.NOFOLLOW_LINKS)) {
+                requireOwnDirectory(current);
+            } else {
+                createDirectory(current);
             }
         }
     }
 
-    private static boolean existingDirectory(Path path) throws IOException {
+    private void createDirectory(Path directory) throws IOException {
         try {
-            if (Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isDirectory()) {
-                return true;
-            }
-            throw new FileAlreadyExistsException(path.toString());
-        } catch (NoSuchFileException missing) {
-            return false;
+            Files.createDirectory(directory, protection.directoryAttributes());
+        } catch (FileAlreadyExistsException another) {
+            // another process made it between the look and the creation
+            requireOwnDirectory(directory);
+            return;
         }
+        try {
+            require(directory);
+        } catch (IOException failure) {
+            deleteQuietly(directory, failure);
+            throw failure;
+        }
+    }
+
+    private static void requireOwnDirectory(Path directory) throws IOException {
+        if (!PathGuards.requireNotLink(directory).isDirectory()) {
+            throw new FileAlreadyExistsException(directory.toString());
+        }
+        OwnedPath.require(directory);
     }
 
     /** A new file with this content; the protection is certain before the first byte is written. */
@@ -134,7 +152,10 @@ public final class OwnerOnlyFiles {
         }
     }
 
-    /** The file opened for writing, created owner-only if it is missing: the channel that holds a lock. */
+    /**
+     * The file opened for writing, created owner-only if it is missing: the channel that holds a lock. A file that is there is the
+     * account's own, else the lock could be held by anybody.
+     */
     public FileChannel openLockFile(Path file) throws IOException {
         try {
             FileChannel created = FileChannel.open(file, Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE),
@@ -148,20 +169,21 @@ public final class OwnerOnlyFiles {
             }
             return created;
         } catch (FileAlreadyExistsException existing) {
+            OwnedPath.require(file);
             return FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
         }
     }
 
-    /** Creates an empty owner-only file at this path if there is none, and answers whether this call created it. */
+    /**
+     * Creates an empty owner-only file at this path if there is none, and answers whether this call created it. A file that is there
+     * is the account's own.
+     */
     public boolean createIfMissing(Path file) throws IOException {
-        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            return false;
-        }
         try {
             writeNew(file, new byte[0]);
             return true;
         } catch (FileAlreadyExistsException existing) {
-            // another process made it between the check and the creation: it is used as it is
+            OwnedPath.require(file);
             return false;
         }
     }

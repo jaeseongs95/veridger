@@ -112,6 +112,7 @@ class ReleaseDownloaderTest {
             }
         });
         server.createContext("/trickle", this::sendTrickle);
+        server.createContext("/slow-chain", this::sendSlowRedirect);
         server.start();
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
     }
@@ -171,6 +172,27 @@ class ReleaseDownloaderTest {
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
             }
+        }
+    }
+
+    /** Redirects to the next address of the chain after 200 ms, or as soon as the test ends; {@code /slow-chain/0} leads to the file. */
+    private void sendSlowRedirect(com.sun.net.httpserver.HttpExchange ex) throws IOException {
+        int hop = Integer.parseInt(ex.getRequestURI().getPath().substring("/slow-chain/".length()));
+        try {
+            testEnded.await(200, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+        sendRedirect(ex, 302, hop == 0 ? "/ok" : "/slow-chain/" + (hop - 1));
+    }
+
+    @Test
+    @DisplayName("Redirects that each answer within the time limit, but not all of them together, are given up at the limit of the whole "
+            + "download")
+    void limitsTheTimeOfAllRedirectsTogether() {
+        try (ReleaseDownloader downloader = new ReleaseDownloader(directClient(), Set.of("127.0.0.1"), false, 10,
+                Duration.ofMillis(600))) {
+            assertDownloadReason(() -> downloader.downloadBytes(URI.create(baseUrl + "/slow-chain/8"), 10_000), Reason.TIMEOUT);
         }
     }
 

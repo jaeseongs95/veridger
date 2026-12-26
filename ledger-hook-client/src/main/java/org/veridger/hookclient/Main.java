@@ -5,6 +5,7 @@ package org.veridger.hookclient;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.veridger.files.CommandOutput;
 
 /**
  * Entry point of {@code java -jar ledger-client-hook.jar <claude|codex|antigravity>}, {@code ... start} and {@code ... stop}, and the way
@@ -52,10 +54,11 @@ public final class Main {
 
     /** Has the resident program run a command line of {@code ledger-cli} that {@link CommandClient#takes} and returns the exit code. */
     public static int command(String[] arguments) {
+        PrintStream err = CommandOutput.on(System.err, System.console());
         try {
-            return new CommandClient(environment()).run(request(arguments), System.out, System.err);
+            return new CommandClient(environment()).run(request(arguments), CommandOutput.on(System.out, System.console()), err);
         } catch (IOException | URISyntaxException unusable) {
-            System.err.println("ledger: the command could not be carried out: " + unusable.getMessage());
+            err.println("ledger: the command could not be carried out: " + unusable.getMessage());
             return 1;
         }
     }
@@ -95,8 +98,7 @@ public final class Main {
     }
 
     static ClientEnvironment environment() throws URISyntaxException {
-        // Resolve the OS process account name lazily in ClientEnvironment only when spawning a resident,
-        // avoiding a native ProcessHandle.info().user() lookup on every warm hook invocation.
+        // the account is asked for when a program is started (ClientEnvironment.userName)
         return new ClientEnvironment(System.getProperty("user.home"), null,
                 System.getenv(KEY_DIR_VARIABLE), currentJava(System.getProperty("java.home")),
                 Path.of(System.getProperty("java.io.tmpdir")),

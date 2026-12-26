@@ -360,9 +360,11 @@ final class SystemInstallPlatform implements InstallPlatform {
     public String mcpCheckHint(InstallPlan plan) {
         String mcpUrl = "http://127.0.0.1:" + plan.mcpPort() + "/mcp";
         if (kind == Kind.LINUX) {
-            // the service account has no home folder, and the program that runs the check keeps its files in one
+            // the service account has no home folder, and the program that runs the check keeps its files in one: the data folder of
+            // the service, which nobody but the account can enter
             return "runuser -u " + shellWord(plan.serviceAccount()) + " -- " + shellWord(plan.java())
-                    + " " + JvmPreset.OPTIONS + " -Duser.home=/tmp/" + plan.instanceName() + "-cli -jar " + shellWord(plan.installedCliJar().toString())
+                    + " " + JvmPreset.OPTIONS + " -Duser.home=" + shellWord(plan.layout().data()) + " -jar "
+                    + shellWord(plan.installedCliJar().toString())
                     + " --ledger.secrets.instance=" + plan.instanceName()
                     + " mcp-check --url=" + mcpUrl;
         }

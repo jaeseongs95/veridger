@@ -112,7 +112,7 @@ public final class ResidentLauncher {
         Deadline end = Deadline.after(deadlineMillis, ticker);
         try {
             OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
-            files.createDirectories(state.directory());
+            files.createDirectoriesBelow(environment.home(), state.directory());
             // the lock file is made private to its owner here; the lock is taken on it by the wait below
             files.openLockFile(state.startupLock()).close();
             if (finder.find(jar.build()) instanceof ResidentFinder.Lookup.Usable(ResidentAddress usable)) {

@@ -4,6 +4,7 @@ package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -13,6 +14,8 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +24,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ProcessAccount;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
@@ -28,6 +32,8 @@ import org.veridger.testing.files.FaultFileSystem.Operation;
 /** Error-path, concurrent-install race, and locked-build pruning tests for {@link ResidentRuntime}. */
 @VeridgerKind("UNIT")
 class ResidentRuntimeBoundaryTest {
+
+    private static final FileTime OF_THE_OTHER_CLIENT = FileTime.from(Instant.parse("2020-01-01T00:00:00Z"));
 
     @TempDir
     Path home;
@@ -142,7 +148,7 @@ class ResidentRuntimeBoundaryTest {
         Path copy = folder.resolve(ResidentJar.FILE_NAME);
         FaultFileSystem racing = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, _ -> {
             try {
-                Files.writeString(copy, "of the other client");
+                Files.setLastModifiedTime(Files.writeString(copy, "mine"), OF_THE_OTHER_CLIENT);
             } catch (IOException failure) {
                 throw new UncheckedIOException(failure);
             }
@@ -151,7 +157,7 @@ class ResidentRuntimeBoundaryTest {
         OwnerOnlyFiles files = new OwnerOnlyFiles(new FileProtection.Unprotected());
         Path installed = new ResidentRuntime(racing.wrap(home), files, Ticker.SYSTEM).install(new ResidentJar(sourceJar, "build-raced"));
         assertThat(FaultFileSystem.real(installed)).isEqualTo(copy);
-        assertThat(copy).hasContent("of the other client");
+        assertThat(Files.getLastModifiedTime(copy)).as("the copy of the other client").isEqualTo(OF_THE_OTHER_CLIENT);
         try (Stream<Path> entries = Files.list(folder)) {
             assertThat(entries).as("the partial file is gone").containsExactly(copy);
         }
@@ -252,21 +258,21 @@ class ResidentRuntimeBoundaryTest {
         assertThatThrownBy(() -> rootLinkRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(FileSystemException.class);
 
-        // Copy reported as symbolic link -> isPlainRegularFile returns false, rejectLinkOrReparse throws
+        // Copy reported as symbolic link -> it is refused
         ResidentRuntime copyLinkRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).links(copyPath::equals).wrap(home),
                 new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThatThrownBy(() -> copyLinkRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(FileSystemException.class);
 
-        // Copy reported as reparse/other -> isPlainRegularFile returns false, rejectLinkOrReparse throws
+        // Copy reported as reparse/other -> it is refused
         ResidentRuntime copyOtherRuntime = new ResidentRuntime(
                 new FaultFileSystem(FileSystems.getDefault()).others(copyPath::equals).wrap(home),
                 new OwnerOnlyFiles(new FileProtection.Unprotected()), Ticker.SYSTEM);
         assertThatThrownBy(() -> copyOtherRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(FileSystemException.class);
 
-        // Directory masquerading as resident jar copy -> isPlainRegularFile returns false and atomic move fails
+        // Directory masquerading as resident jar copy -> it is no copy of the program
         Files.delete(copyPath);
         Files.createDirectory(copyPath);
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(
@@ -275,5 +281,45 @@ class ResidentRuntimeBoundaryTest {
         assertThatThrownBy(() -> realRuntime.install(new ResidentJar(sourceJar, "build-copy-check")))
                 .isInstanceOf(IOException.class);
         assertThat(copyPath).isDirectory();
+    }
+
+    /** The copy that an installation made, and the runtime that finds it at the next start. */
+    private Path installed(ResidentRuntime runtime, ResidentJar jar) throws IOException {
+        Path copy = runtime.install(jar);
+        assertThat(runtime.install(jar)).as("the copy is used again").isEqualTo(copy);
+        return copy;
+    }
+
+    private ResidentRuntime runtime() throws IOException {
+        return new ResidentRuntime(home, OwnerOnlyFiles.forFolder(home, ProcessAccount.name().orElse("")), Ticker.SYSTEM);
+    }
+
+    @Test
+    @DisplayName("a copy that is not byte for byte the program file of the client is refused and stays as it is")
+    void aCopyOfAnotherProgramIsRefused() throws IOException {
+        ResidentJar jar = new ResidentJar(Files.writeString(home.resolve("source.jar"), "program"), "build-a");
+        Path copy = installed(runtime(), jar);
+        Files.writeString(copy, "progrom");
+
+        assertThatThrownBy(() -> runtime().install(jar)).isInstanceOf(FileSystemException.class)
+                .hasMessageContaining(copy.toString()).hasMessageContaining("not the program of this version");
+        assertThat(copy).hasContent("progrom");
+    }
+
+    @Test
+    @DisplayName("a copy that another account can change is refused, and so is a copy in a folder that another account can change")
+    void aCopyThatAnotherAccountCanChangeIsRefused() throws IOException {
+        assumeTrue(BroadAccess.supported(home), "another account is kept out by permissions or ACLs");
+        Path source = Files.writeString(home.resolve("source.jar"), "program");
+        ResidentJar first = new ResidentJar(source, "build-a");
+        BroadAccess.open(installed(runtime(), first));
+
+        assertThatThrownBy(() -> runtime().install(first)).isInstanceOf(FileSystemException.class)
+                .hasMessageContaining("another account can change it");
+
+        ResidentJar second = new ResidentJar(source, "build-b");
+        BroadAccess.open(installed(runtime(), second).getParent().getParent());
+        assertThatThrownBy(() -> runtime().install(second)).isInstanceOf(FileSystemException.class)
+                .hasMessageContaining("another account can change it");
     }
 }

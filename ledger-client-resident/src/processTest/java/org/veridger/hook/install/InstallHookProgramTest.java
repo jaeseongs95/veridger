@@ -5,6 +5,7 @@ package org.veridger.hook.install;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -12,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -32,6 +34,10 @@ class InstallHookProgramTest {
     private static final Path JAVA = Path.of(System.getProperty("java.home"), "bin", "java");
     /** The two jars of the hook beside each other, as a release has them. */
     private static final Path JARS = Path.of(System.getProperty("ledger.hook.jar")).getParent();
+
+    /** The name of a folder that is not ASCII, and that this system can give to a program as an argument. */
+    private static final String NOT_ASCII = Stream.of("빈 폴더", "dossier privé")
+            .filter(Charset.forName(System.getProperty("sun.jnu.encoding")).newEncoder()::canEncode).findFirst().orElseThrow();
 
     /** Its end waits for the files of the ended resident program, which Windows can keep locked for a moment. */
     private final TestWorkspace workspace = new TestWorkspace();
@@ -61,7 +67,7 @@ class InstallHookProgramTest {
         assertThat(help.out().strip()).isEqualTo(HookInstallOptions.USAGE);
         assertThat(help.err()).contains("DEBUG");
 
-        Path empty = Files.createDirectory(temp.resolve("empty"));
+        Path empty = Files.createDirectory(temp.resolve(NOT_ASCII));
         Result refused = installHook(Map.of(), "--jars=" + empty);
         assertThat(refused.exit()).isEqualTo(1);
         assertThat(refused.out()).isEmpty();
@@ -102,9 +108,13 @@ class InstallHookProgramTest {
         return run(variables, JARS.resolve(HookInstallWorkflow.RESIDENT_JAR_NAME), words.toArray(String[]::new));
     }
 
-    /** Runs a jar whose account has the home folder of the test, for the processes that it starts too. */
+    /**
+     * Runs a jar whose account has the home folder of the test, for the processes that it starts too. The code page of the computer is
+     * not UTF-8; the output goes to no terminal, so it is UTF-8 all the same.
+     */
     private Result run(Map<String, String> variables, Path jar, String... words) throws IOException, InterruptedException {
-        List<String> command = new ArrayList<>(List.of(JAVA.toString(), "-jar", jar.toString()));
+        List<String> command = new ArrayList<>(List.of(JAVA.toString(), "-Dstdout.encoding=windows-949",
+                "-Dstderr.encoding=windows-949", "-jar", jar.toString()));
         command.addAll(Arrays.asList(words));
         Path out = Files.createTempFile(temp, "out", ".txt");
         Path err = Files.createTempFile(temp, "err", ".txt");

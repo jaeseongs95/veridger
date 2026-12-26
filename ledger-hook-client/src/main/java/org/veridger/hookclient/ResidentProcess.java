@@ -3,12 +3,17 @@
 package org.veridger.hookclient;
 
 import java.time.Instant;
+import java.util.Optional;
 import org.veridger.files.ProcStat;
+import org.veridger.files.ProcessAccount;
 
 /**
  * Whether the process that an address file names is still the process that wrote it. A pid alone is not enough: the number is
  * reused after a process ends, so the address file also holds the start time of the process, and a process that has that pid
- * and another start time is a stranger. Both come from {@link ProcessHandle}, which every supported platform answers. On
+ * and another start time is a stranger, and so is a process of another account ({@link ProcessAccount}). Windows does not tell the
+ * account of a process that runs with the rights of an administrator to one that does not, although the account can be the same;
+ * the start time, which only the account itself can have written into the address file, then speaks for the process. All of it
+ * comes from {@link ProcessHandle}, which every supported platform answers. On
  * hosts with procfs, {@link ProcessHandle#isAlive()} can still return true for a terminated zombie ({@code Z}) or dead
  * ({@code X}) process when PID 1 does not reap orphans, so {@link ProcStat} is consulted when present.
  */
@@ -36,9 +41,13 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
         if (!handle.isAlive() || ProcStat.isZombieOrDead(handle.pid(), true)) {
             return false;
         }
-        // where the platform does not tell the start time, the pid is all there is to compare
-        return processStart <= 0 || handle.info().startInstant().map(started -> started.toEpochMilli() == processStart)
-                .orElse(true);
+        Optional<String> account = ProcessAccount.nameOf(handle);
+        if (account.isPresent() && !account.equals(ProcessAccount.name())) {
+            return false;
+        }
+        long started = startOf(handle);
+        // where the start time is not known, the pid and the account are all there is to compare
+        return processStart <= 0 || started == 0 ? account.isPresent() : started == processStart;
     }
 
     private static long startOf(ProcessHandle handle) {
