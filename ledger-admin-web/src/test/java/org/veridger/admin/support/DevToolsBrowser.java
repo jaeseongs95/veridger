@@ -149,7 +149,7 @@ public final class DevToolsBrowser implements AutoCloseable {
             int port = Integer.parseInt(active.getFirst().strip());
             Channel channel = Channel.open(http, URI.create("ws://127.0.0.1:" + port + active.get(1).strip()),
                     (_, _) -> { });
-            DevToolsBrowser first = new DevToolsBrowser(new Running(process, http, port, channel), pageSocket(http, port), null,
+            DevToolsBrowser first = new DevToolsBrowser(new Running(process, keeper, http, port, channel), pageSocket(http, port), null,
                     width);
             first.prepare(height, locale, acceptLanguage);
             handedOff = true;
@@ -628,16 +628,28 @@ public final class DevToolsBrowser implements AutoCloseable {
         }
     }
 
-    /** The browser of the pages: its process, the port it listens on and the channel to the browser itself. */
-    private record Running(Future<@Nullable Void> process, HttpClient http, int port, Channel channel) {
+    /** The browser of the pages: its process and the thread that keeps it, the port it listens on and the channel to it. */
+    private record Running(Future<@Nullable Void> process, Thread keeper, HttpClient http, int port, Channel channel) {
 
+        /** Ends the browser, also when its first page does not close; one that cannot be asked to end is stopped. */
         private void end(Channel firstPage) throws InterruptedException, ExecutionException, TimeoutException {
+            boolean asked = false;
             try {
-                firstPage.close();
-                channel.send(object().put("id", 0).put("method", "Browser.close"));
+                try {
+                    firstPage.close();
+                } finally {
+                    channel.send(object().put("id", 0).put("method", "Browser.close"));
+                    asked = true;
+                }
             } finally {
                 try {
-                    process.get(LIFETIME.toSeconds(), TimeUnit.SECONDS);
+                    if (asked) {
+                        process.get(LIFETIME.toSeconds(), TimeUnit.SECONDS);
+                    } else {
+                        // The interrupted keeper stops the processes of the browser and removes the profile.
+                        process.cancel(true);
+                        keeper.join(CALL);
+                    }
                 } finally {
                     // The browser has ended. close() would wait without a limit for a WebSocket that the JDK left open.
                     http.shutdownNow();
