@@ -414,8 +414,15 @@ final class ToolDescriptionFingerprints {
         CommonCode code = element.getAnnotation(CommonCode.class);
         if (code != null) {
             out.append(prefix).append("|codeGroup=").append(code.group().name())
-                    .append("|fixed=").append(Arrays.asList(code.fixed())).append('\n');
+                    .append("|fixed=").append(besides(code)).append('\n');
         }
+    }
+
+    private static List<String> besides(CommonCode code) {
+        Set<String> except = Set.of(code.except());
+        return Arrays.stream(code.from()).<Enum<?>>flatMap(type -> Arrays.stream(type.getEnumConstants()))
+                .filter(constant -> !except.contains(constant.name()))
+                .map(constant -> constant instanceof Token token ? token.token() : constant.name()).toList();
     }
 
     private static List<String> choiceValues(Choice choice) {

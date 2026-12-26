@@ -92,7 +92,7 @@ public final class ToolBindings {
         String here = list ? path + "[]" : path;
         CommonCode code = element.getAnnotation(CommonCode.class);
         if (code != null) {
-            codes.add(new CodeSlot(here, code.group(), Arrays.asList(code.fixed())));
+            codes.add(new CodeSlot(here, code.group(), besides(code)));
         }
         Choice choice = element.getAnnotation(Choice.class);
         if (choice != null) {
@@ -129,6 +129,17 @@ public final class ToolBindings {
         }
     }
 
+    /** The values that are allowed besides the codes of the group: the wire token (or name) of each enum constant. */
+    private static List<String> besides(CommonCode code) {
+        Set<String> except = Set.of(code.except());
+        return Arrays.stream(code.from()).<Enum<?>>flatMap(type -> Arrays.stream(type.getEnumConstants()))
+                .filter(constant -> !except.contains(constant.name())).map(ToolBindings::wireValue).toList();
+    }
+
+    private static String wireValue(Enum<?> constant) {
+        return constant instanceof Token token ? token.token() : constant.name();
+    }
+
     /** The allowed values of a closed set: fixed literals followed by the wire token (or name) of each enum constant. */
     private static List<String> values(Choice choice) {
         Set<String> values = new LinkedHashSet<>(Arrays.asList(choice.fixed()));
@@ -138,7 +149,7 @@ public final class ToolBindings {
                 boolean wanted = only.isEmpty() || only.contains(constant.name());
                 boolean verification = constant instanceof LifecycleState state && state.verification();
                 if (wanted && !(verification && choice.verification() == Choice.Verification.EXCLUDED)) {
-                    values.add(constant instanceof Token token ? token.token() : constant.name());
+                    values.add(wireValue(constant));
                 }
             }
         }

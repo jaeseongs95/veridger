@@ -29,11 +29,11 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.rule.TestTagAction;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TestCaseText;
-import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
 
@@ -68,18 +68,8 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
         this.clock = clock;
     }
 
-    /** What the operation does to a tag. */
-    enum Action implements Token {
-        CREATE, RENAME, RETIRE, RESTORE;
-
-        @Override
-        public String token() {
-            return name().toLowerCase(Locale.ROOT);
-        }
-    }
-
     /** The request as read: a name to make or rename a tag, the version of an existing one. */
-    private record Request(Action action, String code, @Nullable String name, @Nullable Long expectedVersion) {
+    private record Request(TestTagAction action, String code, @Nullable String name, @Nullable Long expectedVersion) {
     }
 
     @Override
@@ -101,7 +91,7 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
                 ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
             }
             milestones.requireEnabled(project.value());
-            return r.action() == Action.CREATE ? create(ctx, project.value(), r) : change(ctx, project.value(), r);
+            return r.action() == TestTagAction.CREATE ? create(ctx, project.value(), r) : change(ctx, project.value(), r);
         });
     }
 
@@ -162,20 +152,20 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
     }
 
     private static Request request(TestTagCommand c) {
-        Action action = Tokens.parse("action", VisibleText.token(c.action()).toLowerCase(Locale.ROOT),
-                Action.values());
+        TestTagAction action = Tokens.parse("action", VisibleText.token(c.action()).toLowerCase(Locale.ROOT),
+                TestTagAction.values());
         String code = TestCaseText.requiredTagCode(c.code(), "code");
-        boolean names = action == Action.CREATE || action == Action.RENAME;
+        boolean names = action == TestTagAction.CREATE || action == TestTagAction.RENAME;
         if (!names && c.name() != null) {
             throw ValidationException.invalid("name", ValidationReason.EXISTS_ONLY_FOR,
-                    Action.CREATE.token() + ", " + Action.RENAME.token());
+                    TestTagAction.CREATE.token() + ", " + TestTagAction.RENAME.token());
         }
         String name = names ? TestCaseText.requiredTagName(c.name(), "name") : null;
-        if (action == Action.CREATE && c.expectedVersion() != null) {
+        if (action == TestTagAction.CREATE && c.expectedVersion() != null) {
             throw ValidationException.invalid("expected_version", ValidationReason.EXISTS_ONLY_FOR,
-                    String.join(", ", Action.RENAME.token(), Action.RETIRE.token(), Action.RESTORE.token()));
+                    String.join(", ", TestTagAction.RENAME.token(), TestTagAction.RETIRE.token(), TestTagAction.RESTORE.token()));
         }
-        if (action != Action.CREATE && c.expectedVersion() == null) {
+        if (action != TestTagAction.CREATE && c.expectedVersion() == null) {
             throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);
         }
         return new Request(action, code, name, c.expectedVersion());

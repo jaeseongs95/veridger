@@ -16,6 +16,7 @@ import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestTagResult;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.TestTagAction;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
@@ -84,26 +85,26 @@ public class ConsoleTestService {
     /** Makes a tag that the test cases of a project can carry. */
     public TestTagResult createTag(OwnerIdentity owner, @Nullable String projectId, @Nullable String code,
             @Nullable String name, String operationKey) {
-        return changeTag(owner, TestTagOperation.Action.CREATE, projectId, code, name, null, operationKey);
+        return changeTag(owner, TestTagAction.CREATE, projectId, code, name, null, operationKey);
     }
 
     /** Gives a tag another name; its code stays. */
     public TestTagResult renameTag(OwnerIdentity owner, @Nullable String projectId, @Nullable String code,
             @Nullable String name, @Nullable Long expectedVersion, String operationKey) {
-        return changeTag(owner, TestTagOperation.Action.RENAME, projectId, code, name, expectedVersion, operationKey);
+        return changeTag(owner, TestTagAction.RENAME, projectId, code, name, expectedVersion, operationKey);
     }
 
     /** Retires a tag, or brings it back, as {@code state} says. */
     public TestTagResult changeTagState(OwnerIdentity owner, @Nullable String projectId, @Nullable String code,
             TestTagState state, @Nullable Long expectedVersion, String operationKey) {
-        TestTagOperation.Action action = switch (state) {
-            case ACTIVE -> TestTagOperation.Action.RESTORE;
-            case RETIRED -> TestTagOperation.Action.RETIRE;
+        TestTagAction action = switch (state) {
+            case ACTIVE -> TestTagAction.RESTORE;
+            case RETIRED -> TestTagAction.RETIRE;
         };
         return changeTag(owner, action, projectId, code, null, expectedVersion, operationKey);
     }
 
-    private TestTagResult changeTag(OwnerIdentity owner, TestTagOperation.Action action, @Nullable String projectId,
+    private TestTagResult changeTag(OwnerIdentity owner, TestTagAction action, @Nullable String projectId,
             @Nullable String code, @Nullable String name, @Nullable Long expectedVersion, String operationKey) {
         Objects.requireNonNull(owner);
         return tags.runAsConsole(new TestTagCommand(operationKey, projectId, action.token(), code, name, expectedVersion,
