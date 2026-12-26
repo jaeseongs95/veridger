@@ -73,7 +73,7 @@
 | `ledger.admin.oauth.mcp-resource-url` | 관리 웹 | 토큰을 발급하는 대상인 `/mcp`의 주소로, `ledger.mcp.oauth.public-url`과 같은 주소이며 기본 `http://127.0.0.1:8765/mcp`입니다. `https`를 쓰며 평문 `http`는 루프백 호스트에만 허용하고, 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없습니다. 다른 리소스를 요청하면 거부합니다 |
 | `ledger.attachments.directory` | 서버, CLI | 첨부 파일을 두는 위치입니다(설치 프로그램이 `<data folder>/attachments`로 정합니다). 정하지 않으면 첨부 도구는 등록되지 않습니다 |
 | `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
-| `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory` 밖이어야 합니다(안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
+| `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory`, `allowed-directories`의 모든 폴더, 업로드를 보낸 적이 있는 모든 폴더의 밖이어야 합니다(그 가운데 하나의 안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
 | `ledger.attachments.active-key-id` | 서버, CLI | 새 업로드를 쓰는 키입니다. `setup`이 `local.yaml`에 적습니다. 키 파일이 없으면 서버가 시작하지 않습니다 |
 | `ledger.service.account` | 서버, CLI | Windows에서 비공개 파일(비밀, 첨부 키, OAuth 서명 키)을 읽을 수 있게 할 계정입니다. `LOCAL_SERVICE`(기본), `NETWORK_SERVICE`, `LOCAL_SYSTEM` 가운데 하나입니다. 설치기가 `--service-account`에 따라 `application.yaml`에 적으므로 직접 정하지 않습니다 |
 | `ledger.attachments.max-file-bytes` | 서버, CLI | 파일 하나의 최대 크기, 기본 64MB |
