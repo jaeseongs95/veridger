@@ -79,6 +79,21 @@ public class ProjectAttrRepository {
                 .update() == 1;
     }
 
+    /**
+     * Locks the definition until the transaction ends without changing it: a change of its default waits, and a default that is
+     * read behind the lock stays in effect until then.
+     */
+    public void holdDefinition(String name) {
+        jdbc.sql("UPDATE project_attr_def SET version = version WHERE attr_name = :name").param("name", name).update();
+    }
+
+    /** The projects that store no value of the attribute, so its default is in effect for them. */
+    public List<ProjectId> projectsFollowingDefault(String name) {
+        return jdbc.sql("SELECT p.id FROM project p WHERE NOT EXISTS (SELECT 1 FROM project_attr a "
+                + "WHERE a.project_id = p.id AND a.attr_name = :name) ORDER BY p.id")
+                .param("name", name).query((rs, _) -> ProjectId.of(rs.getString("id"))).list();
+    }
+
     /** Whether any project holds a value of the attribute. */
     public boolean inUse(String name) {
         return jdbc.sql("SELECT COUNT(*) FROM project_attr WHERE attr_name = :name").param("name", name)

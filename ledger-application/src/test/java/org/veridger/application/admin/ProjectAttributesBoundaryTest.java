@@ -32,6 +32,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.application.admin.ProjectAttributeService.ValuesPlan;
+import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.apptest.TestCases;
@@ -86,7 +87,7 @@ class ProjectAttributesBoundaryTest {
         WorkRuleEnforcementPolicy rulesPolicy = mock(WorkRuleEnforcementPolicy.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         TestStandings standings = mock(TestStandings.class);
-        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, codes, rulesPolicy, audit,
+        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, mock(ProjectPinner.class), codes, rulesPolicy, audit,
                 standings, CLOCK);
 
         // 1. DuplicateKeyException on insert -> ConflictException(DUPLICATE_KEY).
@@ -183,7 +184,7 @@ class ProjectAttributesBoundaryTest {
         ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         ProjectAttributeService service = new ProjectAttributeService(attrs, mock(ProjectRepository.class),
-                mock(CommonCodeRepository.class), mock(WorkRuleEnforcementPolicy.class), audit,
+                mock(ProjectPinner.class), mock(CommonCodeRepository.class), mock(WorkRuleEnforcementPolicy.class), audit,
                 mock(TestStandings.class), CLOCK);
         when(attrs.findDefinition("test_cases")).thenReturn(Optional.of(flagDef("test_cases", "N")));
         when(attrs.findDefinition("gone")).thenReturn(Optional.empty());
@@ -214,10 +215,10 @@ class ProjectAttributesBoundaryTest {
         WorkRuleEnforcementPolicy rulesPolicy = mock(WorkRuleEnforcementPolicy.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         TestStandings standings = mock(TestStandings.class);
-        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, codes, rulesPolicy, audit,
+        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, mock(ProjectPinner.class), codes, rulesPolicy, audit,
                 standings, CLOCK);
 
-        when(rulesPolicy.parseCandidate(null)).thenReturn(RulesEnforce.NONE);
+        when(rulesPolicy.defaultAfterProjectLock()).thenReturn(RulesEnforce.NONE);
 
         // plannedRulesEnforce: null plan, empty list, text value (code==null), code value.
         assertThat(service.plannedRulesEnforce(null)).isEmpty();
@@ -270,7 +271,8 @@ class ProjectAttributesBoundaryTest {
     }
 
     private static ProjectAttributeService attributeService(ProjectAttrRepository attrs, WorkRuleEnforcementPolicy policy) {
-        return new ProjectAttributeService(attrs, mock(ProjectRepository.class), mock(CommonCodeRepository.class), policy,
+        return new ProjectAttributeService(attrs, mock(ProjectRepository.class), mock(ProjectPinner.class),
+                mock(CommonCodeRepository.class), policy,
                 mock(OwnerAuditWriter.class), mock(TestStandings.class), CLOCK);
     }
 
