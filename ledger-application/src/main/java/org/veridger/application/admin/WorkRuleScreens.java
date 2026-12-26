@@ -335,7 +335,7 @@ public class WorkRuleScreens {
         ProjectView project = findProject(allProjects, projectId);
         RuleSetView projectSet = read.findProjectSet(project.id());
         RulesSnapshot snapshot = read.readRules(project.id(), null, null, true, null, WorkRuleFormat.JSON.token(),
-                "en", null);
+                "en");
         String activeTab = normalizeTab(rawTab, PROJECT_TABS);
 
         List<LinkedSetView> linkedSets = read.linkedSetsOfProject(project.id());
