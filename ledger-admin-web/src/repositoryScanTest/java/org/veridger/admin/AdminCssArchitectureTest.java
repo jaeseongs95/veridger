@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -83,9 +84,15 @@ class AdminCssArchitectureTest {
             "#[0-9a-fA-F]{3,8}\\b|(?<![\\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|device-cmyk)\\(",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern RULE = Pattern.compile("([^{};]+)\\{([^{}]*)}");
-    private static final Pattern TEXT_COLOR = Pattern.compile("(?:^|;)\\s*color\\s*:\\s*var\\((--[a-z0-9-]+)\\)");
-    private static final Pattern BACKGROUND = Pattern.compile(
-            "(?:^|;)\\s*background(?:-color)?\\s*:\\s*var\\((--[a-z0-9-]+)\\)\\s*(?:;|$)");
+    /** A color or a background with its value; that of a system color, which is there for forced colors only, is none. */
+    private static final Pattern PAINT = Pattern.compile("(?:^|;)\\s*(color|background)(?:-color)?\\s*:\\s*+([^;A-Z][^;]*)");
+    private static final Pattern TOKEN = Pattern.compile("var\\(\\s*(--[a-z0-9-]+)");
+    private static final Pattern IS = Pattern.compile(":is\\(((?:[^()]|\\([^()]*\\))*)\\)");
+    private static final Pattern WHERE = Pattern.compile(":where\\(((?:[^()]|\\([^()]*\\))*)\\)");
+    /** A negation, which counts as much as what it excludes: group 1 is the first of that. */
+    private static final Pattern NOT = Pattern.compile(":not\\(([^(),]+)[^()]*\\)");
+    private static final Pattern SIMPLE_SELECTOR = Pattern.compile(
+            "::?[\\w-]+(?:\\((?:[^()]|\\([^()]*\\))*\\))?|\\[[^]]*]|[.#][\\w-]+|[\\w-]+");
     private static final Pattern OPACITY = Pattern.compile("(?:^|;)\\s*opacity\\s*:\\s*([0-9.]+)(%?)");
     /** An element that cannot be used now may be faded: WCAG asks no contrast of it. */
     private static final Pattern FADED_SELECTOR = Pattern.compile(":disabled|\\[aria-busy|\\[aria-disabled|\\.disabled\\b");
@@ -275,26 +282,178 @@ class AdminCssArchitectureTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7031")
     @Test
-    @DisplayName("every rule that sets both a text color and a background sets a pair of at least 4.5:1, light and dark")
+    @DisplayName("the text color and the background that the rules give an element, in one rule, in several or by the element "
+            + "around it, are a pair of at least 4.5:1, light and dark")
     void everyRuleSetsAReadablePair() throws IOException {
-        Map<String, Map<String, String>> themes = tokensOfThemes();
-        List<String> failures = new ArrayList<>();
-        int pairs = 0;
+        List<String> sheets = new ArrayList<>();
         for (String name : LAYER_FILES) {
-            for (Rule rule : rules(stripComments(read(CSS_DIR.resolve(name))))) {
-                Matcher text = TEXT_COLOR.matcher(rule.body());
-                Matcher background = BACKGROUND.matcher(rule.body());
-                if (!text.find() || !background.find() || !isColor(themes.get("light").getOrDefault(background.group(1), ""))) {
-                    continue;
-                }
-                pairs++;
-                List<String[]> pair = List.<String[]>of(new String[]{text.group(1), background.group(1)});
-                themes.forEach((theme, tokens) ->
-                        checkContrast(theme + " " + rule.selector(), "text", 4.5, pair, tokens, failures));
+            sheets.add(stripComments(read(CSS_DIR.resolve(name))));
+        }
+        Map<String, Map<String, String>> themes = tokensOfThemes();
+        Map<String, List<String[]>> pairs = textPairs(sheets, themes.get("light"));
+        List<String> failures = new ArrayList<>();
+        pairs.forEach((selector, ofSelector) -> themes.forEach((theme, tokens) ->
+                checkContrast(theme + " " + selector, "text", 4.5, ofSelector, tokens, failures)));
+        assertThat(pairs).as("selectors with a text color and a background").hasSizeGreaterThan(150);
+        assertThat(failures).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the check of text colors follows the cascade: important values, fallbacks, gradients, choices of selectors, the "
+            + "background of an element around the text and the rule that wins over another")
+    void theTextColorCheckFollowsTheCascade() {
+        Map<String, String> tokens = Map.of("--ink", "#000000", "--faint", "#999999", "--paper", "#ffffff", "--shade", "#eeeeee");
+        Map<String, String> shown = new LinkedHashMap<>();
+        textPairs(List.of("", """
+                .important { color: var(--ink); background: var(--shade) !important; }
+                .fallback { color: var(--faint, var(--ink)); background: var(--unknown, var(--paper)); }
+                .gradient { color: var(--ink); background: linear-gradient(120deg, var(--paper) 35%, var(--shade)); }
+                .parent { background: var(--paper); }
+                .parent > .line .child { color: var(--faint); }
+                .other { background: var(--shade); }
+                .other + .child { color: var(--ink); }
+                .state { color: var(--faint); background: var(--shade); }
+                .clear { background: var(--shade); }
+                .parent .clear { color: var(--ink); background: transparent; }
+                :is(.one, .two):not(:disabled, .off) { color: var(--ink); background: var(--paper); }
+                .plain { color: var(--faint); }
+                """, """
+                :where(.late, .state) { background: var(--paper); }
+                .late { color: var(--ink); }
+                .forced { color: var(--ink); background: Highlight; }
+                .important { background: var(--paper); }
+                """), tokens).forEach((selector, pairs) -> shown.put(selector, pairs.stream().map(pair -> String.join(" on ", pair))
+                        .collect(Collectors.joining(", "))));
+
+        assertThat(shown).containsExactlyInAnyOrderEntriesOf(Map.of(
+                ".important", "--ink on --shade",
+                ".fallback", "--faint on --paper, --ink on --paper",
+                ".gradient", "--ink on --paper, --ink on --shade",
+                ".parent > .line .child", "--faint on --paper",
+                ".state", "--faint on --paper",
+                ".parent .clear", "--ink on --paper",
+                ".one:not(:disabled, .off)", "--ink on --paper",
+                ".two:not(:disabled, .off)", "--ink on --paper",
+                ".late", "--ink on --paper"));
+    }
+
+    /**
+     * The pairs of a text color and a background, both design tokens, that the elements of each selector of {@code sheets} show;
+     * the sheets are in the order of their layers. A drawn part ({@code ::before}) has no text, and one that cannot be used now
+     * needs no contrast.
+     */
+    private static Map<String, List<String[]>> textPairs(List<String> sheets, Map<String, String> tokens) {
+        List<Paint> paints = paints(sheets);
+        Map<String, List<String[]>> pairs = new LinkedHashMap<>();
+        for (Paint paint : paints) {
+            if (paint.selector().contains("::") || FADED_SELECTOR.matcher(NOT.matcher(paint.selector()).replaceAll("")).find()) {
+                continue;
+            }
+            List<String> colors = shown("color", paint.path(), paints);
+            List<String[]> ofSelector = shown("background", paint.path(), paints).stream()
+                    .flatMap(background -> colors.stream().map(color -> new String[]{color, background}))
+                    .filter(pair -> Stream.of(pair).allMatch(token -> isColor(tokens.getOrDefault(token, "")))).toList();
+            if (!ofSelector.isEmpty()) {
+                pairs.put(paint.selector(), ofSelector);
             }
         }
-        assertThat(pairs).as("rules with a text color and a background").isGreaterThan(30);
-        assertThat(failures).isEmpty();
+        return pairs;
+    }
+
+    /** The colors and the backgrounds that the rules of {@code sheets} give. */
+    private static List<Paint> paints(List<String> sheets) {
+        List<Paint> paints = new ArrayList<>();
+        for (int layer = 0; layer < sheets.size(); layer++) {
+            for (Rule rule : rules(sheets.get(layer))) {
+                for (MatchResult found : PAINT.matcher(rule.body()).results().toList()) {
+                    // an important value wins over the others, and among important ones the earlier layer does
+                    int place = found.group(2).contains("!important") ? 2 * sheets.size() - layer : layer;
+                    List<String> tokens = TOKEN.matcher(found.group(2)).results().map(token -> token.group(1)).toList();
+                    for (String selector : choices(rule.selector(), IS)) {
+                        long rank = (place * 1_000_000L + weight(selector)) * 1_000_000L + paints.size();
+                        choices(selector, WHERE).forEach(one ->
+                                paints.add(new Paint(found.group(1), one, path(one), rank, tokens)));
+                    }
+                }
+            }
+        }
+        return paints;
+    }
+
+    /** The selectors of a list, with one for each choice that {@code function} ({@code :is()} or {@code :where()}) offers. */
+    private static List<String> choices(String selectors, Pattern function) {
+        List<String> all = new ArrayList<>();
+        for (String selector : parts(selectors, ',')) {
+            Matcher choice = function.matcher(selector);
+            if (choice.find()) {
+                choices(choice.group(1), function).forEach(one -> all.addAll(choices(
+                        selector.substring(0, choice.start()) + one + selector.substring(choice.end()), function)));
+            } else {
+                all.add(selector);
+            }
+        }
+        return all;
+    }
+
+    /** The parts of a selector between the separators that are not in brackets. */
+    private static List<String> parts(String selector, char separator) {
+        List<String> parts = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int at = 0; at < selector.length(); at++) {
+            char c = selector.charAt(at);
+            if (c == '(' || c == '[') {
+                depth++;
+            } else if (c == ')' || c == ']') {
+                depth--;
+            } else if (c == separator && depth == 0) {
+                parts.add(selector.substring(start, at).strip());
+                start = at + 1;
+            }
+        }
+        parts.add(selector.substring(start).strip());
+        return parts;
+    }
+
+    /** The weight of a selector: 10000 for each id, 100 for each class, attribute and pseudo-class, 1 for each element. */
+    private static long weight(String selector) {
+        String counted = NOT.matcher(WHERE.matcher(selector).replaceAll("")).replaceAll("$1");
+        return SIMPLE_SELECTOR.matcher(counted).results().map(MatchResult::group).mapToLong(simple -> {
+            if (simple.startsWith("#")) {
+                return 10_000;
+            }
+            return simple.startsWith("::") || Character.isLetter(simple.charAt(0)) ? 1 : 100;
+        }).sum();
+    }
+
+    /** What a selector asks of each element from the outside in; what it asks of a sibling before an element belongs to that. */
+    private static List<Set<String>> path(String selector) {
+        List<Set<String>> path = new ArrayList<>();
+        Set<String> asked = new TreeSet<>();
+        for (String step : parts(selector.replaceAll("\\s*([+~])\\s*", "$1 ").replaceAll("\\s*>\\s*", " "), ' ')) {
+            if (step.endsWith("+") || step.endsWith("~")) {
+                asked.add(step);
+            } else {
+                SIMPLE_SELECTOR.matcher(step).results().map(MatchResult::group).forEach(asked::add);
+                path.add(asked);
+                asked = new TreeSet<>();
+            }
+        }
+        return path;
+    }
+
+    /** The tokens of the color or the background that an element shows: its own or, without one, that of what is around it. */
+    private static List<String> shown(String property, List<Set<String>> path, List<Paint> paints) {
+        for (int depth = path.size(); depth > 0; depth--) {
+            List<Set<String>> element = path.subList(0, depth);
+            List<String> tokens = paints.stream()
+                    .filter(paint -> paint.property().equals(property) && paint.appliesTo(element))
+                    .max(Comparator.comparingLong(Paint::rank)).map(Paint::tokens).orElse(List.of());
+            if (!tokens.isEmpty()) {
+                return tokens;
+            }
+        }
+        return List.of();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7032")
@@ -924,5 +1083,29 @@ class AdminCssArchitectureTest {
     }
 
     private record Rule(String selector, String body) {
+    }
+
+    /**
+     * The color or the background that a rule gives the elements of one selector: the design tokens in it (none when it shows
+     * what is around the element), and its rank, by which the higher one wins.
+     */
+    private record Paint(String property, String selector, List<Set<String>> path, long rank, List<String> tokens) {
+
+        /** Whether this selector selects every element that a selector with the path {@code other} selects. */
+        private boolean appliesTo(List<Set<String>> other) {
+            int at = other.size() - 1;
+            if (!other.get(at).containsAll(path.getLast())) {
+                return false;
+            }
+            for (Set<String> outer : path.subList(0, path.size() - 1).reversed()) {
+                do {
+                    at--;
+                } while (at >= 0 && !other.get(at).containsAll(outer));
+                if (at < 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
     }
 }

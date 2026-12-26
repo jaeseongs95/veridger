@@ -469,42 +469,27 @@ class ResponsiveViewportMatrixScriptTest {
                 return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
               };
               const canvasBg = theme === "dark" ? { r: 11, g: 15, b: 23, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
-              const effectiveBackgrounds = (el) => {
-                const chain = [];
-                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-                  const st = getComputedStyle(cur);
-                  const bg = parseColor(st.backgroundColor);
-                  const grad = st.backgroundImage && st.backgroundImage.includes("linear-gradient")
-                    ? [...st.backgroundImage.matchAll(/rgba?\\([^)]+\\)/gi)].map((m) => parseColor(m[0])).filter(Boolean)
-                    : [];
-                  if (grad.length > 0) {
-                    chain.push({ stops: grad });
-                  } else if (bg && bg.a > 0) {
-                    chain.push({ stops: [bg] });
-                    if (bg.a >= 0.999) {
-                      break;
-                    }
-                  }
-                }
-                let layers = [canvasBg];
-                for (let i = chain.length - 1; i >= 0; i--) {
-                  const next = [];
-                  for (const stop of chain[i].stops) {
-                    for (const base of layers) {
-                      next.push(composite(stop, base));
-                    }
-                  }
-                  layers = next.slice(0, 6);
-                }
-                return layers;
+              const fade = (color, op) => ({ ...color, a: color.a * op });
+              const opacityOf = (el) => parseFloat(getComputedStyle(el).opacity || "1");
+              // What is seen of ink in el and of the ground beside it, once for each color of a gradient under it. An element is
+              // drawn with all that is in it before its opacity fades it, so the ink and the ground come closer together.
+              const drawn = (el, ink) => {
+                const path = [];
+                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) { path.unshift(getComputedStyle(cur)); }
+                const draw = (i, under) => {
+                  if (i === path.length) { return [{ ink: composite(ink, under), ground: under }]; }
+                  const base = composite(parseColor(path[i].backgroundColor) || fade(under, 0), under);
+                  const stops = path[i].backgroundImage.includes("linear-gradient")
+                    ? [...path[i].backgroundImage.matchAll(/rgba?\\([^)]+\\)/gi)].map((m) => parseColor(m[0])).filter(Boolean)
+                    : [fade(base, 0)];
+                  const op = parseFloat(path[i].opacity || "1");
+                  return stops.flatMap((stop) => draw(i + 1, composite(stop, base))).map((shown) =>
+                    ({ ink: composite(fade(shown.ink, op), under), ground: composite(fade(shown.ground, op), under) }));
+                };
+                return draw(0, canvasBg);
               };
-              const effectiveOpacity = (el) => {
-                let op = 1;
-                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-                  op *= parseFloat(getComputedStyle(cur).opacity || "1");
-                }
-                return op;
-              };
+              const worstOf = (el, ink) => drawn(el, ink).map((shown) => ({ ...shown, ratio: ratio(shown.ink, shown.ground) }))
+                .reduce((worst, shown) => shown.ratio < worst.ratio ? shown : worst);
               const describe = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
                 + (typeof el.className === "string" && el.className.trim()
                   ? "." + el.className.trim().split(/\\s+/).slice(0, 3).join(".") : "");
@@ -531,23 +516,10 @@ class ResponsiveViewportMatrixScriptTest {
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
                 const rect = el.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) continue;
-                const op = effectiveOpacity(el);
-                if (op <= 0.01) continue;
-                const fgRaw = parseColor(cs.color);
-                if (!fgRaw) continue;
-                const bgs = effectiveBackgrounds(el);
-                let worst = Infinity;
-                let worstFg = fgRaw;
-                let worstBg = canvasBg;
-                for (const bg of bgs) {
-                  const fg = composite({ r: fgRaw.r, g: fgRaw.g, b: fgRaw.b, a: fgRaw.a * op }, bg);
-                  const r = ratio(fg, bg);
-                  if (r < worst) {
-                    worst = r;
-                    worstFg = fg;
-                    worstBg = bg;
-                  }
-                }
+                if (!el.checkVisibility({ opacityProperty: true })) continue;
+                const color = parseColor(cs.color);
+                if (!color) continue;
+                const { ratio: worst, ink, ground } = worstOf(el, color);
                 const fs = parseFloat(cs.fontSize);
                 const fw = parseInt(cs.fontWeight, 10) || 400;
                 const min = (fs >= 24 || (fs >= 18.66 && fw >= 700)) ? 3.0 : 4.5;
@@ -557,7 +529,7 @@ class ResponsiveViewportMatrixScriptTest {
                     : "text";
                   pushProblem(theme + " " + kind + "-contrast: " + describe(el)
                     + " ratio=" + worst.toFixed(2) + " (< " + min.toFixed(1) + ")"
-                    + " fg=" + fmtRgb(worstFg) + " bg=" + fmtRgb(worstBg)
+                    + " fg=" + fmtRgb(ink) + " bg=" + fmtRgb(ground)
                     + " text=" + JSON.stringify(node.data.trim().slice(0, 24)));
                 }
               }
@@ -565,26 +537,13 @@ class ResponsiveViewportMatrixScriptTest {
                 if (track.closest("[hidden], dialog:not([open]), :disabled, [aria-disabled='true']")) continue;
                 const tr = track.getBoundingClientRect();
                 if (tr.width <= 0 || tr.height <= 0) continue;
-                const trackBg = parseColor(getComputedStyle(track).backgroundColor);
-                const parentBgs = effectiveBackgrounds(track.parentElement);
-                if (trackBg) {
-                  let trackVsBg = Infinity;
-                  for (const pbg of parentBgs) {
-                    trackVsBg = Math.min(trackVsBg, ratio(composite(trackBg, pbg), pbg));
-                  }
-                  if (trackVsBg < 2.99) {
-                    pushProblem(theme + " toggle-track-contrast: " + describe(track)
-                      + " ratio=" + trackVsBg.toFixed(2) + " (< 3.0)");
-                  }
-                  const thumb = track.querySelector(".toggle-thumb");
-                  const thumbBg = thumb ? parseColor(getComputedStyle(thumb).backgroundColor) : null;
-                  if (thumbBg) {
-                    const compTrack = composite(trackBg, parentBgs[0]);
-                    const thumbVsTrack = ratio(composite(thumbBg, compTrack), compTrack);
-                    if (thumbVsTrack < 2.99) {
-                      pushProblem(theme + " toggle-thumb-contrast: " + describe(thumb)
-                        + " ratio=" + thumbVsTrack.toFixed(2) + " (< 3.0)");
-                    }
+                for (const part of [track, track.querySelector(".toggle-thumb")]) {
+                  const color = part && parseColor(getComputedStyle(part).backgroundColor);
+                  if (!color) continue;
+                  const r = worstOf(part.parentElement, fade(color, opacityOf(part))).ratio;
+                  if (r < 2.99) {
+                    pushProblem(theme + (part === track ? " toggle-track-contrast: " : " toggle-thumb-contrast: ") + describe(part)
+                      + " ratio=" + r.toFixed(2) + " (< 3.0)");
                   }
                 }
               }
@@ -596,21 +555,14 @@ class ResponsiveViewportMatrixScriptTest {
                 const rect = field.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) continue;
                 const typed = parseColor(cs.color);
-                const shown = effectiveOpacity(field);
-                for (const bg of typed ? effectiveBackgrounds(field) : []) {
-                  const r = ratio(composite({ ...typed, a: typed.a * shown }, bg), bg);
-                  if (r < 4.49) {
-                    pushProblem(theme + " field-text-contrast: " + describe(field) + " ratio=" + r.toFixed(2) + " (< 4.5)");
-                  }
+                const typedRatio = typed ? worstOf(field, typed).ratio : Infinity;
+                if (typedRatio < 4.49) {
+                  pushProblem(theme + " field-text-contrast: " + describe(field) + " ratio=" + typedRatio.toFixed(2) + " (< 4.5)");
                 }
                 if (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") {
                   const border = parseColor(cs.borderTopColor);
                   if (border && border.a > 0) {
-                    const parentBgs = effectiveBackgrounds(field.parentElement);
-                    let minBorder = Infinity;
-                    for (const pbg of parentBgs) {
-                      minBorder = Math.min(minBorder, ratio(composite({ ...border, a: border.a * shown }, pbg), pbg));
-                    }
+                    const minBorder = worstOf(field.parentElement, fade(border, opacityOf(field))).ratio;
                     if (minBorder < 2.99) {
                       pushProblem(theme + " control-border-contrast: " + describe(field)
                         + " ratio=" + minBorder.toFixed(2) + " (< 3.0)");
@@ -1909,6 +1861,13 @@ class ResponsiveViewportMatrixScriptTest {
                 endTransitions(browser);
                 assertThat(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted("light")))).as("the sidebar is checked, too")
                         .anyMatch(problem -> problem.asString().contains("fg=rgb(60,60,60)"));
+            }
+            if ("/projects".equals(path)) {
+                browser.evaluate("[...document.querySelectorAll('.toggle-track')].find((el) => el.checkVisibility())"
+                        + ".style.opacity = '0.3'");
+                assertThat(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted("light")))).as("a faded switch is checked as it is seen")
+                        .anyMatch(problem -> problem.asString().contains("toggle-track-contrast"))
+                        .anyMatch(problem -> problem.asString().contains("toggle-thumb-contrast"));
             }
             if (path.startsWith("/grants?")) {
                 assertThat(browser.evaluate("document.querySelectorAll('.tabulator-row[data-vg-selected]').length").asInt())
