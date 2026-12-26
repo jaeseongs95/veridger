@@ -18,6 +18,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -59,9 +60,7 @@ class AttachmentKeysCreateTest {
     }
 
     private List<String> namesInTheKeyFolder() throws IOException {
-        try (Stream<Path> files = Files.list(keyFolder)) {
-            return files.map(file -> file.getFileName().toString()).toList();
-        }
+        return namesIn(keyFolder);
     }
 
     private void refusedWith(InfrastructureCode code, String argument) throws IOException {
@@ -164,5 +163,49 @@ class AttachmentKeysCreateTest {
         } finally {
             Files.deleteIfExists(link);
         }
+    }
+
+    @Test
+    @DisplayName("a key folder that leads into the folder of the files is refused: no key is made there and none is read from there")
+    void aKeyFolderThatLeadsIntoTheStorageIsRefused() throws IOException {
+        Path storage = Files.createDirectory(temp.resolve("att"));
+        Path inside = Files.createDirectory(storage.resolve("keys"));
+        String keyId = keysIn(keyFolder, new SecureRandom()).create();
+        Files.copy(keyFolder.resolve(keyId), inside.resolve(keyId));
+        for (Path target : List.of(inside, storage)) {
+            Path link = temp.resolve("linked-keys");
+            DirectoryLinks.createDirectoryLink(link, target);
+            try {
+                AttachmentKeys keys = keysIn(link, new SecureRandom());
+
+                refusedAsInTheStorage(keys::create);
+                assertThat(namesIn(target)).as("no key is made in %s", target)
+                        .containsExactly(target.equals(inside) ? keyId : "keys");
+            } finally {
+                Files.deleteIfExists(link);
+            }
+        }
+
+        Path link = temp.resolve("linked-keys");
+        DirectoryLinks.createDirectoryLink(link, inside);
+        try {
+            refusedAsInTheStorage(() -> keysIn(link, new SecureRandom()).byId(keyId));
+        } finally {
+            Files.deleteIfExists(link);
+        }
+        assertThat(keysIn(keyFolder, new SecureRandom()).byId(keyId).id()).as("a folder outside the storage").isEqualTo(keyId);
+    }
+
+    private static List<String> namesIn(Path folder) throws IOException {
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.map(file -> file.getFileName().toString()).toList();
+        }
+    }
+
+    private static void refusedAsInTheStorage(ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+            assertThat(failure.args()).containsExactly(PrivateFiles.KEYS_IN_STORAGE);
+        });
     }
 }

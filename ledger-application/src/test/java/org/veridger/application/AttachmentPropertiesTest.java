@@ -5,6 +5,10 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.lang.reflect.RecordComponent;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -16,6 +20,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentSettingsException;
 import org.veridger.application.support.AttachmentSettings;
@@ -91,7 +96,16 @@ class AttachmentPropertiesTest {
         values.put("ledger.attachments.allowed-directories[1]", "relative");
         values.put("ledger.attachments.allowed-directories[2]", BASE.resolve("archive").toString());
 
-        AttachmentProperties properties = bind(values);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        Logger logger = (Logger) LoggerFactory.getLogger(AttachmentProperties.class);
+        logged.start();
+        logger.addAppender(logged);
+        AttachmentProperties properties;
+        try {
+            properties = bind(values);
+        } finally {
+            logger.detachAppender(logged);
+        }
 
         assertThat(properties.maxFileBytes()).isEqualTo(DataSize.ofMegabytes(1));
         assertThat(properties.stagingBudgetBytes()).isEqualTo(DataSize.ofMegabytes(2));
@@ -101,6 +115,11 @@ class AttachmentPropertiesTest {
         assertThat(properties.orphanGrace()).isEqualTo(Duration.ofHours(2));
         assertThat(properties.reaperInterval()).isEqualTo(Duration.ofMinutes(5));
         assertThat(properties.allowedDirectories()).containsExactly(BASE.resolve("archive"));
+        assertThat(logged.list).as("the entry that names no directory of the server is not left out without a word").singleElement()
+                .satisfies(line -> {
+                    assertThat(line.getLevel()).isEqualTo(Level.WARN);
+                    assertThat(line.getFormattedMessage()).contains("ledger.attachments.allowed-directories[1]");
+                });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0894")

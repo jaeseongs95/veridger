@@ -195,7 +195,7 @@ public class AttachmentStore {
 
     /**
      * Refuses the write when the usable space of the disk of the attachment directory, less the bytes to write, is below
-     * {@code disk-margin-bytes} (the comparison is {@code usable - requested < margin}). This is not a limit of the product: the owner
+     * {@code disk-margin-bytes}, whatever the two sizes are. This is not a limit of the product: the owner
      * has to free the disk (ARTIFACT_STORAGE_FULL, not retryable). A disk that cannot be read is no "full" disk but a failure of the
      * storage (ARTIFACT_STORAGE_IO_ERROR).
      *
@@ -214,12 +214,17 @@ public class AttachmentStore {
             throw failed(failure);
         }
         long margin = properties.diskMarginBytes().toBytes();
-        if (usable - requestedBytes < margin) {
+        if (!hasRoom(usable, requestedBytes, margin)) {
             throw new ConflictException(ConflictCode.ARTIFACT_STORAGE_FULL,
                     List.of(Long.toString(requestedBytes), Long.toString(usable), Long.toString(margin)))
                     .withDetails(Map.of("requestedBytes", List.of(Long.toString(requestedBytes)),
                             "usableBytes", List.of(Long.toString(usable)), "marginBytes", List.of(Long.toString(margin))));
         }
+    }
+
+    /** Whether {@code margin}, which is never negative, stays free of {@code usable} after the write; no size makes it overflow. */
+    static boolean hasRoom(long usable, long requestedBytes, long margin) {
+        return usable >= margin && requestedBytes <= usable - margin;
     }
 
     // ------------------------------------------------------------------------------------------------ append
@@ -393,14 +398,15 @@ public class AttachmentStore {
                 if (size < storedBytes) {
                     throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
                 }
-                boolean marked = sealed;
-                if (!sealed && size > storedBytes) {
-                    // a finish that ran at the same moment may have closed the file after the first look: decide again, inside the lock
-                    marked = size - storedBytes == SegmentCipher.OVERHEAD
-                            && isEndMark(channel, storedBytes, aes, key, nextSequence);
-                    if (!marked && !isTorn(channel, storedBytes, size, SegmentCipher.OVERHEAD)) {
-                        throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of("a chunk is not recorded"));
-                    }
+                // the first look was taken without the lock: another finish may have closed the file since, so decide again inside it
+                boolean marked = size - storedBytes == SegmentCipher.OVERHEAD
+                        && isEndMark(channel, storedBytes, aes, key, nextSequence);
+                if (sealed && !marked) {
+                    // nothing of this class opens a closed file again
+                    throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
+                }
+                if (!marked && size > storedBytes && !isTorn(channel, storedBytes, size, SegmentCipher.OVERHEAD)) {
+                    throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of("a chunk is not recorded"));
                 }
                 long[] plainBytesHolder = new long[1];
                 String computedSha256 = Sha256Hex.stream(

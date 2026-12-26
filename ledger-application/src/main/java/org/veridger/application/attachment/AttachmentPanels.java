@@ -27,6 +27,7 @@ import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -182,7 +183,7 @@ public class AttachmentPanels {
 
     /** text/* and application/json (a parameter such as a charset does not matter). */
     static boolean isText(String mediaType) {
-        String base = mediaType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        String base = VisibleText.stripEdges(mediaType.split(";", 2)[0]).toLowerCase(Locale.ROOT);
         return base.startsWith("text/") || "application/json".equals(base);
     }
 
