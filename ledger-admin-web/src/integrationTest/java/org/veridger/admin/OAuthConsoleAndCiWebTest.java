@@ -346,8 +346,8 @@ class OAuthConsoleAndCiWebTest {
                 .andExpect(status().isUnauthorized());
 
         try {
-            // each step-up action below needs a re-authentication of its own: one re-authentication is spent by one
-            // sensitive action, also when that action is then refused
+            // each sensitive action below gets a re-authentication of its own: the one that is carried out spends it as its
+            // last check, and one that is refused for its input before that keeps it
             reauthenticate(owner, csrf, "/oauth?tab=settings");
             // Attempting to exceed server YAML prune-retention ceiling (7d default) is refused
             owner.perform(owner.form("/oauth/settings", Form.of(
