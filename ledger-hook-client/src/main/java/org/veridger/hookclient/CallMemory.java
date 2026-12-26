@@ -28,11 +28,11 @@ public final class CallMemory {
     private final Semaphore shares;
     @Getter
     private final int total;
-    private final Duration wait;
+    private final Duration longestWait;
 
     private CallMemory(int total, Duration wait) {
         this.total = total;
-        this.wait = wait;
+        this.longestWait = wait;
         this.shares = new Semaphore(total, true);
     }
 
@@ -66,7 +66,7 @@ public final class CallMemory {
     /** Takes {@code share}, waiting for the calls that hold the budget; false when it stays taken or the thread is interrupted. */
     public boolean enter(int share) {
         try {
-            return shares.tryAcquire(share, wait.toNanos(), TimeUnit.NANOSECONDS);
+            return shares.tryAcquire(share, longestWait.toNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             return false;
