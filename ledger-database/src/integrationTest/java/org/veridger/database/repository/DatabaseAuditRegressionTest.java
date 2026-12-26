@@ -35,6 +35,7 @@ import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
@@ -106,6 +107,7 @@ class DatabaseAuditRegressionTest {
 
         project = seed.project();
         pid = project.id().value();
+        store(ProjectAttrDef.TEST_CASES, "Y");
         code = project.code().value();
         msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
         caseId = code + "-TC-UNIT-0001";
@@ -115,6 +117,12 @@ class DatabaseAuditRegressionTest {
         scopes = ctx.bean(TestScopeRepository.class);
         runs = ctx.bean(TestRunRepository.class);
         attention = ctx.bean(AttentionQueryRepository.class);
+    }
+
+    /** Stores the value of an attribute of the project; null: the project follows the default. */
+    private void store(String attribute, @Nullable String value) {
+        ctx.txVoid(() -> attrs.replace(pid, attribute,
+                value == null ? List.of() : List.of(ProjectAttrValue.ofText(attribute, value)), AuthorId.OWNER, T0));
     }
 
     /** The history row of a change of state ten seconds after {@link #T0}. */
@@ -133,15 +141,21 @@ class DatabaseAuditRegressionTest {
 
     /** Inserts the test case, links it to the milestone, puts it into the scope of the issue and answers the summary of the milestone. */
     private TestRunRepository.Summary insertCaseInScope(String title, String purpose, String ref) {
+        TestRunRepository.Summary summary = insertCase(caseId, 1, title, purpose, ref);
+        scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId, List.of(caseId));
+        return summary;
+    }
+
+    /** Inserts a test case and links it to the milestone, whose summary it answers. */
+    private TestRunRepository.Summary insertCase(String id, int no, String title, String purpose, String ref) {
         String refHash = Sha256.ofText(ref).hex();
-        cases.insertCases(List.of(new TestCaseRepository.Case(caseId, pid, "UNIT", 1, 1, title,
+        cases.insertCases(List.of(new TestCaseRepository.Case(id, pid, "UNIT", no, no, title,
                 purpose, null, null, null, null, null, null, null, ref, refHash, refHash,
                 "junit5", null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
                 Seed.ALICE.value(), T0)));
         TestRunRepository.Summary summary = runs.ensureSummary(pid, msId);
-        cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(pid, caseId, msId, false, summary.publishSeq(),
+        cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(pid, id, msId, false, summary.publishSeq(),
                 Seed.ALICE.value(), T0)));
-        scopes.replaceMembers(new TestScopeRepository.Owner("ISSUE", issue.id().value()), pid, msId, List.of(caseId));
         return summary;
     }
 
@@ -291,6 +305,81 @@ class DatabaseAuditRegressionTest {
                 .isEmpty();
         assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
+    }
+
+    /** Publishes a run in which one case fails and the other passes. */
+    private void publishRun(int no, TestRunSource source, String failing, String passing, Instant at) {
+        String run = code + "-TR-000" + no;
+        TestRunRepository.Run published = new TestRunRepository.Run(run, pid, msId, no, run, Sha256.ofText(run).hex(), null, source,
+                null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), at, null, 0);
+        long seq = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
+        runs.insertRun(published);
+        List<TestRunRepository.Result> results = List.of(
+                new TestRunRepository.Result(failing, 1, TestOutcome.FAIL, false, 1, null, "failed"),
+                new TestRunRepository.Result(passing, 1, TestOutcome.PASS, false, 1, null, null));
+        runs.insertResults(published.id(), results);
+        runs.publish(published, seq, 1, 1, 0, 0, 0, at);
+        runs.applyResults(pid, msId, published, results, seq, at);
+    }
+
+    /** Changes the default of an attribute for every project; the test puts the old one back. */
+    private void changeDefault(String attribute, @Nullable String value) {
+        ctx.txVoid(() -> assertThat(ctx.jdbc().sql("UPDATE project_attr_def SET default_val = :value WHERE attr_name = :name")
+                .param("value", value, Types.VARCHAR).param("name", attribute).update()).isEqualTo(1));
+    }
+
+    private List<String> attentionIds(AttentionKind kind) {
+        return attention.page(project.id(), kind, MaxRows.of(10), null).rows().stream().map(AttentionQueryRepository.Item::id).toList();
+    }
+
+    @Test
+    @DisplayName("a failure after a completion is looked for by the attributes in effect, the value of the project or else the default: "
+            + "among all results with the CI gate on, among those outside CI with it off, and not at all with test cases off")
+    void failuresAfterACompletionFollowTheAttributesInEffect() {
+        Task task = seed.task(project, 1, "completed task");
+        String ciFails = code + "-TC-UNIT-0002";
+        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
+            resolveIssue("resolved before the failure outside CI");
+            ctx.bean(TaskRepository.class).save(task.transitioned(TaskState.COMPLETED, T0.plusSeconds(10)));
+            recordTransition(HistoryEntity.TASK, task.id().value(), TaskState.ACTIVE.name(), TaskState.COMPLETED.name(),
+                    "completed before the failure in CI");
+            insertCaseInScope("D1", "Fails outside CI", "pkg.D.own()");
+            insertCase(ciFails, 2, "D2", "Fails in CI", "pkg.D.ci()");
+            scopes.replaceMembers(new TestScopeRepository.Owner("TASK", task.id().value()), pid, msId, List.of(ciFails));
+            publishRun(1, TestRunSource.LOCAL, caseId, ciFails, T0.plusSeconds(20));
+            publishRun(2, TestRunSource.CI, ciFails, caseId, T0.plusSeconds(30));
+        }));
+        String casesDefault = attrs.findDefinition(ProjectAttrDef.TEST_CASES).orElseThrow().defaultValue();
+        String ciDefault = attrs.findDefinition(ProjectAttrDef.TEST_CI_GATE).orElseThrow().defaultValue();
+        try {
+            for (String byDefault : List.of("NN", "NY", "YN", "YY")) {
+                changeDefault(ProjectAttrDef.TEST_CASES, byDefault.substring(0, 1));
+                changeDefault(ProjectAttrDef.TEST_CI_GATE, byDefault.substring(1));
+                for (String ofProject : List.of("--", "-N", "-Y", "N-", "NN", "NY", "Y-", "YN", "YY")) {
+                    store(ProjectAttrDef.TEST_CASES, ofProject.startsWith("-") ? null : ofProject.substring(0, 1));
+                    store(ProjectAttrDef.TEST_CI_GATE, ofProject.endsWith("-") ? null : ofProject.substring(1));
+
+                    ProjectAttributes inEffect = new ProjectAttributes(pid, attrs.definitions(), attrs.values(pid));
+                    boolean outsideCi = inEffect.testsEnabled() && !inEffect.testCiGate();
+                    assertThat(attentionIds(AttentionKind.RESOLVED_THEN_FAILED))
+                            .as("the failure outside CI with the defaults %s and the values %s", byDefault, ofProject)
+                            .isEqualTo(outsideCi ? List.of(issue.id().value()) : List.of());
+                    assertThat(attentionIds(AttentionKind.DONE_THEN_FAILED))
+                            .as("the failure in CI with the defaults %s and the values %s", byDefault, ofProject)
+                            .isEqualTo(inEffect.testCiGate() ? List.of(task.id().value()) : List.of());
+                }
+            }
+        } finally {
+            changeDefault(ProjectAttrDef.TEST_CASES, casesDefault);
+            changeDefault(ProjectAttrDef.TEST_CI_GATE, ciDefault);
+        }
+    }
+
+    @Test
+    @DisplayName("the largest cap of a count of attention is a cap like any other")
+    void theLargestCapCounts() {
+        assertThat(attention.counts(project.id(), Integer.MAX_VALUE, Set.of(AttentionKind.OPEN_NO_OWNER)))
+                .isEqualTo(Map.of(AttentionKind.OPEN_NO_OWNER, new AttentionQueryRepository.BoundedCount(1, false)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9845")
