@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -38,12 +39,14 @@ class PackageMirrorTest {
         Files.writeString(work.resolve("settings.gradle"), "");
     }
 
-    private String failure(String url, String required) {
+    private String failure(String url, String required, String... more) {
         Map<String, String> environment = new HashMap<>(System.getenv());
         environment.putAll(Map.of("NEXUS_MIRROR_URL", url, "NEXUS_MIRROR_USER", "reader", "NEXUS_MIRROR_PASSWORD", "word",
                 "NEXUS_MIRROR_REQUIRED", required));
         return GradleRunner.create().withProjectDir(work.toFile()).withTestKitDir(GRADLE_HOME.toFile()).withEnvironment(environment)
-                .withArguments("--init-script", "mirror.init.gradle.kts", "help").buildAndFail().getOutput();
+                
+                .withArguments(Stream.concat(Stream.of("--init-script", "mirror.init.gradle.kts", "help"), Stream.of(more)).toList())
+                .buildAndFail().getOutput();
     }
 
     @Test
@@ -66,6 +69,8 @@ class PackageMirrorTest {
                 configurations.wanted.files
                 """);
         assertThat(failure(MIRROR, "true")).contains(MIRROR + "/repository/maven-public/org/example/none/");
+        assertThat(failure(MIRROR, "true", "--isolated-projects")).as("projects that are configured apart from each other")
+                .contains(MIRROR + "/repository/maven-public/org/example/none/");
 
         Files.writeString(work.resolve("settings.gradle"), """
                 dependencyResolutionManagement {

@@ -35,22 +35,20 @@ cat <<'EOF' > "$gradle_home/init.d/nexus-mirror.gradle.kts"
 import org.gradle.api.artifacts.dsl.RepositoryHandler
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository
 
-val baseUrl = (System.getenv("NEXUS_MIRROR_URL") ?: "").trim().trimEnd('/')
-val nexusUser = (System.getenv("NEXUS_MIRROR_USER") ?: "").trim()
-val nexusPassword = (System.getenv("NEXUS_MIRROR_PASSWORD") ?: "").trim()
-val mirrorConfigured = baseUrl.isNotEmpty() && nexusUser.isNotEmpty() && nexusPassword.isNotEmpty()
-val mirrorRequired = System.getenv("NEXUS_MIRROR_REQUIRED") == "true"
+// An object of its own that holds nothing: Gradle gives each project a copy of its action, apart from the script and the other projects.
+object NexusMirror {
+    private fun setting(name: String) = (System.getenv(name) ?: "").trim()
 
-if (mirrorRequired && !mirrorConfigured) {
-    throw GradleException("This build takes its packages from the package mirror alone, and Gradle got no address or login of it.")
-}
-if (mirrorConfigured) {
-    val mavenMirrorUrl = "$baseUrl/repository/maven-public/"
-    val gradlePluginsMirrorUrl = "$baseUrl/repository/gradle-plugins/"
+    val required get() = System.getenv("NEXUS_MIRROR_REQUIRED") == "true"
+    val configured
+        get() = listOf("NEXUS_MIRROR_URL", "NEXUS_MIRROR_USER", "NEXUS_MIRROR_PASSWORD").all { setting(it).isNotEmpty() }
 
     // The rule holds for a repository that is added later too, so also for the plugin portal, which Gradle adds by itself.
-    fun RepositoryHandler.rewriteToNexus() {
-        all {
+    fun rewrite(repositories: RepositoryHandler) {
+        val baseUrl = setting("NEXUS_MIRROR_URL").trimEnd('/')
+        val mavenMirrorUrl = "$baseUrl/repository/maven-public/"
+        val gradlePluginsMirrorUrl = "$baseUrl/repository/gradle-plugins/"
+        repositories.all {
             var onMirror = false
             if (this is MavenArtifactRepository) {
                 val current = url.toString().trimEnd('/')
@@ -63,26 +61,31 @@ if (mirrorConfigured) {
                 if (target != null) {
                     setUrl(target)
                     credentials {
-                        username = nexusUser
-                        password = nexusPassword
+                        username = setting("NEXUS_MIRROR_USER")
+                        password = setting("NEXUS_MIRROR_PASSWORD")
                     }
                 }
                 onMirror = target != null || "$current/" == mavenMirrorUrl || "$current/" == gradlePluginsMirrorUrl
             }
-            if (mirrorRequired && !onMirror) {
+            if (required && !onMirror) {
                 throw GradleException("The repository '$name' is not on the package mirror, and this build takes its packages from there alone.")
             }
         }
     }
+}
 
+if (NexusMirror.required && !NexusMirror.configured) {
+    throw GradleException("This build takes its packages from the package mirror alone, and Gradle got no address or login of it.")
+}
+if (NexusMirror.configured) {
     gradle.beforeSettings {
-        buildscript.repositories.rewriteToNexus()
-        pluginManagement.repositories.rewriteToNexus()
-        dependencyResolutionManagement.repositories.rewriteToNexus()
+        NexusMirror.rewrite(buildscript.repositories)
+        NexusMirror.rewrite(pluginManagement.repositories)
+        NexusMirror.rewrite(dependencyResolutionManagement.repositories)
     }
-    gradle.allprojects {
-        buildscript.repositories.rewriteToNexus()
-        repositories.rewriteToNexus()
+    gradle.lifecycle.beforeProject {
+        NexusMirror.rewrite(buildscript.repositories)
+        NexusMirror.rewrite(repositories)
     }
 }
 EOF
