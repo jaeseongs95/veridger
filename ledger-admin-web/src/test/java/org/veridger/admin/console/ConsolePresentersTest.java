@@ -11,10 +11,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,7 @@ import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.RefusedPages;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationException;
@@ -113,7 +116,21 @@ class ConsolePresentersTest {
     void pages() {
         // the page carries its sessions, so the service of every session is not asked
         SessionNames names = new SessionNames(mock(SessionAliasService.class));
-        Pages pages = new Pages(names, new SafeMarkdown());
+        List<String> readings = new ArrayList<>();
+        RefusedPages refusedPages = new RefusedPages() {
+            @Override
+            public <T> T read(Supplier<T> page) {
+                readings.add("read");
+                return super.read(page);
+            }
+
+            @Override
+            public <T> T readAndSave(Supplier<T> page) {
+                readings.add("read and save");
+                return super.readAndSave(page);
+            }
+        };
+        Pages pages = new Pages(names, new SafeMarkdown(), refusedPages);
         LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
                 Instant.parse("2026-11-30T00:00:00Z"));
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -133,25 +150,35 @@ class ConsolePresentersTest {
         assertThat(names.label("claude:pages09")).isEqualTo("Pages nine");
         assertThat(Collections.list(request.getAttributeNames())).hasSize(1);
         // Verify the registered HtmlRecovery supplier for failure pages also injects SafeMarkdown
-        Object recovery = request.getAttribute(request.getAttributeNames().nextElement());
-        try {
-            var modelMethod = Objects.requireNonNull(recovery).getClass().getDeclaredMethod("model");
-            modelMethod.setAccessible(true);
-            var supplier = (java.util.function.Supplier<?>) modelMethod.invoke(recovery);
-            Object failureModelObj = supplier.get();
-            assertThat(failureModelObj).isInstanceOf(Map.class);
-            Map<?, ?> failureModel = (Map<?, ?>) failureModelObj;
-            assertThat(failureModel.get("gamma")).isEqualTo(3);
-            assertThat(failureModel.get("markdown")).isInstanceOf(SafeMarkdown.class);
-        } catch (ReflectiveOperationException ex) {
-            throw new AssertionError("Failed to inspect HtmlRecovery model supplier", ex);
-        }
+        assertThat(readings).as("the page of a refusal is not read before the refusal").isEmpty();
+        Map<?, ?> failureModel = registeredPage(request);
+        assertThat(failureModel.get("gamma")).isEqualTo(3);
+        assertThat(failureModel.get("markdown")).isInstanceOf(SafeMarkdown.class);
+        // the whole page is read in the one place that has a transaction for it, with what the console adds to it
+        pages.<Integer>failureFrom(request, "view", number -> PageModel.of(Map.of("within", readings.size(), "number", number)))
+                .show(() -> 7);
+        assertThat(registeredPage(request).get("within")).isEqualTo(2);
+        pages.failureThatSaves(request, "view", Map.of("path", "input")).show(() -> PageModel.of(Map.of("delta", 4)));
+        assertThat(registeredPage(request).get("delta")).isEqualTo(4);
+        assertThat(readings).containsExactly("read", "read", "read and save");
         MockHttpServletRequest pending = new MockHttpServletRequest();
         assertThatThrownBy(() -> pages.failureAfter(pending, "view", () -> {
             throw new IllegalStateException("the input failed");
         }).show(() -> PageModel.of(Map.of()))).isInstanceOf(IllegalStateException.class);
         assertThat(Collections.list(pending.getAttributeNames())).hasSize(1);
         assertThat(pages.<PageModel>failureFrom(request, "view", page -> page)).isNotNull();
+    }
+
+    /** What the page that is registered for a refusal of the request gives its template. */
+    private static Map<?, ?> registeredPage(MockHttpServletRequest request) {
+        Object recovery = Objects.requireNonNull(request.getAttribute(request.getAttributeNames().nextElement()));
+        try {
+            var modelMethod = recovery.getClass().getDeclaredMethod("model");
+            modelMethod.setAccessible(true);
+            return (Map<?, ?>) ((Supplier<?>) modelMethod.invoke(recovery)).get();
+        } catch (ReflectiveOperationException ex) {
+            throw new AssertionError("Failed to inspect HtmlRecovery model supplier", ex);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0345")
