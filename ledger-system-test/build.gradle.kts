@@ -29,9 +29,6 @@ dependencies {
     systemTestImplementation(testFixtures(project(":ledger-database")))
     // The waits of the test platform (its main part only: no database support of its own, no Spring).
     systemTestImplementation(project(":ledger-test-platform"))
-    // The light client of the hook: the tests that are not about it ask the installed resident program for a signature in their
-    // own JVM, with the code that ledger-client-hook.jar runs. PackagedProductSystemTest starts that jar as a host does.
-    systemTestImplementation(project(":ledger-hook-client"))
     // The MCP Java SDK client (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
     systemTestImplementation(libs.mcp.sdk)
     systemTestImplementation("tools.jackson.core:jackson-databind")

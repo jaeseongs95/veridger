@@ -79,7 +79,7 @@ class AttachmentTransferSystemTest {
         this.work = work;
         try (Ledger ledger = Ledger.of(product)) {
             ledger.project(PROJECT, Map.of());
-            agent = ledger.session(PROJECT, List.of("read", "issue_create"));
+            agent = ledger.hooked(PROJECT, List.of("read", "issue_create"));
         }
         connection = McpConnection.open(product.mcpAddress(), product.agentToken());
         served = ToolDescriptionContract.read(connection.client());

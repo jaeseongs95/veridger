@@ -47,7 +47,7 @@ class WorkRulePurposeTest {
     @DisplayName("an agent reads the rules, confirms them and does the work")
     void theRulesAreReadAndConfirmed() {
         String project = projectWithRule("read", "ACK");
-        Session agent = agent(project);
+        Session agent = ledger.hooked(project, Ledger.WORK);
 
         JsonNode rules = rules(agent);
         assertThat(rules.path("rules").get(0).path("body").asString()).isEqualTo("Open the cart before you report");
@@ -67,7 +67,7 @@ class WorkRulePurposeTest {
         String finished = colleague.creates(Unit.TASK);
         colleague.finishes(Unit.TASK, finished);
         // the same number in another program is another session: the confirmation of the colleague is not its own
-        for (Session session : List.of(agent(project), ledger.session("codex", colleague.id(), project, Ledger.WORK_AND_REVIEW))) {
+        for (Session session : List.of(agent(project), ledger.hooked("codex", colleague.id(), project, Ledger.WORK_AND_REVIEW))) {
             String evidence = session.evidence("The total of the cart is 90");
             Map<String, Object> newTask = with(Unit.TASK.fields(), Map.of("project_id", project, "reason", Session.REASON));
 

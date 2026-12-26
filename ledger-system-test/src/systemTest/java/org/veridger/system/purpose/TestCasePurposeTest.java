@@ -50,6 +50,8 @@ class TestCasePurposeTest {
     /** The session that does the work, and one that may do as much and reviews it. */
     private final Session agent;
     private final Session reviewer;
+    /** A session on the computer of the hook: it runs the tests, sends their results and reports the work that they show. */
+    private final Session hooked;
 
     TestCasePurposeTest(InstalledProduct product) {
         ledger = Ledger.of(product);
@@ -57,6 +59,7 @@ class TestCasePurposeTest {
         ledger.withoutChecks(SHOP);
         agent = ledger.session(SHOP, TESTER);
         reviewer = ledger.session(SHOP, TESTER);
+        hooked = ledger.hooked(SHOP, TESTER);
         agent.batch(List.of(operation("milestone", Map.of("project_id", SHOP, "name", MILESTONE, "create", true)))).data();
     }
 
@@ -99,7 +102,7 @@ class TestCasePurposeTest {
         cases.forEach((name, number) -> {
             String task = taskWithScope(number);
             if ("passes".equals(name)) {
-                report(Unit.TASK, task, Map.of()).data();
+                hooked.delivers(Unit.TASK, task, Map.of("attachment_id", hooked.evidence())).data();
                 assertThat(agent.state(task)).isEqualTo(Unit.TASK.reported());
             } else {
                 assertUnmet(Unit.TASK, task);
@@ -366,9 +369,9 @@ class TestCasePurposeTest {
             }
         });
         Map<String, Object> call = with(input, Map.of("project_id", SHOP, "reason", Session.REASON));
-        JsonNode staged = agent.does(tool, with(call, Map.of("upload", announced)));
+        JsonNode staged = hooked.does(tool, with(call, Map.of("upload", announced)));
         Path staging = Files.writeString(file.resolveSibling(tool + ".json"), mapper.writeValueAsString(staged), StandardCharsets.UTF_8);
         ledger.product().cli(command, "send", file.toString(), "--staging=" + staging, "--url=" + ledger.product().mcpAddress());
-        return agent.does(tool, with(call, Map.of("ingest_id", staged.path("upload").path("ingest_id").asString())));
+        return hooked.does(tool, with(call, Map.of("ingest_id", staged.path("upload").path("ingest_id").asString())));
     }
 }

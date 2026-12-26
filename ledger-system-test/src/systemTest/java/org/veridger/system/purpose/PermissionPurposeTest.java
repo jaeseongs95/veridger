@@ -8,7 +8,6 @@ import static org.veridger.system.purpose.Session.REASON;
 import static org.veridger.system.purpose.Session.operation;
 import static org.veridger.system.purpose.Session.with;
 
-import java.io.IOException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -75,7 +74,6 @@ class PermissionPurposeTest {
     private final Session outsider;
     /** The session whose permissions in the vault the owner changes from one permission to the next. */
     private final Session candidate;
-    private final OAuthProgram cloud;
 
     PermissionPurposeTest(InstalledProduct product) {
         ledger = Ledger.of(product);
@@ -90,7 +88,6 @@ class PermissionPurposeTest {
             session.batch(List.of(operation("milestone",
                     Map.of("project_id", session.project(), "name", MILESTONE, "create", true)))).data();
         }
-        cloud = OAuthProgram.register(ledger);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0076")
@@ -377,7 +374,7 @@ class PermissionPurposeTest {
     @Test
     @DisplayName("a permission that the owner takes back is gone with the next call, also for work that had begun")
     void aRevokedPermissionIsGoneAtOnce() {
-        Session session = ledger.session(VAULT, Permission.ALL);
+        Session session = ledger.hooked(VAULT, Permission.ALL);
         byte[] text = "The total of the cart is 90".getBytes(StandardCharsets.UTF_8);
         JsonNode upload = session.begin(text);
         Map<String, Object> done = with(Unit.TASK.fields(), Map.of("project_id", VAULT, "reason", REASON,
@@ -400,8 +397,8 @@ class PermissionPurposeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0090")
     @Test
     @DisplayName("a program that signs in with OAuth may do what the owner consented to and no more")
-    void anOAuthSessionHasWhatWasConsentedTo() throws Exception {
-        Session program = cloud.consentedTo("consented", VAULT, List.of("read", "issue_create"));
+    void anOAuthSessionHasWhatWasConsentedTo() {
+        Session program = ledger.cloud().consentedTo("consented", VAULT, List.of("read", "issue_create"));
 
         assertThat(program.does("ledger_whoami", Map.of()).path("author").asString()).isEqualTo(program.author());
         String issue = program.creates(Unit.ISSUE);
@@ -435,44 +432,44 @@ class PermissionPurposeTest {
     @DisplayName("a session cannot call in the name of another one that may do more")
     void nobodyCallsInTheNameOfAnother() {
         InstalledProduct product = ledger.product();
+        Session permitted = ledger.hooked(VAULT, List.of("read", "task_create"));
         Map<String, Object> input = with(Unit.TASK.fields(), Map.of("project_id", VAULT, "reason", REASON,
                 "operationKey", UUID.randomUUID().toString()));
-        ObjectNode signed = (ObjectNode) product.signed(colleague.vendor(), colleague.id(), "ledger_task_save", input);
+        ObjectNode signed = (ObjectNode) product.signed(permitted.vendor(), permitted.id(), "ledger_task_save", input);
         ObjectNode changed = signed.deepCopy().put("title", "Something else");
         Session stranger = nobody();
         ObjectNode renamed = (ObjectNode) product.signed(stranger.vendor(), stranger.id(), "ledger_task_save", input);
-        renamed.put("_hostAttestation", renamed.path("_hostAttestation").asString().replace(stranger.id(), colleague.id()));
+        renamed.put("_hostAttestation", renamed.path("_hostAttestation").asString().replace(stranger.id(), permitted.id()));
 
         assertThat(product.send("ledger_task_save", input).path("ok").asBoolean()).as("an unsigned call").isFalse();
         assertThat(product.send("ledger_task_save", changed).path("ok").asBoolean()).as("a changed call").isFalse();
         assertThat(product.send("ledger_task_save", renamed).path("ok").asBoolean()).as("another name").isFalse();
-        assertThat(product.send("ledger_task_save", signed).path("ok").asBoolean()).as("the call of the colleague").isTrue();
+        assertThat(product.send("ledger_task_save", signed).path("ok").asBoolean()).as("the call of the permitted session").isTrue();
     }
 
-    /** Permissions that end at one time: the tests look at their sessions after it, so they wait for it once and together. */
+    /** Permissions that end soon: the tests look at their sessions after that, so they wait for it once and together. */
     @Nested
     @TestInstance(TestInstance.Lifecycle.PER_CLASS)
     class AtTheEnd {
 
         private static final List<String> READ = List.of("read");
-        private final Instant end = Instant.now().plusSeconds(15).truncatedTo(ChronoUnit.SECONDS);
         /** Its permission got its end once, and nobody touched it again. */
-        private final Session untouched = ledger.session(SHOP, READ);
+        private final Session untouched = ledger.hooked(SHOP, READ);
         /** It had its permission without an end before. */
-        private final Session shortened = ledger.session(VAULT, READ);
+        private final Session shortened = ledger.hooked(VAULT, READ);
         /** The owner set another end after that. */
-        private final Session extended = ledger.session(SHOP, READ);
+        private final Session extended = ledger.hooked(SHOP, READ);
         /** The owner consented to its sign-in once more, to more than before. */
-        private final Session consentedAgain;
+        private final Session consentedAgain = ledger.cloud().consentedTo("again", VAULT, READ);
 
-        AtTheEnd() throws IOException, InterruptedException {
-            consentedAgain = cloud.consentedTo("again", VAULT, READ);
-            for (Session session : List.of(untouched, shortened, extended, consentedAgain)) {
-                ledger.edit(session, VAULT, READ, end.toString());
-            }
-            ledger.edit(extended, VAULT, READ, end.plus(Duration.ofHours(1)).toString());
-            cloud.consentedTo("again", VAULT, List.of("read", "issue_create"));
-            workUntilTheEnd(untouched, shortened, consentedAgain);
+        AtTheEnd() throws InterruptedException {
+            endsSoon(untouched);
+            endsSoon(shortened);
+            endsSoon(extended);
+            ledger.edit(extended, VAULT, READ, Instant.now().plus(Duration.ofHours(1)).toString());
+            Instant last = endsSoon(consentedAgain);
+            ledger.cloud().consentedTo("again", VAULT, List.of("read", "issue_create"));
+            Waits.untilOrFail("the time " + last, Duration.ofMinutes(1), () -> !Instant.now().isBefore(last));
         }
 
         @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0089")
@@ -493,28 +490,19 @@ class PermissionPurposeTest {
         }
 
         /**
-         * Reads as each session now and shortly before the end, where an answer that comes before it has to be
-         * given, and waits for it.
+         * Lets the permission end in a while and reads with it at once: a permission that does not work before its end fails here, so
+         * the refusal after the end shows the end. The time begins with each session, so only this one form and this one read
+         * have to be done within it; if they are not, the read is refused and the test fails, it never passes unseen.
          */
-        private void workUntilTheEnd(Session... sessions) throws InterruptedException {
-            for (Instant look : List.of(Instant.now(), end.minusSeconds(5))) {
-                passes(look);
-                for (Session session : sessions) {
-                    Answer answer = reads(session);
-                    if (Instant.now().isBefore(end)) {
-                        answer.data();
-                    }
-                }
-            }
-            passes(end);
+        private Instant endsSoon(Session session) {
+            Instant end = Instant.now().plusSeconds(15).truncatedTo(ChronoUnit.SECONDS);
+            ledger.edit(session, VAULT, READ, end.toString());
+            reads(session).data();
+            return end;
         }
 
         private static Answer reads(Session session) {
             return session.ask("ledger_issues", Map.of("project", VAULT));
-        }
-
-        private static void passes(Instant time) throws InterruptedException {
-            Waits.untilOrFail("the time " + time, Duration.ofMinutes(1), () -> !Instant.now().isBefore(time));
         }
     }
 

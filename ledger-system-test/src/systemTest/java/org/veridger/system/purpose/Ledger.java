@@ -15,8 +15,16 @@ import java.util.stream.Stream;
 import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 
-/** The installation as one test class uses it, with its owner, who adds the projects and gives the sessions their grants. */
-public record Ledger(InstalledProduct product, Owner owner) implements AutoCloseable {
+/**
+ * The installation as one test class uses it, with its owner, who adds the projects and gives the sessions their grants.
+ *
+ * <p>A session is of a program that signs in with OAuth ({@link #session}), or of an agent on the computer of the hook
+ * ({@link #hooked}). The server judges both by the same rules once it knows who calls. Each call of the second starts the hook as a
+ * process, so each purpose is shown once with such sessions, and the ways around it are tried with the first.
+ *
+ * @param cloud the program whose sessions sign in with OAuth
+ */
+public record Ledger(InstalledProduct product, Owner owner, OAuthProgram cloud) implements AutoCloseable {
 
     /** What a session needs to work on issues, specifications, tasks and release criteria and to report the work done. */
     static final List<String> WORK = List.of("read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create",
@@ -31,12 +39,12 @@ public record Ledger(InstalledProduct product, Owner owner) implements AutoClose
 
     /** The ledger of one test class: the owner signs in to the installation with a browser that no other class uses. */
     public static Ledger of(InstalledProduct product) {
-        Ledger ledger = new Ledger(product, new Owner(product));
+        Owner owner = new Owner(product);
         try {
-            ledger.owner().signIn(product.adminToken());
-            return ledger;
+            owner.signIn(product.adminToken());
+            return new Ledger(product, owner, OAuthProgram.register(product, owner));
         } catch (RuntimeException | AssertionError failure) {
-            try (ledger) {
+            try (owner) {
                 throw failure;
             }
         }
@@ -53,13 +61,18 @@ public record Ledger(InstalledProduct product, Owner owner) implements AutoClose
         owner.send("/projects", "/projects", inputs);
     }
 
-    /** A new session of Claude Code with the grants on the project. */
-    public Session session(String project, List<String> scopes) {
-        return session("claude", UUID.randomUUID().toString(), project, scopes);
+    /** A new session of the program that signs in with OAuth; the owner consented to the grants on the project. */
+    Session session(String project, List<String> scopes) {
+        return cloud.consentedTo(UUID.randomUUID().toString(), project, scopes);
     }
 
-    /** The session {@code id} of the program {@code vendor} with the grants on the project. */
-    Session session(String vendor, String id, String project, List<String> scopes) {
+    /** A new session of Claude Code with the grants on the project; the installed hook signs each of its calls. */
+    public Session hooked(String project, List<String> scopes) {
+        return hooked("claude", UUID.randomUUID().toString(), project, scopes);
+    }
+
+    /** The session {@code id} of the program {@code vendor}, whose calls the hook signs, with the grants on the project. */
+    Session hooked(String vendor, String id, String project, List<String> scopes) {
         Session session = new Session(product, vendor, id, project);
         grant(session, project, scopes);
         return session;

@@ -44,8 +44,8 @@ class HistoryPurposeTest {
     @DisplayName("each change tells who made it, when and why, and what was there before and after")
     void eachChangeIsTold() {
         String project = project("told");
-        Session writer = agent(project);
-        Session editor = agent(project);
+        Session writer = ledger.hooked(project, Ledger.WORK);
+        Session editor = ledger.hooked(project, Ledger.WORK);
         String task = writer.creates(Unit.TASK);
         String title = "Subtract every discount";
         Instant before = Instant.now();

@@ -27,11 +27,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
-import org.veridger.hookclient.ClientEnvironment;
-import org.veridger.hookclient.HookAnswer;
-import org.veridger.hookclient.HookCall;
-import org.veridger.hookclient.HookClient;
-import org.veridger.hookclient.ResidentException;
 import org.veridger.testing.Waits;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
@@ -181,14 +176,13 @@ public final class InstalledProduct implements AutoCloseable {
     }
 
     /**
-     * The input of a tool call as the installed hook signs it for the session. The resident program of the installation signs, and
-     * this JVM asks it with the code of the light client. That a host gets the same from the process it starts for each call is
-     * what {@link PackagedProductSystemTest} shows.
+     * The input of a tool call as the installed hook signs it for the session: the packaged jar of the hook runs as a process, as a
+     * host starts it for each call. A session of {@link #OAUTH} needs none of that, so tests in which the hook is not the subject use one.
      */
     public JsonNode signed(String vendor, String sessionId, String tool, Map<String, Object> input) {
         String event = mapper.writeValueAsString(Map.of("tool_name", "mcp__ledger__" + tool, "tool_input", input,
                 "session_id", sessionId));
-        String signed = succeeded(askHook(event, vendor));
+        String signed = succeeded(hookWithInput(event, vendor));
         JsonNode sent = mapper.readTree(signed).path("hookSpecificOutput").path("updatedInput");
         assertThat(sent.isObject()).as("the hook answered %s", signed).isTrue();
         return sent;
@@ -287,19 +281,6 @@ public final class InstalledProduct implements AutoCloseable {
                     jar("ledger.cli.jar"), all.toArray(String[]::new));
         } catch (IOException failure) {
             throw new IllegalStateException("the process of ledger-cli could not be run", failure);
-        }
-    }
-
-    /** Asks the resident program of the installation as the light client does that a host starts, without starting it. */
-    private JavaProcess.Result askHook(String event, String vendor) {
-        try {
-            HookAnswer answer = HookClient.of(new ClientEnvironment(work.resolve("hook-home").toString(), null,
-                    work.resolve("keys").toString(), JavaProcess.java(), Path.of(System.getProperty("java.io.tmpdir")),
-                    jar("ledger.hook.jar"))).call(new HookCall(List.of(vendor), event.getBytes(StandardCharsets.UTF_8)));
-            return new JavaProcess.Result(answer.exit(), new String(answer.stdout(), StandardCharsets.UTF_8),
-                    new String(answer.stderr(), StandardCharsets.UTF_8));
-        } catch (IOException | ResidentException failure) {
-            throw new IllegalStateException("the resident program of the hook could not be asked", failure);
         }
     }
 
