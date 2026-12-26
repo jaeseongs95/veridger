@@ -16,8 +16,9 @@ import org.veridger.domain.error.ValidationReason;
  *
  * <p>Treats all Unicode whitespace, Unicode space separators ({@code Zs}, including NBSP {@code U+00A0},
  * figure space {@code U+2007}, and narrow NBSP {@code U+202F}), Hangul filler characters ({@code U+115F},
- * {@code U+1160}, {@code U+3164}, {@code U+FFA0}), Braille Pattern Blank ({@code U+2800}), and Combining
- * Grapheme Joiner ({@code U+034F}) as invisible edge characters. Requires at least one visible base glyph
+ * {@code U+1160}, {@code U+3164}, {@code U+FFA0}), Braille Pattern Blank ({@code U+2800}), Combining
+ * Grapheme Joiner ({@code U+034F}), the null notehead ({@code U+1D159}) and the hieroglyph blanks ({@code U+13441},
+ * {@code U+13442}) as invisible edge characters. Requires at least one visible base glyph
  * (excluding standalone combining marks {@code Mn}/{@code Me} and variation selectors).
  *
  * <p>{@link #text} is the one order of the checks: a character the field may not hold is refused before anything is stripped,
@@ -132,7 +133,10 @@ public final class VisibleText {
                 || cp == 0x1160 // HANGUL JUNGSEONG FILLER
                 || cp == 0xFFA0 // HALFWIDTH HANGUL FILLER
                 || cp == 0x2800 // BRAILLE PATTERN BLANK
-                || cp == 0x034F; // COMBINING GRAPHEME JOINER
+                || cp == 0x034F // COMBINING GRAPHEME JOINER
+                || cp == 0x1D159 // MUSICAL SYMBOL NULL NOTEHEAD
+                || cp == 0x13441 // EGYPTIAN HIEROGLYPH FULL BLANK
+                || cp == 0x13442; // EGYPTIAN HIEROGLYPH HALF BLANK
     }
 
     /**
