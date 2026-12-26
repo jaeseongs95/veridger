@@ -4,45 +4,55 @@ package org.veridger.hookclient;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.Serial;
 import java.net.ConnectException;
-import java.net.HttpRetryException;
-import java.net.HttpURLConnection;
-import java.net.Proxy;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 
 /**
  * Talks to a running resident program over the loopback: one HTTP POST, {@code /call} with the request body of {@link Wire},
- * {@code /command} with a {@link CommandRequest}, or {@code /stop}; and the requests of the agents to {@link #MCP_PATH}. The address is always {@code 127.0.0.1} and the request never goes through a proxy. The secret of the address
- * file is the password of HTTP Basic authentication, sent with the first request (there is no challenge round); the program
- * compares it in constant time. {@code HttpURLConnection} is the JDK client that costs the least to load: the other one,
- * {@code java.net.http.HttpClient}, builds an SSL context when it is created.
+ * {@code /command} with a {@link CommandRequest}, or {@code /stop}; and the requests of the agents to {@link #MCP_PATH}. The secret of
+ * the address file is the password of HTTP Basic authentication, sent with the first request (there is no challenge round); the
+ * program compares it in constant time.
  *
- * <p>There is no retry here. A connection that cannot be made, or an answer 401, means the call was not taken
- * ({@link ResidentUnreachableException}); the caller finds the program anew and asks once more.
+ * <p>The port of a program that has ended is free for every account of the PC, so the connection is made first and the program looked
+ * for again ({@link Listener}) before a byte goes over it. The program names its port in the address file only while it listens there:
+ * if it is still there after the connection was made, the connection was made to it, and it stays with it whoever has the port later.
+ *
+ * <p>There is no retry here. A connection that cannot be made or is not one to the program, or an answer 401, means the call was not
+ * taken ({@link ResidentUnreachableException}); the caller finds the program anew and asks once more.
  */
 @RequiredArgsConstructor
 public final class ResidentClient {
 
-    /** The loopback, the one place that a request goes to; the port of the address follows. */
-    private static final String LOOPBACK = "http://127.0.0.1:";
+    /** Tells whether the program of an address still listens there. */
+    @FunctionalInterface
+    public interface Listener {
+
+        /** Whether this address is the one that the program publishes now, and its process lives. */
+        boolean isAt(ResidentAddress address) throws IOException;
+    }
+
     /** Where the program takes the MCP messages of the agents. */
     public static final String MCP_PATH = "/mcp";
     /** The header that names an MCP session. */
     static final String MCP_SESSION = "Mcp-Session-Id";
     private static final String MCP_VERSION = "MCP-Protocol-Version";
+    private static final String AUTHORIZATION = "Authorization";
+    private static final String CONTENT_TYPE = "Content-Type";
+    private static final String POST = "POST";
     private static final String USER = "hook";
     private static final int CONNECT_TIMEOUT_MILLIS = 2_000;
     private static final int UNAUTHORIZED = 401;
     private static final int NOT_FOUND = 404;
-    /** The read timeout of the JDK that never ends a read. */
+    private static final int BUSY = 503;
+    /** The read timeout of a socket that never ends a read. */
     private static final int NO_TIMEOUT = 0;
     private static final int OK = 200;
 
@@ -52,6 +62,7 @@ public final class ResidentClient {
      * say what failed before the host ends it without a word
      */
     private final int readTimeoutMillis;
+    private final Listener listener;
 
     /** The answer of the program to this call. */
     public HookAnswer call(ResidentAddress address, HookCall call) throws ResidentException {
@@ -131,29 +142,37 @@ public final class ResidentClient {
      */
     McpAnswer mcp(ResidentAddress address, String method, McpSession session, byte[] message)
             throws ResidentException, IOException {
-        HttpURLConnection connection = connection(address, MCP_PATH, CONNECT_TIMEOUT_MILLIS,
-                "DELETE".equals(method) ? readTimeoutMillis : NO_TIMEOUT);
+        ResidentConnection connection;
         try {
-            connection.setRequestMethod(method);
-            connection.setRequestProperty("Accept", "application/json, text/event-stream");
+            connection = connected(address, CONNECT_TIMEOUT_MILLIS, "DELETE".equals(method) ? readTimeoutMillis : NO_TIMEOUT);
+        } catch (IOException notAsked) {
+            throw new ResidentUnreachableException("the resident hook program cannot be reached", notAsked);
+        }
+        boolean handedOver = false;
+        try {
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put(AUTHORIZATION, authorization(address));
+            headers.put("Accept", "application/json, text/event-stream");
             if (session.id() != null) {
-                connection.setRequestProperty(MCP_SESSION, session.id());
+                headers.put(MCP_SESSION, session.id());
             }
             if (session.protocol() != null) {
-                connection.setRequestProperty(MCP_VERSION, session.protocol());
+                headers.put(MCP_VERSION, session.protocol());
             }
             if (message.length > 0) {
-                connection.setRequestProperty("Content-Type", "application/json");
-                send(connection, message);
+                headers.put(CONTENT_TYPE, "application/json");
+            }
+            connection.send(method, MCP_PATH, headers, message);
+            if (connection.status() == UNAUTHORIZED) {
+                throw unknownClient();
             }
             McpAnswer answer = new McpAnswer(connection);
-            if (answer.status() == UNAUTHORIZED) {
-                answer.close();
-                throw new ResidentUnreachableException("the resident hook program at the address does not know this client");
-            }
+            handedOver = true;
             return answer;
-        } catch (ConnectException | HttpRetryException unreachable) {
-            throw new ResidentUnreachableException("the resident hook program cannot be reached", unreachable);
+        } finally {
+            if (!handedOver) {
+                connection.close();
+            }
         }
     }
 
@@ -178,8 +197,7 @@ public final class ResidentClient {
     }
 
     /**
-     * One request. The timeouts are what is left of the budget, at most their own bounds: the read timeout is set before the
-     * connection is made (the JDK client applies it to the socket then), and a connection over the loopback is made, or
+     * One request. The timeouts are what is left of the budget, at most their own bounds; a connection over the loopback is made, or
      * refused, at once. The read timeout bounds each read; the program writes its answer in one piece.
      */
     private <T> T post(ResidentAddress address, String path, byte[] body, Deadline budget, ResponseReader<T> reader)
@@ -191,62 +209,58 @@ public final class ResidentClient {
         return post(address, path, body, (int) Math.min(CONNECT_TIMEOUT_MILLIS, left), (int) left, reader);
     }
 
-    private static <T> T post(ResidentAddress address, String path, byte[] body, int connectTimeoutMillis, int readTimeoutMillis,
+    private <T> T post(ResidentAddress address, String path, byte[] body, int connectTimeoutMillis, int answerTimeoutMillis,
             ResponseReader<T> reader) throws ResidentException {
-        HttpURLConnection connection = null;
-        try {
-            connection = connection(address, path, connectTimeoutMillis, readTimeoutMillis);
-            connection.setRequestMethod("POST");
-            connection.setRequestProperty("Content-Type", "application/octet-stream");
-            send(connection, body);
-            int status = connection.getResponseCode();
+        try (ResidentConnection connection = connected(address, connectTimeoutMillis, answerTimeoutMillis)) {
+            connection.send(POST, path, Map.of(AUTHORIZATION, authorization(address), CONTENT_TYPE, "application/octet-stream"), body);
+            int status = connection.status();
             if (status == UNAUTHORIZED) {
-                throw new ResidentUnreachableException("the resident hook program at the address does not know this client");
+                throw unknownClient();
             }
             if (status == NOT_FOUND) {
                 throw new TakesNoCommandsException();
             }
+            if (status == BUSY) {
+                throw new ResidentException("the resident hook program is busy with other large calls; try again");
+            }
             if (status != OK) {
                 throw new ResidentException("the resident hook program answered with the status " + status);
             }
-            try (InputStream in = connection.getInputStream()) {
-                return reader.read(in, connection.getContentLengthLong());
-            }
-        } catch (ConnectException | HttpRetryException unreachable) {
-            // a refused connection, or the 401 of the streaming mode: the call was not taken
+            return reader.read(connection.body(), connection.declaredLength());
+        } catch (ConnectException unreachable) {
+            // a refused connection: the call was not taken
             throw new ResidentUnreachableException("the resident hook program cannot be reached", unreachable);
         } catch (SocketTimeoutException slow) {
             throw new ResidentException("the resident hook program did not answer in time", slow);
         } catch (IOException failure) {
             throw new ResidentException("the call to the resident hook program failed: " + failure.getClass().getSimpleName(),
                     failure);
+        }
+    }
+
+    /** A connection to the program of this address, on which nothing has been sent; one to anybody else is ended. */
+    private ResidentConnection connected(ResidentAddress address, int connectTimeoutMillis, int answerTimeoutMillis)
+            throws IOException, ResidentUnreachableException {
+        ResidentConnection connection = ResidentConnection.to(address.port(), connectTimeoutMillis, answerTimeoutMillis);
+        boolean toTheProgram = false;
+        try {
+            toTheProgram = listener.isAt(address);
+            if (!toTheProgram) {
+                throw new ResidentUnreachableException("the resident hook program has left its address");
+            }
+            return connection;
         } finally {
-            if (connection != null) {
-                connection.disconnect();
+            if (!toTheProgram) {
+                connection.close();
             }
         }
     }
 
-    /** A connection that is not made yet, with the secret of the address. */
-    private static HttpURLConnection connection(ResidentAddress address, String path, int connectTimeoutMillis, int readTimeoutMillis)
-            throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) URI.create(LOOPBACK + address.port() + path).toURL()
-                .openConnection(Proxy.NO_PROXY);
-        connection.setConnectTimeout(connectTimeoutMillis);
-        connection.setReadTimeout(readTimeoutMillis);
-        connection.setUseCaches(false);
-        connection.setInstanceFollowRedirects(false);
-        connection.setRequestProperty("Authorization", "Basic " + Base64.getEncoder()
-                .encodeToString((USER + ":" + address.secret()).getBytes(StandardCharsets.UTF_8)));
-        return connection;
+    private static ResidentUnreachableException unknownClient() {
+        return new ResidentUnreachableException("the resident hook program at the address does not know this client");
     }
 
-    /** Sends the body in one piece. With its length fixed, the JDK never sends a request a second time by itself. */
-    private static void send(HttpURLConnection connection, byte[] body) throws IOException {
-        connection.setDoOutput(true);
-        connection.setFixedLengthStreamingMode(body.length);
-        try (OutputStream out = connection.getOutputStream()) {
-            out.write(body);
-        }
+    private static String authorization(ResidentAddress address) {
+        return "Basic " + Base64.getEncoder().encodeToString((USER + ":" + address.secret()).getBytes(StandardCharsets.UTF_8));
     }
 }

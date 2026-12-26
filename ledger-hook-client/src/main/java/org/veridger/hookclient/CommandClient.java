@@ -68,7 +68,6 @@ public final class CommandClient {
 
     private final ClientEnvironment environment;
     private final ResidentProcess processes = new ResidentProcess();
-    private final ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
 
     /** Whether the resident program runs this command line of {@code ledger-cli}. A request for help is no command. */
     public static boolean takes(String... arguments) {
@@ -109,7 +108,9 @@ public final class CommandClient {
 
     private int run(StateFolder state, boolean alone, CommandRequest request, PrintStream out, PrintStream err)
             throws ResidentException, IOException {
-        Optional<ResidentAddress> live = finder(state).live();
+        ResidentFinder finder = finder(state);
+        ResidentClient client = client(finder);
+        Optional<ResidentAddress> live = finder.live();
         ResidentAddress address = live.isPresent() ? live.orElseThrow() : started(state, alone, null);
         try {
             return client.command(address, request, out, err);
@@ -125,9 +126,10 @@ public final class CommandClient {
      */
     private ResidentAddress started(StateFolder state, boolean alone, @Nullable ResidentAddress refused)
             throws ResidentException, IOException {
+        ResidentFinder finder = finder(state);
         try (FileSystem packed = FileSystems.newFileSystem(environment.clientJar())) {
             ResidentLauncher launcher = ResidentLauncher.of(state, environment,
-                    ResidentJar.of(packed.getPath(ResidentJar.FILE_NAME)), finder(state), client, processes,
+                    ResidentJar.of(packed.getPath(ResidentJar.FILE_NAME)), finder, client(finder), processes,
                     AddressFile.of(state.addressFile()));
             if (refused != null) {
                 launcher.awaitEndOf(refused, Deadline.none());
@@ -141,12 +143,17 @@ public final class CommandClient {
         return ResidentFinder.ofAnyBuild(AddressFile.of(state.addressFile()), processes);
     }
 
+    private static ResidentClient client(ResidentFinder finder) {
+        return new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS, finder);
+    }
+
     /** Ends the program of the state folder if there is one. The command is done, so a program that stays is told and nothing more. */
     private void endProgramOf(StateFolder state, PrintStream err) {
         try {
-            Optional<ResidentAddress> left = finder(state).live();
+            ResidentFinder finder = finder(state);
+            Optional<ResidentAddress> left = finder.live();
             if (left.isPresent()) {
-                client.stop(left.orElseThrow());
+                client(finder).stop(left.orElseThrow());
             }
         } catch (ResidentException | IOException failure) {
             err.println("ledger: the program that ran the commands before this one did not end: " + failure.getMessage());

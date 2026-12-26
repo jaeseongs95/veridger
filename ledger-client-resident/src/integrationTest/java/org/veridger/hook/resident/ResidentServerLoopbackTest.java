@@ -92,7 +92,7 @@ class ResidentServerLoopbackTest {
                 assertThat(addressFile.read()).contains(address);
 
                 // Valid /call (empty args -> HookCli prints usage and returns exit 2)
-                ResidentClient client = new ResidentClient(new Wire(), 2000);
+                ResidentClient client = new ResidentClient(new Wire(), 2000, _ -> true);
                 HookAnswer answer = client.call(address, new HookCall(List.of(), new byte[0]));
                 assertThat(answer.exit()).isEqualTo(2);
                 assertThat(answer.stderr()).asString(StandardCharsets.UTF_8).contains("usage:");
@@ -145,7 +145,7 @@ class ResidentServerLoopbackTest {
                 Files.delete(state.addressFile());
                 Files.createDirectory(state.addressFile());
 
-                new ResidentClient(new Wire(), 2000).stop(address);
+                new ResidentClient(new Wire(), 2000, _ -> true).stop(address);
 
                 assertThat(running.get(HANGS.toSeconds(), TimeUnit.SECONDS)).as("the exit code tells the failure").isEqualTo(2);
                 assertThatThrownBy(() -> new Socket("127.0.0.1", address.port()).close())
