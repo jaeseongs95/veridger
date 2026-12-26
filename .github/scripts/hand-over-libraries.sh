@@ -24,14 +24,15 @@ export GRADLE_ENCRYPTION_KEY
 
 case "${1:-}" in
   seal)
-    tar -cf - -C .gradle libraries | openssl enc -aes-256-ctr -salt -pbkdf2 -pass env:GRADLE_ENCRYPTION_KEY -out "$sealed"
+    # compressed here, because the cache cannot make an encrypted file smaller
+    tar -czf - -C .gradle libraries | openssl enc -aes-256-ctr -salt -pbkdf2 -pass env:GRADLE_ENCRYPTION_KEY -out "$sealed"
     ;;
   open)
     if [ ! -f "$sealed" ]; then
       echo "The cache has no libraries for this run."
       exit 0
     fi
-    openssl enc -d -aes-256-ctr -salt -pbkdf2 -pass env:GRADLE_ENCRYPTION_KEY -in "$sealed" | tar -xf - -C .gradle
+    openssl enc -d -aes-256-ctr -salt -pbkdf2 -pass env:GRADLE_ENCRYPTION_KEY -in "$sealed" | tar -xzf - -C .gradle
     ;;
   *)
     echo "usage: hand-over-libraries.sh seal|open" >&2
