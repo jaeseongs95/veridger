@@ -22,6 +22,8 @@ dependencies {
     implementation(libs.mcp.sdk)
     implementation("tools.jackson.core:jackson-databind")
     implementation("org.springframework.boot:spring-boot-jackson")
+    // The parser that Spring Boot reads application.yaml with, for its error (Boot BOM).
+    implementation("org.yaml:snakeyaml")
     // Standard OAuth authorization-code/refresh grant clients; versions follow the Spring Boot BOM.
     implementation("org.springframework.security:spring-security-oauth2-client")
 

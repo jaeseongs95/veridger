@@ -27,6 +27,7 @@ import org.springframework.util.StringUtils;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.HostDefaultsEnvironmentPostProcessor;
 import org.veridger.hookclient.CommandRequest;
+import org.yaml.snakeyaml.error.YAMLException;
 
 /**
  * The settings of one call, in the order of Spring Boot: the options with a dot, the system properties, the environment variables,
@@ -75,7 +76,7 @@ final class CallSettings extends StandardEnvironment {
             ConfigDataEnvironmentPostProcessor.applyTo(settings, new CallFiles(folder), null);
         } catch (ConfigDataException | BindException | IllegalStateException refused) {
             throw new FailureException(ClientErrorCode.SETTINGS_FILE_INVALID, refused, String.valueOf(refused.getMessage()));
-        } catch (RuntimeException unreadable) {
+        } catch (YAMLException | IllegalArgumentException unreadable) {
             // the message of a parser shows the lines of the file, which can hold a secret
             throw new FailureException(ClientErrorCode.SETTINGS_FILE_INVALID, unreadable, unreadable.getClass().getSimpleName());
         }
