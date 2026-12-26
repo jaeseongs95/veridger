@@ -16,8 +16,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_RANGE = "HEAD"
-
 
 @dataclass(frozen=True)
 class Finding:
@@ -43,20 +41,25 @@ _DRIVE_MOUNT_PATH = (
     r"(?<![A-Za-z0-9._:/-])(?:/mnt|/cygdrive)?/[A-Za-z]/(?!" + _DRIVE_FOLDERS_NAMED_ELSEWHERE + r")[\w.$~+-]+"
 )
 
-# The part of a ledger number after the project: an issue, spec, task or deliverable, a decision record, a test case.
-_LEDGER_NUMBER = r"(?:[ISTD]-\d{4}|(?:ADR|TC-[A-Z0-9_]+)-\d{4,})\b"
+# Where an ID starts and ends: at any character that is no letter and no digit. An underscore joins an ID to the words of a
+# branch name (fix_<ID>_again), so the word boundary of a pattern, which counts it as a letter, is not used for an ID.
+_START = r"(?<![A-Za-z0-9])"
+_END = r"(?![A-Za-z0-9])"
+
+# The part of a ledger number after the project: an issue, spec, task, deliverable or criterion, a verification record, a
+# decision record, a test case.
+_LEDGER_NUMBER = r"(?:[ISTDC]-\d{4}|(?:VER|ADR|TC-[A-Z0-9_]+)-\d{4,})" + _END
 
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-" + _LEDGER_NUMBER, re.IGNORECASE)),
+    ("internal ledger item ID", re.compile(_START + r"[A-Z][A-Z0-9_]{1,31}-" + _LEDGER_NUMBER, re.IGNORECASE)),
     ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
-    ("internal tracking ID", re.compile(r"\b" + _LEDGER_NUMBER, re.IGNORECASE)),
-    ("internal audit marker", re.compile(r"\b(?:SEC|AUD)-\d{2,}\b|\bWave\s+\d+\b", re.IGNORECASE)),
+    ("internal tracking ID", re.compile(_START + _LEDGER_NUMBER, re.IGNORECASE)),
+    ("internal audit marker", re.compile(_START + r"(?:(?:SEC|AUD)-\d{2,}|Wave\s+\d+)" + _END, re.IGNORECASE)),
     (
         "test-catalogue ID",
         re.compile(
-            r"\b(?:ARC|ADM|ATA|CLI|DOC|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REM|RET|SET|SYS|TXD|TXF|TXP|UPD)"
-            r"-(?:[A-Z0-9]+-)?\d{2,3}\b"
-            r"|\bW\d+-(?:[A-Z0-9]+-)?\d+\b",
+            _START + r"(?:(?:ARC|ADM|ATA|CLI|DOC|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REM|RET|SET|SYS|TXD|TXF|TXP|UPD)"
+            r"-(?:[A-Z0-9]+-)?\d{2,3}|W\d+-(?:[A-Z0-9]+-)?\d+)" + _END,
             re.IGNORECASE,
         ),
     ),

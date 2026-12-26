@@ -644,6 +644,8 @@ class CiWorkflowTest {
         assertThat(hygieneCount).isEqualTo(1);
         assertThat(workflow)
                 .contains(".github/scripts/commit_hygiene.py --range")
+                .contains("python3 -B .github/scripts/commit_hygiene.py --branch=\"$BRANCH_NAME\"")
+                .contains("BRANCH_NAME: ${{ github.head_ref || github.ref_name }}")
                 .contains("EVENT_NAME: ${{ github.event_name }}")
                 .contains("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}")
                 .contains("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}");
