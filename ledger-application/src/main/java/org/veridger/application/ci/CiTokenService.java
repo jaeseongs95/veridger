@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.LedgerIdConfiguration;
+import org.veridger.application.admin.AuditDetail;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -94,26 +95,26 @@ public class CiTokenService {
         audit.recordFirst(actor, OwnerAction.CI_TOKEN_ISSUE, tokenId + "|" + projectId.value(), () -> {
             tokens.insert(stored);
             return stored;
-        }, _ -> "label=" + label + " prefix=" + displayPrefix + " ttl_days=" + ttlDays
+        }, _ -> "label=" + AuditDetail.quoted(label) + " prefix=" + displayPrefix + " ttl_days=" + ttlDays
                 + (milestoneId == null ? "" : " milestone=" + milestoneId));
         return new IssuedToken(stored, rawToken);
     }
 
     public void revoke(@Nullable String tokenId, OwnerIdentity actor) {
-        if (tokenId == null || tokenId.isBlank()) {
+        String id = VisibleText.token(tokenId);
+        if (id.isEmpty()) {
             throw ValidationException.invalid("token_id", ValidationReason.REQUIRED);
         }
-        String trimmed = tokenId.strip();
-        CiToken existing = tokens.findById(trimmed)
+        CiToken existing = tokens.findById(id)
                 .filter(token -> !token.isRevoked())
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("ci_token", trimmed)));
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("ci_token", id)));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         audit.recordFirst(actor, OwnerAction.CI_TOKEN_REVOKE, existing.id() + "|" + existing.projectId(), () -> {
             if (!tokens.revoke(existing.id(), now, actor.value())) {
-                throw new LookupException(LookupCode.NOT_FOUND, List.of("ci_token", trimmed));
+                throw new LookupException(LookupCode.NOT_FOUND, List.of("ci_token", id));
             }
             return existing.id();
-        }, ignored -> "label=" + existing.label() + " prefix=" + existing.tokenPrefix());
+        }, ignored -> "label=" + AuditDetail.quoted(existing.label()) + " prefix=" + existing.tokenPrefix());
     }
 
     @Transactional(readOnly = true)
@@ -129,10 +130,8 @@ public class CiTokenService {
 
     @Transactional(readOnly = true)
     public Optional<CiToken> findById(@Nullable String tokenId) {
-        if (tokenId == null || tokenId.isBlank()) {
-            return Optional.empty();
-        }
-        return tokens.findById(tokenId.strip());
+        String id = VisibleText.token(tokenId);
+        return id.isEmpty() ? Optional.empty() : tokens.findById(id);
     }
 
     /**
@@ -158,12 +157,12 @@ public class CiTokenService {
     }
 
     private @Nullable String normalizeOptionalMilestone(ProjectId projectId, @Nullable String milestoneId) {
-        if (milestoneId == null || milestoneId.isBlank()) {
+        String id = VisibleText.token(milestoneId);
+        if (id.isEmpty()) {
             return null;
         }
-        String trimmed = milestoneId.strip();
-        MilestoneRepository.Stored found = milestones.findById(projectId.value(), trimmed)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", trimmed)));
+        MilestoneRepository.Stored found = milestones.findById(projectId.value(), id)
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", id)));
         return found.id();
     }
 

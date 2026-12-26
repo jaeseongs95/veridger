@@ -142,7 +142,7 @@ class HttpOidcKeySourceBoundaryTest {
         // the issuers are refused before a request: the transport would answer good documents
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
         String goodJwks = "{\"keys\":[" + rsa2048Jwk + "]}";
-        OidcHttpTransport good = documents("{\"jwks_uri\":\"https://idp.example/jwks\"}", goodJwks);
+        OidcHttpTransport good = documents("{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://idp.example/jwks\"}", goodJwks);
         AtomicInteger requests = new AtomicInteger();
         HttpOidcKeySource source = new HttpOidcKeySource(repo, JSON, clock, (uri, addresses, timeout, maxBytes) -> {
             requests.incrementAndGet();
@@ -167,7 +167,7 @@ class HttpOidcKeySourceBoundaryTest {
         for (String jwksUri : List.of("http://idp.example/jwks", "https://user:pass@idp.example/jwks",
                 "https://idp.example/jwks?q=1", "https://idp.example/jwks#frag")) {
             HttpOidcKeySource wrongJwksUri = new HttpOidcKeySource(repo, JSON, clock,
-                    documents("{\"jwks_uri\":\"" + jwksUri + "\"}", goodJwks), publicDns());
+                    documents("{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"" + jwksUri + "\"}", goodJwks), publicDns());
             assertRejected(() -> wrongJwksUri.resolveKeys("https://idp.example", "k1", false));
         }
     }
@@ -327,8 +327,11 @@ class HttpOidcKeySourceBoundaryTest {
         assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
                 (_, _, _, _) -> new OidcHttpTransport.Response(200, "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"   \"}", ""), publicDns())
                 .resolveKeys("https://idp.example", "k1", false));
-        // the keys are good and only the discovery document is wrong: another issuer, another host, another port
+        // the keys are good and only the discovery document is wrong: another, no or a blank issuer, another host, another port
         for (String wrong : List.of("{\"issuer\":\"https://other.example\",\"jwks_uri\":\"https://idp.example/jwks\"}",
+                "{\"jwks_uri\":\"https://idp.example/jwks\"}",
+                "{\"issuer\":\" \",\"jwks_uri\":\"https://idp.example/jwks\"}",
+                "{\"issuer\":\"https://idp.example/\",\"jwks_uri\":\"https://idp.example/jwks\"}",
                 "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://evil.example/jwks\"}",
                 "{\"issuer\":\"https://idp.example\",\"jwks_uri\":\"https://idp.example:8443/jwks\"}")) {
             assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock, documents(wrong, goodJwks), publicDns())
@@ -346,12 +349,13 @@ class HttpOidcKeySourceBoundaryTest {
                         + "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"a\"},"
                         + "{\"kty\":\"oct\",\"kid\":\"sym\"}]}")) {
             assertRejected(() -> new HttpOidcKeySource(repo, JSON, clock,
-                    documents("{\"jwks_uri\":\"https://idp.example:443/jwks\"}", badJwks), publicDns())
+                    documents("{\"issuer\":\"https://idp.example/\",\"jwks_uri\":\"https://idp.example:443/jwks\"}", badJwks),
+                    publicDns())
                     .resolveKeys("https://idp.example/", "k1", false));
         }
 
-        // Valid mixed JWKS parses RSA-2048 and EC P-256 while skipping invalid entries, supports trailing slash + :443 port + blank issuer in discovery
-        OidcHttpTransport mixed = documents("{\"issuer\":\" \",\"jwks_uri\":\"https://IDP.EXAMPLE:443/jwks\"}",
+        // Valid mixed JWKS parses RSA-2048 and EC P-256 while skipping invalid entries, supports trailing slash + :443 port
+        OidcHttpTransport mixed = documents("{\"issuer\":\"https://idp.example:443/\",\"jwks_uri\":\"https://IDP.EXAMPLE:443/jwks\"}",
                 "{\"keys\":[null,{\"kty\":\"RSA\",\"use\":\"enc\"}," + rsa1024Jwk + "," + rsa2048Jwk + "," + ecP256Jwk + "]}");
         assertThat(new HttpOidcKeySource(repo, JSON, clock, mixed, publicDns())
                 .resolveKeys("https://idp.example:443/", "rsa-k1", false))
@@ -586,7 +590,8 @@ class HttpOidcKeySourceBoundaryTest {
         OidcHttpTransport transport = (uri, _, _, _) -> {
             String host = uri.getHost();
             if (uri.getPath().endsWith("openid-configuration")) {
-                return new OidcHttpTransport.Response(200, "{\"jwks_uri\":\"https://" + host + "/jwks\"}", "");
+                return new OidcHttpTransport.Response(200,
+                        "{\"issuer\":\"https://" + host + "\",\"jwks_uri\":\"https://" + host + "/jwks\"}", "");
             }
             if (meet.get()) {
                 try {
