@@ -129,7 +129,7 @@ class ResidentProgramTest {
                 problems.add("forbidden class " + name);
             } else if (source.startsWith("jrt:/")) {
                 if (!JDK_MODULES.contains(source)) {
-                    problems.add("a JDK module beyond java.base, jdk.net and java.logging: " + name + " from " + source);
+                    problems.add("a JDK module beyond java.base and jdk.net: " + name + " from " + source);
                 }
             } else if (source.startsWith("file:")) {
                 if (!name.startsWith("org.veridger.hookclient.") && !name.startsWith("org.veridger.files.")) {

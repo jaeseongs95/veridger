@@ -35,35 +35,46 @@ public final class Main {
     private static final String TICKET_FROM_INPUT = "ticket-file=-";
 
     static void main(String[] arguments) {
-        System.exit(run(arguments));
+        int code = run(arguments);
+        // every thread of the client is a daemon, so the process of a call that went well ends here; an exit that is asked for makes
+        // the JDK load its logging first
+        if (code != 0) {
+            System.exit(code);
+        }
     }
 
     private static int run(String[] arguments) {
-        PrintStream err = CommandOutput.on(System.err, System.console());
         try {
             ClientEnvironment environment = environment();
             if (arguments.length == 1 && HookCall.MCP.equals(arguments[0])) {
-                return new AgentPipe(SharedResident.of(environment), System.out, err, CallMemory.ofOneLargestCall(CallMemory.WAIT))
+                return new AgentPipe(SharedResident.of(environment), System.out, errors(), CallMemory.ofOneLargestCall(CallMemory.WAIT))
                         .run(System.in);
             }
             return new ClientCommand(HookClient.of(environment), AgentProgram.of(environment), Wire.MAX_STDIN_BYTES,
                     ClientCommand::processStarted).run(arguments, System.in, System.out, System.err);
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
-            err.print("ledger: the hook program is not available: " + unusable.getMessage() + "\n");
-            err.flush();
+            errors().append("ledger: the hook program is not available: ").append(unusable.getMessage()).append("\n").flush();
             return 2;
         }
     }
 
     /** Has the resident program run a command line of {@code ledger-cli} that {@link CommandClient#takes} and returns the exit code. */
     public static int command(String[] arguments) {
-        PrintStream err = CommandOutput.on(System.err, System.console());
+        PrintStream err = errors();
         try {
             return new CommandClient(environment()).run(request(arguments), CommandOutput.on(System.out, System.console()), err);
         } catch (IOException | URISyntaxException unusable) {
             err.println("ledger: the command could not be carried out: " + unusable.getMessage());
             return 1;
         }
+    }
+
+    /**
+     * The standard error in the encoding of its reader. A signed call does not ask for it: the JDK loads modules beyond
+     * {@code java.base} to look for a terminal, and each call of a host is a new process.
+     */
+    private static PrintStream errors() {
+        return CommandOutput.on(System.err, System.console());
     }
 
     private static CommandRequest request(String[] arguments) throws IOException {
