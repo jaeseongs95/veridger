@@ -10,11 +10,20 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.type.filter.AnnotationTypeFilter;
+import org.springframework.stereotype.Controller;
+import org.springframework.util.ClassUtils;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
@@ -43,6 +52,38 @@ class CommandAccessTest {
             assertThat(statusOf(http, HttpRequest.newBuilder(at(program, "/oauth/callback?code=c&state=s")))).as("no sign-in waits")
                     .isEqualTo(401);
         }
+    }
+
+    @Test
+    @DisplayName("every address that the program serves refuses a request without a secret (401), also one that is added later")
+    void everyAddressAsksForASecret(@TempDir Path home) throws Exception {
+        List<HttpRequest.Builder> requests = new ArrayList<>();
+        try (RunningProgram program = RunningProgram.start(RunningProgram.state(home)); HttpClient http = HttpClient.newHttpClient()) {
+            for (RequestMapping address : addresses()) {
+                for (String path : address.path()) {
+                    requests.add(HttpRequest.newBuilder(at(program, path)).method(address.method()[0].name(),
+                            HttpRequest.BodyPublishers.noBody()));
+                }
+            }
+            assertThat(requests).as("the addresses of the controllers were found").isNotEmpty();
+            requests.add(HttpRequest.newBuilder(at(program, AgentAccess.PATH)).POST(HttpRequest.BodyPublishers.noBody()));
+
+            for (HttpRequest.Builder request : requests) {
+                assertThat(statusOf(http, request)).as(request.build().toString()).isEqualTo(401);
+            }
+        }
+    }
+
+    /** What the methods of the controllers of the program are mapped to; the MCP address is a servlet beside them. */
+    private static List<RequestMapping> addresses() {
+        ClassPathScanningCandidateComponentProvider controllers = new ClassPathScanningCandidateComponentProvider(false);
+        controllers.addIncludeFilter(new AnnotationTypeFilter(Controller.class));
+        return controllers.findCandidateComponents(ClassUtils.getPackageName(HookBeans.class)).stream()
+                .map(found -> ClassUtils.resolveClassName(String.valueOf(found.getBeanClassName()), null))
+                .peek(type -> assertThat(AnnotatedElementUtils.hasAnnotation(type, RequestMapping.class))
+                        .as("%s puts a path before those of its methods, which this test would miss", type).isFalse())
+                .flatMap(type -> Arrays.stream(type.getDeclaredMethods()))
+                .flatMap(method -> AnnotatedElementUtils.findAllMergedAnnotations(method, RequestMapping.class).stream()).toList();
     }
 
     private static URI at(RunningProgram program, String path) {
