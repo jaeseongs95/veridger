@@ -6,18 +6,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.CodeUses;
+import org.veridger.testing.CodeUses.Use;
 
 /**
  * Rules for the test code of every module, read from the sources: every source set but main, and the main part of the test
@@ -33,30 +36,26 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class TestCodeRulesTest {
 
-    /** A pause of a fixed time by {@code Thread} (also as a method reference), {@code TimeUnit} or {@code LockSupport}. */
-    static final Pattern PAUSE = Pattern.compile(
-            "\\bThread\\s*\\.\\s*sleep\\s*\\(|\\bThread\\s*::\\s*sleep\\b|\\bTimeUnit\\s*\\.\\s*\\w+\\s*\\.\\s*sleep\\s*\\("
-                    + "|\\bLockSupport\\s*\\.\\s*park(?:Nanos|Until)?\\s*\\(");
+    /** A pause of a fixed time by {@code Thread}, {@code TimeUnit} or {@code LockSupport}, called or handed on. */
+    private static final Pattern PAUSE = Pattern.compile(
+            "(?:.*\\.)?(?:Thread\\.sleep|TimeUnit\\..+\\.sleep|LockSupport\\.park(?:Nanos|Until)?)");
 
     /** A change of state that the whole JVM shares. */
-    static final Pattern JVM_STATE = Pattern.compile(
-            "\\bSystem\\s*\\.\\s*(?:setProperty|clearProperty|setProperties|setOut|setErr|setIn)\\s*\\("
-                    + "|\\b(?:TimeZone|Locale)\\s*\\.\\s*setDefault\\s*\\("
-                    + "|\\bSecurity\\s*\\.\\s*(?:addProvider|insertProviderAt|removeProvider|setProperty)\\s*\\("
-                    + "|\\.\\s*(?:addAppender|detachAppender|detachAndStopAllAppenders|setLevel)\\s*\\("
-                    + "|\\bDriverManager\\s*\\.\\s*(?:registerDriver|deregisterDriver|setLoginTimeout|setLogWriter)\\s*\\("
-                    + "|\\bThread\\s*\\.\\s*setDefaultUncaughtExceptionHandler\\s*\\("
-                    + "|\\b(?:ProxySelector|CookieHandler|Authenticator|ResponseCache|HttpsURLConnection)\\s*\\.\\s*setDefault\\w*\\s*\\("
-                    + "|\\bsetURLStreamHandlerFactory\\s*\\(|\\bOutputCaptureExtension\\b");
+    private static final Pattern JVM_STATE = Pattern.compile(
+            "(?:.*\\.)?System\\.(?:setProperty|clearProperty|setProperties|setOut|setErr|setIn)"
+                    + "|(?:.*\\.)?(?:TimeZone|Locale)\\.setDefault"
+                    + "|(?:.*\\.)?Security\\.(?:addProvider|insertProviderAt|removeProvider|setProperty)"
+                    + "|.*\\.(?:addAppender|detachAppender|detachAndStopAllAppenders|setLevel)"
+                    + "|(?:.*\\.)?DriverManager\\.(?:registerDriver|deregisterDriver|setLoginTimeout|setLogWriter)"
+                    + "|(?:.*\\.)?Thread\\.setDefaultUncaughtExceptionHandler"
+                    + "|(?:.*\\.)?(?:ProxySelector|CookieHandler|Authenticator|ResponseCache|HttpsURLConnection)\\.setDefault\\w*"
+                    + "|(?:.*\\.)?setURLStreamHandlerFactory|(?:.*\\.)?OutputCaptureExtension\\.class");
 
     /** The declaration of a test that changes state of the JVM. */
-    static final Pattern DECLARED = Pattern.compile("@(?:org\\.junit\\.jupiter\\.api\\.parallel\\.)?(?:Isolated|ResourceLock)\\b");
+    private static final Pattern DECLARED = Pattern.compile("@(?:.*\\.)?(?:Isolated|ResourceLock)");
 
     /** An import of classes for ArchUnit. */
-    static final Pattern IMPORTER = Pattern.compile("\\bnew\\s+ClassFileImporter\\b");
-
-    /** Text literals and line comments, which hold text but are not code. */
-    private static final Pattern NOT_CODE = Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"|//.*$");
+    private static final Pattern IMPORTER = Pattern.compile("new (?:.*\\.)?ClassFileImporter");
 
     private static final String WAITS = "ledger-test-platform/src/main/java/org/veridger/testing/Waits.java";
     private static final String HOOK_CLIENT_PROCESS = "ledger-hook-client/src/processTest/java/org/veridger/hookclient/";
@@ -82,10 +81,9 @@ class TestCodeRulesTest {
      * system property, the drivers of DriverManager. The layer is tested in the zones it must work in through the zone of the
      * database session and through a child JVM (JvmZoneTest), never by changing the JVM the other tests run in.
      */
-    static final Pattern DATABASE_TEST_GLOBALS = Pattern.compile(
-            "\\bSystem\\s*\\.\\s*(?:setProperty|clearProperty|setProperties)\\s*\\("
-                    + "|\\b(?:TimeZone|Locale)\\s*\\.\\s*setDefault\\s*\\("
-                    + "|\\bDriverManager\\s*\\.\\s*(?:registerDriver|deregisterDriver|setLoginTimeout|setLogWriter)\\s*\\(");
+    private static final Pattern DATABASE_TEST_GLOBALS = Pattern.compile(
+            "(?:.*\\.)?(?:System\\.(?:setProperty|clearProperty|setProperties)|(?:TimeZone|Locale)\\.setDefault"
+                    + "|DriverManager\\.(?:registerDriver|deregisterDriver|setLoginTimeout|setLogWriter))");
 
     /** The one file that imports classes: three imports, the two caches and the import of a few named classes. */
     private static final Map<String, Integer> IMPORTERS = Map.of(
@@ -123,67 +121,50 @@ class TestCodeRulesTest {
         }
     }
 
-    /**
-     * The places where the pattern is found in the code of this text, as {@code <line>: <text>}: text literals, text blocks,
-     * line comments and the lines of a block or doc comment are left out.
-     */
-    static List<String> found(Pattern pattern, String text) {
-        List<String> places = new ArrayList<>();
-        String[] lines = text.split("\n", -1);
-        boolean inTextBlock = false;
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].strip();
-            int quotes = countTextBlockQuotes(line);
-            if (inTextBlock) {
-                inTextBlock = quotes % 2 == 0;
-                continue;
-            }
-            if (quotes % 2 == 1) {
-                line = line.substring(0, line.indexOf("\"\"\""));
-                inTextBlock = true;
-            }
-            if (line.startsWith("*") || line.startsWith("/*")) {
-                continue;
-            }
-            if (pattern.matcher(NOT_CODE.matcher(line).replaceAll("\"\"")).find()) {
-                places.add((i + 1) + ": " + line);
-            }
+    /** What the rules look for in the test code of the repository, by the path of the file; parsed once for all of them. */
+    private static final class Repository {
+
+        static final List<String> FILES = testCode(BuildScriptRulesTest.repoRoot()).stream()
+                .map(file -> relative(BuildScriptRulesTest.repoRoot(), file)).toList();
+        static final Map<String, List<Use>> USES = uses();
+
+        private static Map<String, List<Use>> uses() {
+            Path root = BuildScriptRulesTest.repoRoot();
+            Pattern any = Pattern.compile(Stream.of(PAUSE, JVM_STATE, DECLARED, IMPORTER, DATABASE_TEST_GLOBALS,
+                    ChildEnvironmentRulesTest.PLAIN_CHANGE).map(Pattern::pattern).collect(Collectors.joining("|")));
+            return CodeUses.in(FILES.stream().map(root::resolve).toList(), any).entrySet().stream()
+                    .collect(Collectors.toMap(file -> relative(root, file.getKey()), Map.Entry::getValue));
         }
-        return places;
     }
 
-    private static int countTextBlockQuotes(String line) {
-        int count = 0;
-        for (int at = line.indexOf("\"\"\""); at >= 0; at = line.indexOf("\"\"\"", at + 3)) {
-            count++;
-        }
-        return count;
+    private static List<Use> matching(Pattern pattern, List<Use> uses) {
+        return uses.stream().filter(use -> pattern.matcher(use.name()).matches()).toList();
+    }
+
+    /** The places of the pattern in the code of a file of the repository. */
+    private static List<Use> placesIn(String file, Pattern pattern) {
+        return matching(pattern, Repository.USES.getOrDefault(file, List.of()));
+    }
+
+    /** The places of the pattern in this source, which is written to the folder. */
+    static List<String> found(Pattern pattern, Path folder, String source) throws IOException {
+        Path file = Files.writeString(folder.resolve("Sample.java"), source);
+        return CodeUses.in(List.of(file), pattern).getOrDefault(file, List.of()).stream().map(Use::toString).toList();
     }
 
     private static String relative(Path root, Path file) {
         return root.relativize(file).toString().replace('\\', '/');
     }
 
-    private static String read(Path file) {
-        try {
-            return Files.readString(file, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
-
     /** The files whose number of places of the pattern is not the allowed number (0 when not named). */
-    private static List<String> countsOff(Pattern pattern, Map<String, Integer> allowed) {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<Path> files = testCode(root);
-        assertThat(files).as("the test sources were found").hasSizeGreaterThan(500);
+    static List<String> countsOff(Pattern pattern, Map<String, Integer> allowed) {
+        assertThat(Repository.FILES).as("the test sources were found").hasSizeGreaterThan(500);
         List<String> problems = new ArrayList<>();
-        for (Path file : files) {
-            String name = relative(root, file);
-            List<String> places = found(pattern, read(file));
-            int expected = allowed.getOrDefault(name, 0);
+        for (String file : Repository.FILES) {
+            List<Use> places = placesIn(file, pattern);
+            int expected = allowed.getOrDefault(file, 0);
             if (places.size() != expected) {
-                problems.add(name + " (allowed " + expected + "): " + places);
+                problems.add(file + " (allowed " + expected + "): " + places);
             }
         }
         return problems;
@@ -200,23 +181,10 @@ class TestCodeRulesTest {
     @Test
     @DisplayName("ARC-041 a small test source that changes state of the whole JVM (system properties, default time zone or locale, standard streams, security providers, appenders or levels of a logger, drivers, default handlers) declares @Isolated or @ResourceLock")
     void smallTestsDeclareTheirChangesOfTheJvm() {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<String> problems = new ArrayList<>();
-        int small = 0;
-        for (Path file : testCode(root)) {
-            String name = relative(root, file);
-            if (!name.contains("/src/test/java/")) {
-                continue;
-            }
-            small++;
-            String text = read(file);
-            boolean changes = !found(JVM_STATE, text).isEmpty();
-            boolean declared = !found(DECLARED, text).isEmpty();
-            if (changes && !declared) {
-                problems.add(name + ": " + found(JVM_STATE, text));
-            }
-        }
-        assertThat(small).as("the small test sources were found").isGreaterThan(300);
+        List<String> small = Repository.FILES.stream().filter(file -> file.contains("/src/test/java/")).toList();
+        List<String> problems = small.stream().filter(file -> !placesIn(file, JVM_STATE).isEmpty() && placesIn(file, DECLARED).isEmpty())
+                .map(file -> file + ": " + placesIn(file, JVM_STATE)).toList();
+        assertThat(small).as("the small test sources were found").hasSizeGreaterThan(300);
         assertThat(problems).isEmpty();
     }
 
@@ -224,39 +192,36 @@ class TestCodeRulesTest {
     @Test
     @DisplayName("ARC-043 no test source of the database layer, in any suite, changes the default time zone or locale, a system property or the drivers of DriverManager")
     void databaseTestsLeaveTheJvmAlone() {
-        Path root = BuildScriptRulesTest.repoRoot();
-        List<String> problems = new ArrayList<>();
-        int suites = 0;
-        for (Path file : testCode(root)) {
-            String name = relative(root, file);
-            if (!name.startsWith("ledger-database/src/")) {
-                continue;
-            }
-            suites++;
-            List<String> places = found(DATABASE_TEST_GLOBALS, read(file));
-            if (!places.isEmpty()) {
-                problems.add(name + ": " + places);
-            }
-        }
-        assertThat(suites).as("the test sources of the database layer were found").isGreaterThan(100);
+        List<String> suites = Repository.FILES.stream().filter(file -> file.startsWith("ledger-database/src/")).toList();
+        List<String> problems = suites.stream().filter(file -> !placesIn(file, DATABASE_TEST_GLOBALS).isEmpty())
+                .map(file -> file + ": " + placesIn(file, DATABASE_TEST_GLOBALS)).toList();
+        assertThat(suites).as("the test sources of the database layer were found").hasSizeGreaterThan(100);
         assertThat(problems).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7253")
     @Test
     @DisplayName("ARC-043 the rule finds a change of the default zone or locale, of a system property and of DriverManager, and not a read of them, a text literal or a comment")
-    void theDatabaseGlobalsRuleFindsEveryForm() {
-        String text = String.join("\n",
-                "TimeZone.setDefault(TimeZone.getTimeZone(\"Asia/Seoul\"));",
-                "Locale . setDefault (Locale.KOREA);",
-                "System.setProperty(\"a\", \"b\");",
-                "System.clearProperty(\"a\");",
-                "DriverManager.registerDriver(driver);",
-                "TimeZone zone = TimeZone.getDefault();",
-                "String read = System.getProperty(\"a\");",
-                "String code = \"TimeZone.setDefault(x)\"; // System.setProperty(a, b)");
-
-        assertThat(found(DATABASE_TEST_GLOBALS, text)).hasSize(5);
+    void theDatabaseGlobalsRuleFindsEveryForm(@TempDir Path folder) throws IOException {
+        assertThat(found(DATABASE_TEST_GLOBALS, folder, """
+                import static java.lang.System.setProperty;
+                class Sample {
+                    void changes() {
+                        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
+                        Locale . setDefault (Locale.KOREA);
+                        setProperty("a", "b");
+                        System.clearProperty("a");
+                        java.sql.DriverManager
+                                .registerDriver(driver);
+                    }
+                    void reads() {
+                        TimeZone zone = TimeZone.getDefault();
+                        String read = System.getProperty("a");
+                        String code = "TimeZone.setDefault(x)"; // System.setProperty(a, b)
+                    }
+                }
+                """)).containsExactly("4: TimeZone.setDefault", "5: Locale.setDefault", "6: java.lang.System.setProperty",
+                "7: System.clearProperty", "8: java.sql.DriverManager.registerDriver");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5846")
@@ -268,55 +233,87 @@ class TestCodeRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5847")
     @Test
-    @DisplayName("ARC-040 the pause rule finds Thread.sleep, its method reference, a TimeUnit sleep and a park, and not Waits, a text literal, a text block, a comment or a line of a doc comment")
-    void thePauseRuleFindsEveryForm() {
-        String text = String.join("\n",
-                "Thread.sleep(20);",
-                "Thread .sleep (Duration.ofMillis(5));",
-                "Runnable r = () -> later(Thread::sleep);",
-                "TimeUnit.MILLISECONDS.sleep(5);",
-                "LockSupport.parkNanos(100);",
-                "Waits.until(Duration.ofSeconds(1), () -> true);",
-                "String code = \"Thread.sleep(20)\"; // Thread.sleep(20)",
-                "String block = \"\"\"",
-                "    Thread.sleep(20);",
-                "    \"\"\";",
-                " * {@code Thread.sleep(20)}");
-        assertThat(found(PAUSE, text)).containsExactly("1: Thread.sleep(20);", "2: Thread .sleep (Duration.ofMillis(5));",
-                "3: Runnable r = () -> later(Thread::sleep);", "4: TimeUnit.MILLISECONDS.sleep(5);",
-                "5: LockSupport.parkNanos(100);");
+    @DisplayName("ARC-040 the pause rule finds Thread.sleep, its method reference, a TimeUnit sleep and a park, however the call is laid out and imported and whatever comment stands beside it, and not Waits, a text literal, a text block or a comment")
+    void thePauseRuleFindsEveryForm(@TempDir Path folder) throws IOException {
+        assertThat(found(PAUSE, folder, """
+                import static java.lang.Thread.sleep;
+                import static java.util.concurrent.TimeUnit.MILLISECONDS;
+                import static java.util.concurrent.locks.LockSupport.*;
+                class Sample {
+                    void pauses() {
+                        // a comment with \"""
+                        Thread.sleep(20);
+                        String block = \"""
+                            Thread.sleep(20);
+                            \"""; Thread.sleep(21);
+                        /* why */ Thread.sleep(22);
+                        Thread
+                                .sleep(Duration.ofMillis(5));
+                        Runnable r = () -> later(Thread::sleep);
+                        TimeUnit.MILLISECONDS.sleep(5);
+                        sleep(5);
+                        MILLISECONDS.sleep(5);
+                        parkNanos(100);
+                    }
+                    /**
+                     * {@code Thread.sleep(20)}
+                     */
+                    void waits() {
+                        Waits.until(Duration.ofSeconds(1), () -> true);
+                        String code = "Thread.sleep(20)"; // Thread.sleep(20)
+                    }
+                }
+                """)).containsExactly("7: Thread.sleep", "10: Thread.sleep", "11: Thread.sleep", "12: Thread.sleep",
+                "14: Thread.sleep", "15: TimeUnit.MILLISECONDS.sleep", "16: java.lang.Thread.sleep",
+                "17: java.util.concurrent.TimeUnit.MILLISECONDS.sleep", "18: java.util.concurrent.locks.LockSupport.parkNanos");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5848")
     @Test
     @DisplayName("ARC-041 the rule finds each change of the JVM and the declarations, and not a read of a property")
-    void theStateRuleFindsEveryForm() {
-        String text = String.join("\n",
-                "System.setProperty(\"a\", \"b\");",
-                "System.clearProperty(\"a\");",
-                "System.setOut(capture);",
-                "TimeZone.setDefault(utc);",
-                "Locale.setDefault(Locale.ROOT);",
-                "Security.insertProviderAt(provider, 1);",
-                "root.addAppender(appender);",
-                "logger.setLevel(Level.DEBUG);",
-                "DriverManager.registerDriver(driver);",
-                "@ExtendWith(OutputCaptureExtension.class)",
-                "System.getProperty(\"a\");",
-                "Locale.getDefault();");
-        assertThat(found(JVM_STATE, text)).hasSize(10).noneMatch(place -> place.contains("getProperty") || place.contains("getDefault"));
-        assertThat(found(DECLARED, "@Isolated(\"why\")\n@ResourceLock(\"system properties\")\n// @Isolated")).hasSize(2);
-        assertThat(found(DECLARED, "@IsolatedSomething")).isEmpty();
+    void theStateRuleFindsEveryForm(@TempDir Path folder) throws IOException {
+        String text = """
+                @Isolated("why")
+                @org.junit.jupiter.api.parallel.ResourceLock("system properties")
+                // @Isolated
+                @IsolatedSomething
+                @ExtendWith(OutputCaptureExtension.class)
+                class Sample {
+                    void changes() {
+                        System.setProperty("a", "b");
+                        System.clearProperty("a");
+                        System.setOut(capture);
+                        TimeZone.setDefault(utc);
+                        Locale.setDefault(Locale.ROOT);
+                        Security.insertProviderAt(provider, 1);
+                        root.addAppender(appender);
+                        logger.setLevel(Level.DEBUG);
+                        DriverManager.registerDriver(driver);
+                    }
+                    void reads() {
+                        System.getProperty("a");
+                        Locale.getDefault();
+                    }
+                }
+                """;
+        assertThat(found(JVM_STATE, folder, text)).containsExactly("5: OutputCaptureExtension.class", "8: System.setProperty",
+                "9: System.clearProperty", "10: System.setOut", "11: TimeZone.setDefault", "12: Locale.setDefault",
+                "13: Security.insertProviderAt", "14: root.addAppender", "15: logger.setLevel", "16: DriverManager.registerDriver");
+        assertThat(found(DECLARED, folder, text)).containsExactly("1: @Isolated",
+                "2: @org.junit.jupiter.api.parallel.ResourceLock");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5849")
     @Test
     @DisplayName("ARC-042 the import rule finds a new ClassFileImporter, and not the calls of the platform")
-    void theImportRuleFindsTheImporter() {
-        assertThat(found(IMPORTER, """
-                JavaClasses c = new ClassFileImporter().importPackages("x");
-                JavaClasses d = ArchitectureRules.productionClasses("x");
-                JavaClasses e = ArchitectureRules.classesOf(A.class);"""))
-                .containsExactly("1: JavaClasses c = new ClassFileImporter().importPackages(\"x\");");
+    void theImportRuleFindsTheImporter(@TempDir Path folder) throws IOException {
+        assertThat(found(IMPORTER, folder, """
+                class Sample {
+                    JavaClasses c = new ClassFileImporter().importPackages("x");
+                    Supplier<ClassFileImporter> made = ClassFileImporter::new;
+                    JavaClasses d = ArchitectureRules.productionClasses("x");
+                    JavaClasses e = ArchitectureRules.classesOf(A.class);
+                }
+                """)).containsExactly("2: new ClassFileImporter", "3: new ClassFileImporter");
     }
 }

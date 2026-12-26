@@ -217,6 +217,6 @@ final class JavaProcess {
 
     /** A file the process wrote, as text; a byte that is not UTF-8 is replaced, never an exception (a message is read, not parsed). */
     static String text(Path file) throws IOException {
-        return Files.readString(file, StandardCharsets.UTF_8);
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
     }
 }

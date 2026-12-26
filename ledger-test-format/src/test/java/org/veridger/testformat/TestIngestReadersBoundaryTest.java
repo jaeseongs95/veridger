@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -241,6 +243,24 @@ class TestIngestReadersBoundaryTest {
                     .isInstanceOfSatisfying(IngestFormatException.class,
                             e -> assertThat(e.problem()).isEqualTo(IngestProblem.MALFORMED_XML));
         }
+    }
+
+    @Test
+    @DisplayName("a time that no number of milliseconds holds, however its exponent is written, is left out and the case is read")
+    void aTimeOutOfRangeIsNoTime() {
+        for (String time : List.of("1e2147483647", "1e2147483644", "1e999999999", "1e-2147483648", "9223372036854775.808", "-1")) {
+            assertThat(durationOf(time)).as(time).isNull();
+        }
+        assertThat(durationOf("1e-2147483647")).isZero();
+        assertThat(durationOf("9223372036854775.807")).isEqualTo(Long.MAX_VALUE);
+        assertThat(durationOf("1.5e1")).isEqualTo(15_000);
+    }
+
+    private static @Nullable Long durationOf(String time) {
+        List<XmlCase> cases = new ArrayList<>();
+        JUnitXmlReader.read(utf8("<testsuite><testcase classname=\"A\" name=\"b\" time=\"" + time + "\"/></testsuite>"), cases::add);
+        assertThat(cases).hasSize(1);
+        return cases.getFirst().durationMs();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1100")

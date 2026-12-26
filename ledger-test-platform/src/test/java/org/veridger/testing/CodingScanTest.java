@@ -50,7 +50,23 @@ class CodingScanTest {
         "try { a(); } catch (Exception e) { try { throw e; } catch (IOException again) { log(again); } }",
         "try { a(); } catch (Exception e) { throw new IllegalStateException(e); }",
         "try { a(); } catch (Exception e) { other.addSuppressed(e); }",
-        "try { b(); throw other; } catch (Exception e) { other.addSuppressed(e); }"})
+        "try { b(); throw other; } catch (Exception e) { other.addSuppressed(e); }",
+        "try { a(); } catch (Exception e) { failure.addSuppressed(e); return; } throw failure;",
+        "try { a(); } catch (Exception e) { failure.addSuppressed(e); } if (false) { throw failure; }",
+        "try { a(); } catch (Exception e) { failure.addSuppressed(e); } if (b) { return; } throw failure;",
+        "try { a(); } catch (Exception e) { failure.addSuppressed(e); } if (b) { return; } else { throw failure; }",
+        "try { a(); } catch (Exception e) { failure.addSuppressed(e); } Runnable later = () -> { throw failure; };",
+        "try { a(); } catch (Exception e) { failure.addSuppressed(e); } failure = null; if (failure != null) { throw failure; }",
+        "try { a(); } catch (Exception e) { failure.addSuppressed(e); } failure = new IllegalStateException(); throw failure;",
+        "try { a(); } catch (Exception e) { if (first == null) { first = e; return; } first.addSuppressed(e); } throw first;",
+        "try { a(); } catch (Exception e) { first = e; } if (first == null) { throw first; }",
+        "try { a(); } catch (Exception e) { Error failure = new Error(); failure.addSuppressed(e); } throw failure;",
+        "try { a(); } catch (Exception e) { e = new IllegalStateException(); throw e; }",
+        "try { a(); } catch (Exception e) { first = e; } try { throw first; } catch (IOException again) { log(again); }",
+        "try { a(); } catch (Exception e) { other.addSuppressed(); throw other; }",
+        "try { a(); } catch (Exception e) { try { throw e; } finally { return; } }",
+        "try { a(); } catch (Exception e) { do { if (b) { break; } throw e; } while (true); }",
+        "try { a(); } catch (Exception e) { switch (kind) { case 1: throw e; case 2: break; default: throw e; } }"})
     @DisplayName("the catch rule reports an empty block, and a broad type or SQLException that is not passed on on every way through the block, however the catch is written")
     void aCatchThatHidesAFailureIsReported(String tryStatement) throws IOException {
         assertThat(problemsOf("service", tryStatement)).hasSize(1);
@@ -65,6 +81,12 @@ class CodingScanTest {
         "try { a(); } catch (Exception e) { if (b) { throw e; } else { failure.addSuppressed(e); } } throw failure;",
         "try { a(); } catch (Error e) { if (first == null) { first = e; } else { first.addSuppressed(e); } } if (first != null) { throw first; }",
         "try { a(); } catch (Exception e) { for (Part part : parts) { if (part == null) { continue; } close(part); } throw e; }",
+        "try { a(); } catch (Exception e) { switch (kind) { case 1: log(e); default: throw e; } }",
+        "try { a(); } catch (Exception e) { while (true) { if (retry(e)) { throw e; } } }",
+        "try { a(); } catch (Exception e) { try { b(); } catch (IOException again) { e.addSuppressed(again); } finally { log(); } throw e; }",
+        "try { a(); } catch (Exception e) { first = (RuntimeException) e; } finally { close(); } if (first != null) { throw first; }",
+        "try { while (b) { try { a(); } catch (Exception e) { failure.addSuppressed(e); } } } finally { log(); } throw failure;",
+        "try { try { a(); } catch (Exception e) { log(e); throw e; } } catch (IOException e) { log(e); }",
         "log(\"catch (Exception e) { }\"); // catch (Exception e) { }"})
     @DisplayName("the catch rule accepts a named type, a cleanup that throws the same failure again or keeps it in the one that is thrown, and the text of a literal or comment")
     void aCatchThatHidesNothingIsAccepted(String tryStatement) throws IOException {
@@ -106,9 +128,10 @@ class CodingScanTest {
                 class Sample {
                     boolean hidden() { try { a(); } catch (SQLException e) { if (b) { return false; } throw new IllegalStateException(e); } }
                     void causeless() { try { a(); } catch (SQLException e) { throw new IllegalStateException("cannot read"); } }
+                    void withoutCause() { try { a(); } catch (SQLException e) { throw new CustomFailure(e, null); } }
                 }
                 """);
-        assertThat(CodingScan.catchProblemsOfTests(Set.of(), root)).hasSize(2);
+        assertThat(CodingScan.catchProblemsOfTests(Set.of(), root)).hasSize(3);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7989")
@@ -121,7 +144,9 @@ class CodingScanTest {
     }
 
     private List<String> stringProblemsOf(String condition) throws IOException {
-        Files.writeString(root.resolve("Sample.java"), "class Sample {\n    boolean check() {\n        return " + condition + ";\n    }\n}\n");
+        // a comment at the end of the condition ends with its line
+        Files.writeString(root.resolve("Sample.java"),
+                "class Sample {\n    boolean check() {\n        return " + condition + "\n        ;\n    }\n}\n");
         return CodingScan.stringProblems(root);
     }
 
@@ -131,7 +156,11 @@ class CodingScanTest {
         "value.equals(\"literal\")",
         "myObjects.equals(\"literal\")",
         "name().equalsIgnoreCase(\"literal\")",
+        "value.equals(\n            /* a comment */ (\"literal\"))",
+        "value.equals(\"a\" + \"b\")",
+        "value\n            // a comment\n            .equals(\"literal\")",
         "value == \"literal\"",
+        "value == (\"literal\")",
         "\"literal\" != value"})
     @DisplayName("the string rule reports equals called on a variable with a literal, and a literal compared with == or !=")
     void aStringComparisonThatFailsOnNullOrComparesObjectsIsReported(String condition) throws IOException {
@@ -143,9 +172,19 @@ class CodingScanTest {
     @ValueSource(strings = {
         "\"literal\".equals(value)",
         "Objects.equals(\"literal\", value) && java.util.Objects.equals(\"a\" + value, value)",
+        "\"literal\".equals(\"other\") && value.equals(other)",
         "log(\"value.equals(1) == \") // value.equals(\"literal\")"})
     @DisplayName("the string rule accepts a literal that is asked, Objects.equals, and the text of a literal or comment")
     void aStringComparisonThatIsSafeIsAccepted(String condition) throws IOException {
         assertThat(stringProblemsOf(condition)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a text block ends at the quotes that no backslash stands before, so the code behind it is read")
+    void anEscapedQuoteEndsNoTextBlock() throws IOException {
+        Path file = root.resolve("Sample.java");
+        Files.writeString(file, "String a = \"\"\"\n    one \\\"\"\" two \\\\\"\"\"; code(); // \"\"\" and more\nmore();\n");
+
+        assertThat(CodingScan.strip(file)).isEqualTo("String a = \"\"; code();  \nmore();\n");
     }
 }

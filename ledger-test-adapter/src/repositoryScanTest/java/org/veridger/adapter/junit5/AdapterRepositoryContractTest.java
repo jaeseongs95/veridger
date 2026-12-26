@@ -50,7 +50,11 @@ class AdapterRepositoryContractTest {
             "(?i)\\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod)\\b");
     private static final Pattern ADAPTER_OS_SNIFF = Pattern.compile(
             "\\b(?:os" + "\\.name|sys\\.platform|process\\.platform)\\b"
-                    + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(");
+                    + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\("
+                    // Gradle
+                    + "|\\bOperatingSystem\\.current\\b|\\bOs\\.isFamily\\b"
+                    // the shells
+                    + "|\\buname\\b|\\$\\{?OSTYPE\\b|\\$Is(?:Windows|Linux|MacOS)\\b|\\$env:OS\\b|\\bOSVersion\\b|\\bIsOSPlatform\\b");
     private static final Pattern ROOT_BUILD_VERSION = Pattern.compile(
             "(?m)^version=([0-9]+\\.[0-9]+\\.[0-9]+)$");
 
@@ -142,7 +146,7 @@ class AdapterRepositoryContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6784")
     @Test
-    @DisplayName("Adapters (.js and .py) never sniff OS names via os-name or platform properties")
+    @DisplayName("No script of an adapter (.js, .py, .gradle, .sh, .ps1) asks for the name of the operating system")
     void adapterScriptsStayFreeOfOsNameSniffing() throws IOException {
         Path root = repoRoot();
         Path adaptersDir = root.resolve("adapters");
@@ -154,11 +158,13 @@ class AdapterRepositoryContractTest {
                     .filter(p -> isOutsideSkippedDirs(adaptersDir, p))
                     .filter(p -> {
                         String name = p.getFileName().toString();
-                        return name.endsWith(".js") || name.endsWith(".py");
+                        return Stream.of(".js", ".py", ".gradle", ".sh", ".ps1").anyMatch(name::endsWith);
                     })
                     .sorted()
                     .toList();
-            assertThat(scripts).isNotEmpty();
+            assertThat(scripts).extracting(script -> script.getFileName().toString())
+                    .contains("veridger-manifest.js", "veridger_pytest.py", "veridger-tests.gradle", "veridger-maven.sh",
+                            "veridger-maven.ps1");
             for (Path script : scripts) {
                 String text = Files.readString(script, StandardCharsets.UTF_8);
                 Matcher match = ADAPTER_OS_SNIFF.matcher(text);
@@ -178,6 +184,10 @@ class AdapterRepositoryContractTest {
         assertThat(ADAPTER_OS_SNIFF.matcher("os.type() === 'Windows_NT'").find()).isTrue();
         assertThat(ADAPTER_OS_SNIFF.matcher("platform.system() == 'Windows'").find()).isTrue();
         assertThat(ADAPTER_OS_SNIFF.matcher("platform.platform().startswith('Win')").find()).isTrue();
+        assertThat(List.of("System.getProperty('" + "os" + ".name')", "OperatingSystem.current().isWindows()", "Os.isFamily('windows')",
+                "case \"$(uname -s)\" in", "if [ \"$OSTYPE\" = msys ]; then", "if ($IsWindows) {", "if ($env:OS -eq 'Windows_NT') {",
+                "[Environment]::OSVersion", "[RuntimeInformation]::IsOSPlatform([OSPlatform]::Linux)"))
+                .allMatch(line -> ADAPTER_OS_SNIFF.matcher(line).find());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6785")
@@ -254,8 +264,9 @@ class AdapterRepositoryContractTest {
     @Test
     @DisplayName("Each Maven profile defines every property of its own that it uses, none adds a JUnit launcher, and only a property of the command line sets a tag filter")
     void mavenProfilesStandAlone() throws Exception {
-        Document document = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                .parse(repoRoot().resolve("adapters/maven/veridger-profile.xml").toFile());
+        DocumentBuilderFactory xml = DocumentBuilderFactory.newInstance();
+        xml.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        Document document = xml.newDocumentBuilder().parse(repoRoot().resolve("adapters/maven/veridger-profile.xml").toFile());
         XPath xpath = XPathFactory.newInstance().newXPath();
 
         for (String profile : List.of("veridger-tests", "veridger-discover")) {

@@ -5,6 +5,7 @@ package org.veridger.adapter.junit5;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -57,8 +58,11 @@ public final class MavenDiscovery implements Runnable {
             throw new IllegalStateException("Maven refused what the discovery asked for: " + refused.getCause(), refused);
         } catch (ReflectiveOperationException unknown) {
             throw new IllegalStateException("this version of Maven has another interface: " + unknown, unknown);
+        } catch (CharacterCodingException unwritable) {
+            throw new IllegalStateException("the class path or an option of the discovery has a character that " + argumentCharset()
+                    + ", the encoding of this system, does not have", unwritable);
         } catch (IOException failed) {
-            throw new IllegalStateException("the discovery could not be started: " + failed.getMessage(), failed);
+            throw new IllegalStateException("the discovery could not be run: " + failed.getMessage(), failed);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("the discovery was interrupted", interrupted);
@@ -139,22 +143,26 @@ public final class MavenDiscovery implements Runnable {
         List<String> arguments = new ArrayList<>(List.of("-cp", String.join(File.pathSeparator, classPath),
                 VeridgerJUnitDiscovery.class.getName()));
         arguments.addAll(options);
-        Path file = Files.createTempFile(Files.createDirectories(buildFolder), "veridger-discovery-", ".args");
-        try {
-            Files.writeString(file, arguments.stream().map(MavenDiscovery::quoted).collect(Collectors.joining("\n")),
-                    Charset.forName(System.getProperty("native.encoding", StandardCharsets.UTF_8.name())));
+        // the build folder may stand behind a link of the project; its real path holds none, unless one is put there meanwhile
+        Path file = Files.createTempFile(Files.createDirectories(buildFolder).toRealPath(), "veridger-discovery-", ".args");
+        try (SafeFileWriter.TemporaryFile _ = new SafeFileWriter.TemporaryFile(file, Files::deleteIfExists)) {
+            Files.writeString(file, argumentText(arguments), argumentCharset());
             Process discovery = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "@" + file)
                     .inheritIO().start();
             if (discovery.waitFor() != 0) {
                 throw new IllegalStateException("the discovery of the tests failed; its output above names the reason");
             }
-        } finally {
-            Files.deleteIfExists(file);
         }
     }
 
-    /** An argument as the java command reads it from a file. */
-    private static String quoted(String argument) {
-        return '"' + argument.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
+    /** The encoding in which the java command reads the file of its arguments. */
+    private static Charset argumentCharset() {
+        return Charset.forName(System.getProperty("native.encoding", StandardCharsets.UTF_8.name()));
+    }
+
+    /** The arguments as the java command reads them from a file: one on each line, for a line break of its own ends an argument. */
+    static String argumentText(List<String> arguments) {
+        return arguments.stream().map(argument -> '"' + argument.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
+                .replace("\r", "\\r") + '"').collect(Collectors.joining("\n"));
     }
 }
