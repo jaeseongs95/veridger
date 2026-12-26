@@ -80,7 +80,8 @@ public class JavaModulePlugin implements Plugin<Project> {
 
         // The analysis plugin of the root project gives every module this task.
         project.getTasks().named(name -> Objects.equals(name, "sonarResolver")).configureEach(task ->
-                task.notCompatibleWithConfigurationCache("the classpath resolver of SonarQube must not be serialized into the configuration cache"));
+                task.notCompatibleWithConfigurationCache(
+                        "the classpath resolver of SonarQube must not be serialized into the configuration cache"));
 
         project.getExtensions().configure(JavaPluginExtension.class,
                 java -> java.getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25)));
