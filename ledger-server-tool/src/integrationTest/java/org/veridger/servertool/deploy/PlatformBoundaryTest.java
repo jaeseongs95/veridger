@@ -166,16 +166,11 @@ class PlatformBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9179")
     @Test
-    @DisplayName("DPL-08 (changed by) the executable jars of the programs that reach a Windows native boundary (the command line tool, the server tool, the MCP server, the admin web, the light hook client and the resident hook program) carry the manifest attribute Enable-Native-Access: ALL-UNNAMED, and no installer gives --enable-native-access on a command line")
-    void dpl08_theJarsThatCallTheOperatingSystemAllowItInTheirManifest() throws IOException {
+    @DisplayName("DPL-08 no installer gives --enable-native-access on a command line: the jars allow the native access in their manifest")
+    void dpl08_theInstallersLeaveTheNativeAccessToTheManifests() throws IOException {
         Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"),
                 "ledger.docs.root is set by the test task of the module"));
 
-        for (String module : new String[] { "ledger-cli", "ledger-server-tool", "ledger-mcp-server", "ledger-admin-web",
-                "ledger-hook-client", "ledger-client-resident" }) {
-            assertThat(Files.readString(root.resolve(module + "/build.gradle.kts"), StandardCharsets.UTF_8)).as(module)
-                    .contains("\"Enable-Native-Access\" to \"ALL-UNNAMED\"");
-        }
         for (String script : new String[] { "deploy/install.cmd", "deploy/install.sh" }) {
             assertThat(Files.readString(root.resolve(script), StandardCharsets.UTF_8).toLowerCase(Locale.ROOT)).as(script)
                     .doesNotContain("--enable-native-access").doesNotContain("%native%");

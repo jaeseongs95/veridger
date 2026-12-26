@@ -28,6 +28,7 @@ export function startNavigation() {
   let progressTimer = 0;
   const scrollPositions = new Map();
   const resultToasts = new Set();
+  const waitToasts = new Set();
 
   window.history.replaceState({ veridgerEntry: currentEntry }, "", displayed);
   window.history.scrollRestoration = "manual";
@@ -199,12 +200,19 @@ export function startNavigation() {
     resultToasts.clear();
   });
 
+  // The notices that a form is still being sent are over with that form.
+  function dropWaitToasts() {
+    waitToasts.forEach(removeToast);
+    waitToasts.clear();
+  }
+
   // Whether a form that changes something is still being sent. A link, a form, the retry or the back button used meanwhile
   // is refused, since it would abort that request: the page says so instead of doing nothing, and a refused form learns that
   // it was not sent.
   function refusedWhileWriting(form) {
     if (!pending?.write) { return false; }
-    showToast(status.dataset.writePending || "A form is being sent. Try again once it is done.");
+    const toast = showToast(status.dataset.writePending || "A form is being sent. Try again once it is done.");
+    if (toast) { waitToasts.add(toast); }
     form?.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
     return true;
   }
@@ -317,6 +325,7 @@ export function startNavigation() {
       if (pending === request) {
         pending = undefined;
         setBusy(false);
+        dropWaitToasts();
       }
     }
   }

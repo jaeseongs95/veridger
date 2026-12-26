@@ -121,7 +121,7 @@ class AttachmentQuotaCountersTest {
 
         ctx.clock().set(TestClock.START.plus(Duration.ofDays(1)));
         try {
-            assertThat(s.bean(AttachmentReaper.class).reap()).as("the expired upload and the finished row").isGreaterThanOrEqualTo(2);
+            assertThat(s.bean(AttachmentReaper.class).reap()).as("the expired upload").isGreaterThanOrEqualTo(1);
         } finally {
             ctx.clock().set(TestClock.START);
         }

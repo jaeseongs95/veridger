@@ -111,7 +111,7 @@ class SchemaMigrationRepairRefusalTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6385")
     @ParameterizedTest(name = "{1} for {0}")
     @MethodSource("failures")
-    @DisplayName("MSO-14: a failure of the numbering of milestones after the name repair ends migrate with a named failure as the repair does (LEDGER_REFUSED with the code, DATABASE_FAILED for the database); without the backfill bean nothing is numbered")
+    @DisplayName("MSO-14: a failure of the numbering of milestones after the name repair ends migrate with a named failure as the repair does (LEDGER_REFUSED with the code, DATABASE_FAILED for the database)")
     void backfillFailureEndsWithANamedFailure(RuntimeException failure, ErrorKey expected, List<String> arguments) {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         when(migrator.migrate()).thenReturn(List.of());
@@ -127,11 +127,5 @@ class SchemaMigrationRepairRefusalTest {
         assertThat(failed.code()).isEqualTo(expected);
         assertThat(failed.getCause()).isSameAs(failure);
         assertThat(failed.arguments()).containsExactlyElementsOf(arguments);
-
-        SchemaMigration without = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider(null), provider(null),
-                provider(null),
-                mock(CliActor.class), new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
-        without.migrate();
     }
 }

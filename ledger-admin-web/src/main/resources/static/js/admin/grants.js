@@ -133,21 +133,24 @@ onModalOpen("modal-edit-scopes", (trigger, dialog) => {
   }
 });
 
+// The dialog is for the session of {@code author}, which is then locked, or for one that the owner types.
+function shapeGrantDialog(author) {
+  const titleEl = document.getElementById("modal-add-project-title");
+  if (titleEl) {
+    titleEl.textContent = (author ? titleEl.dataset.titleSession : titleEl.dataset.titleManual) || titleEl.textContent;
+  }
+  populateSplitAuthor("enrolled", author, Boolean(author));
+}
+
 // The permissions of a project for a session (a session card's action) or a manual grant.
 onModalOpen("modal-add-project", (trigger) => {
   const mode = trigger.dataset.grantMode || "manual";
-  const titleEl = document.getElementById("modal-add-project-title");
   const form = document.getElementById("add-project-form");
-  if (titleEl) {
-    titleEl.textContent = mode === "session"
-      ? (titleEl.dataset.titleSession || titleEl.textContent)
-      : (titleEl.dataset.titleManual || titleEl.textContent);
-  }
   if (form) {
     form.reset();
     syncScopeSelection(form);
   }
-  populateSplitAuthor("enrolled", mode === "session" ? (trigger.dataset.author || "") : "", mode === "session");
+  shapeGrantDialog(mode === "session" ? (trigger.dataset.author || "") : "");
   setField("enrolled-alias", trigger.dataset.alias || "");
   const shownAlias = document.getElementById("enrolled-shown-alias");
   if (shownAlias) { shownAlias.value = trigger.dataset.shownAlias || shownAlias.dataset.none; }
@@ -306,6 +309,9 @@ export function connectGrantForms() {
   const enrolledProjectSelect = document.getElementById("enrolled-project");
   enrolledProjects = new Map(Array.from(enrolledProjectSelect?.options ?? [], (option) => [option.value, option.label]));
   connectAuthorFields();
+  // a refused form of a session comes back as the form of that session
+  const refusedSession = document.getElementById("add-project-form")?.dataset.refusedSession;
+  if (refusedSession) { shapeGrantDialog(refusedSession); }
 }
 
 /** Connects the session list of the grants page: its filter summary, its focus and the way back from a session. */

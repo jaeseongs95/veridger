@@ -27,15 +27,9 @@ class LegacyRemovalTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6149")
     @ParameterizedTest
-    @ValueSource(strings = { "bin/ledger-admin", "bin/ledger-admin-server.mjs", "bin/mcp-call.mjs", "web/app.js",
-            "web/index.html", "web/styles.css", "mcp/dbhub.toml", "sql/10_tables.sql", "sql/15_defect_case.sql",
-            "sql/16_common_code.sql", "sql/17_created_by.sql", "sql/20_api.sql", "tests/admin-ui.mjs",
-            "tests/claude-hook.mjs", "tests/e2e.mjs", "tests/e2e.sh", "tests/host-attestation.mjs",
-            "tests/upgrade-atomicity.sh", "tests/category-legacy-fixture.json",
-            "clients/claude/hooks/host-attestation.mjs", "clients/codex/scripts/ledger-host-attestation.mjs",
-            "clients/antigravity/scripts/ledger-host-attestation.mjs", "bin", "web", "mcp", "sql", "tests" })
-    @DisplayName("FUP-1X-01 no file of the 1.x implementation and none of its five directories is in the tree")
-    void theOneXFilesAreGone(String path) {
+    @ValueSource(strings = { "bin", "web", "mcp", "sql", "tests" })
+    @DisplayName("FUP-1X-01 none of the five directories of the 1.x implementation is in the tree")
+    void theOneXDirectoriesAreGone(String path) {
         assertThat(Repository.exists(path)).as(path).isFalse();
     }
 

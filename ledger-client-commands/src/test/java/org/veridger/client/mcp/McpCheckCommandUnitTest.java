@@ -12,7 +12,6 @@ import io.modelcontextprotocol.spec.McpSchema.Implementation;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.channels.UnresolvedAddressException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,20 +53,20 @@ class McpCheckCommandUnitTest {
                 HttpConnections.ofThisProcess());
     }
 
-    private static CommandCall callWith(Map<String, Object> settings, List<String> lines) {
+    private static CommandCall callWith(Map<String, Object> settings, RecordingOutput output) {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().addFirst(new MapPropertySource("test", settings));
-        return Calls.with(environment, lines::add, mock(CliMessages.class));
+        return Calls.with(environment, output, mock(CliMessages.class));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6346")
     @Test
     @DisplayName("MCHK-01 the call hides its settings in toString and command validates metadata, operands, and token")
     void propertiesRedactionAndBasicValidation() {
-        List<String> lines = new ArrayList<>();
-        assertThat(callWith(Map.of("ledger.mcp.token", "super-secret-bearer-token"), lines).toString())
+        RecordingOutput output = new RecordingOutput();
+        assertThat(callWith(Map.of("ledger.mcp.token", "super-secret-bearer-token"), output).toString())
                 .doesNotContain("super-secret-bearer-token");
-        CommandCall blank = callWith(Map.of("ledger.mcp.token", "   "), lines);
+        CommandCall blank = callWith(Map.of("ledger.mcp.token", "   "), output);
         McpCheckCommand missingToken = command();
         assertThat(missingToken.name()).isEqualTo(ClientCommand.MCP_CHECK);
         assertThat(missingToken.options()).containsExactlyInAnyOrder("url", "oauth");
@@ -81,11 +80,11 @@ class McpCheckCommandUnitTest {
         assertThatThrownBy(() -> missingToken.storedToken(blank, SERVER))
                 .isInstanceOfSatisfying(FailureException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_TOKEN_MISSING));
-        assertThatThrownBy(() -> missingToken.storedToken(callWith(Map.of(), lines), SERVER))
+        assertThatThrownBy(() -> missingToken.storedToken(callWith(Map.of(), output), SERVER))
                 .isInstanceOfSatisfying(FailureException.class,
                         e -> assertThat(e.code()).isEqualTo(ClientErrorCode.MCP_TOKEN_MISSING));
 
-        assertThat(missingToken.storedToken(callWith(Map.of("ledger.mcp.token", "valid-token"), lines), SERVER)).isEqualTo("valid-token");
+        assertThat(missingToken.storedToken(callWith(Map.of("ledger.mcp.token", "valid-token"), output), SERVER)).isEqualTo("valid-token");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6347")
@@ -141,8 +140,8 @@ class McpCheckCommandUnitTest {
     @Test
     @DisplayName("mcp-check with plain http of a remote host stops with INVALID_OPTION_VALUE before the token is read, the OAuth sign-in starts or anything is printed")
     void aRemotePlainHttpAddressStopsTheCommandFirst() {
-        List<String> lines = new ArrayList<>();
-        CommandCall blank = callWith(Map.of("ledger.mcp.token", "   "), lines);
+        RecordingOutput output = new RecordingOutput();
+        CommandCall blank = callWith(Map.of("ledger.mcp.token", "   "), output);
         McpCheckCommand withoutToken = command();
 
         for (String arguments : List.of("--url=http://example.test/mcp")) {
@@ -153,7 +152,7 @@ class McpCheckCommandUnitTest {
                     .as(arguments + " --oauth").isInstanceOfSatisfying(UsageException.class,
                             e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
         }
-        assertThat(lines).isEmpty();
+        assertThat(output.info()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6350")

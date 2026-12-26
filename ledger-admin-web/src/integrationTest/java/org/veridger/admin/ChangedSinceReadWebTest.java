@@ -184,7 +184,7 @@ class ChangedSinceReadWebTest {
 
         String refused = send(owner, sent.action(), with(sent.fields(), "shown", shown), csrf, MediaType.TEXT_HTML)
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(refused).contains("Open the page again");
+        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.", ">Load latest</a>");
         assertThat(Browser.shownIn(refused, sent.action())).as("the page of the refusal keeps the first reading").isEqualTo(shown);
         send(owner, sent.action(), with(sent.fields(), "shown", shown), csrf, MediaType.APPLICATION_JSON)
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CHANGED_SINCE_READ"));

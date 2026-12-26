@@ -178,14 +178,15 @@
             <tr th:each="row : ${rows}" class="session-row" th:classappend="${row.selected()} ? 'is-selected'"
                 th:attr="data-session-id=${row.author()},aria-current=${row.selected()} ? 'true'">
               <th scope="row" class="session-cell">
-                <div class="session-cell-row">
-                  <a th:href="${row.href()}" class="session-link" data-session-link
-                     th:attr="data-author=${row.author()}">
-                    <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
-                    <span th:if="${row.alias() != null}" class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
-                  </a>
-                  <span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span>
-                </div>
+                <a th:href="${row.href()}" class="session-link" data-session-link
+                   th:attr="data-author=${row.author()}">
+                  <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
+                  <!--/* the name of a session without an alias is its ID, which starts with its host */-->
+                  <span th:if="${row.alias() != null}" class="session-origin">
+                    <span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span>
+                    <span class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
+                  </span>
+                </a>
               </th>
               <td class="num" th:text="${row.card().projectCount()}">2</td>
               <td class="col-expiry">
@@ -359,13 +360,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${syncForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-        <div class="form-actions">
-          <a class="button secondary btn-sm" th:href="@{${returnTo}}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
-        </div>
-      </div>
+      <th:block th:if="${syncForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <div class="modal-summary-box">
@@ -496,13 +493,13 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${authorGrantForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${authorGrantForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
-      <form id="add-project-form" method="post" th:action="@{/grants/author}" class="form-wide" data-scope-picker>
+      <form id="add-project-form" method="post" th:action="@{/grants/author}" class="form-wide" data-scope-picker
+            th:attr="data-refused-session=${authorGrantForm != null and authorGrantForm.sessionId() == null ? authorGrantForm.author() : null}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
         <input id="enrolled-author" name="author" type="hidden"
                th:value="${authorGrantForm != null ? authorGrantForm.resolvedAuthor() : ''}">
@@ -632,10 +629,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${revokeGrantForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${revokeGrantForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="modal-confirm-revoke-impact"
@@ -681,8 +677,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <p th:if="${aliasForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert"
-         th:text="${formErrorDetail}">Validation failed.</p>
+      <th:block th:if="${aliasForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form method="post" th:action="@{/grants/alias}" class="form-wide">
         <input type="hidden" id="session-alias-author" name="author"
@@ -723,10 +720,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${deleteSessionForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${deleteSessionForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="delete-session-impact" th:text="#{grants.session.deleteHelp}">Revoke all permissions and remove the session from this list. Its alias stays in the ledger history.</p>
@@ -845,10 +841,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${presetForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${presetForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form id="preset-editor-form" method="post" class="form-wide" data-scope-picker
@@ -946,10 +941,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${deletePresetForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${deletePresetForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="modal-delete-preset-impact" th:text="#{grants.presets.delete.impact}">Existing session grants are not modified or revoked when a preset is deleted.</p>

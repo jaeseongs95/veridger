@@ -7,7 +7,7 @@
       "properties": {
         "operationKey": {
           "type": "string",
-          "description": "Required. A key that you choose for the upload of this bundle, 1..128 characters. Keep it to repeat the call, and take a new key for the next bundle: some time after the attachment is sealed, the same key would start a new one."
+          "description": "Required. A key that you choose for the upload of this bundle, 1..128 characters. Keep it to repeat the call, also after the attachment is sealed: the same key with the same files answers the same attachment. Take a new key for the next bundle."
         },
         "files": {
           "type": "array",

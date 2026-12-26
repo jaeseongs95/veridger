@@ -207,7 +207,9 @@ class GrantsOAuthScriptTest {
                   tops[selector] = found ? Math.round(found.getBoundingClientRect().top) + "+"
                     + Math.round(found.getBoundingClientRect().height) : null;
                 }
-                awm.done({ tops, layout: awm.layout(), sideBySide: list.width > 0 && detail.width > 0 && list.right <= detail.left,
+                const cut = [...document.querySelectorAll(".session-label")].filter((label) => label.scrollWidth > label.clientWidth)
+                  .map((label) => label.textContent + " " + label.scrollWidth + ">" + label.clientWidth);
+                awm.done({ tops, cut, layout: awm.layout(), sideBySide: list.width > 0 && detail.width > 0 && list.right <= detail.left,
                   focused: awm.focused(), tabsToSecondSession: stops.indexOf(links[1]) + 1,
                   stops: stops.slice(0, stops.indexOf(links[1]) + 1).map(awm.describe),
                   current: awm.q("tr[aria-current='true']").dataset.sessionId,
@@ -222,6 +224,7 @@ class GrantsOAuthScriptTest {
                 .isLessThanOrEqualTo(0);
         assertThat(result.get("layout").get("rowsOnFirstScreen").asInt()).as("the first rows at %s below %s",
                 result.get("layout").get("rowTops"), result.get("tops")).isGreaterThanOrEqualTo(10);
+        assertThat(result.get("cut")).as("names of sessions that are cut off").isEmpty();
         assertThat(result.get("sideBySide").asBoolean()).isTrue();
         assertThat(result.get("focused").asString()).isEqualTo("session-detail-title");
         assertThat(result.get("tabsToSecondSession").asInt()).as("%s", result.get("stops")).isBetween(1, 12);
@@ -752,7 +755,6 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("approvesFrom").asString()).isEqualTo("oauth-consent-form");
     }
 
-    /** The address of the consent page for a request of a new client. */
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10139")
     @Test
     @DisplayName("a dialog of a list sends back what the page showed of the row whose button opened it: the name of a session in the rename and in the project dialog, the values of an OAuth client, and the version of a common code in its editor and in the change of its state, whose code cannot be changed to another; the dialog that adds one, opened after an edit, carries none")
@@ -801,6 +803,80 @@ class GrantsOAuthScriptTest {
         assertThat(codes.at("/free").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10246")
+    @Test
+    @DisplayName("the dialog that adds a project to a session, opened again by a refusal, is still the dialog of that session: its title names it so and the host and the session are locked; closing it asks first, because what it holds was not saved")
+    void aRefusedDialogIsTheOneThatWasSent() throws Exception {
+        Fixture fixture = sessions(2);
+        Browser owner = Browser.signedIn(mvc);
+        String refused = owner.perform(owner.form("/grants/author", Form.of("author", fixture.named(), "alias", "Named", "shownAlias",
+                        Shown.of(aliases.sessionsFor(List.of(fixture.named())).getLast().alias()), "project", fixture.project(),
+                        "scopes", "task_create"), owner.csrfOf("/grants")))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+
+        JsonNode result = run(refused, 1280, 800, Map.of(), """
+                const awm = window.awm;
+                const dialog = awm.q("#modal-add-project");
+                const title = awm.q("#modal-add-project-title");
+                const r = { open: dialog.open, titleOfSession: title.textContent === title.dataset.titleSession,
+                  author: awm.q("#enrolled-author").value,
+                  locked: awm.q("#enrolled-host").disabled && awm.q("#enrolled-session-id").readOnly };
+                dialog.querySelector(".modal-close").click();
+                r.openAfterClose = dialog.open;
+                r.asked = Boolean(dialog.querySelector("[data-dirty-confirm]"));
+                dialog.querySelector("[data-dirty-confirm] .danger").click();
+                r.openAfterDiscard = dialog.open;
+                awm.done(r);
+                """);
+
+        assertThat(result.get("open").asBoolean()).isTrue();
+        assertThat(result.get("titleOfSession").asBoolean()).isTrue();
+        assertThat(result.get("author").asString()).isEqualTo(fixture.named());
+        assertThat(result.get("locked").asBoolean()).isTrue();
+        assertThat(result.get("openAfterClose").asBoolean()).isTrue();
+        assertThat(result.get("asked").asBoolean()).isTrue();
+        assertThat(result.get("openAfterDiscard").asBoolean()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10247")
+    @Test
+    @DisplayName("a form that is sent while another one is being sent is refused with a notice, and the notice goes away when the first one has been answered")
+    void theNoticeOfAFormBeingSentEndsWithIt() throws Exception {
+        Fixture fixture = sessions(2);
+        String path = "/grants?host=" + fixture.host() + "&session=" + fixture.named();
+
+        JsonNode result = run(render(Browser.signedIn(mvc), path), 1280, 800, Map.of(), """
+                const awm = window.awm;
+                const page = "<!DOCTYPE html>" + document.documentElement.outerHTML;
+                let answer;
+                let requests = 0;
+                window.fetch = () => {
+                  requests += 1;
+                  return new Promise((resolve) => { answer = resolve; });
+                };
+                const toasts = () => document.querySelectorAll("#ui-toast .toast").length;
+                const form = awm.q("#modal-session-alias form");
+                form.noValidate = true;
+                form.requestSubmit();
+                const r = { before: toasts() };
+                form.requestSubmit();
+                r.during = toasts();
+                r.requests = requests;
+                const replaced = new Promise((resolve) => document.addEventListener("veridger:page",
+                  () => window.setTimeout(resolve, 0), { once: true }));
+                answer({ url: window.location.href, status: 200, redirected: true, text: () => Promise.resolve(page) });
+                await replaced;
+                r.after = toasts();
+                awm.done(r);
+                """);
+
+        assertThat(result.get("before").asInt()).isZero();
+        assertThat(result.get("during").asInt()).isEqualTo(1);
+        assertThat(result.get("requests").asInt()).isEqualTo(1);
+        assertThat(result.get("after").asInt()).isZero();
+    }
+
+    /** The address of the consent page for a request of a new client. */
     private String consentPath(String clientName) {
         String callback = "http://127.0.0.1:54321/callback";
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(clientName, List.of(callback),

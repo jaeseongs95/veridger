@@ -63,7 +63,7 @@
 <!--/*@thymesVar id="tokenPolicyRefreshRange" type="java.lang.String"*/-->
 <!--/*@thymesVar id="yamlCeiling" type="org.veridger.application.oauth.OAuthSettingService.YamlCeiling"*/-->
 <head th:replace="~{fragments :: head(#{oauth.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/oauth}">
 <th:block th:replace="~{fragments :: header('oauth')}"></th:block>
 <main id="main" class="oauth-page">
   <div class="page-header">
@@ -884,10 +884,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${registerForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${registerForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{/oauth})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form method="post" th:action="@{/oauth/clients}" class="form-wide" id="oauth-manual-client-form">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
@@ -949,10 +948,10 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${editClientForm != null and (formErrorDetail != null or (fieldErrors != null and fieldErrors.containsKey('editClientId')))}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${fieldErrors != null and fieldErrors.containsKey('editClientId')} ? ${fieldErrors.get('editClientId')} : ${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${editClientForm != null and formErrorDetail != null}"
+                th:with="formErrorDetail=${fieldErrors != null and fieldErrors.containsKey('editClientId')} ? ${fieldErrors.get('editClientId')} : ${formErrorDetail}">
+        <div th:replace="~{fragments :: refusal(@{/oauth})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box">
         <dl class="facts">
@@ -1058,10 +1057,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${revokeFamilyForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${revokeFamilyForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{/oauth})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="revoke-family-impact" th:text="#{oauth.confirm.familyImpact}">The tokens of this connection stop working at once.</p>
@@ -1101,10 +1099,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${revokeAllForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${revokeAllForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{/oauth})}"></div>
+      </th:block>
       <div class="modal-summary-box is-danger">
         <p id="revoke-all-impact" th:text="#{oauth.confirm.revokeAllImpact}">Every active OAuth connection will be revoked immediately. Fresh owner re-authentication is required.</p>
       </div>
@@ -1142,10 +1139,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${retireKeyForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${retireKeyForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{/oauth})}"></div>
+      </th:block>
       <div class="modal-summary-box is-danger">
         <p id="retire-key-impact" th:text="#{oauth.keys.retireImpact}">The key will move from VERIFY_ONLY to RETIRED and stop verifying tokens after the access token TTL window elapses.</p>
         <dl class="facts">

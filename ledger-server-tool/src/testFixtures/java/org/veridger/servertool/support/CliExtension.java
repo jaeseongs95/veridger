@@ -25,6 +25,7 @@ import org.veridger.commandline.ProcessUser;
 import org.veridger.commandline.testing.OpenCli;
 import org.veridger.commandline.testing.Outcome;
 import org.veridger.commandline.testing.ProgramStart;
+import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.database.driver.DriverLoader;
 import org.veridger.database.driver.LedgerJdbcProperties;
 import org.veridger.database.driver.RegisteredDriver;
@@ -131,8 +132,7 @@ public final class CliExtension implements ParameterResolver {
          * ledger either.
          */
         public OpenCli open(Path secretsDirectory) {
-            return open(secretsDirectory, null, _ -> {
-            }, "install-default", "instance-name");
+            return open(secretsDirectory, null, new RecordingOutput(), "install-default", "instance-name");
         }
 
         private List<String> settings(Path secretsDirectory) {

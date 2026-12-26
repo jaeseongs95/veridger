@@ -30,6 +30,7 @@ header: Authorization: Bearer <local-secret>
 
 - 서버 주소는 `https`여야 하며, `http`는 같은 PC의 서버에만 쓸 수 있습니다. 사용자 이름, 쿼리, 프래그먼트가 있는 주소는 거부합니다.
 - 주소 뒤에 `--port=<port>`를 붙이면 18765 대신 다른 포트를 씁니다. 다른 프로그램이 그 포트를 쓰고 있으면 `connect`는 종료 코드 2로 실패하고 아무것도 바꾸지 않습니다.
+- 포트는 먼저 연 프로그램의 것입니다. 계정이 여럿인 PC에서는 에이전트를 시작하기 전에 `connect`를 실행합니다. 성공하면 내 계정의 상주 프로그램이 그 포트를 가진 것입니다. 실패하면 `--port`로 에이전트에 다른 포트를 줍니다.
 - 서버의 토큰이나 주소가 바뀌면 `connect`를 다시 실행합니다. 바로 적용되며 비밀 값과 포트가 그대로이므로 에이전트 설정은 고치지 않아도 됩니다. 다른 `--port`를 줄 때만 에이전트가 쓰는 주소가 바뀝니다.
 - 이 주소는 상주 프로그램이 실행 중일 때 응답합니다. 설치기는 프로그램이 로그인 때 시작하도록 등록합니다. 등록이 없으면 에이전트가 연결하기 전에 `java -jar ledger-client-hook.jar start`를 실행합니다. 연결은 다시 시작하거나 갱신해도 유지됩니다.
 - 서버의 인증서가 사설 인증서이거나 PC가 프록시를 거쳐 서버에 연결한다면, 이를 정하는 Java의 시스템 속성을 프로그램에 줘야 합니다. 이 연결은 프로그램이 스스로 하기 때문입니다. 계정의 환경 변수 `JAVA_TOOL_OPTIONS`에 넣습니다. 예를 들어 Windows가 신뢰하는 인증서를 쓰려면 `-Djavax.net.ssl.trustStore=NONE -Djavax.net.ssl.trustStoreType=Windows-ROOT`, 파일을 쓰려면 `-Djavax.net.ssl.trustStore=<absolute path>`입니다. 그런 다음 다시 로그인하고 `java -jar ledger-client-hook.jar stop`과 `start`를 실행합니다. 로그인 때 시작하는 프로그램은 이 변수를 Linux에서는 `~/.config/environment.d/`에서, macOS에서는 `launchctl setenv`에서 받습니다. 계정의 모든 Java 프로그램이 이 변수를 쓰고 Java가 그 값을 `resident.log`에 적으므로 비밀번호는 넣지 않습니다.
@@ -53,7 +54,7 @@ header: Authorization: Bearer <local-secret>
 
 - 다른 호출처럼 훅이 이 호출에 서명합니다. 프로그램은 그 서명을 확인하고 서버로 가는 호출에 같은 세션으로 서명합니다. 그래서 세션의 권한이 허용 여부를 정하고, 서버의 거절은 그대로 에이전트에 전달됩니다.
 - 호출이 실패하거나 답이 없으면 같은 호출을 다시 합니다. `operationKey`와 파일이 같은 업로드는 서버가 가진 위치부터 이어지고, 그사이 바뀐 파일은 `ARTIFACT_OPERATION_CONFLICT`로 거절됩니다. 다운로드는 폴더에 이미 받은 파일을 건너뜁니다.
-- 업로드가 봉인된 뒤 서버는 그 `operationKey`를 짧은 동안만 기억합니다(대략 `ledger.attachments.reaper-interval`, 기본 1분). 그 뒤에 같은 호출을 하면 같은 파일로 두 번째 첨부가 생기므로, 다음 업로드에는 새 키를 씁니다.
+- 업로드가 봉인된 뒤에도 같은 호출에는 같은 첨부가 답으로 옵니다. 다음 업로드에는 새 `operationKey`를 씁니다.
 - 파일의 규칙은 `ledger-cli attachments-upload`, `attachments-download`와 같습니다. 보통 파일만 다루고 링크는 거절하며, 이미 있는 것을 덮어쓰지 않습니다. 받을 파일과 이름이 같은 다른 파일이 있으면 호출을 거절하고 아무것도 쓰지 않습니다.
 - 홈 폴더의 `.veridger`, 키 폴더, 프로그램의 상태 폴더 안의 파일은 올리지 않고, 그 안에 받지도 않습니다.
 - 훅이 두 도구를 고르게 되어 있어야 합니다. 호출이 `HOST_ATTESTATION_REQUIRED`로 거절되면 이 버전의 설치기를 다시 실행하고 새 세션을 시작합니다.
@@ -167,7 +168,7 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
 - **사설 인증서와 프록시.** 이를 정하는 Java의 시스템 속성을 `ledger-cli`에 `-D`나 `JAVA_TOOL_OPTIONS`로 주면 그 명령에만 적용됩니다. `javax.net.ssl.trustStore`와 `javax.net.ssl.keyStore`(각각의 `Type`, `Provider`, `Password` 포함), `https.proxyHost`, `https.proxyPort`, `http.proxyHost`, `http.proxyPort`, `http.nonProxyHosts`입니다. 상대 경로는 `ledger-cli`를 실행한 폴더에서 시작합니다. `java.net.useSystemProxies`는 명령 하나에는 효과가 없으며 명령이 그 사실을 알립니다. Java가 이 속성을 프로그램이 시작할 때만 읽기 때문입니다. `-Xmx` 같은 다른 JVM 옵션도 효과가 없습니다. 명령이 상주 프로그램의 JVM에서 돌기 때문입니다.
 - **실행 중인 프로그램이 없을 때.** `ledger-cli.jar`가 담고 있는 상주 프로그램을 띄웁니다. 훅이 없는 CI 실행기에서도 같습니다. 시작은 최대 60초까지 기다리고, 명령에는 시간 제한이 없습니다. 프로그램에는 쓸 수 있는 홈 폴더가 필요하며, 명령이 끝난 뒤에도 계속 실행됩니다. `java -jar ledger-client-hook.jar stop`이 끝냅니다. 명령은 실행 중인 프로그램을 판과 관계없이 그대로 쓰고, 프로그램을 교체하는 것은 훅뿐입니다. 훅에 `LEDGER_HOOK_KEY_DIR`을 설정했다면 `ledger-cli`에도 설정합니다. 그러지 않으면 PC에 프로그램이 두 개 뜹니다.
 - **버전 18.0의 훅과 함께 쓸 때.** 그 버전의 상주 프로그램은 명령을 받지 않습니다. 이때 `ledger-cli`는 자기 프로그램을 그 옆에 따로 띄우며, 상태 폴더는 `~/.veridger/resident/<id>-commands/`입니다. 훅을 갱신한 뒤의 첫 명령은 훅의 프로그램으로 가고 따로 띄운 프로그램을 끝냅니다.
-- **연결이 끊길 때.** 명령보다 프로그램이 먼저 끝나면(예: 훅의 갱신이 프로그램을 교체할 때) `ledger-cli`는 그 사실을 알리고 종료 코드 1로 끝납니다. 이때 명령이 어떻게 끝났는지는 알 수 없습니다. 다시 실행하면 업로드는 서버가 받은 자리부터 이어집니다.
+- **연결이 끊길 때.** 명령보다 프로그램이 먼저 끝나면(예: 훅의 갱신이 프로그램을 교체할 때) `ledger-cli`는 그 사실을 알리고 종료 코드 1로 끝납니다. 이때 명령이 어떻게 끝났는지는 알 수 없습니다. 다시 실행하면 업로드는 서버가 받은 자리부터 이어집니다. `ledger-cli`를 중단하면 `ledger-cli`는 바로 끝나고, 프로그램에서 돌던 명령은 다음에 출력할 것이 생길 때 끝납니다.
 - **로그.** 명령은 옵션, 출력, 토큰을 `resident.log`에 쓰지 않습니다. `--debug`, `--trace`, `--logging.…`은 이 명령들에 효과가 없으며, 명령이 표준 오류로 그 사실을 알립니다. 대신 상주 프로그램의 수준을 설정합니다(위 참조).
 - **로그인.** `mcp-check --oauth`는 로그인 주소를 출력하고, Windows에서는 브라우저로 엽니다. Linux와 macOS에서는 출력된 주소를 직접 엽니다.
 - **`mcp-check`의 토큰.** `--oauth`가 없으면 호출한 쪽의 설정 `ledger.mcp.token`을 씁니다. 그 설정이 없으면 `connect`가 저장한 연결의 토큰을 쓰며, 그 연결의 서버에만 씁니다.

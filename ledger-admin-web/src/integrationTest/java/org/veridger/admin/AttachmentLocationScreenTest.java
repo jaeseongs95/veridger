@@ -122,7 +122,7 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
             throws Exception {
         String page = browser.perform(browser.form(action, Form.of(field, value, "shown", shown), csrf))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(page).contains("Open the page again");
+        assertThat(page).contains("The content changed after you opened this page, so nothing was saved.", ">Load latest</a>");
         assertThat(Browser.shownIn(page, action)).as("%s keeps the first reading", action).isEqualTo(shown);
         browser.perform(browser.form(action, Form.of(field, value), csrf).accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors[0].path").value("shown"));

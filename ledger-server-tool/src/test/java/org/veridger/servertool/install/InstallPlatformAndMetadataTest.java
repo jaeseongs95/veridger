@@ -394,7 +394,7 @@ class InstallPlatformAndMetadataTest {
         SystemInstallPlatform linuxPlatform = new SystemInstallPlatform(
                 InstallPlatform.Kind.LINUX, _ -> new CommandResult(0, "", "", false), null, List.of());
         assertThat(linuxPlatform.mcpCheckHint(linuxPlan))
-                .contains("runuser -u acme -- /opt/jdk-25/bin/java")
+                .contains("runuser -u acme -- /opt/jdk-25/bin/java", " -Duser.home=/tmp/acme-cli -jar ")
                 .contains("--ledger.secrets.instance=acme mcp-check --url=http://127.0.0.1:9123/mcp");
     }
 

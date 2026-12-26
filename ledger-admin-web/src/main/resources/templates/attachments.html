@@ -18,7 +18,7 @@
 <!--/*@thymesVar id="storageShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="uploadLimitSaved" type="java.lang.Boolean"*/-->
 <head th:replace="~{fragments :: head(#{attachments.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/attachments}">
 <th:block th:replace="~{fragments :: header('attachments')}"></th:block>
 <main id="main" class="attachment-settings">
   <div class="page-header">

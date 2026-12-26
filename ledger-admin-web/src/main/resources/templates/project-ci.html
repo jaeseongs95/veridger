@@ -19,7 +19,7 @@
 <!--/*@thymesVar id="stepUpVerified" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="tokenForm" type="org.veridger.application.ci.ProjectCiScreens.IssueTokenInput"*/-->
 <head th:replace="~{fragments :: head(#{ci.page.title(${projectName})})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/projects/{id}/ci(id=${projectId})}">
 <th:block th:replace="~{fragments :: header('projects')}"></th:block>
 <main id="main" class="record-page">
   <div class="page-header">

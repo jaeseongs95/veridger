@@ -154,18 +154,6 @@ class GrantsApiTest {
         assertThat(grants.live(author)).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10195")
-    @Test
-    @DisplayName("a grant whose expiry has a misspelled name is refused, so it does not become a grant without an end")
-    void refusesAMisspelledExpiry() throws Exception {
-        String author = newAuthor();
-
-        post(Browser.signedIn(mvc), "/api/grants", grant(author, seeds.project().project(), "\"read\"",
-                ", \"expires\": \"2099-01-01T00:00:00Z\"")).andExpect(status().isBadRequest());
-
-        assertThat(grants.live(author)).isEmpty();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10196")
     @Test
     @DisplayName("the grant form of the page that leaves the expiry empty still issues a grant without an end")

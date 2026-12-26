@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
@@ -124,7 +125,7 @@ class WorkRuleDraftConflictWebTest {
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
 
         assertThat(shownRevs(refused)).as("what the forms that came back send").containsExactly(shown);
-        assertThat(refused).contains("The drafts of this set changed after this page was opened")
+        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.")
                 .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(set.page())
                         + "\\?tab=rules\" data-spa-bypass=\"true\">Load latest</a>");
         owner.perform(owner.form(address, with(with(form, "expectedDraftRev", shownRevs(refused).getFirst()), "operationKey",
@@ -154,6 +155,60 @@ class WorkRuleDraftConflictWebTest {
         owner.perform(owner.form(address, with(form, "expectedDraftRev", now.getFirst()), owner.csrfOf(set.page())))
                 .andExpect(redirectedUrl(set.page() + "?tab=rules"));
         assertThat(draftTitles(set)).containsExactly("From the old page");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10244")
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("An edit of a rule that is refused for a wrong value comes back open in the form of that rule with what was typed, and the form of a new rule stays empty; corrected and sent again from there, it stages a change of the rule and no new rule")
+    void aRefusedEditComesBackInTheFormOfItsRule(Kind kind) throws Exception {
+        RuleSet set = ruleSet(kind);
+        Browser owner = Browser.signedIn(mvc);
+        String shown = shownRevs(page(owner, set.page())).getFirst();
+        String csrf = owner.csrfOf(set.page());
+        MultiValueMap<String, String> form = with(changeForm(set), "expectedDraftRev", shown);
+
+        String refused = owner.perform(owner.form(set.page() + "/drafts", with(form, "level", "NONE"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+
+        String edit = around(refused, "id=\"edit-title-" + set.ruleId() + "\"");
+        assertThat(edit).contains("<details class=\"disclosure\" open=\"open\">", "name=\"action\" value=\"CHANGE\"",
+                "name=\"operationKey\" value=\"" + form.getFirst("operationKey") + "\"", "value=\"From the old page\"", "data-refusal");
+        assertThat(around(refused, "id=\"new-rule-title\"")).contains("<details class=\"disclosure\">")
+                .doesNotContain("From the old page", "data-refusal");
+        owner.perform(owner.form(set.page() + "/drafts", form, csrf)).andExpect(redirectedUrl(set.page() + "?tab=rules"));
+        assertThat(read.draftsOfSet(set.code())).singleElement().satisfies(staged -> {
+            assertThat(staged.action()).isEqualTo(WorkRuleDraftAction.CHANGE);
+            assertThat(staged.ruleId()).isEqualTo(set.ruleId());
+        });
+    }
+
+    /** The folded part of the page that holds {@code input}. */
+    private static String around(String html, String input) {
+        int at = html.indexOf(input);
+        assertThat(at).as(input).isPositive();
+        return html.substring(html.lastIndexOf("<details", at), html.indexOf("</details>", at));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10245")
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("A decision on a proposal that is refused for a note that is too short keeps the note in the form that sent it, not in the other form of the proposal")
+    void aRefusedDecisionKeepsItsNote(Kind kind) throws Exception {
+        RuleSet set = ruleSet(kind);
+        String proposal = proposal(set);
+        Browser owner = Browser.signedIn(mvc);
+        String proposals = set.page() + "?tab=proposals";
+        String shown = shownRevs(page(owner, proposals)).getFirst();
+
+        for (String decision : List.of("ACCEPT", "REJECT")) {
+            String refused = owner.perform(owner.form(set.page() + "/proposals/" + proposal + "/decide",
+                    Form.of("decision", decision, "expectedVersion", "0", "reason", "Short", "expectedDraftRev", shown),
+                    owner.csrfOf(proposals))).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+
+            String sender = decision.toLowerCase(Locale.ROOT) + "-reason-" + proposal;
+            assertThat(refused).containsPattern("<input id=\"" + sender + "\"[^>]* value=\"Short\"").containsOnlyOnce("value=\"Short\"");
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10123")
@@ -220,7 +275,7 @@ class WorkRuleDraftConflictWebTest {
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
 
         assertThat(shownRevs(refused)).as("what the forms that came back send").containsExactly(shown);
-        assertThat(refused).contains("The drafts or this proposal changed after this page was opened")
+        assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.")
                 .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(proposals)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
         owner.perform(owner.form(decide, ACCEPT, csrf)).andExpect(status().isBadRequest());

@@ -8,7 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.veridger.domain.model.UploadStaging;
 import org.springframework.stereotype.Component;
 
-/** Cleans expired open upload rows (and their staging files) and completed staging rows already persisted in bundle tables. */
+/** Removes the uploads that expired before they were finished: the row and then the file. The row of a finished upload stays, because it holds the operation key. */
 @Component
 @ConditionalOnAttachments
 @RequiredArgsConstructor
@@ -23,11 +23,6 @@ public class AttachmentReaper {
     public int reap() {
         Instant now = clock.instant();
         int removed = 0;
-        for (UploadStaging completed : maintenance.completedUploads(BATCH_SIZE)) {
-            if (maintenance.removeCompleted(completed.id())) {
-                removed++;
-            }
-        }
         for (UploadStaging expired : maintenance.expiredUploads(now, BATCH_SIZE)) {
             if (maintenance.removeExpired(expired.id(), now)) {
                 store.at(expired.storageDirectory()).remove(expired.storageKey());

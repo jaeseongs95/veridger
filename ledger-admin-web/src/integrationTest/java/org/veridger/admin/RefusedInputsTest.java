@@ -83,7 +83,7 @@ class RefusedInputsTest {
                         "must be an id of 1 to 120 characters without whitespace or control characters"));
         assertThat(refused(owner, page, page + "/specs", Form.of("specId", unknown, "operationKey",
                 UUID.randomUUID().toString()), status().isNotFound()))
-                .containsPattern("role=\"alert\">\\s*<div class=\"alert-title\">Could not save the form</div>\\s*<p>[^<]*" + unknown)
+                .containsPattern("role=\"alert\"[^>]*>\\s*<div class=\"alert-title\">Could not save the form</div>\\s*<p>[^<]*" + unknown)
                 .containsPattern("id=\"link-spec\"[^>]*value=\"" + unknown + "\"");
         assertThat(refused(owner, page, page + "/milestones", Form.of("milestoneId", "ms-unknown", "operationKey",
                 UUID.randomUUID().toString()), status().is4xxClientError()))

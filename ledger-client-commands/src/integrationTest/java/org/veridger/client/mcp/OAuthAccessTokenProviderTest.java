@@ -583,7 +583,7 @@ class OAuthAccessTokenProviderTest {
             for (Function<String, String> query : List.<Function<String, String>>of(
                     state -> "error=access_denied&state=" + state, state -> "state=" + state,
                     state -> "code=one-time-code&error=access_denied&state=" + state)) {
-                OAuthLogin provider = providerWith(cacheOf(home), new CopyOnWriteArrayList<String>()::add,
+                OAuthLogin provider = providerWith(cacheOf(home), new RecordingOutput(),
                         callbackWith(query), Clock.systemUTC());
 
                 assertThat(loginFailure(provider, server.endpoint("/mcp"))).isEqualTo(ClientErrorCode.MCP_OAUTH_FAILED);
@@ -622,7 +622,7 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthLogin providerFor(String name, OAuthAccessTokenProvider.AuthorizationBrowser browser)
             throws IOException {
-        return providerWith(cacheOf(profile(name)), new CopyOnWriteArrayList<String>()::add, browser, Clock.systemUTC());
+        return providerWith(cacheOf(profile(name)), new RecordingOutput(), browser, Clock.systemUTC());
     }
 
     /** The cache of the product in this home. */
@@ -1195,9 +1195,23 @@ class OAuthAccessTokenProviderTest {
         };
     }
 
+    /** Everything that is printed, notices included, in the order in which it came. */
+    private record Lines(List<String> printed) implements CliOutput {
+
+        @Override
+        public void info(String text) {
+            printed.add(text);
+        }
+
+        @Override
+        public void warn(String text) {
+            printed.add(text);
+        }
+    }
+
     private OAuthLogin provider(Path home, List<String> output,
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
-        return provider(home, output::add, authorizationRequests, browserCalls);
+        return provider(home, new Lines(output), authorizationRequests, browserCalls);
     }
 
     private OAuthLogin provider(Path home, CliOutput output,

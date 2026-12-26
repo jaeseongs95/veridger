@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyPair;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -592,6 +593,20 @@ class DeployScriptsBoundaryTest {
     @DisplayName("the Windows updater runs its copy of the JAR from a folder that other accounts cannot reach")
     void privateFolderOfTheUpdater(Shell shell) throws Exception {
         assertPrivate(shell, sandbox.copy(shell, "veridger-updater"), updaterArguments());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1648")
+    @ParameterizedTest
+    @EnumSource(value = Shell.class, names = "SH")
+    @DisplayName("what the Java program of the Linux updater creates for everybody can be read by everybody, as the status of the update for the admin web")
+    void maskOfTheUpdater(Shell shell) throws Exception {
+        Path created = sandbox.root().resolve("access");
+
+        Result result = sandbox.run(shell, sandbox.copy(shell, "veridger-updater"), updaterArguments(),
+                Map.of(DeployScriptSandbox.ACCESS, created.toString()));
+
+        assertThat(result.exitCode()).as(result.output()).isZero();
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(created))).isEqualTo("rw-r--r--");
     }
 
     private void assertPrivate(Shell shell, Path script, List<String> arguments) throws Exception {

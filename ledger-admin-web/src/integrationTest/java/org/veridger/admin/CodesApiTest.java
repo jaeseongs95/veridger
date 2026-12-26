@@ -25,7 +25,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.admin.support.Browser;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -155,17 +154,5 @@ class CodesApiTest {
                 jdbc.sql("SELECT COUNT(*) FROM common_code").query(Integer.class).single());
         read("/api/codes?group=NO_SUCH_GROUP").andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[0].path").value("group"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10235")
-    @Test
-    @DisplayName("the session of the signed-in owner writes through the API with the form token of its page")
-    void theSessionWritesWithItsFormToken() throws Exception {
-        String code = code();
-        Browser owner = Browser.signedIn(mvc);
-
-        owner.perform(owner.json("/api/codes", owner.csrfOf("/codes"),
-                "{\"group\": \"ISSUE_CATEGORY\", \"code\": \"%s\", \"nameKo\": \"화면\"}".formatted(code)))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.code").value(code));
     }
 }
