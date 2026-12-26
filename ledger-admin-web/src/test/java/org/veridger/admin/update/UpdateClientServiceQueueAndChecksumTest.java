@@ -752,6 +752,31 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertFailedInternally(noThread);
     }
 
+    @Test
+    @DisplayName("an executor that runs the staging and fails after it does not replace the end that the staging recorded")
+    void theRecordedEndOfTheStagingStays(@TempDir Path dir) {
+        URI base = URI.create("https://api.github.com/dl/");
+        LedgerAdminProperties p = props(true, "https://api.github.com", dir, "4.3.0", null);
+        Map<URI, byte[]> downloads = signedDownloads(base, sums440("# veridger-required-schema V12"));
+        Error failure = new OutOfMemoryError("no memory in this test");
+        Executor failsAfterTheTask = task -> {
+            task.run();
+            throw failure;
+        };
+
+        UpdateService staged = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), downloads),
+                testVerifier(), new RecordingQueue(dir.resolve("a")), FIXED_CLOCK, build("4.3.0"), failsAfterTheTask);
+        assertThatThrownBy(() -> staged.startApplyLatest(OWNER)).isSameAs(failure);
+        assertThat(staged.statusSnapshot().errorKey()).as("the staging went well").isEmpty();
+
+        Map<URI, byte[]> noJar = new java.util.HashMap<>(downloads);
+        noJar.remove(base.resolve("ledger-admin-web.jar"));
+        UpdateService notDownloaded = new UpdateService(p, () -> 12, new StubReleaseClient(fullRelease440(base), noJar),
+                testVerifier(), new RecordingQueue(dir.resolve("b")), FIXED_CLOCK, build("4.3.0"), failsAfterTheTask);
+        assertThatThrownBy(() -> notDownloaded.startApplyLatest(OWNER)).isSameAs(failure);
+        assertThat(notDownloaded.statusSnapshot().errorKey()).isEqualTo("updates.error.downloadFailed");
+    }
+
     private static void assertFailedInternally(UpdateService service) {
         UpdateService.StatusSnapshot snapshot = service.statusSnapshot();
         assertThat(snapshot.state()).isEqualTo("FAILED");

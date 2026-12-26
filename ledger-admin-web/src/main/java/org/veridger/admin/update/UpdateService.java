@@ -189,6 +189,7 @@ public final class UpdateService {
             return new ApplyResult(false, "updates.error.disabled", "");
         }
         String target;
+        StagingState accepted;
         synchronized (stagingLock) {
             StagingState current = stagingState.get();
             if (current != null && current.active()) {
@@ -210,7 +211,8 @@ public final class UpdateService {
                 return notNewer;
             }
             target = latest.version().text();
-            stagingState.set(new StagingState(true, target, clock.instant(), ""));
+            accepted = new StagingState(true, target, clock.instant(), "");
+            stagingState.set(accepted);
         }
         boolean handedOver = false;
         try {
@@ -221,7 +223,8 @@ public final class UpdateService {
             return new ApplyResult(false, ERROR_INTERNAL, target);
         } finally {
             if (!handedOver) {
-                stagingState.set(new StagingState(false, target, clock.instant(), ERROR_INTERNAL));
+                // an executor that ran the task before it failed has an end recorded already, and that end stays
+                stagingState.compareAndSet(accepted, new StagingState(false, target, clock.instant(), ERROR_INTERNAL));
             }
         }
         return new ApplyResult(true, "updates.flash.started", target);
