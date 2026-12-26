@@ -1689,31 +1689,36 @@ class AdminPageScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1571")
     @Test
-    @DisplayName("the links that look like buttons, the ids that are links and the page links are at least 24px in both "
-            + "directions, and 44px on a touch screen, however short their text is")
+    @DisplayName("the links that look like buttons, the ids that are links, the page links and the buttons, also those in the rows "
+            + "of a list, are at least 24px in both directions, and 44px on a touch screen, however short their text is")
     void shortLinksAreLargeEnoughToTouch() throws Exception {
         String body = """
                 <main id="main">
                 <p><a class="button" href="#">A</a> <a class="button secondary btn-sm" href="#">B</a> <a class="code" href="#">T1</a></p>
                 <details><summary class="button secondary">C</summary><p>More</p></details>
                 <table class="history-table"><tbody><tr><td class="cell-target"><a class="code" href="#">I1</a></td></tr></tbody></table>
-                <table class="criteria-table"><tbody><tr><td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td></tr></tbody></table>
+                <div class="table-wrap"><table class="criteria-table adaptive-table"><tbody><tr>
+                  <td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td>
+                  <td><button type="button" class="ghost btn-sm">.</button></td>
+                  <td><a class="button ghost btn-sm" href="#">,</a></td></tr></tbody></table></div>
                 <span class="oauth-id-row"><input type="checkbox" aria-label="Select"><a class="code" href="#"><code>a</code></a></span>
                 <nav class="pager"><a rel="prev" href="#">‹</a><a rel="next" href="#">›</a></nav>
                 </main>
                 """;
         String scenario = """
                 window.t.done({ coarse: matchMedia("(pointer: coarse)").matches,
-                  sizes: [...document.querySelectorAll("#main a, #main summary")].map((el) => { const box = el.getBoundingClientRect();
-                    return [el.textContent, Math.min(box.width, box.height)]; }) });
+                  sizes: [...document.querySelectorAll("#main :is(a, summary, button)")].map((el) => {
+                    const box = el.getBoundingClientRect(); return [el.textContent, Math.min(box.width, box.height)]; }) });
                 """;
         JsonNode touch = runInFrames(page(body, false), scenario, "1280,900", page -> page.setViewport(1280, 900, true));
+        JsonNode phone = runInFrames(page(body, false), scenario, "390,844", page -> page.setViewport(390, 844, true));
         JsonNode desktop = run(page(body, false), scenario, "1280,900");
 
         assertThat(touch.get("coarse").asBoolean()).as("the pointer is a finger").isTrue();
         assertThat(desktop.get("coarse").asBoolean()).as("the pointer of a desktop").isFalse();
-        for (JsonNode result : List.of(touch, desktop)) {
-            assertThat(result.get("sizes").size()).isEqualTo(9);
+        assertThat(phone.get("coarse").asBoolean()).as("the pointer of a phone").isTrue();
+        for (JsonNode result : List.of(touch, phone, desktop)) {
+            assertThat(result.get("sizes").size()).isEqualTo(11);
             double least = result.get("coarse").asBoolean() ? 43.9 : 23.9;
             result.get("sizes").forEach(size -> assertThat(size.get(1).asDouble()).as(size.get(0).asString())
                     .isGreaterThanOrEqualTo(least));

@@ -1268,8 +1268,12 @@
   }
 
   .table-wrap:not(.table-wrap--matrix) > table.adaptive-table > tbody > tr > :is(td, th) > * {
-    min-width: 0;
     max-width: 100%;
+  }
+
+  /* what is in a cell may shrink, unless it has a least width of its own: a link or a button that must be large enough to touch */
+  :where(.table-wrap:not(.table-wrap--matrix) > table.adaptive-table > tbody > tr > :is(td, th) > *) {
+    min-width: 0;
   }
 
   .table-wrap:not(.table-wrap--matrix) > table.adaptive-table :is(.code, code) {
