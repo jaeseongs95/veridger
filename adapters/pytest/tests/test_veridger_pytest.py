@@ -1808,6 +1808,23 @@ def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_
     assert sorted(p.name for p in project.iterdir()) == ["files.list", "linked", "out.json", "test_old.py"], "no temporary file is left"
 
 
+def test_the_reader_for_the_migration_keeps_two_classes_of_one_name_apart(tmp_path: Path) -> None:
+    suite = _write(tmp_path, "test_old.py", "from veridger_sdk import veridger_case\n\n\n" + "\n\n".join(
+        f'@veridger_case(kind="{kind}")\nclass TestCart:\n    def test_{name}(self):\n        pass\n'
+        for kind, name in (("UNIT", "adds"), ("INT", "stores"))))
+    listing, out = _write(tmp_path, "files.list", f"{suite}\0"), tmp_path / "out.json"
+    done = _run_discover(tmp_path, f"--root={tmp_path}", f"--files0-from={listing}", f"--out={out}", script="veridger_migrate.py")
+    assert (done.returncode, done.stderr) == (0, "")
+    [source] = json.loads(out.read_text(encoding="utf-8"))
+    assert [(test["name"], test["kind"]) for test in source["tests"]] == [
+        ("test_old.TestCart.test_adds", "UNIT"), ("test_old.TestCart.test_stores", "INT")]
+    # each class gets the edit that states its kind
+    places = {holder["key"]: holder["edits"][0]["start"] for holder in source["holders"]}
+    text = suite.read_bytes().decode("utf-8")
+    assert [[places[key] for key in test["holders"]] for test in source["tests"]] == [
+        [text.index('@veridger_case(kind="UNIT")')], [text.index('@veridger_case(kind="INT")')]]
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6991")
 def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     class BrokenStream(io.TextIOBase):
@@ -2127,6 +2144,43 @@ def test_static_discovery_and_a_run_agree_on_what_a_literal_condition_disables(t
         assert static[f"test_conditions.TestC{i}.test_m"].get("disabled", False) is expected, decorator
     assert "disabled" not in static["test_conditions.Shared.test_s"]
     assert static["test_conditions.Off.test_o"]["disabled"] is True
+
+
+_BOUND_AGAIN = (
+    "import math as slow", "import slow.inner", "from math import pi as slow", "slow = 1", "class slow:\n    pass",
+    "try:\n    pass\nexcept OSError as slow:\n    pass", "match 1:\n    case slow:\n        pass",
+    "match [1]:\n    case [*slow]:\n        pass", "match {}:\n    case {**slow}:\n        pass",
+    "def change():\n    global slow\n    slow = 1",
+)
+_BOUND_ELSEWHERE = (
+    "def helper(slow):\n    return slow", "def helper():\n    slow = 1\n    return slow", "helper = lambda slow: slow",
+    "sizes = [slow for slow in (1, 2)]",
+)
+
+
+def test_static_discovery_knows_a_named_mark_only_while_the_module_gives_the_name_no_other_value(tmp_path: Path) -> None:
+    def suites(folder: str, statements: tuple[str, ...]) -> list[Path]:
+        return [_write(tmp_path, f"{folder}/test_{i}.py", f"import pytest\n{UNIT_MODULE}slow = pytest.mark.skip\n{statement}\n\n\n"
+                       "@slow\ndef test_one():\n    pass\n") for i, statement in enumerate(statements)]
+
+    again = _static_tests(tmp_path, *suites("again", _BOUND_AGAIN))
+    assert {statement: again[f"again.test_{i}.test_one"].get("disabled", False) for i, statement in enumerate(_BOUND_AGAIN)} == {
+        statement: False for statement in _BOUND_AGAIN}
+    # a name of another scope takes nothing from the mark, as the run shows
+    runtime, static = _collect_runtime_and_static(tmp_path, *suites("elsewhere", _BOUND_ELSEWHERE))
+    assert static == runtime
+    assert [row.get("disabled", False) for row in static.values()] == [True] * len(_BOUND_ELSEWHERE)
+
+
+def test_a_test_that_the_source_switches_off_stands_in_the_manifest_alone_as_the_contract_vectors_say(tmp_path: Path) -> None:
+    entries = VECTORS["switchedOff"]["tests"]
+    assert {entry["disabled"] for entry in entries} == {True, False}
+    _write(tmp_path, "test_off.py", f"import pytest\n{UNIT_MODULE}" + "\n\n".join(
+        ("@pytest.mark.skip\n" if entry["disabled"] else "")
+        + f'@veridger_case("{_case(i)}")\ndef test_{i}():\n    pytest.skip("while it runs")\n' for i, entry in enumerate(entries, 1)))
+    run = _run(tmp_path)
+    assert [row.get("disabled", False) for row in run.kept.values()] == [entry["disabled"] for entry in entries]
+    assert run.outcomes == {_case(i): entry["outcome"] for i, entry in enumerate(entries, 1) if entry["resultLine"]}
 
 
 _MARKS_READ = {
