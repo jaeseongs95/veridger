@@ -109,6 +109,7 @@ class CiOidcExchangeRateLimitTest {
     }
 
     private void stored(OidcTrustPolicy policy, OidcTrustState state) {
+        when(trusts.holdActive(policy.id())).thenReturn(state == OidcTrustState.ACTIVE);
         when(trusts.findById(policy.id())).thenReturn(Optional.of(row(policy.id(), state)));
     }
 
@@ -190,6 +191,7 @@ class CiOidcExchangeRateLimitTest {
         AtomicReference<OidcTrustPolicy> current = new AtomicReference<>(busy);
         // one answer for all the policies of the test: every policy is live, and the current one is the policy of the issuer
         when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenAnswer(_ -> List.of(current.get()));
+        when(trusts.holdActive(any())).thenReturn(true);
         when(trusts.findById(any())).thenAnswer(call -> Optional.of(row(call.getArgument(0), OidcTrustState.ACTIVE)));
         when(jtis.consume(any(), any(), any(), any())).thenReturn(true);
         ParsedJwt real = token("real");

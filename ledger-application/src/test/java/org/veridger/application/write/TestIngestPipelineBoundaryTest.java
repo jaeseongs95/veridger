@@ -196,7 +196,7 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository.Ingest parsedManifest = ingest("ing-mp", null, TestIngestFormat.MANIFEST_NDJSON,
                 TestIngestState.PARSED, 50, sha, AUTHOR.value(), NOW.plusSeconds(60));
         when(ingests.find("ing-mp")).thenReturn(Optional.of(parsedManifest));
-        steps.failManifest(new ManifestStart(AUTHOR, parsedManifest), IngestProblem.NO_CASES, 1);
+        steps.failManifest(new ManifestStart(AUTHOR, null, parsedManifest), IngestProblem.NO_CASES, 1);
         verify(ingests, never()).markFailed(eq("ing-mp"), any(), any(), any(), any());
     }
 
@@ -257,7 +257,7 @@ class TestIngestPipelineBoundaryTest {
         when(ingests.find("ing-1")).thenReturn(Optional.of(staged));
 
         // shardsFit, writeShard, seal, writableRun, end edge cases.
-        Start openStart = new Start(AUTHOR, staged, openRun, false);
+        Start openStart = new Start(AUTHOR, null, staged, openRun, false);
         TestRunRepository.Shard s1 = new TestRunRepository.Shard(1, sha, 2);
         TestRunRepository.Shard s1Diff = new TestRunRepository.Shard(1, otherSha, 2);
 
@@ -349,7 +349,7 @@ class TestIngestPipelineBoundaryTest {
                 TestIngestState.STAGED, validManifest.length, Sha256.ofBytes(validManifest).hex(), CI_AUTHOR.value(),
                 NOW.plusSeconds(60));
         when(steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-m"))
-                .thenReturn(new ManifestStart(CI_AUTHOR, mIngest));
+                .thenReturn(new ManifestStart(CI_AUTHOR, "cred-1", mIngest));
         when(steps.chunks("ing-m")).thenReturn(List.of(
                 new TestIngestRepository.Chunk(0, "0".repeat(32), "k1", validManifest.length,
                         Sha256.ofBytes(validManifest).hex())));
@@ -366,7 +366,7 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository.Ingest badXmlIngest = ingest("ing-xml", null, TestIngestFormat.MANIFEST_NDJSON,
                 TestIngestState.STAGED, xmlBytes.length, Sha256.ofBytes(xmlBytes).hex(), CI_AUTHOR.value(),
                 NOW.plusSeconds(60));
-        ManifestStart xmlStart = new ManifestStart(CI_AUTHOR, badXmlIngest);
+        ManifestStart xmlStart = new ManifestStart(CI_AUTHOR, "cred-1", badXmlIngest);
         when(steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-xml")).thenReturn(xmlStart);
         when(steps.chunks("ing-xml")).thenReturn(List.of());
         when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(xmlBytes));
@@ -380,7 +380,7 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository.Ingest emptyIng = ingest("ing-empty", null, TestIngestFormat.MANIFEST_NDJSON,
                 TestIngestState.STAGED, emptyManifest.length, Sha256.ofBytes(emptyManifest).hex(), CI_AUTHOR.value(),
                 NOW.plusSeconds(60));
-        ManifestStart emptyStart = new ManifestStart(CI_AUTHOR, emptyIng);
+        ManifestStart emptyStart = new ManifestStart(CI_AUTHOR, "cred-1", emptyIng);
         when(steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-empty")).thenReturn(emptyStart);
         when(steps.chunks("ing-empty")).thenReturn(List.of());
         when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(emptyManifest));
@@ -419,7 +419,7 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository.Ingest resIng = ingest("ing-r", "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
                 TestIngestState.STAGED, emptyManifest.length, Sha256.ofBytes(emptyManifest).hex(), CI_AUTHOR.value(),
                 NOW.plusSeconds(60));
-        when(steps.startAsCi(CI_CALLER, ProjectId.of("P1"), "ing-r")).thenReturn(new Start(CI_AUTHOR, resIng, sealedRun, true));
+        when(steps.startAsCi(CI_CALLER, ProjectId.of("P1"), "ing-r")).thenReturn(new Start(CI_AUTHOR, "cred-1", resIng, sealedRun, true));
         TestResultsResult expectedRes = mock(TestResultsResult.class);
         when(publisher.resultsAsCi(eq(CI_CALLER), any())).thenReturn(expectedRes);
         assertThat(ingestSvc.publishAsCi(CI_CALLER,
@@ -430,7 +430,7 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository.Ingest xmlDeclared = ingest("ing-x", "ACME-TR-0001", TestIngestFormat.JUNIT_XML,
                 TestIngestState.STAGED, emptyManifest.length, Sha256.ofBytes(emptyManifest).hex(), AUTHOR.value(),
                 NOW.plusSeconds(60));
-        Start xmlStart = new Start(AUTHOR, xmlDeclared, openRun, false);
+        Start xmlStart = new Start(AUTHOR, null, xmlDeclared, openRun, false);
         when(steps.start("actor", "op", ProjectId.of("P1"), "ing-x")).thenReturn(xmlStart);
         when(steps.chunks("ing-x")).thenReturn(List.of());
         when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(emptyManifest));
@@ -451,7 +451,7 @@ class TestIngestPipelineBoundaryTest {
             TestIngestRepository.Ingest ndjsonDeclared = ingest(bad.id(), "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
                     TestIngestState.STAGED, bad.bytes().length, Sha256.ofBytes(bad.bytes()).hex(), AUTHOR.value(),
                     NOW.plusSeconds(60));
-            Start st = new Start(AUTHOR, ndjsonDeclared, openRun, false);
+            Start st = new Start(AUTHOR, null, ndjsonDeclared, openRun, false);
             when(steps.start("actor", "op", ProjectId.of("P1"), bad.id())).thenReturn(st);
             when(steps.chunks(bad.id())).thenReturn(List.of());
             when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(bad.bytes()));
@@ -595,8 +595,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository.Ingest mIngest = ingest("ing-mf", null, TestIngestFormat.MANIFEST_NDJSON,
                 TestIngestState.STAGED, manifestBytes.length, Sha256.ofBytes(manifestBytes).hex(), AUTHOR.value(),
                 NOW.plusSeconds(60));
-        TestIngestSteps.ManifestStart start = new TestIngestSteps.ManifestStart(AUTHOR, mIngest);
-        TestIngestSteps.ManifestStart ciStart = new TestIngestSteps.ManifestStart(CI_AUTHOR, mIngest);
+        TestIngestSteps.ManifestStart start = new TestIngestSteps.ManifestStart(AUTHOR, null, mIngest);
+        TestIngestSteps.ManifestStart ciStart = new TestIngestSteps.ManifestStart(CI_AUTHOR, "cred-1", mIngest);
         TestSyncCommand cmd = fromFile("ing-mf");
 
         // 1. A refusal of what the file holds (a field of a test, a number of no case) -> failManifest(BAD_FIELD)
