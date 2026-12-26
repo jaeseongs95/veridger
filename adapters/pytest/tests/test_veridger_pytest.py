@@ -1437,6 +1437,10 @@ def test_a_path_is_checked_as_it_is_given(tmp_path: Path) -> None:
         proc = _run_pytest(tmp_path, *args, str(suite))
         assert proc.returncode == 4, proc.stdout + proc.stderr
         assert "veridger:" in proc.stderr and "INTERNALERROR" not in proc.stdout + proc.stderr
+    # so may the folder that the nodeids are relative to, also when the project root is another one
+    _write(real, "test_linked.py", "import no_such_module_anywhere\n")
+    proc = _run_pytest(linked, f"--veridger-project-root={tmp_path}", f"--veridger-results={tmp_path / 'r.ndjson'}")
+    assert proc.returncode == 4 and "symlink or reparse point" in proc.stderr, proc.stdout + proc.stderr
     assert not ran.exists()
 
 
@@ -1468,6 +1472,25 @@ def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_out
             vd.run([f"--out={out}", f"--root={project}", str(project / "first" / "test_t.py"), str(project / "sub" / "test_t.py")])
         monkeypatch.setattr(os, "open", real_open)
         assert swapped and not out.exists(), trigger
+
+
+def test_a_folder_swapped_for_a_link_while_the_output_is_written_gets_no_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, aside = tmp_path / "out", tmp_path / "aside"
+    real_opened = vp._opened
+
+    @contextlib.contextmanager
+    def opened_and_swapped(*args: Any, **text: Any) -> Any:
+        with real_opened(*args, **text) as handle:
+            yield handle
+        folder.rename(aside)
+        _link_or_junction(folder, aside)
+
+    monkeypatch.setattr(vp, "_opened", opened_and_swapped)
+    with pytest.raises(OSError, match="symlink or reparse point"):
+        vp.write_ndjson_atomically(str(folder / "r.ndjson"), [vp.format_header_line()])
+    assert list(aside.iterdir()) == []
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6989")
@@ -1747,6 +1770,23 @@ def test_the_folder_of_the_nodeids_may_be_another_one_than_the_project_root(tmp_
     assert run.outcomes == {_case(1): "ERROR"}
     assert run.tests == _static_tests(tmp_path, broken)
     assert list(run.kept) == ["py.tests.test_b.test_b"]
+
+
+def test_a_nodeid_that_leads_out_of_the_root_folder_of_pytest_gives_no_test(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = _write(tmp_path, "outside/test_secret.py", _numbered_functions(["test_secret"]))
+    project = tmp_path / "project"
+    _write(project, "sub/test_own.py", _numbered_functions(["test_own"]))
+    for file in ("../outside/test_secret.py", "sub/../../outside/test_secret.py", secret.as_posix()):
+        plugin = _plugin(project)
+        plugin.pytest_runtest_logreport(_report(f"{file}::test_secret", "???", "failed", "worker 'gw0' crashed"))
+        assert (plugin.tests, plugin.results) == ([], []), file
+        assert "outside the root folder of pytest" in capsys.readouterr().err, file
+        # a file that was not collected is a loss that keeps the files from being written
+        plugin.pytest_collectreport(SimpleNamespace(nodeid=file, failed=True, skipped=False, longreprtext="E   ImportError: x"))
+        assert (plugin.tests, _finish(plugin)) == ([], 4), file
+        assert not (project / "r.ndjson").exists(), file
 
 
 _DISABLED = {

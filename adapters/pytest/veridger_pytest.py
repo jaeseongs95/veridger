@@ -754,6 +754,13 @@ def reject_links_along_ancestors(directory: Path) -> None:
             raise OSError(f"ancestor is not a directory: {current}")
 
 
+def _plain_folder(raw_path: str | os.PathLike[str], label: str) -> Path:
+    """The absolute path of a folder that the sources are read below, never reached through a link."""
+    folder = validate_user_path(os.fspath(raw_path), label)
+    reject_links_along_ancestors(folder)
+    return folder
+
+
 def _reject_link_or_dir_target(target: Path) -> None:
     st = lstat_or_none(target)
     if st is None:
@@ -824,6 +831,8 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     try:
         with _opened(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(payload)
+        # looked at again: a folder above may have been swapped for a link while the file was written
+        reject_links_along_ancestors(parent)
         _reject_link_or_dir_target(target)
         os.replace(tmp_path, target)
     except BaseException as primary:
@@ -989,12 +998,11 @@ class VeridgerPytestPlugin:
         for output in (self.manifest_out, self.results_out):
             if output is not None:
                 validate_output_path(output)
-        self.project_root = validate_user_path(os.fspath(project_root), "project root")
-        reject_links_along_ancestors(self.project_root)
+        self.project_root = _plain_folder(project_root, "project root")
         # one spelling of the same folder (letter case, short names of Windows) for the paths that are made relative to it
         self._resolved_root = self.project_root.resolve()
         # the folder that the nodeids of pytest are relative to, which may be another one
-        self._nodeid_root = self._resolved_root if nodeid_root is None else Path(nodeid_root).resolve()
+        self._nodeid_root = self.project_root if nodeid_root is None else _plain_folder(nodeid_root, "root folder of pytest")
         # A framework given by option or environment names every test; otherwise a test of a unittest.TestCase is
         # unittest and any other is pytest, as the static discovery (veridger_discover) names them.
         self.framework = sanitize_framework(framework)
@@ -1088,15 +1096,21 @@ class VeridgerPytestPlugin:
         return self._relative(file)
 
     def _source_tests(self, file_part: str) -> list[SourceTest]:
-        """The tests that the source of a file shows, by the static discovery: for a file whose items pytest does not give."""
+        """The tests that the source of a file shows, by the static discovery: for a file whose items pytest does not give. The
+        file is one below the folder of the nodeids; any other is refused (``ValueError``), as is one reached through a link."""
         # imported here: the discovery is built on this module, and most runs never need it
         import veridger_discover
 
         if not file_part.endswith(".py"):
             return []
         if file_part not in self._sources:
-            self._sources[file_part] = veridger_discover.read_tests(
-                self._nodeid_root / file_part, self._relative(self._nodeid_root / file_part) or file_part, self.framework)
+            try:
+                file = validate_user_path(str(self._nodeid_root / file_part), "test file path")
+            except OSError as refused:
+                raise ValueError(str(refused)) from refused
+            if not file.is_relative_to(self._nodeid_root):
+                raise ValueError(f"the test file is outside the root folder of pytest: {file_part}")
+            self._sources[file_part] = veridger_discover.read_tests(file, self._relative(file) or file_part, self.framework)
         return self._sources[file_part]
 
     def pytest_collectstart(self, collector: Any) -> None:
