@@ -7,7 +7,7 @@
 <!--/*@thymesVar id="ttlDisplayUnitKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="ttlDisplayValue" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(#{sessions.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/sessions}">
 <th:block th:replace="~{fragments :: header('sessions')}"></th:block>
 <main id="main">
   <div class="page-header">
@@ -41,6 +41,7 @@
       <th:block th:replace="~{fragments :: time(${policy.updatedAt()})}"></th:block>
     </p>
     <form method="post" th:action="@{/sessions/policy}" class="form-inline" id="session-policy-form">
+      <input type="hidden" name="shown" th:value="${policyForm.shown()}">
       <div class="form-field">
         <label for="session-ttl-value" th:text="#{sessions.policy.value}">Duration</label>
         <input id="session-ttl-value" name="ttlValue" type="number" inputmode="numeric" min="1" max="43200" step="1" required

@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.MilestoneService;
@@ -32,6 +33,7 @@ import org.veridger.domain.value.TaskId;
 
 /** A milestone and its item links are changed together in the author batch. */
 @Component
+@RequiredArgsConstructor
 class MilestoneBatchOperation {
 
     private final MilestoneService milestones;
@@ -39,15 +41,6 @@ class MilestoneBatchOperation {
     private final Rows rows;
     private final ReceiptService receipts;
     private final HistoryWriter history;
-
-    MilestoneBatchOperation(MilestoneService milestones, WriteGate gate, Rows rows, ReceiptService receipts,
-            HistoryWriter history) {
-        this.milestones = milestones;
-        this.gate = gate;
-        this.rows = rows;
-        this.receipts = receipts;
-        this.history = history;
-    }
 
     MilestoneResult run(AuthorId author, BatchOpInput.Milestone change, OperationKey key, @Nullable BatchBuffer batch) {
         ProjectId project = ProjectId.of(change.projectId());
@@ -86,7 +79,7 @@ class MilestoneBatchOperation {
         var result = milestones.applyAuthorizedChange(new MilestoneService.Change(change.projectId(),
                 change.milestoneId(), change.name(), Boolean.TRUE.equals(change.create()), change.description(),
                 MilestoneService.Move.of(change.moveBeforeId(), change.moveAfterId(), change.moveTo()), links.linked(),
-                links.unlinked()));
+                links.unlinked(), change.expectedVersion()));
         if (!result.changes().isEmpty()) {
             // one row of the milestone itself: its creation, or the change of its name, description or place
             context.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.MILESTONE, result.id(),
@@ -96,7 +89,7 @@ class MilestoneBatchOperation {
         result.linked().forEach(item -> recordLink(context, change.projectId(), item, result, true));
         result.unlinked().forEach(item -> recordLink(context, change.projectId(), item, result, false));
         var response = new MilestoneResult(change.projectId(), result.id(), result.name(), result.created(),
-                result.sortOrder(), result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
+                result.sortOrder(), result.version(), result.linked().size(), result.unlinked().size(), context.author().value(), context.reason().text());
         batch.recordPendingReceipt(context.operationKey(), context.author(), response);
         return response;
     }

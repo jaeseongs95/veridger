@@ -176,13 +176,14 @@ class AdrRepositoryTest {
         assertThat(LinkKind.TASK.token()).isEqualTo("task");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9837")
     @Test
     @DisplayName("ADR-08: of two transactions that add the same link at the same time one adds it; the other waits for it and answers that it was there, without a duplicate key")
     void theSameLinkAddedTwiceAtTheSameTimeIsAddedOnce() throws Exception {
         Project project = seed.project();
         var issue = seed.issue(project, 1, "An issue", T0);
         Adr adr = insert(project, "Linked", AdrStatus.PROPOSED, null);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         CountDownLatch added = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holder = new AtomicInteger();

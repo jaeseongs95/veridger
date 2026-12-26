@@ -3,6 +3,7 @@
 package org.veridger.admin.app;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -11,25 +12,20 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.veridger.admin.console.OAuthUiProperties;
+import org.veridger.admin.reauth.ReauthSession;
 import org.veridger.admin.reauth.StepUpRefusal;
 import org.veridger.admin.web.ViewMode;
 import org.veridger.admin.web.ViewModeService;
 
 /** What the page templates ask about the application (the navigation differs in setup mode). */
 @Component("ui")
+@RequiredArgsConstructor
 public class Ui {
 
     private final AdminMode mode;
     private final LedgerSourceProperties source;
     private final OAuthUiProperties oauth;
     private final ViewModeService viewModes;
-
-    public Ui(AdminMode mode, LedgerSourceProperties source, OAuthUiProperties oauth, ViewModeService viewModes) {
-        this.mode = mode;
-        this.source = source;
-        this.oauth = oauth;
-        this.viewModes = viewModes;
-    }
 
     /** Where the source code is offered (the link in the footer of every page, AGPL section 13). */
     public String sourceUrl() {
@@ -95,6 +91,12 @@ public class Ui {
     public @Nullable String reauthErrorKey() {
         HttpServletRequest request = currentRequest();
         return request == null ? null : StepUpRefusal.messageKeyOf(request.getParameter(StepUpRefusal.PARAMETER));
+    }
+
+    /** Whether the current request spent the re-authentication of its session, so the next attempt needs a new one. */
+    public boolean reauthSpent() {
+        HttpServletRequest request = currentRequest();
+        return request != null && ReauthSession.spentIn(request);
     }
 
     private ViewModeService.Resolution currentResolution() {

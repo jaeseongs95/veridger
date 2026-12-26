@@ -30,6 +30,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.gate.GateSession;
@@ -47,7 +48,6 @@ import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.TransitionCode;
@@ -100,8 +100,8 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private final TestCaseSpecs specs = new TestCaseSpecs(gate, rows, specLinks, history);
 
     private final TestCaseSaveOperation op = new TestCaseSaveOperation(gate, mock(ReceiptService.class), rows,
-            ids, codes, attributes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs,
-            new TestTags(mock(TestTagRepository.class)), runs, mock(TestWaiverRepository.class), mock(TestMilestonePin.class),
+            ids, codes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs,
+            new TestTags(mock(TestTagRepository.class)), runs,  mock(TestMilestonePin.class),
             scopes, standings, history, CLOCK);
 
     @BeforeEach
@@ -149,6 +149,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
         verify(cases, never()).updateCase(any(), anyLong());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7726")
     @Test
     @DisplayName("a new case keeps its inputs, postconditions and environment, names no test, and is linked to its specifications, each with a history row")
     void aNewCaseKeepsItsFieldsAndSpecifications() {
@@ -179,6 +180,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
         return entries.getAllValues().stream().map(HistoryWriter.Entry::op).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7727")
     @Test
     @DisplayName("the save asks for the grant of the specifications only when the case is linked to some")
     void theGrantsOfASave() {
@@ -189,6 +191,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 .containsExactly(ofCases, new Target(P1, Scope.SPEC_UPDATE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7728")
     @Test
     @DisplayName("a specification that is blank, given twice or of another project is refused before the case is written, and so is a text that is too long")
     void wrongFieldsOfANewCaseAreRefused() {
@@ -206,6 +209,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
         refused(create(null, null, null, List.of(S2.value())), "spec_ids", ValidationReason.TARGET_IN_OTHER_PROJECT, "p1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7729")
     @Test
     @DisplayName("an edit refuses milestones and specifications, which have links of their own, and a new case refuses a state")
     void optionsOfTheOtherWayAreRefused() {
@@ -218,6 +222,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 null, "RETIRED", null, null, null, "r"), "state", ValidationReason.EXISTS_ONLY_FOR, "edit");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7730")
     @Test
     @DisplayName("an edit keeps a text that it does not give and clears one that it gives blank")
     void anEditKeepsOrClearsAText() {
@@ -244,6 +249,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 row.updatedBy(), row.updatedAt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7731")
     @Test
     @DisplayName("retiring a case passes over milestones that are gone or where it is off, is a conflict when another edit came first, and is refused while an archived milestone counts it")
     void retiringLooksAtTheMilestonesThatCountTheCase() {
@@ -254,11 +260,8 @@ class TestCaseSaveOperationBoundaryUnitTest {
         milestone("ms-act", MilestoneStatus.ACTIVE);
         when(milestoneRepo.findById("p1", "ms-gone")).thenReturn(Optional.empty());
         when(runs.ensureSummary(eq("p1"), any()))
-                .thenReturn(new TestRunRepository.Summary("p1", "ms-act", 1, 1, 0, 0, 0, 1L, 0L));
+                .thenReturn(new TestRunRepository.Summary("p1", "ms-act", 1, 1, 0, 0, 1L, 0L));
         when(standings.ofScope("p1", "ms-act", List.of(CASE), null)).thenReturn(Map.of(CASE, TestStanding.MET));
-        when(scopes.checkSingleCaseReduction(eq("p1"), eq("ms-act"), any(), any(), eq(false),
-                eq(TestStanding.MET)))
-                .thenReturn(new TestScopes.ScopeReduction(0, 1, 0, List.of()));
         when(cases.updateCase(any(), eq(1L))).thenReturn(false);
         TestCaseSaveCommand retire = edit(null, "RETIRED", null, null, null);
         assertThatThrownBy(() -> op.prepare(retire).execute().apply(author()))
@@ -278,9 +281,10 @@ class TestCaseSaveOperationBoundaryUnitTest {
 
     private void milestone(String id, MilestoneStatus status) {
         when(milestoneRepo.findById("p1", id))
-                .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "of " + id, null, status, 0)));
+                .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "of " + id, null, status, 0, 0L)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7732")
     @Test
     @DisplayName("a link that is there already, or an unlink of none, changes nothing; a specification that moves away loses its links, each with a history row of its case")
     void linksChangeOnce() {
@@ -305,6 +309,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 null, state, null, null, null, "r");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7733")
     @Test
     @DisplayName("a new case may give version 0, which is the same call as one without a version; another version is refused")
     void aNewCaseMayGiveVersionZero() {
@@ -317,6 +322,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
         verify(cases).insertCases(any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7734")
     @Test
     @DisplayName("an id, a kind or a state of a control character is refused for that character, not taken for one that was left out")
     void aControlCharacterIsNoMissingField() {

@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.install;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
+import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
+import org.veridger.testing.ChildJvm;
+
+/** The process boundary of the installer against real child processes. */
+@VeridgerKind("CLI")
+@Timeout(value = 120, unit = TimeUnit.SECONDS)
+class SystemHookAutostartProcessTest {
+
+    private static final Duration LONG = Duration.ofSeconds(60);
+
+    @TempDir
+    Path temp;
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1473")
+    @Test
+    @DisplayName("a command that fails without reading its input is reported with its exit code and its error output")
+    void failureIsNotHiddenByTheUnreadInput() throws Exception {
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(
+                child(FailsUnread.class), "x".repeat(4 * 1024 * 1024), LONG);
+
+        assertThat(result.exitCode()).isEqualTo(3);
+        assertThat(result.stderr()).contains("no key folder");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1474")
+    @Test
+    @DisplayName("a command that ends without reading a large input leaves nothing behind that still waits to give it")
+    void unreadInputIsNotWaitedFor() throws Exception {
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(
+                child(SucceedsUnread.class), "x".repeat(4 * 1024 * 1024), LONG);
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.stdout()).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1475")
+    @Test
+    @DisplayName("a command gets the whole input and then its end")
+    void givesTheWholeInput() throws Exception {
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(child(Counts.class), "é".repeat(1024 * 1024), LONG);
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.stdout()).isEqualTo("2097152");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1476")
+    @Test
+    @DisplayName("both outputs are read to the end and kept up to the limit")
+    void largeOutputsAreBounded() throws Exception {
+        SmokeResult result = SystemHookAutostart.runSmokeCommand(child(Floods.class), "", LONG);
+
+        assertThat(result.exitCode()).isZero();
+        assertThat(result.stdout()).hasSize(64 * 1024).containsOnlyOnce("begin");
+        assertThat(result.stderr()).hasSize(64 * 1024);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1621")
+    @Test
+    @DisplayName("a message in the encoding of the system, as the tools of Windows write it, is readable in the warning of the installer")
+    void messageInTheEncodingOfTheSystem() throws Exception {
+        CommandOutput output = SystemHookAutostart.runCommand(child(RefusesInTheSystemEncoding.class), LONG, null);
+
+        assertThat(output.exitCode()).isEqualTo(1);
+        assertThat(output.output()).isEqualTo(RefusesInTheSystemEncoding.message());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1477")
+    @Tag("timed")
+    @Test
+    @DisplayName("a command that neither reads a large input nor ends is ended at its time limit")
+    void unreadInputDoesNotDelayTheTimeLimit() throws Exception {
+        // the child outlasts any limit that the test could give, so a short one shows the same
+        CommandOutput output = SystemHookAutostart.runCommand(
+                child(Sleeps.class), Duration.ofMillis(500), "x".repeat(4 * 1024 * 1024));
+
+        assertThat(output.timedOut()).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1478")
+    @Tag("timed")
+    @Test
+    @DisplayName("a command over its time limit is gone with its descendants when the call returns")
+    void timeLimitEndsTheWholeTree() throws Exception {
+        Path pidFile = temp.resolve("pid");
+
+        // the command only ends with its limit, so a limit that has let it start its descendant is long enough: the first ones are
+        // short, and a busy machine gets a longer one
+        CommandOutput output;
+        Duration limit = Duration.ofSeconds(1);
+        do {
+            limit = limit.multipliedBy(2);
+            output = SystemHookAutostart.runCommand(child(LeavesDescendant.class, pidFile.toString(), "wait"), limit, null);
+        } while (!output.output().contains("started") && limit.compareTo(LONG) < 0);
+
+        assertThat(output.timedOut()).isTrue();
+        assertThat(output.output()).contains("started");
+        assertThat(alive(pidFile)).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1479")
+    @Test
+    @DisplayName("a descendant that keeps the output open does not hold the call, and the output read so far is returned")
+    void openOutputDoesNotHoldTheCall() throws Exception {
+        Path pidFile = temp.resolve("pid");
+        try {
+            CommandOutput output = SystemHookAutostart.runCommand(
+                    child(LeavesDescendant.class, pidFile.toString(), "leave"), LONG, null);
+
+            assertThat(output.timedOut()).isFalse();
+            assertThat(output.exitCode()).isZero();
+            assertThat(output.output()).contains("started");
+            assertThat(alive(pidFile)).as("the call returned before the descendant ended").isTrue();
+        } finally {
+            if (Files.exists(pidFile)) {
+                ProcessHandle.of(pid(pidFile)).ifPresent(ProcessHandle::destroyForcibly);
+            }
+        }
+    }
+
+    private List<String> child(Class<?> main, String... arguments) throws IOException {
+        return ChildJvm.of(temp, main, List.of(), arguments).command();
+    }
+
+    private static boolean alive(Path pidFile) throws IOException {
+        return ProcessHandle.of(pid(pidFile)).map(ProcessHandle::isAlive).orElse(false);
+    }
+
+    private static long pid(Path pidFile) throws IOException {
+        return Long.parseLong(Files.readString(pidFile, StandardCharsets.UTF_8));
+    }
+
+    static final class FailsUnread {
+        static void main() throws IOException {
+            System.in.close();
+            System.err.println("no key folder");
+            System.exit(3);
+        }
+    }
+
+    static final class RefusesInTheSystemEncoding {
+        static void main() {
+            byte[] message = message().getBytes(encoding());
+            System.err.write(message, 0, message.length);
+            System.err.flush();
+            System.exit(1);
+        }
+
+        private static Charset encoding() {
+            return Charset.forName(System.getProperty("native.encoding"));
+        }
+
+        /** The refusal of a Korean Windows where the encoding has these letters. */
+        static String message() {
+            String korean = "액세스가 거부되었습니다.";
+            return encoding().newEncoder().canEncode(korean) ? korean : "Access is denied.";
+        }
+    }
+
+    static final class SucceedsUnread {
+        static void main() throws IOException {
+            System.in.close();
+        }
+    }
+
+    static final class Counts {
+        static void main() throws IOException {
+            System.out.print(System.in.readAllBytes().length);
+        }
+    }
+
+    static final class Floods {
+        static void main() {
+            System.out.print("begin");
+            System.out.print("o".repeat(1024 * 1024));
+            System.err.print("e".repeat(1024 * 1024));
+        }
+    }
+
+    /** Starts a process that inherits the output and sleeps, and then waits for it or leaves it running. */
+    static final class LeavesDescendant {
+        static void main(String[] args) throws IOException, InterruptedException {
+            Process descendant = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                    System.getProperty("java.class.path"), Sleeps.class.getName()).inheritIO().start();
+            Files.writeString(Path.of(args[0]), Long.toString(descendant.pid()), StandardCharsets.UTF_8);
+            System.out.println("started");
+            if ("wait".equals(args[1])) {
+                descendant.waitFor();
+            }
+        }
+    }
+
+    static final class Sleeps {
+        static void main() throws InterruptedException {
+            if (new CountDownLatch(1).await(90, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("nothing opens this latch");
+            }
+        }
+    }
+}

@@ -22,12 +22,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.read.Cursors;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.tests.TestStandings;
@@ -40,6 +42,8 @@ import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.TestGate;
+import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.application.write.WriteStatus;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -49,6 +53,7 @@ import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.VersionedCode;
@@ -64,6 +69,9 @@ import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneCaseView;
+import org.veridger.domain.rule.MilestoneItemView;
+import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.TaskState;
@@ -101,7 +109,6 @@ class AdminScreensAndServicesBoundaryTest {
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         TestScopeRepository testScopes = mock(TestScopeRepository.class);
         TestCaseRepository testCases = mock(TestCaseRepository.class);
-        TestStandings testStandings = mock(TestStandings.class);
         TestCompletionWaiverRepository testCompletionWaivers = mock(TestCompletionWaiverRepository.class);
         TestGate testGate = mock(TestGate.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
@@ -135,7 +142,7 @@ class AdminScreensAndServicesBoundaryTest {
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_GATE, "N")));
 
         DetailScreens screens = new DetailScreens(details, milestones, transitions, pageSessions, attachmentPanels,
-                verifications, attributes, testScopes, testCases, testStandings, testCompletionWaivers, testGate,
+                verifications, attributes, testScopes, mock(TestScopeDropRepository.class), testCases, testCompletionWaivers, testGate,
                 milestoneRepo);
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
@@ -153,7 +160,7 @@ class AdminScreensAndServicesBoundaryTest {
                 "P1", "TASK", "P1-T-1", 1, "m-1", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", "claude:s1", T0);
         when(testScopes.selectors(any())).thenReturn(List.of(sel));
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.empty());
-        when(testScopes.members(any())).thenReturn(Set.of());
+        when(testGate.standingsOf(any(), any(), any())).thenReturn(Map.of());
         DetailScreens.TestsCardView noMembersCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(noMembersCard.milestoneId()).isEqualTo("m-1");
@@ -161,17 +168,16 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(noMembersCard.members()).isZero();
         assertThat(noMembersCard.blocks()).isTrue();
 
-        // 3. >5 unmet cases + 1 satisfied case + returnedAt present + missing case fallback -> hasMoreUnmet = true
+        // 3. >5 unmet cases + 1 satisfied case + missing case fallback -> hasMoreUnmet = true
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("m-1", "v1.0", null, MilestoneStatus.ACTIVE, 1L)));
+                new MilestoneRepository.Stored("m-1", "v1.0", null, MilestoneStatus.ACTIVE, 1L, 0L)));
         Map<String, TestStanding> overflow = new LinkedHashMap<>();
         overflow.put("P1-TC-UNIT-0000", TestStanding.MET);
         for (int i = 1; i <= 7; i++) {
             overflow.put("P1-TC-UNIT-000" + i, TestStanding.FAIL);
         }
-        when(testScopes.members(any())).thenReturn(overflow.keySet());
-        when(testGate.returnedAt(HistoryEntity.TASK, "P1-T-1")).thenReturn(Optional.of(T0));
-        when(testStandings.ofScope(eq("P1"), eq("m-1"), any(), eq(T0))).thenReturn(overflow);
+        TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "P1-T-1");
+        when(testGate.standingsOf(task, "P1", "m-1")).thenReturn(overflow);
         when(testCases.cases(any())).thenReturn(TestCases.byId(TestCases.active("P1-TC-UNIT-0001", "P1")));
         DetailScreens.TestsCardView overflowCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
@@ -184,8 +190,7 @@ class AdminScreensAndServicesBoundaryTest {
 
         // 4. All satisfied cases with gate off -> unmetPreview empty, blocks false
         when(attributes.of("P1")).thenReturn(enabledGateOff);
-        when(testGate.returnedAt(HistoryEntity.TASK, "P1-T-1")).thenReturn(Optional.empty());
-        when(testStandings.ofScope(eq("P1"), eq("m-1"), any(), eq(null))).thenReturn(Map.of("c0", TestStanding.MET));
+        when(testGate.standingsOf(task, "P1", "m-1")).thenReturn(Map.of("c0", TestStanding.MET));
         DetailScreens.TestsCardView metCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(metCard.unmetPreview()).isEmpty();
@@ -246,122 +251,75 @@ class AdminScreensAndServicesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6007")
     @Test
-    @DisplayName("VerificationScreens covers blank/null/explicit project selections, testsEnabled combinations, and empty projects")
-    void verificationScreensCoversProjectAndTestsTabCombinations() {
+    @DisplayName("The verification list selects the project that was asked for, and the first active one when none was; a project that does not exist stays unselected")
+    void verificationListSelectsTheProjectAskedFor() {
         ChoiceLists choices = mock(ChoiceLists.class);
         VerificationReadService verifications = mock(VerificationReadService.class);
         PageSessions pageSessions = mock(PageSessions.class);
-        AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
         when(verifications.list(any())).thenReturn(new VerificationReadService.ListPage(List.of(), false, null, 0, 0, 0, 0));
         when(pageSessions.of(any())).thenReturn(List.of());
+        VerificationScreens screens = new VerificationScreens(choices, verifications, pageSessions,
+                mock(AttachmentPanels.class), mock(ConsoleRetractionService.class), FIXED_CLOCK);
 
-        VerificationScreens screens = new VerificationScreens(choices, verifications, pageSessions, attachmentPanels,
-                mock(ConsoleRetractionService.class), FIXED_CLOCK);
-
-        ProjectView enabledProj = new ProjectView("P1", "P1", "One", "One", true, 1L, true, Map.of(), true, true);
-        ProjectView disabledProj = new ProjectView("P2", "P2", "Two", "Two", true, 1L, true, Map.of(), false, false);
-
-        // 1. Blank project + empty project list -> testsDisabledNotice = false, showTestTabs = false
         when(choices.projects()).thenReturn(List.of());
-        var emptyScreen = screens.verifications(new VerificationScreens.VerificationRequest(
-                "   ", null, null, null, null, 20, null, null, null, false));
-        assertThat(emptyScreen.data().get("showTestTabs")).isEqualTo(false);
-        assertThat(emptyScreen.data().get("testsDisabledNotice")).isEqualTo(false);
+        assertThat(choiceFor(screens, "   ").selected()).isNull();
 
-        // 2. Null project + one enabled project -> showTestTabs = true, testsNavProject = "P1"
-        when(choices.projects()).thenReturn(List.of(disabledProj, enabledProj));
-        var anyEnabled = screens.verifications(new VerificationScreens.VerificationRequest(
-                null, null, null, null, null, 20, null, "all", null, false));
-        assertThat(anyEnabled.data().get("showTestTabs")).isEqualTo(true);
-        assertThat(anyEnabled.data().get("testsNavProject")).isEqualTo("P1");
-        assertThat(anyEnabled.data().get("testsDisabledNotice")).isEqualTo(false);
-
-        // 3. Null project + only disabled project -> showTestTabs = false, testsDisabledNotice = true
-        when(choices.projects()).thenReturn(List.of(disabledProj));
-        var onlyDisabled = screens.verifications(new VerificationScreens.VerificationRequest(
-                null, null, null, null, null, 20, null, "all", null, false));
-        assertThat(onlyDisabled.data().get("showTestTabs")).isEqualTo(false);
-        assertThat(onlyDisabled.data().get("testsDisabledNotice")).isEqualTo(true);
-
-        // 4. Explicit project: enabled, disabled, and missing
-        when(choices.projects()).thenReturn(List.of(enabledProj, disabledProj));
-        var explicitEnabled = screens.verifications(new VerificationScreens.VerificationRequest(
-                "P1", null, null, null, null, 20, null, "all", null, false));
-        assertThat(explicitEnabled.data().get("showTestTabs")).isEqualTo(true);
-        assertThat(explicitEnabled.data().get("testsNavProject")).isEqualTo("P1");
-
-        var explicitDisabled = screens.verifications(new VerificationScreens.VerificationRequest(
-                "P2", null, null, null, null, 20, null, "all", null, false));
-        assertThat(explicitDisabled.data().get("showTestTabs")).isEqualTo(false);
-        assertThat(explicitDisabled.data().get("testsDisabledNotice")).isEqualTo(true);
-
-        var explicitMissing = screens.verifications(new VerificationScreens.VerificationRequest(
-                "MISSING", null, null, null, null, 20, null, "all", null, false));
-        assertThat(explicitMissing.data().get("showTestTabs")).isEqualTo(false);
-        assertThat(explicitMissing.data().get("testsDisabledNotice")).isEqualTo(true);
+        when(choices.projects()).thenReturn(List.of(
+                new ProjectView("P1", "P1", "One", "One", true, 1L, false, Map.of(), true, true),
+                new ProjectView("P2", "P2", "Two", "Two", true, 1L, false, Map.of(), false, false)));
+        assertThat(choiceFor(screens, null).selected()).isEqualTo("P1");
+        assertThat(Objects.requireNonNull(choiceFor(screens, "P2").selectedProject()).id()).isEqualTo("P2");
+        assertThat(choiceFor(screens, "MISSING").selectedProject()).isNull();
     }
 
+    private static ChoiceLists.ProjectChoice choiceFor(VerificationScreens screens, @Nullable String project) {
+        return screens.verifications(new VerificationScreens.VerificationRequest(project, null, null, null, null, 20, null,
+                "all", null, false)).choice();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7594")
     @Test
-    @DisplayName("MilestoneScreens reads the before-release rules of the project, and covers default disabled attributes, "
-            + "empty summary, and unmet preview truncation")
-    void milestoneScreensReadsReleaseRulesAndCoversDefaultAttrsAndUnmetPreviewOverflow() {
+    @DisplayName("the page of a milestone has the tabs of tests only where the project keeps tests, reads the rules before a release "
+            + "with the release criteria, and says how many linked tests are not met")
+    void milestonePageFollowsTheTestsOfTheProjectAndReadsReleaseRules() {
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         TestStandings testStandings = mock(TestStandings.class);
+        TestScreens testScreens = mock(TestScreens.class);
         WorkRuleReadService workRules = mock(WorkRuleReadService.class);
-
         when(choices.projectName("P1")).thenReturn("Project 1");
-        when(milestones.items(eq("P1"), eq("m-1"), eq(HistoryEntity.TASK), eq(null), anyInt()))
-                .thenReturn(new MilestoneService.MilestoneItems(
-                        new MilestoneService.Milestone("m-1", "v1", "desc", MilestoneStatus.ACTIVE, 1L),
-                        List.of(), null));
-        when(milestones.readiness("P1", true)).thenReturn(List.of());
+        when(milestones.readiness("P1", true)).thenReturn(List.of(new MilestoneService.Readiness("m-1", "v1", "desc",
+                MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1, 1, 0, 0, 0, 1, MilestoneReadinessState.BLOCKED, 1L)));
+        when(milestones.items(eq("P1"), eq("m-1"), any(), eq(MilestoneItemView.OPEN), eq(null), eq(0L), anyInt()))
+                .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
+        MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones, attributes, testStandings,
+                mock(TestScopeDropRepository.class), mock(PageSessions.class), testScreens, workRules, mock(org.veridger.application.write.ConsoleTestService.class), new Cursors());
 
-        MilestoneScreens screens = new MilestoneScreens(choices, milestones, attributes, testStandings, workRules);
+        // a project without tests has no tab of them: an address of one shows the issues
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));
-        PageModel noAttrsPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
-        assertThat(noAttrsPage.attributes().get("beforeReleaseRules")).isEqualTo(List.of());
+        PageModel withoutTests = screens.page(milestonePage("test_case"));
+        assertThat(withoutTests.attributes()).containsEntry("kind", "issue").containsEntry("tabs", List.of(
+                new MilestoneWorkspaceScreens.TabView("issue", 5), new MilestoneWorkspaceScreens.TabView("task", 1),
+                new MilestoneWorkspaceScreens.TabView("spec", 0), new MilestoneWorkspaceScreens.TabView("criterion", 1)));
+        assertThat(screens.page(milestonePage("criterion")).attributes()).containsEntry("beforeReleaseRules", List.of());
         verify(workRules).beforeReleaseChecklist("P1");
-        MilestoneScreens.MilestoneTestsView disabledView =
-                (MilestoneScreens.MilestoneTestsView) Objects.requireNonNull(
-                        noAttrsPage.attributes().get("milestoneTests"));
-        assertThat(disabledView.enabled()).isFalse();
 
-        // With testsEnabled = true and empty summary -> hasCases = false
         ProjectAttrDef testCasesDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CASES, "테스트", "Tests",
                 AttributeFormat.FLAG, null, false, false, false, true, 1, "Y", null, 1, CodeState.ACTIVE, 1L,
                 AuthorId.OWNER, T0);
-        ProjectAttributes enabled = new ProjectAttributes("P1", List.of(testCasesDef), List.of(
-                ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y")));
-        when(attributes.of("P1")).thenReturn(enabled);
-        when(testStandings.milestoneCoverage("P1", "m-1", 10)).thenReturn(
-                new TestStandings.MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false));
-        MilestoneScreens.MilestoneTestsView noCasesView = (MilestoneScreens.MilestoneTestsView) Objects.requireNonNull(
-                screens.workspace("P1", "m-1", HistoryEntity.TASK, null).attributes().get("milestoneTests"));
-        assertThat(noCasesView.enabled()).isTrue();
-        assertThat(noCasesView.hasCases()).isFalse();
+        when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef), List.of(
+                ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
+        when(testStandings.milestoneCounts("P1", "m-1")).thenReturn(new TestStandings.MilestoneCounts(15, 3, 11, 1));
+        when(testStandings.milestoneCases(eq("P1"), eq("m-1"), eq(MilestoneCaseView.UNMET), eq(null), eq(""), anyInt()))
+                .thenReturn(new TestStandings.MilestoneCasePage(List.of(), null));
+        PageModel withTests = screens.page(milestonePage("test_case"));
+        assertThat(withTests.attributes()).containsEntry("kind", "test_case").containsEntry("total", 12L)
+                .containsEntry("tests", new MilestoneWorkspaceScreens.MilestoneTestsView(true, false, false, 15, 3, 11, 1, 12));
+    }
 
-        // With testsEnabled = true, summary with members > 0, and >10 unmet cases -> exact counts, hasMoreUnmet = true, preview capped at 10
-        List<TestStandings.UnmetCase> ten = new java.util.ArrayList<>();
-        for (int i = 1; i <= 10; i++) {
-            ten.add(new TestStandings.UnmetCase("c" + i, "UNIT", "Case " + i, TestStanding.FAIL));
-        }
-        when(testStandings.milestoneCoverage("P1", "m-1", 10)).thenReturn(
-                new TestStandings.MilestoneCoverage(true, 15, 2, 11, 1, 1, 12, ten, true));
-        PageModel overflowPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
-        MilestoneScreens.MilestoneTestsView overflowView =
-                (MilestoneScreens.MilestoneTestsView) Objects.requireNonNull(
-                        overflowPage.attributes().get("milestoneTests"));
-        assertThat(overflowView.hasCases()).isTrue();
-        assertThat(overflowView.members()).isEqualTo(15);
-        assertThat(overflowView.met()).isEqualTo(2);
-        assertThat(overflowView.failed()).isEqualTo(11);
-        assertThat(overflowView.notRun()).isEqualTo(1);
-        assertThat(overflowView.waived()).isEqualTo(1);
-        assertThat(overflowView.unmet()).isEqualTo(12);
-        assertThat(overflowView.hasMoreUnmet()).isTrue();
-        assertThat(overflowView.unmetPreview()).hasSize(10);
+    private static MilestoneWorkspaceScreens.WorkspaceRequest milestonePage(String kind) {
+        return new MilestoneWorkspaceScreens.WorkspaceRequest("P1", "m-1", kind, null, null, null, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6008")
@@ -380,14 +338,17 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(blocked.testsMilestoneId()).isEqualTo("m-1");
 
         ConsoleTransitionService consoleTransitions = mock(ConsoleTransitionService.class);
-        when(consoleTransitions.rulesCheckStatus("issue", "P1-I-1"))
-                .thenReturn(new RuleCheckStatus(false, 0L, List.of()));
         ItemStatusService itemStatus = new ItemStatusService(consoleTransitions);
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         itemStatus.change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v");
-        verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null);
-        assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null))
-                .isEmpty();
+        verify(consoleTransitions).change(owner, "op-1", "issue", "P1-I-1", 1L, "RESOLVED", "done", "waive-v", null, null);
+        MissingRule passed = new MissingRule("P1-R-0001", 1L, "Check tests");
+        TransitionResult moved = new TransitionResult(WriteStatus.COMMITTED, "issue", "P1-I-1", "OPEN", "RESOLVED", 2L, 9L,
+                "user:owner", "owner", null);
+        when(consoleTransitions.change(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, "accepted"))
+                .thenReturn(new ConsoleTransitionService.Moved(moved, List.of(passed)));
+        assertThat(itemStatus.changeWithRuleWarning(owner, "op-2", "issue", "P1-I-1", 1L, "RESOLVED", "done", null, null, "accepted"))
+                .containsExactly(passed);
 
         // ProjectService: values-only edit (fields == false, values == true), fields+values, fields-only, and no-op
         ProjectRepository projectRepo = mock(ProjectRepository.class);

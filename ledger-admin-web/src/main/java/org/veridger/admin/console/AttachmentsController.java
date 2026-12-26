@@ -2,8 +2,10 @@
 
 package org.veridger.admin.console;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentConsole;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.domain.value.OwnerIdentity;
@@ -22,15 +24,11 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * storage key is in the URL, the headers or the log.
  */
 @Controller
+@RequiredArgsConstructor
 public class AttachmentsController {
 
     private final AttachmentConsole attachments;
     private final Pages pages;
-
-    public AttachmentsController(AttachmentConsole attachments, Pages pages) {
-        this.attachments = attachments;
-        this.pages = pages;
-    }
 
     /** The attachment settings: where new uploads go and the size limit of their file list (no attachment file is read). */
     @GetMapping("/attachments")
@@ -39,11 +37,15 @@ public class AttachmentsController {
     }
 
     @PostMapping("/attachments/storage")
-    String selectStorage(@RequestParam("directory") String directory, OwnerIdentity owner, RedirectAttributes flash) {
-        Change result = attachments.selectStorage(directory, owner);
+    String selectStorage(@RequestParam("directory") String directory,
+            @RequestParam(name = "shown", required = false) String shown, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        Change result = attachments.selectStorage(directory, shown, owner, pages.failure(request, "attachments"));
         flash.addFlashAttribute("storageMessage", FlashKeys.storageChoice(result));
         flash.addFlashAttribute("storageSaved", FlashKeys.storageSaved(result));
         flash.addFlashAttribute("storageForm", FlashKeys.STORAGE_SELECT_FORM);
+        flash.addFlashAttribute("storageRejectedPath", FlashKeys.rejectedPlace(result, directory));
+        flash.addFlashAttribute("rejectedStorageShown", FlashKeys.rejectedShown(FlashKeys.storageSaved(result), shown));
         return FlashKeys.attachmentsAt(FlashKeys.storageSaved(result), "attachment-storage-select-message",
                 "attachment-storage-path");
     }
@@ -53,23 +55,27 @@ public class AttachmentsController {
      * server makes the folder when the next upload begins, and no restart is needed. A refused name is shown again in its input.
      */
     @PostMapping("/attachments/storage/new")
-    String createStorage(@RequestParam(name = "name", required = false) String name, OwnerIdentity owner,
+    String createStorage(@RequestParam(name = "name", required = false) String name,
+            @RequestParam(name = "shown", required = false) String shown, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        Change result = attachments.createStorage(name, owner);
+        Change result = attachments.createStorage(name, shown, owner, pages.failure(request, "attachments"));
         flash.addFlashAttribute("storageMessage", FlashKeys.storageCreation(result));
         flash.addFlashAttribute("storageSaved", FlashKeys.storageSaved(result));
         flash.addFlashAttribute("storageForm", FlashKeys.STORAGE_CREATE_FORM);
-        flash.addFlashAttribute("storageRejectedName", FlashKeys.rejectedName(result, name));
+        flash.addFlashAttribute("storageRejectedName", FlashKeys.rejectedPlace(result, name));
+        flash.addFlashAttribute("rejectedStorageShown", FlashKeys.rejectedShown(FlashKeys.storageSaved(result), shown));
         return FlashKeys.attachmentsAt(FlashKeys.storageSaved(result), "attachment-storage-new-message",
                 "attachment-storage-name");
     }
 
     @PostMapping("/attachments/upload-limit")
     String setUploadLimit(@RequestParam(name = "manifestLimit", required = false) Integer manifestLimit,
-            OwnerIdentity owner, RedirectAttributes flash) {
-        boolean saved = attachments.setUploadLimit(manifestLimit, owner);
+            @RequestParam(name = "shown", required = false) String shown, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        boolean saved = attachments.setUploadLimit(manifestLimit, shown, owner, pages.failure(request, "attachments"));
         flash.addFlashAttribute("uploadLimitSaved", saved);
         flash.addFlashAttribute("rejectedManifestLimit", FlashKeys.rejectedLimit(saved, manifestLimit));
+        flash.addFlashAttribute("rejectedLimitShown", FlashKeys.rejectedShown(saved, shown));
         return FlashKeys.attachmentsAt(saved, "attachment-limit-message", "attachment-manifest-limit");
     }
 

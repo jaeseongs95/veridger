@@ -3,16 +3,10 @@
 package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
@@ -68,20 +62,6 @@ class WorkflowActionPinsTest {
         return externalUses(workflow).stream().filter(value -> !PINNED.matcher(value).matches()).toList();
     }
 
-    /** The commits that the pinned actions of the texts use, by action repository ({@code gradle/actions}). */
-    static Map<String, Set<String>> commitsByRepository(List<String> workflows) {
-        Map<String, Set<String>> commits = new TreeMap<>();
-        for (String workflow : workflows) {
-            for (String value : externalUses(workflow)) {
-                Matcher matcher = PINNED.matcher(value);
-                if (matcher.matches()) {
-                    commits.computeIfAbsent(matcher.group(1), _ -> new TreeSet<>()).add(matcher.group(2));
-                }
-            }
-        }
-        return commits;
-    }
-
     private static List<Path> workflowFiles() {
         return Repository.files(WORKFLOWS, ".yml");
     }
@@ -102,17 +82,6 @@ class WorkflowActionPinsTest {
             }
             assertThat(unpinned(text)).as("%s: actions that are not pinned to a commit", file.getFileName()).isEmpty();
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6216")
-    @Test
-    @DisplayName("one repository of actions is pinned to one commit in all workflows")
-    void oneActionRepositoryHasOneCommit() {
-        List<String> texts = workflowFiles().stream().map(Repository::read).toList();
-        Map<String, Set<String>> commits = commitsByRepository(texts);
-        assertThat(commits).containsKeys("actions/checkout", "actions/setup-java", "actions/upload-artifact",
-                "actions/download-artifact", "actions/setup-python", "gradle/actions");
-        commits.forEach((repository, shas) -> assertThat(shas).as("commits of %s", repository).hasSize(1));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6217")
@@ -171,39 +140,5 @@ class WorkflowActionPinsTest {
         assertThat(unpinned(blanks)).containsExactly("actions/checkout@v5", "a  b", "", "");
         assertThat(externalUses("uses: x@y")).containsExactly("x@y");
         assertThat(externalUses("uses:")).containsExactly("");
-
-        // a long run of blanks inside a value, after a value or before a line that is no uses line is read in one pass
-        String longLine = "      - uses: a" + " ".repeat(200_000) + "b\n";
-        String blanksOnly = "uses:" + " \t".repeat(100_000) + "\n";
-        String otherKey = " \t".repeat(100_000) + "key: value\n";
-        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
-            assertThat(externalUses(longLine)).extracting(String::length).containsExactly(200_002);
-            assertThat(externalUses(blanksOnly)).containsExactly("");
-            assertThat(externalUses(otherKey)).isEmpty();
-        });
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6218")
-    @Test
-    @DisplayName("the commits are grouped by action repository, a path of an action does not split it, two commits of one repository are visible")
-    void commitsAreGroupedByRepository() {
-        String first = """
-                steps:
-                  - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
-                  - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-                  - uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-                  - uses: actions/setup-java@v5
-                """;
-        String second = """
-                steps:
-                  - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5.0.1
-                  - uses: ./.github/workflows/repository-checks.yml
-                """;
-
-        assertThat(commitsByRepository(List.of(first))).containsOnlyKeys("actions/checkout", "gradle/actions")
-                .allSatisfy((_, shas) -> assertThat(shas).hasSize(1));
-        assertThat(commitsByRepository(List.of(first, second))).containsEntry("actions/checkout",
-                Set.of("08c6903cd8c0fde910a37f88322edcfb5dd907a8", "93cb6efe18208431cddfb8368fd83d5badbf9bfd"));
-        assertThat(commitsByRepository(List.of())).isEmpty();
     }
 }

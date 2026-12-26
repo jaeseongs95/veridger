@@ -15,11 +15,14 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Shared ACL permission sets and principal helpers for owner-only and service-readable directories and files on ACL
  * file systems. Pure JDK, selected by file system capability and never by operating system name.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ServicePrincipalAcl {
 
     /** Permissions that allow another principal to inspect metadata or wait on a handle without reading file content. */
@@ -40,15 +43,20 @@ public final class ServicePrincipalAcl {
         READ_FOLDER = Collections.unmodifiableSet(folder);
     }
 
-    private ServicePrincipalAcl() {
+    /**
+     * Looks up the default service account principal ({@link WindowsServiceAccount#LOCAL_SERVICE}) on {@code fileSystem}, by the
+     * name this host gives it.
+     */
+    public static UserPrincipal principal(FileSystem fileSystem) throws IOException {
+        return principal(fileSystem, WindowsServiceAccount.LOCAL_SERVICE);
     }
 
     /**
-     * Looks up the predefined service account principal ({@link WellKnownAccount#SERVICE}, which services run as when reading
-     * secrets and attachment keys created by the installing user) on {@code fileSystem}, by the name this host gives it.
+     * Looks up the account that the services run as, which reads the secrets and the attachment keys that the installing user
+     * created, on {@code fileSystem}, by the name this host gives it.
      */
-    public static UserPrincipal principal(FileSystem fileSystem) throws IOException {
-        return principal(fileSystem, WellKnownAccount.SERVICE, WellKnownAccounts.host());
+    public static UserPrincipal principal(FileSystem fileSystem, WindowsServiceAccount service) throws IOException {
+        return principal(fileSystem, service.account(), WellKnownAccounts.host());
     }
 
     /** Looks up a well-known account on {@code fileSystem} by the name that {@code accounts} gives it. */

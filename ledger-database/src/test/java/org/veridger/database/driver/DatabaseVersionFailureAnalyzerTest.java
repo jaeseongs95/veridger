@@ -14,6 +14,7 @@ import org.springframework.boot.diagnostics.FailureAnalysis;
 import org.springframework.boot.diagnostics.FailureAnalyzer;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.core.io.support.SpringFactoriesLoader;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -36,6 +37,7 @@ class DatabaseVersionFailureAnalyzerTest {
         return Objects.requireNonNull(analyzer.analyze(new IllegalStateException("the pool was not made", refused)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7557")
     @Test
     @DisplayName("an older server is reported with its version, the version that is needed and what to do, in the language of the program")
     void anOlderServerIsExplained() {
@@ -46,6 +48,7 @@ class DatabaseVersionFailureAnalyzerTest {
                 .startsWith("DATABASE_VERSION_TOO_OLD: PostgreSQL 서버의 버전이 16.9입니다.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7558")
     @Test
     @DisplayName("a failure with another code is left to the other analyzers")
     void anotherFailureIsNotExplained() {
@@ -53,6 +56,7 @@ class DatabaseVersionFailureAnalyzerTest {
                 List.of("POSTGRESQL", "MySQL")))).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7559")
     @Test
     @DisplayName("Spring Boot finds the analyzer in this module, so every program that uses the module has it")
     void theAnalyzerIsRegistered() {

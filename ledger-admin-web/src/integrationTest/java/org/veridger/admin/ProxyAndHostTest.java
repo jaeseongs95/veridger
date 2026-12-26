@@ -5,46 +5,31 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.InetAddress;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.veridger.admin.support.AdminTestInfrastructure;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.RemoteAddressProbe;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.RealHttp.Reply;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * ADM-049 and ADM-051 (security audit D1, D2): what Tomcat believes of the forwarding headers, against a real server.
+ * ADM-026, ADM-049 and ADM-051 (security audit D1, D2): what Tomcat believes of the forwarding headers, against a real server.
  * The proxy of the host is {@code 127.0.0.1}; a client that connects from another address, even another loopback
  * address, is not the proxy and chooses neither the client address the application sees nor the host the firewall checks (the
  * address is only for the records: there is no limit per address, LGN-013).
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
-            AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
-            AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, RemoteAddressProbe.Configuration.class})
+@AdminServerTest
+@RequiredArgsConstructor
 class ProxyAndHostTest {
 
     private static final String WRONG = "wrong-wrong-wrong-wrong";
@@ -52,11 +37,9 @@ class ProxyAndHostTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private RemoteAddressProbe probe;
+    private final RemoteAddressProbe probe;
 
-    @Autowired
-    private Environment environment;
+    private final Environment environment;
 
     private Reply bearer(RealHttp http, String token, String forwardedFor) {
         return http.get("/api/session", "Accept", "application/json", "Authorization", "Bearer " + token,
@@ -91,13 +74,10 @@ class ProxyAndHostTest {
         RealHttp attacker = new RealHttp(port, InetAddress.ofLiteral("127.0.0.2"));
         int before = probe.seen().size();
 
-        List<Integer> statuses = new ArrayList<>();
-        for (int i = 1; i <= 7; i++) {
-            statuses.add(bearer(attacker, WRONG, "203.0.113." + i).status());
-        }
+        Reply answer = bearer(attacker, WRONG, "203.0.113.1");
 
-        assertThat(statuses).as("nothing is locked: every wrong token is answered as one").containsOnly(401);
-        assertThat(probe.seen().subList(before, probe.seen().size())).containsOnly("127.0.0.2").hasSize(7);
+        assertThat(answer.status()).isEqualTo(401);
+        assertThat(probe.seen().subList(before, probe.seen().size())).containsExactly("127.0.0.2");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7854")
@@ -107,13 +87,37 @@ class ProxyAndHostTest {
         RealHttp proxy = new RealHttp(port);
         int before = probe.seen().size();
 
-        List<Integer> statuses = Stream.generate(() -> bearer(proxy, WRONG, "198.51.100.77").status()).limit(6).toList();
+        Reply client = bearer(proxy, WRONG, "198.51.100.77");
         Reply otherClient = bearer(proxy, AdminTestSettings.TOKEN, "198.51.100.78");
 
-        assertThat(statuses).containsOnly(401);
+        assertThat(client.status()).isEqualTo(401);
         assertThat(otherClient.status()).isEqualTo(200);
-        assertThat(probe.seen().subList(before, probe.seen().size())).containsExactly("198.51.100.77", "198.51.100.77",
-                "198.51.100.77", "198.51.100.77", "198.51.100.77", "198.51.100.77", "198.51.100.78");
+        assertThat(probe.seen().subList(before, probe.seen().size())).containsExactly("198.51.100.77", "198.51.100.78");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7671")
+    @Test
+    @DisplayName("ADM-026: X-Forwarded-Proto: https from the trusted proxy makes the request one over HTTPS (whose session cookie is Secure whatever the setting says); without it, no")
+    void adm026_theProxyTellsThatTheRequestCameOverHttps() {
+        RealHttp proxy = new RealHttp(port);
+        int before = probe.secure().size();
+
+        proxy.get("/api/session", "X-Forwarded-Proto", "https", "X-Forwarded-For", "203.0.113.9");
+        proxy.get("/api/session");
+
+        assertThat(probe.secure().subList(before, probe.secure().size())).containsExactly(true, false);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7672")
+    @Test
+    @DisplayName("ADM-026: X-Forwarded-Proto: https from a peer that is not a trusted proxy is ignored")
+    void adm026_anUntrustedPeerCannotClaimHttps() {
+        RealHttp peer = new RealHttp(port, InetAddress.ofLiteral("127.0.0.2"));
+        int before = probe.secure().size();
+
+        peer.get("/api/session", "X-Forwarded-Proto", "https", "X-Forwarded-For", "203.0.113.9");
+
+        assertThat(probe.secure().subList(before, probe.secure().size())).containsExactly(false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7855")

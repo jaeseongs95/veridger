@@ -4,12 +4,11 @@ package org.veridger.database.schema;
 
 import java.util.List;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
@@ -33,28 +32,14 @@ import org.springframework.stereotype.Component;
  * </ul>
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class SchemaVerifier {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SchemaVerifier.class);
 
     private final SchemaHistoryRepository repository;
     private final ResourcePatternResolver resolver;
     private final SchemaProperties properties;
-    private final List<String> grantedTables;
-
-    @Autowired
-    public SchemaVerifier(SchemaHistoryRepository repository, ResourcePatternResolver resolver,
-            SchemaProperties properties) {
-        this(repository, resolver, properties, GrantTemplate.packaged());
-    }
-
-    SchemaVerifier(SchemaHistoryRepository repository, ResourcePatternResolver resolver, SchemaProperties properties,
-            GrantTemplate grants) {
-        this.repository = repository;
-        this.resolver = resolver;
-        this.properties = properties;
-        this.grantedTables = grants.tables();
-    }
+    private final List<String> grantedTables = GrantTemplate.packaged().tables();
 
     /**
      * @throws InfrastructureException one of the schema codes ({@code SCHEMA_*}) when the schema is not up to date

@@ -7,10 +7,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
@@ -19,6 +19,7 @@ import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * OCV-08: a default installation, where {@code ledger.mcp.oauth.enabled} is not set, writes nothing of OAuth. The
@@ -29,13 +30,13 @@ import org.veridger.mcp.support.Scenario;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class OAuthOffWritesNothingTest {
 
     private static final List<String> OAUTH_TABLES = List.of("oauth_auth_code", "oauth_client", "oauth_refresh_token",
             "oauth_signing_key", "oauth_token_family");
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private Map<String, Long> oauthState() {
         Map<String, Long> state = new TreeMap<>();
@@ -51,6 +52,7 @@ class OAuthOffWritesNothingTest {
         return state;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9659")
     @Test
     @DisplayName("OCV-08: with OAuth off the server has no signing key, and requests to every OAuth path and to /mcp, with and without the bearer token, leave every OAuth table empty and the OAuth counters at 0")
     void oauthOffWritesNothing(RawHttp http, Scenario scenario) {

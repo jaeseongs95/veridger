@@ -3,14 +3,14 @@
 package org.veridger.admin.console;
 
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 /** What the attachment pages ask of the text of a request before it reaches the service: the form of the identifier. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class AttachmentRequests {
-
-    private AttachmentRequests() {
-    }
 
     /**
      * @return the identifier as it came

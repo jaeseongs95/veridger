@@ -4,6 +4,8 @@ package org.veridger.domain.error;
 
 import java.util.Arrays;
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Why a value failed validation, as a closed set. A reason carries no sentence: the sentence is the
@@ -11,6 +13,7 @@ import java.util.Objects;
  * (English) and {@code messages/ledger-reasons_ko}; the data of the failure travels as the reason arguments of the
  * {@link ValidationIssue}, in the order of the placeholders {0}, {1} ... of the pattern.
  */
+@RequiredArgsConstructor
 public enum ValidationReason {
 
     /** The value is missing or blank. */
@@ -107,6 +110,8 @@ public enum ValidationReason {
     MUST_BE_HOST_KEY_BLOCK("reason.MUST_BE_HOST_KEY_BLOCK"),
     /** The fingerprint line of the pasted block is not the fingerprint of its public key. */
     KEY_BLOCK_FINGERPRINT_DIFFERS("reason.KEY_BLOCK_FINGERPRINT_DIFFERS"),
+    /** {0} = the fingerprint of the key: the one the owner read on the PC is another. */
+    KEY_FINGERPRINT_DIFFERS("reason.KEY_FINGERPRINT_DIFFERS"),
     /** {0} = the author the pasted block is for. */
     KEY_BLOCK_AUTHOR_DIFFERS("reason.KEY_BLOCK_AUTHOR_DIFFERS"),
     /** The defect is merged, through the chain of its merge targets, into itself (an import cannot order the rows). */
@@ -135,9 +140,11 @@ public enum ValidationReason {
     MUST_NOT_BE_IN_FUTURE("reason.MUST_NOT_BE_IN_FUTURE"),
     /** {0} = the time that this time may equal but not precede. */
     MUST_NOT_BE_BEFORE("reason.MUST_NOT_BE_BEFORE"),
+    /** {0} = the time that this time must be later than. */
+    MUST_BE_AFTER("reason.MUST_BE_AFTER"),
     /** A duration string that is not a positive integer with unit s, m, h, or d (e.g. 15m, 6h, 30d). */
     MUST_BE_DURATION("reason.MUST_BE_DURATION"),
-    /** {0} = the field or value this value must strictly exceed. */
+    /** {0} = the duration that this duration must be longer than. */
     MUST_EXCEED("reason.MUST_EXCEED"),
     /** Not a calendar date {@code YYYY-MM-DD}. */
     NOT_A_DATE("reason.NOT_A_DATE"),
@@ -157,8 +164,6 @@ public enum ValidationReason {
     TEST_CASE_NOT_IN_MILESTONE("reason.TEST_CASE_NOT_IN_MILESTONE"),
     /** The parts of a result name one part twice, or one of them is graver than the outcome of the result. */
     TEST_PARTS_DIFFER("reason.TEST_PARTS_DIFFER"),
-    /** {0} = the state of the waiver: only a requested waiver can be decided or withdrawn. */
-    TEST_WAIVER_NOT_REQUESTED("reason.TEST_WAIVER_NOT_REQUESTED"),
     /** The milestone has no active linked test cases yet. */
     TEST_MILESTONE_EMPTY("reason.TEST_MILESTONE_EMPTY"),
     /** {0} = the run: the run key was used by that run with other results. */
@@ -179,19 +184,10 @@ public enum ValidationReason {
     /** {0} = the names of the first tests without a case number, {1} = how many more there are: the project refuses them. */
     TEST_CASE_ID_REQUIRED("reason.TEST_CASE_ID_REQUIRED"),
     /**
-     * {0} = the cases not met yet that the change takes from the scope, {1} = the cases of the scope before it, {2} = the cases
-     * left after it: a change would empty the test scope of an open issue or task or take cases from it that are not met.
+     * {0} = the cases of the test scope that are not met yet, {1} = the cases of the scope, {2} = the cases that the task would
+     * keep: open work whose scope holds cases does not move to another project.
      */
     TEST_SCOPE_REDUCED("reason.TEST_SCOPE_REDUCED"),
-    /**
-     * {0} = the case id, {1} = the active milestone name or id: an author or CI session cannot unlink, disable, retire,
-     * or turn off the test of an unmet case on a gated active milestone; pass the test or request a waiver.
-     */
-    TEST_CASE_UNMET_PROTECTED("reason.TEST_CASE_UNMET_PROTECTED"),
-    /** {0} = the waiver: a waiver of the case is already asked or approved for the milestone. */
-    TEST_WAIVER_STANDING("reason.TEST_WAIVER_STANDING"),
-    /** {0} = the case id: the waiver cannot be approved because the case is no longer active and enabled in the milestone. */
-    TEST_WAIVER_CASE_INACTIVE("reason.TEST_WAIVER_CASE_INACTIVE"),
     /**
      * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
      * line applies): the file was refused and nothing of it was published. Nothing of its content is named.
@@ -211,7 +207,7 @@ public enum ValidationReason {
     OAUTH_REDIRECT_HOST_INVALID("reason.OAUTH_REDIRECT_HOST_INVALID"),
     /** An OIDC issuer must be an absolute https URL without query or fragment. */
     CI_OIDC_ISSUER_HTTPS("reason.CI_OIDC_ISSUER_HTTPS"),
-    /** A wildcard-only subject pattern requires at least one other claim rule. */
+    /** A wildcard-only subject pattern requires at least one other claim rule that does not accept every value. */
     CI_OIDC_POLICY_TOO_BROAD("reason.CI_OIDC_POLICY_TOO_BROAD"),
     /** Enabling test_sync requires at least one exact-match protected claim condition. */
     CI_OIDC_SYNC_REQUIRES_PROTECTED("reason.CI_OIDC_SYNC_REQUIRES_PROTECTED"),
@@ -245,26 +241,25 @@ public enum ValidationReason {
     WORK_RULE_ADR_INVALID("reason.WORK_RULE_ADR_INVALID"),
     /** Markdown format cannot be combined with phase, role, since_rev, or fields. */
     WORK_RULES_MARKDOWN_CONFLICT("reason.WORK_RULES_MARKDOWN_CONFLICT"),
+    /** An exported rule document has a line that an export does not have there; args: the number of the line. */
+    WORK_RULES_EXPORT_DAMAGED("reason.WORK_RULES_EXPORT_DAMAGED"),
+    /** A rule document is larger than an import takes; args: the limit in bytes. */
+    WORK_RULES_IMPORT_TOO_LARGE("reason.WORK_RULES_IMPORT_TOO_LARGE"),
     /** {0} = rule id: an NA verification item that names a rule requires a non-blank actual reason. */
     WORK_RULE_NA_REASON_REQUIRED("reason.WORK_RULE_NA_REASON_REQUIRED"),
     /** An inactive project cannot be selected as the default project. */
     PROJECT_INACTIVE("reason.PROJECT_INACTIVE"),
+    /** The session holds live grants on the project: they are changed with the editor of its permissions, not granted anew. */
+    PROJECT_HAS_GRANTS("reason.PROJECT_HAS_GRANTS"),
     /**
      * {0} = the code point ({@code U+XXXX}) of a control, format (bidirectional, zero-width), surrogate, unassigned or private-use
      * character, or of a line break or tab in a field of one line: the one reason of every human-entered text field.
      */
     CONTAINS_CONTROL_CHAR("reason.CONTAINS_CONTROL_CHAR");
 
-    private final String messageKey;
-
-    ValidationReason(String messageKey) {
-        this.messageKey = messageKey;
-    }
-
     /** The key of the pattern in the reason bundles. */
-    public String messageKey() {
-        return messageKey;
-    }
+    @Getter
+    private final String messageKey;
 
     /**
      * The reason of a Jakarta Validation message template: {@code {reason.REQUIRED}} is {@link #REQUIRED}.

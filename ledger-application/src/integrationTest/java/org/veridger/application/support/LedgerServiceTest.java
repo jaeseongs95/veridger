@@ -28,7 +28,7 @@ import org.springframework.test.context.ContextConfiguration;
  *
  * <p>No transaction wraps a test method: the class is not {@code @Transactional}, so Spring's transactional test
  * listener starts none and nothing is rolled back at the end of a test. The services open and commit their own
- * transactions, and the race tests (SVC-RACE, SVC-RCP-09..11, SVC-GATE-18, SVC-GRT-06, SVC-BEF-08/09) run real
+ * transactions, and the race tests run real
  * threads that commit. {@link ScenarioExtension} fails a test that would run inside a transaction.
  */
 @Target(ElementType.TYPE)

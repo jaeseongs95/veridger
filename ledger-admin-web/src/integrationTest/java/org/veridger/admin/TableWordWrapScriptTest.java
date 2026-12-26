@@ -12,26 +12,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
-import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.RecordVerificationCommand;
@@ -45,7 +44,6 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * the tables of the admin lists in a real browser engine. A word of a heading or of a cell (letters only,
@@ -57,11 +55,11 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class TableWordWrapScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"wrap-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String LONG_TOKEN = "https://example.org/" + "a1b2c3d4e5f6".repeat(12);
 
     private static final String BEFORE = """
@@ -71,7 +69,7 @@ class TableWordWrapScriptTest {
             window.fetch = () => new Promise(() => {});
             window.addEventListener("submit", (event) => { event.preventDefault(); });
             window.wrap.done = (results) => {
-              window.parent.postMessage(JSON.stringify(Object.assign({ pageErrors: window.wrap.errors }, results)), "*");
+              window.parent.postMessage(JSON.stringify(Object.assign({ size: window.name, pageErrors: window.wrap.errors }, results)), "*");
             };
             """;
 
@@ -126,29 +124,19 @@ class TableWordWrapScriptTest {
             });
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private SaveService saves;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private RecordVerificationService verifications;
-    @Autowired
-    private RecordDeliverableService deliverables;
-    @Autowired
-    private AdrService decisions;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private TestSyncService testSync;
-    @Autowired
-    private BatchService batch;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final SaveService saves;
+    private final GrantService grants;
+    private final RecordVerificationService verifications;
+    private final RecordDeliverableService deliverables;
+    private final AdrService decisions;
+    private final ProjectAttributeService attributes;
+    private final TestSyncService testSync;
 
-    @TempDir
-    private Path work;
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     /** A project with ordinary long words in each list and a long token in the texts that may hold one. */
     private Seeded project() {
@@ -191,16 +179,13 @@ class TableWordWrapScriptTest {
         testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
                 "Field drill", "run-1", "linux", List.of(new ResultInput(testCase, "PASS", false, 1, 12L, null, null)),
                 Seeds.REASON));
-        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestWaiver(project.project(),
-                "request", null, "Field drill", testCase, "FLAKY", null, null,
-                "Communications acknowledgment waiver request for layout verification.")));
         return project;
     }
 
     private static List<String> pages(Seeded project) {
         String p = "?project=" + project.project();
         return List.of("/" + p, "/criteria" + p, "/issues" + p, "/specs" + p, "/tasks" + p, "/adrs" + p,
-                "/verifications" + p, "/tests" + p, "/tests/waivers" + p, "/tests/runs" + p, "/history" + p,
+                "/verifications" + p, "/tests" + p, "/history" + p,
                 "/deliverables" + p, "/grants", "/projects");
     }
 
@@ -208,12 +193,14 @@ class TableWordWrapScriptTest {
     @Test
     @DisplayName("at 1440 x 900 and 1024 x 768 no word of a heading or a cell of an admin list table is cut inside, no cell content reaches out of its cell, the tables stay inside the page and at 1440 no list table scrolls sideways")
     void wordsAreWholeOnDesktopAndTablet() throws Exception {
-        Seeded project = project();
+        Map<String, String> pages = rendered(pages(project()));
         List<String> failures = new ArrayList<>();
-        for (int[] size : List.of(new int[] {1440, 900}, new int[] {1024, 768})) {
-            for (String page : pages(project)) {
-                JsonNode result = run(page, size[0], size[1]);
-                String where = page + " at " + size[0];
+        List<Size> sizes = List.of(new Size(1440, 900), new Size(1024, 768));
+        for (String page : pages.keySet()) {
+            Map<Size, JsonNode> results = run(page, pages.get(page), sizes);
+            for (Size size : sizes) {
+                JsonNode result = results.get(size);
+                String where = page + " at " + size.width();
                 assertThat(result.get("tables").asInt()).as("tables of %s", where).isPositive();
                 assertThat(result.get("tabulatorGrids").asInt()).as("Tabulator grids of %s", where).isPositive();
                 texts(result.get("split")).forEach(word -> failures.add(where + ": cut word '" + word + "'"));
@@ -221,7 +208,7 @@ class TableWordWrapScriptTest {
                 if (result.get("pageWider").asBoolean() || result.get("framesWider").asInt() > 0) {
                     failures.add(where + ": a table is wider than the page");
                 }
-                if (size[0] == 1440) {
+                if (size.width() == 1440) {
                     texts(result.get("scrolling")).forEach(table -> failures.add(where + ": a list scrolls sideways "
                             + "on a desktop (" + table + ")"));
                 }
@@ -236,11 +223,14 @@ class TableWordWrapScriptTest {
     void tablesFitAPhoneAndAZoomedLaptop() throws Exception {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
-        for (String page : List.of("/criteria?project=" + project.project(), "/history?project=" + project.project(),
-                "/issues?project=" + project.project())) {
-            for (int[] size : List.of(new int[] {390, 844}, new int[] {640, 400})) {
-                JsonNode result = run(page, size[0], size[1]);
-                String where = page + " at " + size[0];
+        Map<String, String> pages = rendered(List.of("/criteria?project=" + project.project(),
+                "/history?project=" + project.project(), "/issues?project=" + project.project()));
+        List<Size> sizes = List.of(new Size(390, 844), new Size(640, 400));
+        for (String page : pages.keySet()) {
+            Map<Size, JsonNode> results = run(page, pages.get(page), sizes);
+            for (Size size : sizes) {
+                JsonNode result = results.get(size);
+                String where = page + " at " + size.width();
                 texts(result.get("split")).forEach(word -> failures.add(where + ": cut word '" + word + "'"));
                 if (result.get("pageWider").asBoolean() || result.get("framesWider").asInt() > 0) {
                     failures.add(where + ": wider than the screen");
@@ -251,14 +241,25 @@ class TableWordWrapScriptTest {
         assertThat(failures).isEmpty();
     }
 
-    private JsonNode run(String uri, int width, int height) throws Exception {
+    /** The pages as the server answers them, by address; the answer is the same for every size of the window. */
+    private Map<String, String> rendered(List<String> uris) throws Exception {
         Browser owner = Browser.signedIn(mvc);
-        String html = owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
-                .getContentAsString();
-        Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+        Map<String, String> pages = new LinkedHashMap<>();
+        for (String uri : uris) {
+            pages.put(uri, owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
+                    .getContentAsString());
+        }
+        return pages;
+    }
+
+    /** The size of the frame a page is shown in. */
+    private record Size(int width, int height) {
+    }
+
+    /** Opens the page {@code html} of {@code uri} anew in one frame of each size, side by side, and measures its tables. */
+    private Map<Size, JsonNode> run(String uri, String html, List<Size> sizes) throws Exception {
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + "if (document.documentElement.dataset.vgGridsReady === \"false\") {\n"
                 + "  await new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }));\n"
                 + "}\n"
@@ -272,31 +273,41 @@ class TableWordWrapScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(dir.resolve("page.html"), page);
-        Path file = dir.resolve("host.html");
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Path file = browser.folder().resolve("host.html");
+        StringBuilder frames = new StringBuilder();
+        for (Size size : sizes) {
+            frames.append("<iframe name=\"").append(size.width()).append("\" src=\"page.html\" style=\"flex:none;border:0;width:")
+                    .append(size.width()).append("px;height:").append(size.height()).append("px\"></iframe>");
+        }
         Files.writeString(file, """
                 <!DOCTYPE html>
-                <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
-                <iframe src="page.html" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
-                </body></html>
-                """.formatted(width, height));
-        Files.writeString(dir.resolve("host.js"), """
+                <html><head><meta charset="utf-8"><script src="host.js"></script></head>
+                <body data-frames="%d" style="margin:0;display:flex;align-items:start">%s</body></html>
+                """.formatted(sizes.size(), frames));
+        Files.writeString(browser.folder().resolve("host.js"), """
                 "use strict";
+                const all = { pageErrors: [], sizes: {} };
                 window.addEventListener("message", (event) => {
+                  const result = JSON.parse(event.data);
+                  all.sizes[result.size] = result;
+                  all.pageErrors.push(...result.pageErrors);
+                  if (result.scenarioError) { all.scenarioError = result.scenarioError; }
+                  if (Object.keys(all.sizes).length < Number(document.body.dataset.frames)) { return; }
                   const out = document.createElement("pre");
                   out.id = "wrap-results";
-                  out.textContent = String(event.data);
+                  out.textContent = JSON.stringify(all);
                   document.body.appendChild(out);
                 });
                 """);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, file.toUri().toString(), "1500,1000", 5000);
-        JsonNode results = JSON.readTree(dump.results(RESULTS, uri));
-        assertThat(results.path("scenarioError").isMissingNode()).as("the scenario of %s ran to its end: %s", uri,
-                results.path("scenarioError")).isTrue();
-        assertThat(texts(results.get("pageErrors"))).as("errors of the scripts of %s", uri).isEmpty();
+        JsonNode all = ScenarioResults.of(browser.get(), file, "wrap-results", "the scenario of " + uri,
+                sizes.stream().mapToInt(Size::width).sum(), 1000);
+        Map<Size, JsonNode> results = new LinkedHashMap<>();
+        for (Size size : sizes) {
+            results.put(size, all.get("sizes").get(String.valueOf(size.width())));
+        }
         return results;
     }
-
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();

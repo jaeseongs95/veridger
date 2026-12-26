@@ -5,9 +5,11 @@ package org.veridger.application.oauth;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /** The choices of the "last refreshed" filter of the connections on {@code /oauth}: how far back a refresh counts. */
+@RequiredArgsConstructor
 enum RefreshedWindow {
     DAY("24h", Duration.ofHours(24)),
     WEEK("7d", Duration.ofDays(7)),
@@ -15,11 +17,6 @@ enum RefreshedWindow {
 
     private final String token;
     private final Duration length;
-
-    RefreshedWindow(String token, Duration length) {
-        this.token = token;
-        this.length = length;
-    }
 
     /**
      * The earliest refresh that the window a query parameter names lets through when it ends at {@code now}; null, which is no

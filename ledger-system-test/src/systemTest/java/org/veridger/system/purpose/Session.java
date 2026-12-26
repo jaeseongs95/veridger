@@ -8,16 +8,28 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import org.veridger.system.InstalledProduct;
 import tools.jackson.databind.JsonNode;
 
-/** One session of an agent in a project: its calls are signed by the hook as this session and no other. */
-record Session(InstalledProduct product, String vendor, String id, String project) {
+/**
+ * One session of an agent in a project: its calls are signed by the hook as this session and no other, or go over the connection
+ * that the session opened when it signed in with OAuth.
+ *
+ * @param uploaded the files that it gives as evidence, by their text: each is uploaded once, for the first record that needs it
+ */
+public record Session(InstalledProduct product, String vendor, String id, String project, Map<String, String> uploaded) {
+
+    /** A session that has uploaded nothing yet. */
+    Session(InstalledProduct product, String vendor, String id, String project) {
+        this(product, vendor, id, project, new HashMap<>());
+    }
 
     /** The reason that a call gives when the test has nothing particular to say. */
     static final String REASON = "This step is part of the work on the cart";
@@ -60,8 +72,20 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return row(record).path("state").asString();
     }
 
+    /** The project that a record is in. */
+    String projectOf(String record) {
+        return row(record).path("project_id").asString();
+    }
+
     long version(String record) {
         return row(record).path("version").asLong();
+    }
+
+    /** The version of a milestone of the project, as the list of the milestones shows it. */
+    long milestoneVersion(String name) {
+        return does("ledger_projects", Map.of("project", project, "include_milestones", true)).path("items").get(0).path("milestones")
+                .valueStream().filter(milestone -> milestone.path("name").asString().equals(name)).findFirst().orElseThrow()
+                .path("version").asLong(-1);
     }
 
     private JsonNode row(String record) {
@@ -86,7 +110,7 @@ record Session(InstalledProduct product, String vendor, String id, String projec
 
     static Map<String, Object> checkItem(String outcome) {
         return Map.of("what", "The total of a discounted cart", "how", "Opened the cart", "expected", "90",
-                "actual", outcome.equals("PASS") ? "90" : "100", "outcome", outcome);
+                "actual", "PASS".equals(outcome) ? "90" : "100", "outcome", outcome);
     }
 
     /** Records what the work produced; {@code more} says whether that reports the work as done, and gives the evidence. */
@@ -96,15 +120,20 @@ record Session(InstalledProduct product, String vendor, String id, String projec
 
     /** The deliverable that {@link #delivers} records, under a name of its own; it asks for the completion of its record. */
     Map<String, Object> deliverable(Unit unit, String record) {
+        return deliverable(unit, record, version(record));
+    }
+
+    /** Like {@link #deliverable(Unit, String)}, for a session that names the version of the record without reading it. */
+    static Map<String, Object> deliverable(Unit unit, String record, long version) {
         return Map.of("target_entity", unit.token(), "target_id", record, "kind", "code_change", "deliverable_ref",
-                "change-" + UUID.randomUUID(), "summary", "The total subtracts the discount", "mark_done", true, "reason",
-                REASON);
+                "change-" + UUID.randomUUID(), "summary", "The total subtracts the discount", "mark_done", true,
+                "expected_version", version, "reason", REASON);
     }
 
     /** Reports the work as done in the way of the guide: a check that passed, then the deliverable with its evidence. */
     void finishes(Unit unit, String record) {
         checks(unit, record, "PASS");
-        delivers(unit, record, Map.of("attachment_id", evidence("The total of the cart is 90"))).data();
+        delivers(unit, record, Map.of("attachment_id", evidence())).data();
         assertThat(state(record)).as("the state of the reported %s", unit.token()).isEqualTo(unit.reported());
     }
 
@@ -119,20 +148,10 @@ record Session(InstalledProduct product, String vendor, String id, String projec
                 .path("id").asString();
     }
 
-    /**
-     * Tries to take a task to another project, to report it there as done and to bring it back. Which step is refused is up to the
-     * product; the answer is where the task is in the end and its state.
-     */
-    List<String> reportsTaskIn(String elsewhere, String task) {
-        moveTask(task, elsewhere);
-        delivers(Unit.TASK, task, Map.of("attachment_id", evidence("The change of the total")));
-        moveTask(task, project);
-        JsonNode shown = row(task);
-        return List.of(shown.path("project_id").asString(), shown.path("state").asString());
-    }
-
-    private void moveTask(String task, String target) {
-        ask(Unit.TASK.saveTool(), Map.of("project_id", target, "id", task, "expected_version", version(task), "reason", REASON));
+    /** Asks for a task to go to another project. */
+    Answer takesTask(String task, String target) {
+        return ask(Unit.TASK.saveTool(), Map.of("project_id", target, "id", task, "expected_version", version(task),
+                "reason", REASON));
     }
 
     /** Asks for another state of a record as its reviewer. */
@@ -145,17 +164,41 @@ record Session(InstalledProduct product, String vendor, String id, String projec
         return Map.of("entity", unit.token(), "id", record, "expected_version", version(record), "to", state, "reason", REASON);
     }
 
+    /** The entry of the history that completed the task. */
+    JsonNode completion(String task) {
+        return history(task).valueStream().filter(entry -> "COMPLETED".equals(entry.path("to_state").asString(""))).findFirst()
+                .orElseThrow();
+    }
+
     /** The history of one record from its first entry on. */
     JsonNode history(String record) {
         return does("ledger_history", Map.of("entity_id", record, "include_before", true)).path("items");
     }
 
-    /** A file of this session, uploaded to its end: the id to give as evidence. */
+    /** The file that this session gives as evidence when the test does not say what it shows. */
+    String evidence() {
+        return evidence("The total of the cart is 90");
+    }
+
+    /**
+     * A file of this session, uploaded to its end: the id to give as evidence. The id of the upload, which only this session was told,
+     * is what lets its bytes in, so a session whose calls the hook signs sends them without a signature.
+     */
     String evidence(String text) {
+        return uploaded.computeIfAbsent(text, file -> upload(file, InstalledProduct.OAUTH.equals(vendor) ? this::ask
+                : (tool, input) -> new Answer(tool, product.send(tool, input))));
+    }
+
+    /** The file of {@link #evidence()}, with the bytes signed by the hook too, as a host sends them. */
+    String signedEvidence() {
+        return uploaded.computeIfAbsent("The total of the cart is 90", file -> upload(file, this::ask));
+    }
+
+    private String upload(String text, BiFunction<String, Map<String, ?>, Answer> transfer) {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         JsonNode begun = begin(bytes);
-        does("artifact_chunk", Map.of("uploadId", begun.path("files").get(0).path("uploadId").asString(), "sequence", 0,
-                "data", Base64.getEncoder().encodeToString(bytes), "chunkSha256", sha256(bytes)));
+        transfer.apply("artifact_chunk", Map.of("uploadId", begun.path("files").get(0).path("uploadId").asString(), "sequence", 0,
+                "data", Base64.getEncoder().encodeToString(bytes), "chunkSha256", sha256(bytes))).data();
         String attachment = begun.path("attachmentId").asString();
         does("artifact_finish", Map.of("attachmentId", attachment));
         return attachment;

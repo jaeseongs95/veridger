@@ -2,12 +2,16 @@
 
 package org.veridger.web;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 /**
  * The range of a request body limit, in bytes. A body without a declared length is read into one array of at most the limit plus
  * one byte (the one byte tells a body over the limit from one at it), and the length of a Java array is an {@code int}: the largest
  * limit is therefore {@code Integer.MAX_VALUE - 1}. The settings of both servers are validated against this range when they are
  * bound, and {@link BoundedBodyFilter} refuses to be made with a limit outside it, so no setting reaches a request.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class RequestBodyLimit {
 
     /** The smallest limit: one byte. */
@@ -15,9 +19,6 @@ public final class RequestBodyLimit {
 
     /** The largest limit, {@value} bytes: the limit plus one byte must fit in one array. */
     public static final long MAX_BYTES = Integer.MAX_VALUE - 1L;
-
-    private RequestBodyLimit() {
-    }
 
     /** Whether {@code bytes} is a limit that the filter can enforce. */
     public static boolean isUsable(long bytes) {

@@ -1,3 +1,5 @@
+import org.veridger.gradle.ConcurrentClasses
+
 // File-only JUnit 5 / JUnit Platform test client adapter: writes Veridger test manifest v3 (NDJSON) and result files
 // with zero network calls and zero runtime dependencies outside the user's test classpath.
 // It is built for Java 25, as every module of the repository is.
@@ -15,13 +17,14 @@ dependencies {
         suite("org.junit.platform:junit-platform-launcher")
         suite("org.junit.jupiter:junit-jupiter")
         suite(project(":ledger-domain"))
-        suite(project(":ledger-application"))
+        suite(project(":ledger-test-format"))
         suite(project(":ledger-attestation"))
         // The shared architecture and source rules (package org.veridger.testing) of the test platform.
         suite(project(":ledger-test-platform"))
         suite(testFixtures(project(":ledger-files")))
     }
     repositoryScanTestImplementation(libs.archunit)
+    repositoryScanTestImplementation(testFixtures(project(":ledger-attestation")))
     // src/processTest starts JVMs of its own whose JUnit Platform launcher finds the listener through the service loader, and
     // runs the Maven wrappers on outputs that are links.
     processTestImplementation("org.junit.platform:junit-platform-launcher")
@@ -29,6 +32,7 @@ dependencies {
     processTestImplementation(testFixtures(project(":ledger-attestation")))
     // The contract vectors that every producer of a manifest shares are read as JSON.
     testImplementation("tools.jackson.core:jackson-databind")
+    processTestImplementation("tools.jackson.core:jackson-databind")
 }
 
 // The shared contract vectors of the manifest (adapters/contract) are test resources: the JavaScript and pytest adapters read
@@ -57,6 +61,12 @@ tasks.named<Test>("repositoryScanTest") {
         include("adapters/**", "build.gradle.kts", "docs/test-adapters.md", "docs/test-adapters.ko.md")
         exclude("**/__pycache__/**", "**/*.pyc", "**/build/**")
     }).withPropertyName("adapterTrees").withPathSensitivity(PathSensitivity.RELATIVE)
+    // The tests of the JavaScript and the pytest adapter run with their own adapter and leave their files for the ledger next to
+    // the joined ones of the Java tests.
+    val ledgerFiles = rootProject.layout.buildDirectory.dir("veridger").get().asFile
+    systemProperty("veridger.ledger.files", ledgerFiles.path)
+    outputs.files(listOf("js", "python").flatMap { suite -> listOf("manifest", "results").map { ledgerFiles.resolve("$suite-$it.ndjson") } })
+        .withPropertyName("ledgerFiles")
 }
 
 // A real Maven for src/processTest: its distribution, and an offline Maven repository with the plugins of the profiles of
@@ -113,12 +123,7 @@ val layOutMavenRepository = tasks.register<Sync>("layOutMavenRepository") {
 // class holds most of that time, so its tests run at the same time (it says so itself), beside the other classes: three threads
 // of one test JVM take them from one queue. Each build is up to three JVMs, so more threads would crowd a small machine.
 tasks.named<Test>("processTest") {
-    maxParallelForks = 1
-    systemProperty("junit.jupiter.execution.parallel.enabled", "true")
-    systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread")
-    systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent")
-    systemProperty("junit.jupiter.execution.parallel.config.strategy", "fixed")
-    systemProperty("junit.jupiter.execution.parallel.config.fixed.parallelism", "3")
+    ConcurrentClasses.fixed(this, 3)
     useJUnitPlatform {
         excludeTags("veridger-fixture")
     }
@@ -127,6 +132,10 @@ tasks.named<Test>("processTest") {
     inputs.files(rootProject.layout.projectDirectory.dir("adapters/gradle")).withPropertyName("gradleScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(rootProject.layout.projectDirectory.dir("adapters/maven")).withPropertyName("mavenWrappers")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(rootProject.layout.projectDirectory.dir("adapters/contract")).withPropertyName("contractVectors")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.layout.projectDirectory.file("gradle/veridger-send.gradle")).withPropertyName("sendScript")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(unpackMaven).withPropertyName("mavenDistribution").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(layOutMavenRepository).withPropertyName("mavenRepository").withPathSensitivity(PathSensitivity.RELATIVE)

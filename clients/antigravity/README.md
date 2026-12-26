@@ -6,28 +6,27 @@ This directory is an Antigravity plugin. It signs the host session author, with 
 
 ## How it works
 
-`plugin.json` and `hooks.json` are at the root of the plugin. The command of a plugin hook runs in the plugin root, so `hooks.json` runs `java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "./lib/ledger-client-hook.jar" antigravity` before a tool call. The matcher selects `call_mcp_tool` and the direct MCP names of the attested tools (`mcp:...ledger_<op>`); the hook checks the tool name again. The hook handles the twenty-three write and session tools (`issue_save`, `spec_save`, `task_save`, `criterion_save`, `transition`, `record_deliverable`, `record_case`, `record_verification`, `link`, `correct`, `batch`, `review`, `review_correct`, `whoami`, `adr_save`, `test_case_save`, `test_sync`, `test_results`, `rule_propose`, `rules_ack`, `rule_drafts`, `rule_decide` and `rules_publish`), the twenty-one read tools (`get`, `issue`, `spec`, `task`, `criterion`, `history`, `search`, `issues`, `specs`, `tasks`, `criteria`, `attention`, `stats`, `projects`, `codes`, `adr`, `adrs`, `verifications`, `verification`, `tests` and `rules`), and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status` and `artifact_read`) and signs only names that show the server:
+`plugin.json` and `hooks.json` are at the root of the plugin. The command of a plugin hook runs in the plugin root, so `hooks.json` runs `java -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:-UsePerfData -Xlog:disable -jar "./lib/ledger-client-hook.jar" antigravity` before a tool call. The matcher selects `call_mcp_tool` and the direct MCP names of the attested tools (`mcp:...ledger_<op>`); the hook checks the tool name again. The hook handles the twenty-three write and session tools (`issue_save`, `spec_save`, `task_save`, `criterion_save`, `transition`, `record_deliverable`, `record_case`, `record_verification`, `link`, `correct`, `batch`, `review`, `review_correct`, `whoami`, `adr_save`, `test_case_save`, `test_sync`, `test_results`, `rule_propose`, `rules_ack`, `rule_drafts`, `rule_decide` and `rules_publish`), the twenty-one read tools (`get`, `issue`, `spec`, `task`, `criterion`, `history`, `search`, `issues`, `specs`, `tasks`, `criteria`, `attention`, `stats`, `projects`, `codes`, `adr`, `adrs`, `verifications`, `verification`, `tests` and `rules`), the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status` and `artifact_read`), and the two file tools of the resident program (`artifact_upload` and `artifact_download`) and signs only names that show the server:
 
 - a direct call, `mcp:<server><:|/|_>[<prefix>_]ledger_<op>` or `mcp:<server><:|/|_>[<prefix>_]artifact_<op>`, where `<prefix>` (when present) is `<server>`, `ledger`, or `veridger`
 - a `call_mcp_tool` call whose `ServerName` is a server name (1 to 100 characters of `A-Za-z0-9._-`) and whose `ToolName` is `ledger_<op>`, `artifact_<op>`, `<prefix>_ledger_<op>`, or `<prefix>_artifact_<op>` where `<prefix>` is `ServerName`, `ledger`, or `veridger`
 
 A name without a server, such as `mcp:ledger_issue_save`, is not signed. `artifact_download_chunk` (authorized by its short-lived download ticket) and non-Veridger tools pass unchanged.
 
-For an attested call the hook adds the reserved argument `_hostAttestation`, a token that the host key of this PC signs for the author `gemini:<conversationId>`, the tool, the `operationKey` and the arguments of the call. The reads of a subagent have another author (see [Subagents](#subagents)). For a direct call the hook answers with `overwrite`, which Antigravity merges into the arguments of the tool; for a `call_mcp_tool` call it returns the corrected `Arguments` only. `Arguments` is an object or a string that holds a JSON object, and its type is kept. The other arguments are kept.
+For an attested call the hook adds the reserved argument `_hostAttestation`, a token that the host key of this PC signs for the author `gemini:<conversationId>`, the tool, the `operationKey` and the arguments of the call. The calls of a subagent are signed for its root conversation (see [Subagents](#subagents)). For a direct call the hook answers with `overwrite`, which Antigravity merges into the arguments of the tool; for a `call_mcp_tool` call it returns the corrected `Arguments` only. `Arguments` is an object or a string that holds a JSON object, and its type is kept. The other arguments are kept.
 
 The hook answers `allow` and never sets `auto_approve` or `permissionOverrides`, so the permission policy of Antigravity applies unchanged. The call is denied when the model supplies `_hostAttestation` itself or when the `conversationId` is not valid. Malformed JSON is also denied explicitly, with exit code 0.
 
 ## Subagents
 
-A subagent of Antigravity has a `conversationId` of its own. Antigravity also names the conversation that the user started, in the field `rootConversationId` of the hook input. The hook uses it as follows:
+A subagent of Antigravity has a `conversationId` of its own, a new one for every run. Antigravity also names the conversation that the user started, in the field `rootConversationId` of the hook input. The hook signs every call of a subagent, at any depth, for `gemini:<rootConversationId>`.
 
-- The twenty-one read tools and `artifact_read` are signed for `gemini:<rootConversationId>`. A subagent at any depth therefore reads the projects for which the root conversation has `read`, and no others. A grant of `read` to the subagent itself is not used for these calls.
-- Every other tool is signed for the `conversationId` of the subagent: the writes, the reviews, the rule tools, `ledger_whoami`, and the attachment tools `artifact_begin`, `artifact_chunk`, `artifact_finish` and `artifact_status`. A subagent needs a grant of its own for them. The ledger thus still shows who wrote and who reviewed, and a subagent cannot act as its root.
-- `artifact_read` returns an attachment that is linked to a record. A file that a subagent uploaded itself can be read by that subagent only after the attachment is linked.
+- A subagent inherits the grants of its root conversation. Once the root conversation has a grant, its subagents can read, write, review and upload with it. A grant to the subagent itself is not used.
+- The ledger names the root conversation as the author. What the root conversation or one of its subagents did can therefore not be reviewed by another subagent of the same root. Do an independent review in a conversation that was started on its own.
 
-The hook takes both ids only from the top level of the hook input and never from the arguments of the tool, which the model writes. If `rootConversationId` is missing or not valid, the hook signs the call for the `conversationId`, and the server refuses the read of a subagent without a grant with `SESSION_NOT_GRANTED`.
+The hook takes both ids only from the top level of the hook input and never from the arguments of the tool, which the model writes. If `rootConversationId` is missing or not valid, the hook signs the call for the `conversationId`, and the server refuses the call of a subagent without a grant with `SESSION_NOT_GRANTED`.
 
-Antigravity 2.42.0 has the field, but the hook reference of Antigravity does not describe it, so another version may not send it. After an update of Antigravity, let a subagent call `ledger_projects` to check that its reads still work.
+Antigravity 2.42.0 has the field, but the hook reference of Antigravity does not describe it, so another version may not send it. After an update of Antigravity, let a subagent call `ledger_whoami` to check that it gets the author and the grants of the root conversation.
 
 ## Requirements
 
@@ -35,16 +34,16 @@ The hook command looks up `java` on the `PATH`, so the host that runs Antigravit
 
 ## Installation
 
-The jar is not committed to the repository. `./gradlew :ledger-client-hook:assemble` creates `ledger-client-hook/build/client-plugins/antigravity/`, a plugin directory that holds the light client as `lib/ledger-client-hook.jar` and the resident program as `lib/ledger-hook-resident.jar`; both jars must stay next to each other. Copy this directory to the plugin location of Antigravity.
+The jar is not committed to the repository. `./gradlew :ledger-client-resident:assemble` creates `ledger-client-resident/build/client-plugins/antigravity/`, a plugin directory that holds the light client as `lib/ledger-client-hook.jar` and the resident program as `lib/ledger-hook-resident.jar`; both jars must stay next to each other. Copy this directory to the plugin location of Antigravity.
 
 To use the hook as a project hook, merge it into the named hook group of `<workspace>/.agents/hooks.json` and replace the path of the jar with its absolute path. The global file is `~/.gemini/config/hooks.json`. Do not overwrite an existing configuration and do not install the hook twice.
 
 ## The host key and the access of a session
 
-1. Configure Antigravity's MCP client to authenticate with the server's `ledger.mcp.token` Bearer token.
+1. Configure Antigravity's MCP client to authenticate with the server's `ledger.mcp.token` Bearer token, or connect it [through the resident program](../../docs/client-hooks.md#connect-through-the-resident-program), which keeps that token out of its settings.
 2. On this PC, run `java -jar lib/ledger-client-hook.jar host-key ledger`; the last word is the name that Antigravity uses for the MCP server (the `<server>` of `mcp:<server>...` or the `ServerName` of `call_mcp_tool`). The hook creates one Ed25519 host key for this PC account and that server name and prints the lines `server:`, `public-key:` and `fingerprint:`. The private key stays in `~/.veridger/host-keys` (`LEDGER_HOOK_KEY_DIR` selects another absolute path), owner-only; a server with another name gets its own key.
-3. The owner registers the key on the server: `ledger-cli host-key-register work-pc "<the three lines>" <fingerprint>`. Until then every attested call and `ledger_whoami` of this PC returns `ATTESTATION_SIGNATURE_INVALID`, and a hook of an older version that sends the plain author gets `ATTESTATION_UNSIGNED`.
-4. In the admin console (`/grants`) or with `ledger-cli grant`, grant project scopes to `gemini:<conversationId>`. The key belongs to the PC, not to the session: every conversation of this PC signs with it, no per-session key registration or per-session Bearer token is needed, and `grant` decides what each session may do.
+3. The owner registers the key on the server: `ledger-server-tool host-key-register work-pc "<the three lines>" <fingerprint>`. Until then every attested call and `ledger_whoami` of this PC returns `ATTESTATION_SIGNATURE_INVALID`, and a hook of an older version that sends the plain author gets `ATTESTATION_UNSIGNED`.
+4. In the admin console (`/grants`) or with `ledger-server-tool grant`, grant project scopes to `gemini:<conversationId>`. The key belongs to the PC, not to the session: every conversation of this PC signs with it, no per-session key registration or per-session Bearer token is needed, and `grant` decides what each session may do.
 
 ## The resident program
 

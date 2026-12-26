@@ -24,6 +24,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * REPO-039, REPO-040: the number of the next case is one conditional UPDATE of the issue row, which a merge of
@@ -43,7 +44,7 @@ class CaseSequenceTest {
         ctx = context;
         seed = new Seed(ctx);
         issues = ctx.bean(IssueRepository.class);
-        jdbc = JdbcClient.create(ctx.pool());
+        jdbc = TestSql.client(ctx.pool());
     }
 
     private long caseSeq(Issue issue) {
@@ -86,7 +87,7 @@ class CaseSequenceTest {
         Issue source = seed.issue(project, 1, "source", LedgerTestContext.START);
         Issue target = seed.issue(project, 2, "target", LedgerTestContext.START);
         TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
-        JdbcClient txJdbc = ctx.bean(JdbcClient.class);
+        JdbcClient txJdbc = ctx.jdbc();
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();

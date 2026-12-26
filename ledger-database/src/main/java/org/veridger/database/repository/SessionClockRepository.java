@@ -4,18 +4,16 @@ package org.veridger.database.repository;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /** Reads the wall clock of the database session (ANSI {@code LOCALTIMESTAMP}) for the UTC guard. */
 @Repository
+@RequiredArgsConstructor
 public class SessionClockRepository {
 
     private final JdbcClient jdbc;
-
-    public SessionClockRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * The session clock, read through an aggregate over our own table: only a database that holds the history of the schema

@@ -11,11 +11,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.LongSupplier;
 import org.jspecify.annotations.Nullable;
+import org.junit.platform.engine.ConfigurationParameters;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestIdentifier;
@@ -28,7 +28,8 @@ import org.veridger.adapter.junit5.RunResult.Outcome;
  *
  * <p>Registered automatically via {@code META-INF/services/org.junit.platform.launcher.TestExecutionListener} and
  * remains dormant unless at least one of {@code veridger.manifest.out} / {@code VERIDGER_MANIFEST_OUT} or
- * {@code veridger.results.out} / {@code VERIDGER_RESULTS_OUT} is configured.
+ * {@code veridger.results.out} / {@code VERIDGER_RESULTS_OUT} is configured. A setting is a configuration parameter of the launch,
+ * which JUnit also takes from the system properties, else the environment variable.
  *
  * <p>When what the tests declare is wrong (no kind on a class, a number on two methods), neither file is written, and one message
  * on the standard error stream names every problem. The JUnit Platform logs an exception that a listener throws and goes on, so
@@ -47,6 +48,10 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     public static final String PROP_RESULTS_OUT = "veridger.results.out";
     public static final String ENV_RESULTS_OUT = "VERIDGER_RESULTS_OUT";
+
+    /** The folder in which each JVM of a run writes the files of its own; {@link VeridgerRunParts} joins them into the outputs. */
+    public static final String PROP_PARTS_DIR = "veridger.parts.dir";
+    public static final String ENV_PARTS_DIR = "VERIDGER_PARTS_DIR";
 
     public static final String PROP_PROJECT_ROOT = "veridger.project.root";
     public static final String ENV_PROJECT_ROOT = "VERIDGER_PROJECT_ROOT";
@@ -74,50 +79,28 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     public static final String DEFAULT_FRAMEWORK = "junit5";
     public static final String DEFAULT_TOOL_NAME = "veridger-junit5-adapter";
 
-    /** Where the listener reads its settings at the start of each test plan. */
-    @FunctionalInterface
-    interface Settings {
-
-        /** The system properties of the JVM, else its environment variables. */
-        Settings SYSTEM = (property, environmentVariable) -> {
-            String value = System.getProperty(property);
-            return value != null && !value.isBlank() ? value : System.getenv(environmentVariable);
-        };
-
-        /** The value named by {@code property}, else by {@code environmentVariable}; null when neither is set. */
-        @Nullable String value(String property, String environmentVariable);
-    }
-
-    /** The configuration of one listener session; a blank or missing value takes its default. */
-    public record Config(@Nullable String manifestOut, @Nullable String resultsOut, Path projectRoot,
-            String framework, String suite, @Nullable String variant, String toolName, String toolVersion,
+    /**
+     * What the files of one test plan say besides its tests; a blank or missing setting takes its default.
+     *
+     * @param suite   the framework when none is set
+     * @param variant null when none is set
+     */
+    record Config(Path projectRoot, String framework, String suite, @Nullable String variant, String toolName, String toolVersion,
             List<String> sourceRoots) {
 
-        public Config(@Nullable String manifestOut, @Nullable String resultsOut, @Nullable Path projectRoot,
-                @Nullable String framework, @Nullable String suite, @Nullable String variant, @Nullable String toolName,
-                @Nullable String toolVersion, @Nullable List<String> sourceRoots) {
-            this.manifestOut = blankToNull(manifestOut);
-            this.resultsOut = blankToNull(resultsOut);
-            this.projectRoot = Objects.requireNonNullElse(projectRoot, Path.of("")).toAbsolutePath().normalize();
-            this.framework = Objects.requireNonNullElse(ManifestFormat.sanitizeFramework(framework), DEFAULT_FRAMEWORK);
-            this.suite = Objects.requireNonNullElse(ManifestFormat.settingName(suite, "suite"), this.framework);
-            this.variant = ManifestFormat.settingName(variant, "variant");
-            this.toolName = Objects.requireNonNullElse(blankToNull(toolName), DEFAULT_TOOL_NAME);
-            this.toolVersion = Objects.requireNonNullElse(blankToNull(toolVersion), ManifestFormat.DEFAULT_TOOL_VERSION);
-            this.sourceRoots = sourceRoots == null ? List.of() : List.copyOf(sourceRoots);
-        }
-
-        /** The configuration that {@code settings} hold. */
-        static Config from(Settings settings) {
-            String root = setting(settings, PROP_PROJECT_ROOT, ENV_PROJECT_ROOT);
-            return new Config(setting(settings, PROP_MANIFEST_OUT, ENV_MANIFEST_OUT),
-                    setting(settings, PROP_RESULTS_OUT, ENV_RESULTS_OUT),
-                    root == null ? null : projectRoot(root),
-                    setting(settings, PROP_FRAMEWORK, ENV_FRAMEWORK),
-                    setting(settings, PROP_SUITE, ENV_SUITE),
-                    setting(settings, PROP_VARIANT, ENV_VARIANT),
-                    setting(settings, PROP_TOOL_NAME, ENV_TOOL_NAME),
-                    setting(settings, PROP_TOOL_VERSION, ENV_TOOL_VERSION),
+        /** The configuration that the parameters of a test plan and the environment hold. */
+        static Config from(ConfigurationParameters settings) {
+            String framework = Objects.requireNonNullElse(
+                    ManifestFormat.sanitizeFramework(setting(settings, PROP_FRAMEWORK, ENV_FRAMEWORK)), DEFAULT_FRAMEWORK);
+            return new Config(
+                    projectRoot(Objects.requireNonNullElse(setting(settings, PROP_PROJECT_ROOT, ENV_PROJECT_ROOT), "")),
+                    framework,
+                    Objects.requireNonNullElse(
+                            ManifestFormat.settingName(setting(settings, PROP_SUITE, ENV_SUITE), "suite"), framework),
+                    ManifestFormat.settingName(setting(settings, PROP_VARIANT, ENV_VARIANT), "variant"),
+                    Objects.requireNonNullElse(setting(settings, PROP_TOOL_NAME, ENV_TOOL_NAME), DEFAULT_TOOL_NAME),
+                    Objects.requireNonNullElse(setting(settings, PROP_TOOL_VERSION, ENV_TOOL_VERSION),
+                            ManifestFormat.DEFAULT_TOOL_VERSION),
                     JUnitTests.parseSourceRoots(setting(settings, PROP_SOURCE_ROOTS, ENV_SOURCE_ROOTS)));
         }
 
@@ -129,12 +112,13 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             }
         }
 
-        private static @Nullable String setting(Settings settings, String property, String envVar) {
-            return blankToNull(settings.value(property, envVar));
-        }
-
-        private static @Nullable String blankToNull(@Nullable String raw) {
-            return raw == null || raw.isBlank() ? null : raw;
+        /**
+         * The value that the launch, a system property of the JVM or {@code junit-platform.properties} gives to {@code property},
+         * in the order in which JUnit looks for it; without one the value of the environment variable, or null.
+         */
+        private static @Nullable String setting(ConfigurationParameters settings, String property, String environmentVariable) {
+            return settings.get(property).filter(value -> !value.isBlank()).or(() ->
+                    Optional.ofNullable(System.getenv(environmentVariable)).filter(value -> !value.isBlank())).orElse(null);
         }
 
         private String header() {
@@ -142,16 +126,35 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         }
     }
 
-    private final @Nullable Config fixedConfig;
-    private final Settings settings;
-    private final LongSupplier nanoClock;
-    private final int maxTests;
+    /**
+     * The files that this JVM writes for a test plan, each null when it is not asked for.
+     *
+     * @param mark the mark that this JVM has not written its parts yet; null when the run has no parts folder
+     */
+    private record Outputs(@Nullable String manifest, @Nullable String results, @Nullable String mark) {
+
+        private static final Outputs NONE = new Outputs(null, null, null);
+
+        static Outputs from(ConfigurationParameters settings) {
+            String manifest = Config.setting(settings, PROP_MANIFEST_OUT, ENV_MANIFEST_OUT);
+            String results = Config.setting(settings, PROP_RESULTS_OUT, ENV_RESULTS_OUT);
+            String parts = Config.setting(settings, PROP_PARTS_DIR, ENV_PARTS_DIR);
+            if (manifest == null && results == null) {
+                return NONE;
+            }
+            return parts == null ? new Outputs(manifest, results, null)
+                    : new Outputs(manifest == null ? null : VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.MANIFEST),
+                            results == null ? null : VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.RESULTS),
+                            VeridgerRunParts.ofThisJvm(parts, VeridgerRunParts.UNFINISHED));
+        }
+    }
+
     private final Object lock = new Object();
-    private final AtomicReference<@Nullable FinishedPlan> finishedPlan;
     private final Map<String, Long> startNanosByUniqueId = new ConcurrentHashMap<>();
     /** The outcomes of the tests that have a result in the current test plan, by their unique ids. */
     private final Map<String, Outcome> outcomesInCurrentPlan = new HashMap<>();
-    private RunRecorder recorder;
+    private RunRecorder recorder = new RunRecorder();
+    private Outputs outputs = Outputs.NONE;
 
     /**
      * What the last finished test plan of a JVM recorded for its outputs. The next plan that writes the same outputs goes on
@@ -159,12 +162,11 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * listener. A plan takes it when it starts and leaves its own when it ends, so a launch inside a test, which starts while
      * the plan of that test runs, never adds to the records of that plan.
      */
-    record FinishedPlan(@Nullable String manifestOut, @Nullable String resultsOut, RunRecorder recorder,
-            @Nullable RuntimeException fatalError) {
+    private record FinishedPlan(RunRecorder recorder, @Nullable RuntimeException fatalError) {
     }
 
-    /** The last finished plan of the listeners that the service loader creates in this JVM. */
-    private static final AtomicReference<@Nullable FinishedPlan> FINISHED_PLAN_OF_JVM = new AtomicReference<>();
+    /** The last finished plan of this JVM for each set of outputs. */
+    private static final Map<Outputs, FinishedPlan> FINISHED_PLANS = new ConcurrentHashMap<>();
 
     /** The test plan that runs, with what its tests are read with. */
     private record ActivePlan(Config config, JUnitTests tests, TestPlan plan) {
@@ -172,76 +174,30 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     private volatile @Nullable ActivePlan active;
     private volatile @Nullable RuntimeException fatalError;
-    private @Nullable String lastManifestOut;
-    private @Nullable String lastResultsOut;
-
-    /** Default no-arg constructor for {@link java.util.ServiceLoader}: the settings are the system properties and the environment. */
-    public VeridgerTestExecutionListener() {
-        this(null, Settings.SYSTEM, System::nanoTime, ManifestFormat.MAX_TESTS, FINISHED_PLAN_OF_JVM);
-    }
-
-    /** Constructor with explicit configuration and deterministic clock for testing. */
-    public VeridgerTestExecutionListener(Config config, LongSupplier nanoClock) {
-        this(config, nanoClock, ManifestFormat.MAX_TESTS);
-    }
-
-    VeridgerTestExecutionListener(Config config, LongSupplier nanoClock, int maxTests) {
-        this(config, Settings.SYSTEM, nanoClock, maxTests, new AtomicReference<>());
-    }
-
-    /** A listener that reads {@code settings} at the start of each test plan, as the default one reads the JVM. */
-    VeridgerTestExecutionListener(Settings settings, LongSupplier nanoClock) {
-        this(null, settings, nanoClock, ManifestFormat.MAX_TESTS, new AtomicReference<>());
-    }
-
-    private VeridgerTestExecutionListener(@Nullable Config config, Settings settings, LongSupplier nanoClock, int maxTests,
-            AtomicReference<@Nullable FinishedPlan> finishedPlan) {
-        if (maxTests < 1 || maxTests > ManifestFormat.MAX_TESTS) {
-            throw new IllegalArgumentException("maxTests out of range: " + maxTests);
-        }
-        this.fixedConfig = config;
-        this.settings = settings;
-        this.nanoClock = nanoClock;
-        this.maxTests = maxTests;
-        this.recorder = new RunRecorder(maxTests);
-        this.finishedPlan = finishedPlan;
-    }
 
     @Override
     public void testPlanExecutionStarted(TestPlan testPlan) {
         synchronized (lock) {
-            Config fixed = fixedConfig;
-            String manifestOut = fixed != null
-                    ? fixed.manifestOut()
-                    : Config.setting(settings, PROP_MANIFEST_OUT, ENV_MANIFEST_OUT);
-            String resultsOut = fixed != null
-                    ? fixed.resultsOut()
-                    : Config.setting(settings, PROP_RESULTS_OUT, ENV_RESULTS_OUT);
-            FinishedPlan previous = finishedPlan.getAndSet(null);
             active = null;
-            if (manifestOut == null && resultsOut == null) {
-                fatalError = null;
-                lastManifestOut = null;
-                lastResultsOut = null;
+            fatalError = null;
+            ConfigurationParameters settings = testPlan.getConfigurationParameters();
+            outputs = Outputs.from(settings);
+            if (Objects.equals(outputs, Outputs.NONE)) {
                 return;
             }
-            if (!Objects.equals(manifestOut, lastManifestOut) || !Objects.equals(resultsOut, lastResultsOut)) {
-                if (previous != null && Objects.equals(manifestOut, previous.manifestOut())
-                        && Objects.equals(resultsOut, previous.resultsOut())) {
-                    recorder = previous.recorder();
-                    fatalError = previous.fatalError();
-                } else {
-                    recorder = new RunRecorder(maxTests);
-                    fatalError = null;
-                    clearStaleOutputs(manifestOut, resultsOut);
-                }
+            FinishedPlan previous = FINISHED_PLANS.remove(outputs);
+            if (previous == null) {
+                recorder = new RunRecorder();
+                clearStaleOutputs(outputs);
+            } else {
+                recorder = previous.recorder();
+                fatalError = previous.fatalError();
             }
-            lastManifestOut = manifestOut;
-            lastResultsOut = resultsOut;
+            markUnfinished(outputs);
             outcomesInCurrentPlan.clear();
             startNanosByUniqueId.clear();
             try {
-                Config config = fixed != null ? fixed : Config.from(settings);
+                Config config = Config.from(settings);
                 JUnitTests tests = new JUnitTests(config.projectRoot(), config.sourceRoots(), config.framework(),
                         recorder.collection());
                 active = new ActivePlan(config, tests, testPlan);
@@ -287,7 +243,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     @Override
     public void executionStarted(TestIdentifier testIdentifier) {
         if (active != null && fatalError == null && testIdentifier.isTest()) {
-            startNanosByUniqueId.put(testIdentifier.getUniqueId(), nanoClock.getAsLong());
+            startNanosByUniqueId.put(testIdentifier.getUniqueId(), System.nanoTime());
         }
     }
 
@@ -366,7 +322,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     private @Nullable Long elapsedMillis(TestIdentifier testIdentifier) {
         Long startedAt = startNanosByUniqueId.remove(testIdentifier.getUniqueId());
-        return startedAt == null ? null : Math.max(0L, (nanoClock.getAsLong() - startedAt) / 1_000_000L);
+        return startedAt == null ? null : Math.max(0L, (System.nanoTime() - startedAt) / 1_000_000L);
     }
 
     @Override
@@ -379,7 +335,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             active = null;
             outcomesInCurrentPlan.clear();
             startNanosByUniqueId.clear();
-            finishedPlan.set(new FinishedPlan(lastManifestOut, lastResultsOut, recorder, fatalError));
+            FINISHED_PLANS.put(outputs, new FinishedPlan(recorder, fatalError));
             RuntimeException recordedFatal = fatalError;
             if (recordedFatal != null || finished == null) {
                 clearOutputsOnFatal(Objects.requireNonNull(recordedFatal));
@@ -396,20 +352,22 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * plan that runs failed tests again does not make them right.
      */
     private void write(Config config) {
-        String manifestOut = config.manifestOut();
-        String resultsOut = config.resultsOut();
+        String manifestOut = outputs.manifest();
+        String resultsOut = outputs.results();
         try {
             recorder.collection().requireNoProblems(manifestOut != null);
             if (manifestOut != null) {
                 SafeFileWriter.writeLinesAtomically(manifestOut, ManifestFormat.file(config.header(), recorder.testLines()));
             }
             if (resultsOut != null) {
-                SafeFileWriter.writeLinesAtomically(resultsOut, ManifestFormat.file(config.header(), recorder.resultLines()));
+                SafeFileWriter.writeLinesAtomically(resultsOut,
+                        ManifestFormat.file(config.header(), recorder.resultLines(outputs.mark() != null)));
                 String notice = recorder.unnumberedNotice();
                 if (notice != null) {
                     System.err.println("[veridger-junit5-adapter] WARN: " + notice);
                 }
             }
+            SafeFileWriter.clearStaleOutput(outputs.mark());
         } catch (IllegalStateException refused) {
             clearOutputsOnFatal(refused);
             System.err.println("[veridger-junit5-adapter] FATAL: " + refused.getMessage());
@@ -422,9 +380,21 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         }
     }
 
+    private static void markUnfinished(Outputs outputs) {
+        String mark = outputs.mark();
+        if (mark == null) {
+            return;
+        }
+        try {
+            SafeFileWriter.writeLinesAtomically(mark, List.of());
+        } catch (IOException failed) {
+            throw new UncheckedIOException("failed to write to the folder of the parts", failed);
+        }
+    }
+
     private void recordFatalLocked(RuntimeException err) {
         fatalError = err;
-        recorder = new RunRecorder(maxTests);
+        recorder = new RunRecorder();
         active = null;
         clearOutputsOnFatal(err);
         System.err.println("[veridger-junit5-adapter] FATAL: " + err.getMessage());
@@ -434,8 +404,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * Clears the outputs of an earlier run before a test plan writes new ones. An output that cannot be cleared is
      * reported and left to the plan: its write replaces the file, and a plan that fails clears it again.
      */
-    private static void clearStaleOutputs(@Nullable String manifestOut, @Nullable String resultsOut) {
-        for (String path : new @Nullable String[] { manifestOut, resultsOut }) {
+    private static void clearStaleOutputs(Outputs outputs) {
+        for (String path : new @Nullable String[] { outputs.manifest(), outputs.results() }) {
             try {
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {
@@ -447,7 +417,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     /** Clears the outputs after an error; an output that cannot be cleared is attached to {@code fatal}. */
     private void clearOutputsOnFatal(RuntimeException fatal) {
-        for (String path : new @Nullable String[] { lastManifestOut, lastResultsOut }) {
+        for (String path : new @Nullable String[] { outputs.manifest(), outputs.results() }) {
             try {
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {

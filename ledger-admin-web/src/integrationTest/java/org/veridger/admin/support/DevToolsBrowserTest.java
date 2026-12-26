@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the browser of the script tests tells about a page that does not load, against a server of the test. */
@@ -24,6 +25,7 @@ class DevToolsBrowserTest {
     private static final byte[] PAGE = "<!DOCTYPE html><html lang=\"en\"><head><title>Page</title></head><body><p>text</p></body></html>"
             .getBytes(StandardCharsets.UTF_8);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9790")
     @Test
     @DisplayName("a page that is refused, fails or breaks off is told with its reason, not as a browser without an answer; an "
             + "opened address the server does not know shows its page")

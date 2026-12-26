@@ -1,15 +1,15 @@
-#!/bin/sh
+#!/bin/bash
 # Succeeds when the server of this container answers /healthz. Both servers bind to 127.0.0.1 only and serve it on their main port;
-# the CLI runs one command and ends, so it has nothing to answer.
+# the server tool and the CLI run one command and end, so they have nothing to answer.
 set -eu
 
 PROC_DIR="/proc"
 
 # The entry point takes the component from its first argument before it takes it from the variable, and an argument is not visible
 # here. So the JAR of a running process names the component; the variable names it as long as none runs. A server comes last, and
-# so wins over a command of the CLI that somebody runs beside it. The pattern does not match its own text on this command line.
+# so wins over a command that somebody runs beside it. The pattern does not match its own text on this command line.
 component="${VERIDGER_COMPONENT:-mcp-server}"
-for name in cli admin-web mcp-server; do
+for name in cli server-tool admin-web mcp-server; do
     if grep -qs "/ledger-${name}[.]jar" "$PROC_DIR"/[0-9]*/cmdline; then
         component="$name"
     fi
@@ -18,8 +18,12 @@ done
 case "$component" in
     mcp-server) port="${SERVER_PORT:-8765}" ;;
     admin-web) port="${SERVER_PORT:-8865}" ;;
-    cli) exit 0 ;;
+    server-tool|cli) exit 0 ;;
     *) exit 1 ;;
 esac
 
-exec wget --no-proxy -q -O /dev/null -T 5 "http://127.0.0.1:${port}/healthz"
+# Bash opens the connection itself, so the image needs no other program for it, and no proxy of the environment is asked.
+exec 3<> "/dev/tcp/127.0.0.1/$port"
+printf 'GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nConnection: close\r\n\r\n' "$port" >&3
+IFS= read -r -t 4 status <&3 || exit 1
+[[ "$status" == HTTP/1.?" 200"* ]]

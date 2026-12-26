@@ -19,28 +19,20 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.veridger.admin.app.LoopbackOnly;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.admin.support.AdminTestInfrastructure;
-import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.boot.web.server.ConfigurableWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
-import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.mock.env.MockEnvironment;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -51,20 +43,14 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * order of the Spring Boot customizers cannot win.
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
-            AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
-            AdminTestSettings.NO_JMX, "server.address=0.0.0.0"})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import(AdminTestInfrastructure.class)
+@AdminServerTest
+@RequiredArgsConstructor
 class LoopbackBindTest {
 
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private LoopbackOnly loopbackOnly;
+    private final LoopbackOnly loopbackOnly;
 
     /** A customizer at the order of the one of Spring Boot that applies {@code server.address}: it sets the address of the setting. */
     private record Setting(InetAddress address) implements WebServerFactoryCustomizer<ConfigurableWebServerFactory>, Ordered {

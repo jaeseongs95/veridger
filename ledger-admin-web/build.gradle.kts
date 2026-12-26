@@ -1,3 +1,5 @@
+import org.veridger.gradle.ConcurrentClasses
+
 plugins {
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
@@ -91,37 +93,15 @@ tasks.withType<Test>().configureEach {
     systemProperty("ledger.test.project-version", project.version.toString())
 }
 
+tasks.named<Test>("processTest") {
+    // Each class waits for a headless browser of its own.
+    ConcurrentClasses.fixed(this, 3)
+}
+
 tasks.named<Test>("integrationTest") {
-    // Cap Spring's LRU test context cache so one-off security/setup contexts are closed and GC'd promptly instead of
-    // retaining 32 full Spring Boot + Tomcat contexts in heap across the suite.
-    jvmArgs("-Dspring.test.context.cache.maxSize=10")
     // The Host allow list tests send a Host header that differs from the address they connect to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
 }
-
-// The screenshots of the README (docs/development.md, "README screenshots"): a source set of its own that sees what the tests
-// see (the integration test support: the test database, the clock, the signing hook, the headless browser). Its one class is run only by
-// readmeScreenshots, never by test or check; check compiles it, so that it keeps building with the code it shows.
-val integrationTestSet: SourceSet = sourceSets.getByName("integrationTest")
-val screenshots: SourceSet = sourceSets.create("screenshots") {
-    compileClasspath += sourceSets.main.get().output + sourceSets.test.get().output + integrationTestSet.output +
-        configurations.getByName("integrationTestCompileClasspath")
-    runtimeClasspath += output + compileClasspath + configurations.getByName("integrationTestRuntimeClasspath")
-}
-configurations["screenshotsImplementation"].extendsFrom(configurations.getByName("integrationTestImplementation"))
-configurations["screenshotsRuntimeOnly"].extendsFrom(configurations.getByName("integrationTestRuntimeOnly"))
-tasks.register<Test>("readmeScreenshots") {
-    description = "Loads the demo ledger into the test database and captures the admin console screenshots of the README."
-    group = "documentation"
-    testClassesDirs = screenshots.output.classesDirs
-    classpath = screenshots.runtimeClasspath
-    jvmArgs("--enable-native-access=ALL-UNNAMED")
-    systemProperty("ledger.screenshots.directory",
-        rootProject.layout.projectDirectory.dir("docs/screenshots").asFile.absolutePath)
-    // The capture measures nothing: it adds no coverage data to the reports of the module.
-    extensions.configure<JacocoTaskExtension> { isEnabled = false }
-}
-tasks.named("check") { dependsOn(screenshots.classesTaskName) }
 
 val veridgerVersion = project.version.toString()
 springBoot {

@@ -2,47 +2,23 @@
 
 package org.veridger.attestation;
 
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
-import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
-import java.nio.file.Path;
-import java.util.Map;
-import java.util.Set;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
-import org.veridger.testing.CodingScan;
-import org.veridger.testing.ModuleSources;
-import org.veridger.testing.NoOneXRules;
-import org.veridger.testing.PrincipleRules;
-import org.veridger.testing.SourceRules;
 
-/** ATT-020: the attestation module is plain JDK code that the hook and the server share; the shared rules over its classes and sources. */
+/**
+ * ATT-020: the attestation module is plain JDK code that the hook and the server share. The rules that every module keeps are
+ * checked for all of them in {@code ledger-arch-checks}.
+ */
 @VeridgerKind("UNIT")
 class AttestationArchitectureTest {
 
     private static final JavaClasses MAIN = ArchitectureRules.productionClasses("org.veridger.attestation");
-    private static final Path[] SOURCES = ModuleSources.allJavaRoots();
-    private static final String ARCHITECTURE_TEST = "org.veridger.attestation.ArchitectureTest.";
-
-    static Stream<PrincipleRules.Rule> principleRules() {
-        return PrincipleRules.all(MAIN, ModuleSources.MAIN_JAVA, Map.of()).stream();
-    }
-
-    @ParameterizedTest
-    @MethodSource("principleRules")
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1745")
-    @DisplayName("the principle rules (ARC-PRN-01 .. 06, TXP-001 .. 003, no embedded profile) hold in the main code")
-    void thePrincipleRuleHolds(PrincipleRules.Rule rule) {
-        assertThat(rule.problems()).isEmpty();
-    }
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1748")
@@ -56,64 +32,5 @@ class AttestationArchitectureTest {
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Runtime")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.System")
                 .check(MAIN);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1742")
-    @DisplayName("ATT-020 no mutable static state")
-    void noMutableStatics() {
-        fields().that().areStatic().should().beFinal().check(MAIN);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1747")
-    @DisplayName("TXF-001 (principle 4.4) no TransactionTemplate, no TransactionAspectSupport and no hand-made savepoint")
-    void noHandMadeTransactions() {
-        ArchitectureRules.noTransactionTemplate().check(MAIN);
-        ArchitectureRules.noHandMadeTransactionControl().check(MAIN);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1746")
-    @DisplayName("ARC-033 no operating system detection in the main code and the code of every test suite")
-    void noOperatingSystemDetection() {
-        ArchitectureRules.noOperatingSystemDetection().check(MAIN);
-        assertThat(SourceRules.operatingSystemDetection(SOURCES)).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1743")
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch, in the main code and the code of every test suite")
-    void catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of(), null, SOURCES)).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1740")
-    @DisplayName("ARC-037 string rules: literal first in equals, no == on strings, no string switch, no intern(), no new String(")
-    void stringRules() {
-        assertThat(CodingScan.stringProblems(Set.of(), SOURCES)).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1744")
-    @DisplayName("ARC-1X-01 / M1X-005 no class or package of the module is named after 1.x")
-    void noClassNamedAfterOneX() {
-        NoOneXRules.noClassNamedAfterOneX().check(MAIN);
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1741")
-    @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
-    void noOneXTextInMainSources() {
-        assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
-    }
-
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1739")
-    @DisplayName("OPK-017 no main source or resource of the module uses a retired name of the request key: the key of a write is the "
-            + "operationKey")
-    void noRetiredRequestKeyName() {
-        assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();
     }
 }

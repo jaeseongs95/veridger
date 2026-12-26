@@ -18,11 +18,10 @@ import java.util.ResourceBundle;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.SchemaView;
@@ -31,7 +30,6 @@ import org.veridger.mcp.tool.ToolAdapter;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.aop.support.AopUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -41,37 +39,34 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class CatalogTextsTest {
 
     private static final List<String> KEY_PREFIXES = List.of("tool.", "param.", "field.");
     private static final Pattern TOOL_REFERENCE = Pattern.compile("\\b(?:ledger|artifact)_[a-z][a-z0-9_]*");
+
+    private final List<ToolAdapter> adapters;
 
     private static List<String> descriptionsOf(SchemaView schema) {
         return schema.nodes().map(SchemaView::description).filter(Objects::nonNull).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0731")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("org.veridger.mcp.support.ToolNames#all")
-    @DisplayName("1.5/MCW-017 texts: no description of a tool, of its input or of its output is still a message key")
-    void noDescriptionIsAMessageKey(String name, McpSession session) {
-        Tool tool = session.tool(name);
-        List<String> texts = Stream.of(List.of(tool.description()),
-                descriptionsOf(SchemaView.of(session.mapper(), tool.inputSchema())),
-                descriptionsOf(SchemaView.of(session.mapper(), tool.outputSchema()))).flatMap(List::stream)
-                .toList();
-
-        assertThat(texts).isNotEmpty().allSatisfy(text -> assertThat(text).isNotBlank()
-                .satisfies(value -> KEY_PREFIXES.forEach(prefix -> assertThat(value).doesNotStartWith(prefix))));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0732")
     @Test
-    @DisplayName("1.5/MCW-017 texts: the tools of the server are 50 and each has a clear domain-neutral description")
-    void everyToolHasADescription(McpSession session) {
-        assertThat(session.tools()).extracting(Tool::name).hasSize(50)
-                .containsExactlyInAnyOrderElementsOf(ToolNames.all());
-        assertThat(session.tools()).allSatisfy(tool -> assertThat(tool.description()).isNotBlank());
+    @DisplayName("1.5/MCW-017 texts: no description of a tool, of its input or of its output is still a message key")
+    void noDescriptionIsAMessageKey(McpSession session) {
+        List<Tool> tools = session.tools();
+
+        assertThat(tools).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
+        assertThat(tools).allSatisfy(tool -> {
+            // the version marker stands in front of the description of a tool, so its key would not be at the start
+            assertThat(tool.description()).as(tool.name()).doesNotContain("tool." + tool.name());
+            assertThat(Stream.of(tool.inputSchema(), tool.outputSchema())
+                    .flatMap(schema -> descriptionsOf(SchemaView.of(session.mapper(), schema)).stream()))
+                    .as("the descriptions in the schemas of %s", tool.name()).isNotEmpty()
+                    .allSatisfy(text -> assertThat(text).isNotBlank()
+                            .satisfies(value -> KEY_PREFIXES.forEach(prefix -> assertThat(value).doesNotStartWith(prefix))));
+        });
     }
 
     private static Stream<String> keysOf(Object adapter) {
@@ -105,7 +100,7 @@ class CatalogTextsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0734")
     @Test
     @DisplayName("1.5/MCW-017 texts: every message key that an adapter names exists in both messages/mcp.properties and messages/mcp_ko.properties")
-    void everyKeyOfTheAdaptersExists(@Autowired List<ToolAdapter> adapters) throws IOException {
+    void everyKeyOfTheAdaptersExists() throws IOException {
         ResourceBundle english = messages("/messages/mcp.properties");
         ResourceBundle korean = messages("/messages/mcp_ko.properties");
         List<String> used = adapters.stream().flatMap(CatalogTextsTest::keysOf).distinct().toList();

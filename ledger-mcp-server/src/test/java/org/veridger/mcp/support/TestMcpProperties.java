@@ -6,6 +6,8 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
@@ -17,6 +19,7 @@ import org.veridger.mcp.config.LedgerMcpProperties;
  * test does not name is the default that binding an empty {@code ledger.mcp} section gives (the {@code @DefaultValue} of the
  * record), so a test reads like the configuration it stands for.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestMcpProperties {
 
     /** The default of {@code ledger.mcp.session-idle-timeout}. */
@@ -25,9 +28,6 @@ public final class TestMcpProperties {
     public static final long MAX_SESSIONS = 1000L;
     /** The default of {@code ledger.mcp.keep-alive-interval}. */
     public static final Duration KEEP_ALIVE_INTERVAL = Duration.ofSeconds(30);
-
-    private TestMcpProperties() {
-    }
 
     /**
      * The settings that binding the given {@code ledger.mcp.*} keys gives (keys without the prefix, as in

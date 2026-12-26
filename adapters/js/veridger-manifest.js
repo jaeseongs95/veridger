@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const FORMAT_VERSION = 3;
-const DEFAULT_TOOL_VERSION = '18.0.0';
+const DEFAULT_TOOL_VERSION = '18.1.0';
 const MAX_NAME_BYTES = 512;
 const MAX_TOOL_CHARS = 100;
 const MAX_FRAMEWORK_CHARS = 32;
@@ -42,6 +42,9 @@ const PATH_EDGE_RE = new RegExp(`^${PATH_EDGE_CHARS}|${PATH_EDGE_CHARS}$`);
 const BLANK_PATH_RE = new RegExp(`^${PATH_EDGE_CHARS}*$`);
 /** A character that embeds, overrides or isolates the direction of text, so that a name reads as another one. */
 const DIRECTION_CONTROL_RE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
+
+/** The outcomes of a test, as a result line names them. */
+const Outcome = Object.freeze({ PASS: 'PASS', FAIL: 'FAIL', ERROR: 'ERROR', SKIP: 'SKIP' });
 
 const OUTCOME_RANK = Object.freeze({
   PASS: 0,
@@ -82,6 +85,11 @@ function checkCaseIds(value) {
     seen.add(id);
   }
   return Object.freeze([...ids]);
+}
+
+/** Whether the text is written as the number of a test case. */
+function isCaseId(text) {
+  return CASE_ID_RE.test(text);
 }
 
 /** The kind in a checked test case number. */
@@ -288,37 +296,22 @@ function createFold() {
   };
 }
 
+/**
+ * Adds a try of the run. `flaky`: the runner folded the failures before a pass into it, so it counts as such a failure and then
+ * the pass; `attempts` is the number of all of them.
+ */
 function addAttemptToFold(fold, attempt) {
-  const outcome = attempt.outcome;
+  const { outcome, flaky } = attempt;
   if (!(outcome in OUTCOME_RANK)) {
     throw new Error(`invalid outcome: ${outcome}`);
   }
   const count = Math.max(1, Math.min(Number.isInteger(attempt.attempts) ? attempt.attempts : 1, MAX_ATTEMPTS));
   fold.attempts = Math.min(MAX_ATTEMPTS, fold.attempts + count);
   const msg = sanitizeMessage(attempt.message);
-  if (attempt.flaky) {
-    fold.failed = true;
-    if (fold.failMessage === null && msg !== null) {
-      fold.failMessage = msg;
-    }
+  if (flaky) {
+    addOutcomeToFold(fold, 'FAIL', msg);
   }
-  fold.lastPassed = outcome === 'PASS';
-  if (fold.lastPassed) {
-    fold.passed = true;
-  } else {
-    if (outcome !== 'SKIP') {
-      fold.failed = true;
-      if (fold.failMessage === null && msg !== null) {
-        fold.failMessage = msg;
-      }
-    }
-    if (fold.worst === null || OUTCOME_RANK[outcome] > OUTCOME_RANK[fold.worst]) {
-      fold.worst = outcome;
-      fold.worstMessage = msg;
-    } else if (fold.worstMessage === null && msg !== null) {
-      fold.worstMessage = msg;
-    }
-  }
+  addOutcomeToFold(fold, outcome, msg);
   if (typeof attempt.durationMs === 'number' && Number.isFinite(attempt.durationMs) && attempt.durationMs >= 0) {
     const rounded = Math.round(attempt.durationMs);
     if (fold.durationMs === null) {
@@ -327,6 +320,25 @@ function addAttemptToFold(fold, attempt) {
       const sum = fold.durationMs + rounded;
       fold.durationMs = sum > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : sum;
     }
+  }
+}
+
+/** The message of the worst outcome is the first one that a try with this outcome has, never the one of a lesser outcome. */
+function addOutcomeToFold(fold, outcome, msg) {
+  fold.lastPassed = outcome === 'PASS';
+  if (fold.lastPassed) {
+    fold.passed = true;
+    return;
+  }
+  if (outcome !== 'SKIP') {
+    fold.failed = true;
+    fold.failMessage = fold.failMessage === null ? msg : fold.failMessage;
+  }
+  if (fold.worst === null || OUTCOME_RANK[outcome] > OUTCOME_RANK[fold.worst]) {
+    fold.worst = outcome;
+    fold.worstMessage = msg;
+  } else if (outcome === fold.worst && fold.worstMessage === null) {
+    fold.worstMessage = msg;
   }
 }
 
@@ -1002,6 +1014,7 @@ class TestCollection {
 }
 
 module.exports = {
+  Outcome,
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,
   MAX_NAME_BYTES,
@@ -1017,6 +1030,7 @@ module.exports = {
   MAX_CASE_IDS,
   checkCaseIds,
   checkKind,
+  isCaseId,
   displayName,
   warn,
   sanitizeFreeText,

@@ -7,25 +7,31 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionException;
 import org.veridger.application.workrule.WorkRuleModels;
 import org.veridger.application.workrule.WorkRuleNoticeService;
+import org.veridger.domain.error.LedgerException;
 
 /**
  * Dynamically computes and attaches {@code rules_notice} to MCP write responses (including idempotent replays and
  * multi-project batches) at response serialization time, without ever persisting notices in {@code request_receipt}.
  */
+@Slf4j
 @Component
+@RequiredArgsConstructor
 public class WorkRuleNoticeEnricher {
 
     private final WorkRuleNoticeService noticeService;
 
-    public WorkRuleNoticeEnricher(WorkRuleNoticeService noticeService) {
-        this.noticeService = noticeService;
-    }
-
-    /** Enriches a write response DTO with fresh {@code rules_notice} entries when applicable; passes non-write DTOs through. */
+    /**
+     * Enriches a write response DTO with fresh {@code rules_notice} entries when applicable; passes non-write DTOs through. A
+     * lookup that fails is logged, and the write is answered as it was stored.
+     */
     public Object enrich(Object output, @Nullable Map<String, Object> arguments) {
         if (!(output instanceof WorkRuleOutputs.Noticeable<?>)) {
             return output;
@@ -38,7 +44,14 @@ public class WorkRuleNoticeEnricher {
         String author = authorOf(output);
         extractExtraTargets(arguments, projects, entities);
 
-        List<WorkRuleModels.RuleNotice> notices = noticeService.forHints(author, projects, historyIds, entities);
+        List<WorkRuleModels.RuleNotice> notices;
+        try {
+            notices = noticeService.forHints(author, projects, historyIds, entities);
+        } catch (DataAccessException | TransactionException | LedgerException failure) {
+            // the write is committed: its answer stands, and an error here would make the caller write again
+            LOG.warn("The rules_notice of a committed write could not be looked up; the write is answered without it", failure);
+            return output;
+        }
         if (notices.isEmpty()) {
             return output;
         }
@@ -111,10 +124,6 @@ public class WorkRuleNoticeEnricher {
             }
             case WriteOutputs.MilestoneChanged r -> addText(projects, r.projectId());
             case WriteOutputs.TestScopeChanged r -> {
-                addText(projects, r.projectId());
-                addHistory(historyIds, r.historyId());
-            }
-            case WriteOutputs.TestWaiverChanged r -> {
                 addText(projects, r.projectId());
                 addHistory(historyIds, r.historyId());
             }

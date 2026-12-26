@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.domain.error.ConflictCode;
@@ -35,8 +37,6 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
 /**
  * The files of the bodies: the one implementation of storing, appending, finishing, reading, checking, quarantining and removing
@@ -48,10 +48,17 @@ import org.springframework.stereotype.Component;
  *
  * <p>Appending (design 4.4): the one byte past the end of the file is locked with {@code tryLock(Long.MAX_VALUE - 1, 1, false)} and
  * never waited for; inside the lock the length
- * of the file is compared with the bytes the database knows of. Equal: the segment is appended and forced. Longer: the tail is a
- * segment that was appended and not recorded (a request that lost the race, or one whose transaction failed); it is opened with the
- * number of this chunk and kept when it holds the same bytes, and the chunk is a conflict when it holds others. Shorter: the
- * file is damaged. The tail is never cut off, because it may be the segment of a request that is still running.
+ * of the file is compared with the bytes the database knows of. Equal: the segment is appended and forced. Shorter: the file is
+ * damaged. Longer: the tail is one of three things.
+ * <ul>
+ * <li>A whole segment that was appended and not recorded (a request that lost the race, or one whose transaction failed or still
+ * runs). It is never cut off: it is opened with the number of this chunk and kept when it holds the same bytes, and the chunk is a
+ * conflict when it holds others.</li>
+ * <li>What a write left that was stopped halfway (the process or the machine ended, the disk was full): fewer bytes than the segment
+ * that they begin, or nothing but zeros where the file had grown before its bytes were written ({@link #isTorn}). No request can
+ * still need it, because a segment is written inside the lock. It is cut off, and the segment is written in its place.</li>
+ * <li>Anything else is damage and a conflict; it stays as it is.</li>
+ * </ul>
  *
  * <p>What the lock keeps apart, and what it does not: it keeps the appenders of one upload apart inside the one
  * process that appends, the MCP server ({@code AttachmentFlow}: the tools {@code artifact_chunk} and {@code artifact_finish}). Inside
@@ -62,8 +69,7 @@ import org.springframework.stereotype.Component;
  * writes a new file under a new storage key, and the other attachment commands read, move and delete files); a new process that
  * appends has to be given its own guard.
  */
-@Component
-@ConditionalOnAttachments
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class AttachmentStore {
 
     /**
@@ -119,20 +125,10 @@ public class AttachmentStore {
     /** A folder of the product below the attachment directory ({@link #folder}): made on its first write, so it may not exist yet. */
     private final boolean productFolder;
 
-    @Autowired
-    public AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher) {
-        this(properties, files, keys, cipher, properties.directory(), true, false);
-    }
-
-    private AttachmentStore(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys, SegmentCipher cipher,
-            Path directory, boolean installationDefault, boolean productFolder) {
-        this.properties = properties;
-        this.files = files;
-        this.keys = keys;
-        this.cipher = cipher;
-        this.directory = directory;
-        this.installationDefault = installationDefault;
-        this.productFolder = productFolder;
+    /** The store of the installation directory; {@link #at} and {@link #folder} give the stores of the other places. */
+    public static AttachmentStore create(AttachmentProperties properties, PrivateFiles files, AttachmentKeys keys,
+            SegmentCipher cipher) {
+        return new AttachmentStore(properties, files, keys, cipher, properties.directory(), true, false);
     }
 
     /** Rows without a selected directory use the installation directory. */
@@ -199,7 +195,7 @@ public class AttachmentStore {
 
     /**
      * Refuses the write when the usable space of the disk of the attachment directory, less the bytes to write, is below
-     * {@code disk-margin-bytes} (the comparison is {@code usable - requested < margin}). This is not a limit of the product: the owner
+     * {@code disk-margin-bytes}, whatever the two sizes are. This is not a limit of the product: the owner
      * has to free the disk (ARTIFACT_STORAGE_FULL, not retryable). A disk that cannot be read is no "full" disk but a failure of the
      * storage (ARTIFACT_STORAGE_IO_ERROR).
      *
@@ -218,7 +214,7 @@ public class AttachmentStore {
             throw failed(failure);
         }
         long margin = properties.diskMarginBytes().toBytes();
-        if (usable - requestedBytes < margin) {
+        if (!hasRoom(usable, requestedBytes, margin)) {
             throw new ConflictException(ConflictCode.ARTIFACT_STORAGE_FULL,
                     List.of(Long.toString(requestedBytes), Long.toString(usable), Long.toString(margin)))
                     .withDetails(Map.of("requestedBytes", List.of(Long.toString(requestedBytes)),
@@ -226,15 +222,21 @@ public class AttachmentStore {
         }
     }
 
+    /** Whether {@code margin}, which is never negative, stays free of {@code usable} after the write; no size makes it overflow. */
+    static boolean hasRoom(long usable, long requestedBytes, long margin) {
+        return usable >= margin && requestedBytes <= usable - margin;
+    }
+
     // ------------------------------------------------------------------------------------------------ append
 
     /**
-     * Appends the chunk as segment number {@code sequence} (design 4.4 steps 2 and 3).
+     * Appends the chunk as segment number {@code sequence} (design 4.4 steps 2 and 3), in the place of what a write that was stopped
+     * halfway left.
      *
      * @param storedBytes the length of the file as the database records it
      * @return the length of the file after the chunk: what the database is to record
      * @throws ConflictException ARTIFACT_BUSY when the lock is held (nothing waits); ARTIFACT_CHUNK_CONFLICT when the tail holds
-     *         another chunk
+     *         another chunk or is damaged
      * @throws InfrastructureException ARTIFACT_CORRUPTED when the file is shorter than the database says
      */
     public long append(StorageKey key, String keyId, long storedBytes, long sequence, byte @Nullable [] plain,
@@ -260,6 +262,10 @@ public class AttachmentStore {
                     throw busy(null);
                 }
                 long size = channel.size();
+                if (size > storedBytes && isTorn(channel, storedBytes, size, MAX_SEGMENT)) {
+                    channel.truncate(storedBytes);
+                    size = storedBytes;
+                }
                 if (size == storedBytes) {
                     requireDiskSpace(plain.length + (long) SegmentCipher.OVERHEAD);
                     byte[] segment = cipher.seal(aes, key, sequence, false, plain);
@@ -305,6 +311,28 @@ public class AttachmentStore {
         }
     }
 
+    /**
+     * True when the tail {@code [from, size)} is what a write of a segment of at most {@code longest} bytes left that was stopped
+     * halfway: it ends inside the length of the segment, or its length is one that a segment can have and more than what follows it,
+     * or it is nothing but zeros. A longer tail, and one with a length that no segment has, was not left by such a write.
+     */
+    private static boolean isTorn(FileChannel channel, long from, long size, int longest) throws IOException {
+        long tailLength = size - from;
+        if (tailLength > longest) {
+            return false;
+        }
+        if (tailLength < SegmentCipher.LENGTH_BYTES) {
+            return true;
+        }
+        ByteBuffer tail = ByteBuffer.allocate((int) tailLength);
+        readFully(channel, tail, from);
+        tail.flip();
+        int following = tail.getInt(0);
+        return following >= SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES && following <= longest - SegmentCipher.LENGTH_BYTES
+                ? following > tailLength - SegmentCipher.LENGTH_BYTES
+                : Objects.equals(tail, ByteBuffer.allocate((int) tailLength));
+    }
+
     private void requireSameTail(FileChannel channel, long from, long size, AttachmentKeys.Key aes, StorageKey key,
             long sequence, Sha256 chunkSha256) throws IOException {
         long tailLength = size - from;
@@ -337,10 +365,11 @@ public class AttachmentStore {
     /**
      * Closes the file (design 4.4, finish): inside the lock, with the file as long as the database says, every segment is opened and
      * the size and the SHA-256 of the plain bytes are checked against the declared ones; only then the end mark (the empty segment marked
-     * "last") is appended and the file is made read only. A finish that fails before that leaves the bytes as they were, so a retry or
-     * the chunks that are missing can still follow. A finish that is repeated after it succeeded (its transaction failed) finds the
-     * valid end segment, checks again and changes nothing. Whether the file is closed is read from its data and never from its permission
-     * bit; making the file read only after the finish is a second guard.
+     * "last") is appended, in the place of what an earlier finish left of it that was stopped halfway, and the file is made read only. A
+     * finish that fails before that leaves the bytes as they were, so a retry or the chunks that are missing can still follow. A finish
+     * that is repeated after it succeeded (its transaction failed) finds the valid end segment, checks again and changes nothing.
+     * Whether the file is closed is read from its data and never from its permission bit; making the file read only after the finish is
+     * a second guard.
      *
      * @return the length of the finished file
      * @throws ConflictException ARTIFACT_INCOMPLETE when a chunk was appended and is not recorded or bytes are missing;
@@ -355,7 +384,7 @@ public class AttachmentStore {
             // Whether the file is closed is decided from its data (is its last segment the valid end segment?), never from its
             // permission bit: a process that runs as root can write a read-only file, and the bit is only a second guard.
             boolean exists = PrivateFiles.isPresent(file, LinkOption.NOFOLLOW_LINKS);
-            boolean sealed = exists && endSegmentPresent(file, key, aes, storedBytes, nextSequence);
+            boolean sealed = exists && endSegmentFollows(file, key, aes, storedBytes, nextSequence);
             if (exists && !sealed) {
                 // the file is open for more bytes whatever its bit says: this class owns it and makes it writable
                 makeWritable(file);
@@ -369,14 +398,15 @@ public class AttachmentStore {
                 if (size < storedBytes) {
                     throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
                 }
-                boolean marked = sealed;
-                if (!sealed && size > storedBytes) {
-                    // a finish that ran at the same moment may have closed the file after the first look: decide again, inside the lock
-                    marked = size - storedBytes == SegmentCipher.OVERHEAD
-                            && isEndMark(channel, storedBytes, aes, key, nextSequence);
-                    if (!marked) {
-                        throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of("a chunk is not recorded"));
-                    }
+                // the first look was taken without the lock: another finish may have closed the file since, so decide again inside it
+                boolean marked = size - storedBytes == SegmentCipher.OVERHEAD
+                        && isEndMark(channel, storedBytes, aes, key, nextSequence);
+                if (sealed && !marked) {
+                    // nothing of this class opens a closed file again
+                    throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
+                }
+                if (!marked && size > storedBytes && !isTorn(channel, storedBytes, size, SegmentCipher.OVERHEAD)) {
+                    throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of("a chunk is not recorded"));
                 }
                 long[] plainBytesHolder = new long[1];
                 String computedSha256 = Sha256Hex.stream(
@@ -398,37 +428,16 @@ public class AttachmentStore {
                     return size;
                 }
                 byte[] endMark = cipher.seal(aes, key, nextSequence, true, new byte[0]);
-                writeFully(channel, ByteBuffer.wrap(endMark), size);
+                channel.truncate(storedBytes);
+                writeFully(channel, ByteBuffer.wrap(endMark), storedBytes);
                 channel.force(true);
                 makeReadOnly(file);
-                return size + endMark.length;
+                return storedBytes + endMark.length;
             }
         } catch (OverlappingFileLockException failure) {
             throw busy(failure);
         } catch (IOException failure) {
             throw failed(failure);
-        }
-    }
-
-    /**
-     * Whether the file ends with the valid end segment (empty plain bytes, the "last" mark, the number {@code nextSequence}, the tag of
-     * this storage key) right after the {@code storedBytes} the database knows of. A file that is exactly as long as the database says has
-     * none; a longer tail that is not the end segment is a chunk that was not recorded (ARTIFACT_INCOMPLETE); a shorter file is damaged.
-     */
-    private boolean endSegmentPresent(Path file, StorageKey key, AttachmentKeys.Key aes, long storedBytes, long nextSequence)
-            throws IOException {
-        try (FileChannel probe = files.openRead(file)) {
-            long size = probe.size();
-            if (size < storedBytes) {
-                throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
-            }
-            if (size == storedBytes) {
-                return false;
-            }
-            if (size - storedBytes == SegmentCipher.OVERHEAD && isEndMark(probe, storedBytes, aes, key, nextSequence)) {
-                return true;
-            }
-            throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of("a chunk is not recorded"));
         }
     }
 

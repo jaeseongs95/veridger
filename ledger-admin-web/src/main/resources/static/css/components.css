@@ -332,9 +332,11 @@
     min-width: 0;
   }
 
+  /* Chrome sizes a select by a narrower width of Korean text than it draws, unless both use the exact widths of the glyphs */
   select:not([multiple]):not([size]) {
     height: var(--control-h);
     padding-block: 0;
+    text-rendering: geometricPrecision;
   }
 
   textarea {
@@ -1116,16 +1118,19 @@
   }
 
   /* A list fits its .table-wrap (the grids lay their columns out to its width; the scroll above is only the last resort
-     of a table that cannot shrink). A matrix is meant to scroll sideways: it shows shadows at the edges that hide more */
-  .table-wrap--matrix {
+     of a table that cannot shrink). A matrix and a row of tabs are meant to scroll sideways: they show shadows at the edges
+     that hide more, which --scroll-ground, the color behind them, covers at the end of the scroll */
+  .table-wrap--matrix,
+  .tab-row {
+    --scroll-ground: var(--bg-surface);
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     background:
-      linear-gradient(to right, var(--bg-surface) 30%, transparent) left center / 24px 100% no-repeat local,
-      linear-gradient(to left, var(--bg-surface) 30%, transparent) right center / 24px 100% no-repeat local,
+      linear-gradient(to right, var(--scroll-ground) 30%, transparent) left center / 24px 100% no-repeat local,
+      linear-gradient(to left, var(--scroll-ground) 30%, transparent) right center / 24px 100% no-repeat local,
       radial-gradient(farthest-side at 0 50%, var(--shadow-scroll-edge), transparent) left center / 12px 100% no-repeat scroll,
       radial-gradient(farthest-side at 100% 50%, var(--shadow-scroll-edge), transparent) right center / 12px 100% no-repeat scroll,
-      var(--bg-surface);
+      var(--scroll-ground);
   }
 
   .matrix-scroll-hint {
@@ -1263,8 +1268,12 @@
   }
 
   .table-wrap:not(.table-wrap--matrix) > table.adaptive-table > tbody > tr > :is(td, th) > * {
-    min-width: 0;
     max-width: 100%;
+  }
+
+  /* what is in a cell may shrink, unless it has a least width of its own: a link or a button that must be large enough to touch */
+  :where(.table-wrap:not(.table-wrap--matrix) > table.adaptive-table > tbody > tr > :is(td, th) > *) {
+    min-width: 0;
   }
 
   .table-wrap:not(.table-wrap--matrix) > table.adaptive-table :is(.code, code) {
@@ -1347,14 +1356,14 @@
 
   /* Info badges */
   .badge-APPROVED, .badge-COMPLETED, .badge-PLANNED,
-  .badge:is([data-state="APPROVED"], [data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
+  .badge:is([data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
     [data-state="PROPOSED"]) {
     background: var(--info-bg);
     border-color: var(--info-border);
     color: var(--info-text);
   }
   .badge-APPROVED::before, .badge-COMPLETED::before, .badge-PLANNED::before,
-  .badge:is([data-state="APPROVED"], [data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
+  .badge:is([data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
     [data-state="PROPOSED"])::before {
     background: var(--info-dot);
   }
@@ -2177,8 +2186,8 @@
       text-decoration: none;
     }
 
-    /* a disabled button does not answer the pointer: it keeps its look under it */
-    :where(button:not(.bottom-nav-item):not(:disabled):hover, a.button:hover, summary.button:hover) {
+    /* a button that is disabled or busy does not answer the pointer: it keeps its look under it */
+    :where(button:not(.bottom-nav-item, :disabled, [aria-busy="true"]):hover, a.button:hover, summary.button:hover) {
       background: var(--accent-hover);
       border-color: var(--accent-hover);
       color: var(--accent-text);
@@ -2186,25 +2195,27 @@
     }
 
     /* the link of the current page keeps its look under the pointer */
-    button.secondary:not(:disabled):hover, a.button.secondary:not([aria-current="page"]):hover, summary.button.secondary:hover {
+    button.secondary:not(:disabled, [aria-busy="true"]):hover,
+    a.button.secondary:not([aria-current="page"]):hover,
+    summary.button.secondary:hover {
       background: var(--bg-surface-subtle);
       border-color: var(--border-strong);
       color: var(--text-primary);
     }
 
-    button.secondary.custom-preset-btn[data-sensitive]:not(:disabled):hover {
+    button.secondary.custom-preset-btn[data-sensitive]:not(:disabled, [aria-busy="true"]):hover {
       background: var(--warning-bg);
       border-color: var(--warning-border);
       box-shadow: inset 0 0 0 1px var(--warning-border);
       color: var(--warning-text);
     }
 
-    button.ghost:not(:disabled):hover, a.button.ghost:hover, summary.button.ghost:hover {
+    button.ghost:not(:disabled, [aria-busy="true"]):hover, a.button.ghost:hover, summary.button.ghost:hover {
       background: var(--bg-surface-subtle);
       color: var(--text-primary);
     }
 
-    button.danger:not(:disabled):hover, a.button.danger:hover, summary.button.danger:hover {
+    button.danger:not(:disabled, [aria-busy="true"]):hover, a.button.danger:hover, summary.button.danger:hover {
       background: var(--danger-solid-hover);
       border-color: var(--danger-solid-hover);
       color: var(--danger-solid-text);

@@ -8,7 +8,7 @@
 set -eu
 umask 077
 
-VERSION=v18.0.0
+VERSION=v18.1.0
 VERSION_GIVEN=
 REPO=jaeseongs95/veridger
 JARS=

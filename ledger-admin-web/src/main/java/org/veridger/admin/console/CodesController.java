@@ -8,11 +8,13 @@ import jakarta.validation.constraints.NotBlank;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
+import org.veridger.application.admin.CommonCodeService.Confirmations;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.rule.CodeAttributeSlot;
@@ -39,6 +41,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * leaves the attributes as they are, and a blank value clears its column.
  */
 @Controller
+@RequiredArgsConstructor
 public class CodesController {
 
     /** The inputs of the form by the wire path of the failure; an attribute column is the name of its own input. */
@@ -58,13 +61,15 @@ public class CodesController {
      * The form; {@code confirmReactivation} is the checkbox that confirms making a retired code active again, and
      * {@code confirmImpact} confirms changing a declared operational attribute slot of an existing code. A state that
      * is left empty is ACTIVE. The direction is for a code of the group RELATION_KIND; left empty, a new code is CANONICAL and
-     * an existing code keeps the direction it has.
+     * an existing code keeps the direction it has. {@code version} is the version of the code that the form was filled from; a form
+     * that adds a code has none.
      */
     public record CodeForm(@Nullable CodeGroup group, @Nullable String code,
             @NotBlank(message = "{reason.REQUIRED}") @Nullable String nameKo,
             @Nullable String nameEn, @Nullable String descriptionKo, @Nullable String descriptionEn,
             @Nullable Integer sortOrder, @Nullable CodeState state, @Nullable CodeDirection direction,
-            @Nullable String confirmReactivation, @Nullable List<String> atrb, @Nullable String confirmImpact) {
+            @Nullable String confirmReactivation, @Nullable List<String> atrb, @Nullable String confirmImpact,
+            @Nullable Long version) {
 
         /** The value typed for one attribute column (1 to 10), or null when the form sent none. */
         public @Nullable String attribute(int slot) {
@@ -77,9 +82,9 @@ public class CodesController {
                     token(state), token(direction), atrb);
         }
 
-        /** Whether the checkbox that confirms making a retired code active again is ticked. */
-        boolean confirmsReactivation() {
-            return confirmReactivation != null;
+        /** Which of the two confirmations are ticked. */
+        Confirmations confirmations() {
+            return new Confirmations(confirmReactivation != null, confirmsImpact());
         }
 
         /** Whether the checkbox that confirms changing an operational attribute is ticked. */
@@ -96,12 +101,6 @@ public class CodesController {
     private final Pages pages;
     private final FormErrors forms;
 
-    public CodesController(CodeScreens screens, Pages pages, FormErrors forms) {
-        this.screens = screens;
-        this.pages = pages;
-        this.forms = forms;
-    }
-
     @GetMapping("/codes")
     ModelAndView page() {
         return pages.page("codes", screens.page());
@@ -110,7 +109,7 @@ public class CodesController {
     @PostMapping("/codes")
     String set(@Valid @ModelAttribute CodeForm form, BindingResult errors, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
-        screens.set(form.command(), form.confirmsReactivation(), form.confirmsImpact(), actor, form,
+        screens.set(form.command(), form.version(), form.confirmations(), actor, form,
                 pages.failureAfter(request, "codes", CODE_INPUTS, forms.pending(errors)));
         return FlashKeys.redirect(flash, "flash.codeSaved", "/codes");
     }

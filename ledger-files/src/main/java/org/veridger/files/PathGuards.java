@@ -15,8 +15,11 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,6 +30,7 @@ import org.jspecify.annotations.Nullable;
  * <p>It is also the one check of a path that a person gives a command ({@link #userPath}): every command that takes a path
  * from its arguments or its input reads it through here, so that they all refuse the same paths.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PathGuards {
 
     /**
@@ -58,9 +62,6 @@ public final class PathGuards {
             "[\\x00-\\x20\\x7F-\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]";
     private static final Pattern EDGE = Pattern.compile(EDGE_CHARACTER + "\\z|\\A" + EDGE_CHARACTER);
 
-    private PathGuards() {
-    }
-
     /** The refusal of a symbolic link or a reparse point, for a caller that has to tell it from a failure to look. */
     public static final class LinkException extends FileSystemException {
 
@@ -85,6 +86,19 @@ public final class PathGuards {
     public static Path userPath(@Nullable String raw) {
         String text = requireSafeText(raw);
         Path given = Path.of(text);
+        requireUsable(text, given);
+        return given.normalize();
+    }
+
+    /** {@link #userPath(String)} for a path that is relative to {@code folder} when it was given relative; absolute, as the folder is. */
+    public static Path userPath(Path folder, @Nullable String raw) {
+        String text = requireSafeText(raw);
+        Path given = folder.resolve(Path.of(text));
+        requireUsable(text, given);
+        return given.normalize();
+    }
+
+    private static void requireUsable(String text, Path given) {
         try {
             requirePlainStepsBack(given);
         } catch (IOException refused) {
@@ -103,7 +117,6 @@ public final class PathGuards {
                 throw new InvalidPathException(text, "device name");
             }
         }
-        return given.normalize();
     }
 
     /**
@@ -296,17 +309,20 @@ public final class PathGuards {
     /**
      * The bytes of the plain file at {@code path}, at most {@code maxBytes}: every folder above it must be a plain folder
      * ({@link #requireNoLinkAncestors}), the file is opened without following a link ({@link LinkOption#NOFOLLOW_LINKS}: a
-     * POSIX system refuses to open a link, Windows opens the reparse point itself and not what it names), and it must be a
-     * regular file once open, so a file swapped for a link between a check and the read never gives the bytes of another
-     * file. A file over the limit is a {@link FileSystemException} that says so; a missing file is a
+     * POSIX system refuses to open a link, Windows opens the reparse point itself and not what it names), and the folders and
+     * the file are looked at again once it is open: they must still be plain and the file the same one
+     * ({@link PinnedDirectory#fileKey}), so a file or a folder swapped between a check and the read never gives the bytes of
+     * another file. A file over the limit is a {@link FileSystemException} that says so; a missing file is a
      * {@link NoSuchFileException}.
      */
     public static byte[] readPlainFile(Path path, int maxBytes) throws IOException {
-        requireNoLinkAncestors(path);
+        if (maxBytes < 0) {
+            throw new IllegalArgumentException("maxBytes must not be negative");
+        }
+        Object checked = plainFileKey(path);
         try (SeekableByteChannel channel = Files.newByteChannel(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-            BasicFileAttributes opened = requireNotLink(path);
-            if (!opened.isRegularFile()) {
-                throw new FileSystemException(path.toString(), null, "not a regular file");
+            if (!Objects.equals(checked, plainFileKey(path))) {
+                throw new FileSystemException(path.toString(), null, "changed while it was opened");
             }
             ByteBuffer buffer = ByteBuffer.allocate(8192);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -322,5 +338,15 @@ public final class PathGuards {
             }
             return out.toByteArray();
         }
+    }
+
+    /** What tells the plain regular file at {@code path}, below plain folders, from another one ({@code null}: the host does not say). */
+    private static @Nullable Object plainFileKey(Path path) throws IOException {
+        requireNoLinkAncestors(path);
+        BasicFileAttributes attributes = requireNotLink(path);
+        if (!attributes.isRegularFile()) {
+            throw new FileSystemException(path.toString(), null, "not a regular file");
+        }
+        return PinnedDirectory.fileKey(path, attributes);
     }
 }

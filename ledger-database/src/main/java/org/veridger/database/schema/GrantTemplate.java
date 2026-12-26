@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.Getter;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 
@@ -38,6 +39,8 @@ public final class GrantTemplate {
             + "ON ([a-z][a-z0-9_]{0,29}) TO " + Pattern.quote(PLACEHOLDER));
 
     private final String text;
+    /** The tables the template grants, each once, in the order of the template. */
+    @Getter
     private final List<String> tables;
 
     private GrantTemplate(String text) {
@@ -71,11 +74,6 @@ public final class GrantTemplate {
     /** The text of the template with the account name in the place of the placeholder. */
     String textFor(String account) {
         return text.replace(PLACEHOLDER, account);
-    }
-
-    /** The tables the template grants, each once, in the order of the template. */
-    public List<String> tables() {
-        return tables;
     }
 
     private static List<String> parse(String text) {

@@ -33,6 +33,8 @@ import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 class VeridgerTestsExtension {
     boolean enabled = true
     String adapterJar = null
+    // the adapter as files that a build makes or resolves itself, instead of the path of a jar that is there already
+    FileCollection adapterFiles = null
     String outputDir = null
     String manifestFile = 'manifest.ndjson'
     String resultsFile = 'results.ndjson'
@@ -111,15 +113,15 @@ gradle.projectsEvaluated {
         return
     }
     def adapterPath = veridgerExt.adapterJar ?: proj.findProperty('veridger.adapter.jar')?.toString()?.trim()
-    if (!adapterPath) {
+    if (!adapterPath && veridgerExt.adapterFiles == null) {
         throw new GradleException("veridger-tests.gradle needs veridgerTests.adapterJar or -Pveridger.adapter.jar=<path to "
                 + "ledger-test-adapter.jar>")
     }
-    def adapterJar = proj.file(adapterPath)
-    if (!adapterJar.isFile()) {
+    def adapterJar = adapterPath ? proj.file(adapterPath) : null
+    if (adapterJar != null && !adapterJar.isFile()) {
         throw new GradleException("veridger-tests.gradle: the adapter jar names no file: ${adapterJar}")
     }
-    def adapterFiles = proj.files(adapterJar)
+    def adapterFiles = adapterJar != null ? proj.files(adapterJar) : veridgerExt.adapterFiles
     def baseOut = veridgerExt.outputDir
             ? proj.file(veridgerExt.outputDir)
             : proj.layout.buildDirectory.dir('veridger').get().asFile
@@ -132,6 +134,7 @@ gradle.projectsEvaluated {
     snapshotTaken = true
     def fileNames = distinctNames(readTaskNames, fileNameOf)
     def discoverNames = distinctNames(readTaskNames) { String name -> "veridgerDiscover${name.capitalize()}Cases".toString() }
+    def joinNames = distinctNames(readTaskNames) { String name -> "veridgerJoin${name.capitalize()}Files".toString() }
     // The named file for the task test; a file of its own for every other task.
     def targetOf = { File named, String taskName ->
         return taskName == 'test' ? named : new File(named.parentFile, "${fileNames.get(taskName)}-${named.name}")
@@ -159,6 +162,7 @@ gradle.projectsEvaluated {
     def excProp = veridgerExt.excludeTags ?: proj.findProperty('veridger.exclude.tags')?.toString()?.trim()
     def outDir = proj.layout.buildDirectory.dir('veridger').get().asFile
     List<TaskProvider<JavaExec>> partTasks = []
+    List<TaskProvider<JavaExec>> joinTasks = []
     List<File> partFiles = []
     List<FileCollection> partClasspaths = []
     testTasks.each { Test testTask ->
@@ -167,6 +171,7 @@ gradle.projectsEvaluated {
                 targetOf(resultsTarget, testTask.name).absolutePath]
         testTask.systemProperty('veridger.manifest.out', expectedFiles.first())
         testTask.systemProperty('veridger.results.out', expectedFiles.last())
+        def partsDir = new File(outDir, "parts/${fileNames.get(testTask.name)}")
         testTask.systemProperty('veridger.project.root', rootPath)
         testTask.systemProperty('veridger.framework', veridgerExt.framework)
         testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
@@ -179,14 +184,28 @@ gradle.projectsEvaluated {
         if (sourceRoots) {
             testTask.systemProperty('veridger.source.roots', sourceRoots)
         }
-        testTask.doLast { Task finished ->
-            expectedFiles.each { String path ->
-                if (!new File(path).isFile()) {
-                    finished.logger.warn("Veridger: the tests ran, but the adapter did not write ${path}; run the task with "
-                            + "--info to see why in the output of the test JVM")
-                }
-            }
+        List<String> joinArgs = ["--parts=${partsDir.absolutePath}".toString(), "--tool=veridger-gradle-adapter",
+                "--manifest-out=${expectedFiles.first()}".toString(), "--results-out=${expectedFiles.last()}".toString()]
+        // Every test JVM of the task (maxParallelForks, forkEvery) writes files of its own; the task below joins them.
+        testTask.systemProperty('veridger.parts.dir', partsDir.absolutePath)
+        testTask.outputs.dir(partsDir).withPropertyName('veridgerParts')
+        testTask.doFirst {
+            partsDir.deleteDir()
+            partsDir.mkdirs()
         }
+        def joinTask = proj.tasks.register(joinNames.get(testTask.name), JavaExec) { JavaExec join ->
+            join.description = "Joins what the test JVMs of the task ${testTask.name} wrote into its Veridger files."
+            join.mainClass.set('org.veridger.adapter.junit5.VeridgerRunParts')
+            join.classpath = adapterFiles
+            join.javaLauncher.set(testTask.javaLauncher)
+            join.inputs.files(partsDir).withPropertyName('parts')
+            join.outputs.files(expectedFiles)
+            join.args(joinArgs)
+            join.onlyIf('the tests ran') { partsDir.isDirectory() }
+        }
+        // also after tests that failed: their results count most
+        testTask.finalizedBy(joinTask)
+        joinTasks.add(joinTask)
         def includeTags = new LinkedHashSet<String>()
         def excludeTags = new LinkedHashSet<String>()
         def options = testTask.options
@@ -233,6 +252,8 @@ gradle.projectsEvaluated {
         mergeTask.description = 'Discovers the JUnit 5 tests of every test task without running them and writes one Veridger manifest v3 NDJSON file.'
         mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
         mergeTask.dependsOn(partTasks)
+        // the join of the task test writes the same file for its own tests alone: the complete list comes last
+        mergeTask.mustRunAfter(joinTasks)
         mergeTask.inputs.files(partFiles).withPropertyName('parts')
         mergeTask.classpath = proj.files(partClasspaths)
         mergeTask.outputs.file(manifestTarget)

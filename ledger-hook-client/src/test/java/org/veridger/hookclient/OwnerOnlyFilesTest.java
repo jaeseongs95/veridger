@@ -4,6 +4,7 @@ package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -23,17 +24,19 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.FileProtection;
+import org.veridger.files.PathGuards;
 import org.veridger.files.ProcessAccount;
+import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.files.WellKnownAccount;
+import org.veridger.files.WellKnownAccounts;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 
@@ -64,11 +67,38 @@ class OwnerOnlyFilesTest {
         return new FileProtection.Unprotected();
     }
 
+    /** The group of everyone by the name that this host gives it: the name depends on the language of Windows. */
+    private static UserPrincipal everyone() throws IOException {
+        return ServicePrincipalAcl.principal(FileSystems.getDefault(), WellKnownAccount.EVERYONE, WellKnownAccounts.host());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2407")
     @Test
-    @DisplayName("a folder, a written file, a lock file and an empty file made by OwnerOnlyFiles are open to no other account (POSIX rwx------ / rw-------, or an ACL with the owner only)")
+    @DisplayName("a folder, a written file, a lock file and an empty file made by OwnerOnlyFiles under an open parent are open to no "
+            + "other account (POSIX rwx------ / rw-------, or an ACL with the owner only)")
     void everythingItMakesIsOwnerOnly() throws IOException {
-        Path folder = root.resolve("a").resolve("b");
+        Path openParent = Files.createDirectory(root.resolve("open-parent"));
+        Set<String> views = FileSystems.getDefault().supportedFileAttributeViews();
+        if (views.contains("posix")) {
+            Files.setPosixFilePermissions(openParent, Set.of(
+                    PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE,
+                    PosixFilePermission.GROUP_READ, PosixFilePermission.GROUP_EXECUTE,
+                    PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_EXECUTE));
+            assertThat(protection().openExposure(openParent)).as("the check sees an open path").isPresent();
+        } else if (views.contains("acl")) {
+            AclFileAttributeView view = Files.getFileAttributeView(openParent, AclFileAttributeView.class);
+            List<AclEntry> widened = new ArrayList<>(view.getAcl());
+            widened.add(AclEntry.newBuilder()
+                    .setType(AclEntryType.ALLOW)
+                    .setPrincipal(everyone())
+                    .setPermissions(Set.of(AclEntryPermission.READ_DATA))
+                    .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
+                    .build());
+            view.setAcl(widened);
+            assertThat(protection().openExposure(openParent)).as("the check sees an open path").isPresent();
+        }
+
+        Path folder = openParent.resolve("a").resolve("b");
         files().createDirectories(folder);
         files().writeNew(folder.resolve("written"), "x".getBytes());
         try (FileChannel lock = files().openLockFile(folder.resolve("lock"))) {
@@ -77,95 +107,23 @@ class OwnerOnlyFilesTest {
         assertThat(files().createIfMissing(folder.resolve("empty"))).as("the first call creates it").isTrue();
         assertThat(files().createIfMissing(folder.resolve("empty"))).as("the second finds it").isFalse();
 
-        for (Path path : new Path[] {root.resolve("a"), folder, folder.resolve("written"), folder.resolve("lock"), folder.resolve("empty")}) {
+        for (Path path : new Path[] {folder.getParent(), folder, folder.resolve("written"), folder.resolve("lock"), folder.resolve("empty")}) {
             assertThat(protection().openExposure(path)).as(path.toString()).isEmpty();
-        }
-        // a path that is open to others is seen by the same check (the check is not vacuous on this file system)
-        if (FileSystems.getDefault().supportedFileAttributeViews().contains("posix")) {
-            Files.setPosixFilePermissions(folder.resolve("written"), java.util.Set.of(
-                    java.nio.file.attribute.PosixFilePermission.OWNER_READ,
-                    java.nio.file.attribute.PosixFilePermission.GROUP_READ));
-            assertThat(protection().openExposure(folder.resolve("written"))).isPresent();
-        } else if (FileSystems.getDefault().supportedFileAttributeViews().contains("acl")) {
-            Path written = folder.resolve("written");
-            UserPrincipal everyone = FileSystems.getDefault().getUserPrincipalLookupService()
-                    .lookupPrincipalByName("Everyone");
-            AclFileAttributeView view = Files.getFileAttributeView(written, AclFileAttributeView.class);
-            List<AclEntry> widened = new ArrayList<>(view.getAcl());
-            widened.add(AclEntry.newBuilder()
-                    .setType(AclEntryType.ALLOW)
-                    .setPrincipal(everyone)
-                    .setPermissions(Set.of(AclEntryPermission.READ_DATA))
-                    .build());
-            view.setAcl(widened);
-            assertThat(protection().openExposure(written))
-                    .contains(new FileProtection.Exposure.AclPrincipal(everyone.getName()));
         }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2409")
     @Test
-    @DisplayName("a file that exists is never overwritten by writeNew (CREATE_NEW), and the lock file that exists is opened as it is")
+    @DisplayName("a file that exists is never overwritten by writeNew (CREATE_NEW), and the lock file that exists is opened as it is, for a lock")
     void existingFilesAreKept() throws IOException {
         Path file = root.resolve("file");
         files().writeNew(file, "first".getBytes());
         assertThatThrownBy(() -> files().writeNew(file, "second".getBytes())).isInstanceOf(FileAlreadyExistsException.class);
         assertThat(Files.readString(file)).isEqualTo("first");
-        try (FileChannel again = files().openLockFile(file)) {
+        try (FileChannel again = files().openLockFile(file); FileLock held = again.tryLock()) {
             assertThat(again.size()).isEqualTo(5);
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2410")
-    @Test
-    @DisplayName("a lock on the lock file is held by one channel at a time: a second tryLock on the same file does not get it (the startup lock of the clients)")
-    void aLockIsHeldByOne() throws IOException {
-        Path file = root.resolve("lock");
-        try (FileChannel first = files().openLockFile(file); FileChannel second = files().openLockFile(file)) {
-            FileLock held = first.tryLock();
             assertThat(held).isNotNull();
-            // one JVM: the second channel on the same file reports the overlap as an exception, which the launcher treats as held
-            assertThatThrownBy(second::tryLock).isInstanceOf(java.nio.channels.OverlappingFileLockException.class);
-            held.release();
-            FileLock after = second.tryLock();
-            assertThat(after).isNotNull();
-            after.release();
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2406")
-    @Test
-    @DisplayName("missing parent directories created by createDirectories are each settled owner-only with no open exposure, even under an open parent")
-    void missingParentDirectoriesAreSettledOwnerOnly() throws IOException {
-        Path openParent = Files.createDirectory(root.resolve("open-parent"));
-        Set<String> views = FileSystems.getDefault().supportedFileAttributeViews();
-        if (views.contains("posix")) {
-            Files.setPosixFilePermissions(openParent, Set.of(
-                    PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE,
-                    PosixFilePermission.GROUP_READ, PosixFilePermission.GROUP_EXECUTE,
-                    PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_EXECUTE));
-        } else if (views.contains("acl")) {
-            UserPrincipal everyone = FileSystems.getDefault().getUserPrincipalLookupService()
-                    .lookupPrincipalByName("Everyone");
-            AclFileAttributeView view = Files.getFileAttributeView(openParent, AclFileAttributeView.class);
-            List<AclEntry> widened = new ArrayList<>(view.getAcl());
-            widened.add(AclEntry.newBuilder()
-                    .setType(AclEntryType.ALLOW)
-                    .setPrincipal(everyone)
-                    .setPermissions(Set.of(AclEntryPermission.READ_DATA))
-                    .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
-                    .build());
-            view.setAcl(widened);
-        }
-
-        Path intermediate = openParent.resolve("a");
-        Path leaf = intermediate.resolve("b");
-        files().createDirectories(leaf);
-
-        assertThat(intermediate).isDirectory();
-        assertThat(leaf).isDirectory();
-        assertThat(protection().openExposure(intermediate)).as(intermediate.toString()).isEmpty();
-        assertThat(protection().openExposure(leaf)).as(leaf.toString()).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2405")
@@ -181,6 +139,7 @@ class OwnerOnlyFilesTest {
                 .isInstanceOf(FileAlreadyExistsException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7250")
     @Test
     @DisplayName("createDirectories refuses a path that steps back over a link, which the normalized path would no longer show")
     void aStepBackOverALinkIsRefused() throws IOException {
@@ -193,6 +152,7 @@ class OwnerOnlyFilesTest {
         assertThat(root.resolve("real").resolve("state")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7251")
     @Test
     @DisplayName("a new folder that stays open to another account is deleted again, and its private parent is kept")
     void anExposedNewFolderIsDeleted() throws IOException {
@@ -209,28 +169,65 @@ class OwnerOnlyFilesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2408")
     @Test
-    @DisplayName("3.0.1 concurrent createDirectories calls on the same new path never fail with a spurious FileAlreadyExistsException")
-    void concurrentCreateDirectoriesNeverFails() throws Exception {
-        OwnerOnlyFiles ownerFiles = files();
-        int threads = 8;
-        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
-            for (int round = 0; round < 10; round++) {
-                Path target = root.resolve("race-" + round).resolve("nested").resolve("state");
-                CyclicBarrier start = new CyclicBarrier(threads);
-                List<Future<Path>> futures = new ArrayList<>();
-                for (int i = 0; i < threads; i++) {
-                    futures.add(pool.submit(() -> {
-                        start.await();
-                        ownerFiles.createDirectories(target);
-                        return target;
-                    }));
-                }
-                for (Future<Path> future : futures) {
-                    future.get();
-                }
-                assertThat(target).isDirectory();
-                assertThat(protection().openExposure(target)).isEmpty();
-            }
-        }
+    @DisplayName("a folder that another program makes at the same moment, after it was seen to be missing, is used as it is and the rest of the path is made")
+    void aFolderMadeByAnotherProgramMeanwhileIsUsed() throws IOException {
+        Path outer = root.resolve("outer");
+        Path target = outer.resolve("state");
+        FaultFileSystem racing = new FaultFileSystem(FileSystems.getDefault())
+                .before(FaultFileSystem.Operation.CREATE_DIRECTORY, missing -> files().createDirectories(missing));
+
+        files().createDirectories(racing.wrap(target));
+
+        assertThat(target).isDirectory();
+        assertThat(protection().openExposure(outer)).isEmpty();
+        assertThat(protection().openExposure(target)).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7951")
+    @Test
+    @DisplayName("an existing folder or file that another account can change is refused: the folder itself, a folder between the home and "
+            + "it, the lock file and the log file")
+    void whatAnotherAccountCanChangeIsRefused() throws IOException {
+        assumeTrue(BroadAccess.supported(root), "another account is kept out by permissions or ACLs");
+        Path open = Files.createDirectory(root.resolve("open"));
+        Path state = Files.createDirectory(open.resolve("state"));
+        Path file = Files.createFile(root.resolve("file"));
+        BroadAccess.open(open);
+        BroadAccess.open(file);
+
+        assertChangeableIsRefused(() -> files().createDirectories(open));
+        assertChangeableIsRefused(() -> files().createDirectoriesBelow(root, state));
+        assertChangeableIsRefused(() -> files().openLockFile(file).close());
+        assertChangeableIsRefused(() -> files().createIfMissing(file));
+    }
+
+    private static void assertChangeableIsRefused(ThrowingCallable use) {
+        assertThatThrownBy(use).isInstanceOf(FileSystemException.class).hasMessageContaining("another account can change it");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7952")
+    @Test
+    @DisplayName("a link in the place of a folder is refused, also when it names no folder, when it lies between the home and the folder "
+            + "and when it is made at the moment of the creation; the home itself may be a link")
+    void aLinkInThePlaceOfAFolderIsRefused() throws IOException {
+        Path target = Files.createDirectory(root.resolve("target"));
+        Path link = root.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, target);
+        Path gone = Files.createDirectory(root.resolve("gone"));
+        Path dangling = root.resolve("dangling");
+        DirectoryLinks.createDirectoryLink(dangling, gone);
+        Files.delete(gone);
+        FaultFileSystem racing = new FaultFileSystem(FileSystems.getDefault())
+                .before(FaultFileSystem.Operation.CREATE_DIRECTORY, missing -> DirectoryLinks.createDirectoryLink(missing, target));
+
+        assertThatThrownBy(() -> files().createDirectories(link)).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> files().createDirectories(dangling)).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> files().createDirectoriesBelow(root, link.resolve("state"))).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> files().createDirectories(racing.wrap(root.resolve("raced"))))
+                .isInstanceOf(PathGuards.LinkException.class);
+        assertThat(target).isEmptyDirectory();
+
+        files().createDirectoriesBelow(link, link.resolve("state"));
+        assertThat(target.resolve("state")).isDirectory();
     }
 }

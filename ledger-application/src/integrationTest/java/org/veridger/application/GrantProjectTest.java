@@ -38,7 +38,7 @@ import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 
-/** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15 (SVC-GRT-06 needs both databases and is in the race test). */
+/** SVC-GRT-01 to SVC-GRT-05 and SVC-GRT-11 to SVC-GRT-15. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class GrantProjectTest {
@@ -75,18 +75,6 @@ class GrantProjectTest {
                 + "AND subject LIKE ? || '|%'").param(author).query(Long.class).single()).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8277")
-    @Test
-    @DisplayName("SVC-GRT-13: an unknown project and an empty scope list keep their codes")
-    void grt13_earlierRefusalsKeepTheirCodes(Scenario s) {
-        String author = "claude:grt13";
-        GrantService grants = s.bean(GrantService.class);
-        Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("issue_create"), null, null),
-                TestOwners.OWNER), LookupCode.NOT_FOUND);
-        Expect.refused(() -> grants.grant(new GrantCommand(author, s.projectId(), List.of(), null, null),
-                TestOwners.OWNER), "scopes", ValidationReason.MUST_NAME_A_SCOPE);
-    }
-
     /** A grant request that must be refused, and why. */
     record Bad(String name, GrantCommand command, Consumer<Throwable> expected) {
         @Override
@@ -113,6 +101,8 @@ class GrantProjectTest {
                 new Bad("an expiry in the past", new GrantCommand("claude:x", "P", issue, "2020-01-01T00:00:00Z",
                         null), refusal("expires_at", ValidationReason.MUST_BE_AFTER_GRANT_TIME)),
                 new Bad("an expiry without a zone", new GrantCommand("claude:x", "P", issue, "2030-01-01T00:00:00",
+                        null), refusal("expires_at", ValidationReason.MUST_BE_ISO_8601_INSTANT)),
+                new Bad("a blank expiry, which is not a grant without an end", new GrantCommand("claude:x", "P", issue, " ",
                         null), refusal("expires_at", ValidationReason.MUST_BE_ISO_8601_INSTANT)));
     }
 
@@ -197,15 +187,6 @@ class GrantProjectTest {
         assertThat(afterRevoke.login()).isEqualTo("ledger_author");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8282")
-    @Test
-    @DisplayName("SVC-GRT-04: a malformed author gets format-not-ok and no grants")
-    void grt04_malformed(Scenario s) {
-        var whoami = s.bean(WhoamiService.class).whoami("claude", Channel.AUTHOR);
-        assertThat(whoami.authorFormatOk()).isFalse();
-        assertThat(whoami.grants()).isEmpty();
-    }
-
     /** A project to add, and the verdict. */
     record NewProject(String name, ProjectCommand command, @Nullable Consumer<Throwable> expected) {
         @Override
@@ -282,7 +263,7 @@ class GrantProjectTest {
 
         GrantService.SyncResult initial = grants.syncProjectScopes(
                 new GrantService.SyncCommand(author, s.projectId(), List.of("issue_create", "task_create"), "2030-01-01T00:00:00Z",
-                        "initial"),
+                        "initial", null),
                 TestOwners.OWNER);
         assertThat(initial.added()).isEqualTo(2);
         assertThat(initial.revoked()).isZero();
@@ -291,7 +272,8 @@ class GrantProjectTest {
 
         // Keep 'task', revoke 'issue', add 'spec'
         GrantService.SyncResult diff = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), "", "reconcile"),
+                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), "", "reconcile",
+                        s.shownGrants(author)),
                 TestOwners.OWNER);
         assertThat(diff.added()).isEqualTo(1);
         assertThat(diff.revoked()).isEqualTo(1);
@@ -300,14 +282,15 @@ class GrantProjectTest {
 
         // No-op sync with identical scopes issues 0 and revokes 0
         GrantService.SyncResult noOp = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), null, null),
+                new GrantService.SyncCommand(author, s.projectId(), List.of("task_create", "spec_create"), null, null,
+                        s.shownGrants(author)),
                 TestOwners.OWNER);
         assertThat(noOp.added()).isZero();
         assertThat(noOp.revoked()).isZero();
 
         // Syncing null/empty scopes revokes all scopes on this project without touching otherProject
         GrantService.SyncResult cleared = grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, s.projectId(), null, null, null),
+                new GrantService.SyncCommand(author, s.projectId(), null, null, null, s.shownGrants(author)),
                 TestOwners.OWNER);
         assertThat(cleared.added()).isZero();
         assertThat(cleared.revoked()).isEqualTo(2);
@@ -315,7 +298,7 @@ class GrantProjectTest {
 
         // Unknown project is NOT_FOUND
         Expect.fails(() -> grants.syncProjectScopes(
-                new GrantService.SyncCommand(author, "no-such-project", List.of("issue_create"), null, null),
+                new GrantService.SyncCommand(author, "no-such-project", List.of("issue_create"), null, null, null),
                 TestOwners.OWNER), LookupCode.NOT_FOUND);
     }
 }

@@ -3,6 +3,8 @@
 package org.veridger.hookclient;
 
 import java.io.IOException;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Carries a hook call to the resident program: finds the program that runs for the key folder, starts it if there is none
@@ -15,6 +17,7 @@ import java.io.IOException;
  * answer and the waits of the retry are each cut to what is left of it, so the whole call ends before the 10 seconds that the
  * hosts allow a hook, with a message that says what failed, instead of being ended by the host without a word.
  */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class HookClient {
 
     /**
@@ -43,26 +46,9 @@ public final class HookClient {
     private final ResidentFinder finder;
     private final ResidentClient client;
     private final ResidentLauncher launcher;
-    private final ResidentLauncher.ProcessControl processes;
     private final long callBudgetMillis;
+    /** The clock of the budget of a host call (the launcher has its own for the waits of a start). */
     private final Ticker ticker;
-
-    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
-            ResidentProcess processes) {
-        this(jar, finder, client, launcher, processes, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
-    }
-
-    /** @param ticker the clock of the budget of a host call (the launcher has its own for the waits of a start) */
-    HookClient(ResidentJar jar, ResidentFinder finder, ResidentClient client, ResidentLauncher launcher,
-            ResidentLauncher.ProcessControl processes, long callBudgetMillis, Ticker ticker) {
-        this.jar = jar;
-        this.finder = finder;
-        this.client = client;
-        this.launcher = launcher;
-        this.processes = processes;
-        this.callBudgetMillis = callBudgetMillis;
-        this.ticker = ticker;
-    }
 
     /**
      * The client for this environment.
@@ -74,11 +60,11 @@ public final class HookClient {
         StateFolder state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
         ResidentJar jar = ResidentJar.besideClient(environment.clientJar());
         ResidentProcess processes = new ResidentProcess();
-        AddressFile addressFile = new AddressFile(state.addressFile());
-        ResidentFinder finder = new ResidentFinder(addressFile, processes);
+        AddressFile addressFile = AddressFile.of(state.addressFile());
+        ResidentFinder finder = new ResidentFinder(addressFile, processes, false);
         ResidentClient client = new ResidentClient(new Wire(), ANSWER_TIMEOUT_MILLIS);
-        ResidentLauncher launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile);
-        return new HookClient(jar, finder, client, launcher, processes);
+        ResidentLauncher launcher = ResidentLauncher.of(state, environment, jar, finder, client, processes, addressFile);
+        return new HookClient(jar, finder, client, launcher, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
     }
 
     /** The answer of the resident program to this call, within a budget that begins now. */
@@ -97,16 +83,8 @@ public final class HookClient {
         try {
             return client.call(address, call, budget);
         } catch (ResidentUnreachableException notTaken) {
-            ResidentLauncher.GoneWait gone = launcher.awaitGone(address, budget);
-            if (gone != ResidentLauncher.GoneWait.GONE) {
-                if (gone == ResidentLauncher.GoneWait.OUT_OF_TIME) {
-                    // the program may still be ending: nothing is ended for want of time
-                    throw outOfTime();
-                }
-                // alive, yet it took no call for the whole wait: it is not ending, it is broken (a program that ends leaves
-                // within seconds), so it is replaced
-                processes.destroy(address);
-                launcher.awaitGone(address, budget);
+            if (!launcher.awaitEndOf(address, budget)) {
+                throw outOfTime();
             }
             return client.call(launcher.ensureRunning(startWait(budget)), call, budget);
         }

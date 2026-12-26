@@ -8,19 +8,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.IntStream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
@@ -69,8 +68,8 @@ class TestCaseMigrationTest {
                 "case", caseId, null, null, null, null)).testCase());
     }
 
-    private static TestReadService.View view(Scenario s, String view, @Nullable String id) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, view, id, null,
+    private static TestReadService.View scopeOf(Scenario s, String task) {
+        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, "scope", task, null,
                 null, null, null));
     }
 
@@ -87,6 +86,7 @@ class TestCaseMigrationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9904")
     @Test
     @DisplayName("the cases to move are the active ones that have a test name of an earlier release")
     void theCasesToMove(Scenario s) {
@@ -103,15 +103,16 @@ class TestCaseMigrationTest {
         Expect.fails(() -> s.bean(TestCaseMigration.class).migrationCases("no-such-project"), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9905")
     @Test
-    @DisplayName("a new number takes the content, the test name, the specifications, the open milestones, the scopes and the standing waiver; the old number is retired, points to the new one and keeps the closed milestone")
+    @DisplayName("a new number takes the content, the test name, the specifications, the open milestones and the scopes; the old number is retired, points to the new one and keeps the closed milestone")
     void whatTheNewNumberTakesOver(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         s.ensureMilestone(CLOSED);
         String testRef = "org.shop.CartTest.adds()";
         String old = earlierCase(s, testRef, MILESTONE, CLOSED);
-        s.bean(TestTagRepository.class).attach(List.of(
-                new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow"))));
+        s.ctx().txVoid(() -> s.bean(TestTagRepository.class).attach(List.of(
+                new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow")))));
         String other = TestRuns.newCase(s, "other", MILESTONE).id();
         String specId = s.newSpec("the cart adds").id();
         s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "
@@ -119,9 +120,7 @@ class TestCaseMigrationTest {
         String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                TestRuns.rule(s, "task", task, null, "CASE", old), TestRuns.rule(s, "task", task, null, "CASE", other),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, old, "NOT_RUN", null, null,
-                        "no machine for it yet")));
+                TestRuns.rule(s, "task", task, null, "CASE", old), TestRuns.rule(s, "task", task, null, "CASE", other)));
         s.ctx().jdbc().sql("UPDATE milestone SET status = 'CLOSED' WHERE project_id = ? AND name = ?")
                 .params(s.projectId(), CLOSED).update();
         CaseRow before = read(s, old);
@@ -143,14 +142,10 @@ class TestCaseMigrationTest {
         assertThat(s.bean(TestCaseRepository.class).aliasesOf(s.projectId(), List.of(old)))
                 .containsExactly(Map.entry(old, renumbered));
 
-        assertThat(Objects.requireNonNull(view(s, "scope", task).scope()).selectors())
+        assertThat(Objects.requireNonNull(scopeOf(s, task).scope()).selectors())
                 .extracting(TestReadService.SelectorRow::pattern).containsExactly(renumbered, other);
-        assertThat(view(s, "scope", task).gaps()).extracting(TestReadService.GapRow::caseId)
+        assertThat(scopeOf(s, task).gaps()).extracting(TestReadService.GapRow::caseId)
                 .containsExactlyInAnyOrder(renumbered, other);
-        assertThat(view(s, "waivers", null).waivers()).singleElement().satisfies(waiver -> {
-            assertThat(waiver.caseId()).isEqualTo(renumbered);
-            assertThat(waiver.state()).isEqualTo("REQUESTED");
-        });
         assertThat(history(s, HistoryEntity.TEST_CASE, old)).extracting(HistoryEntry::op)
                 .endsWith(HistoryOp.EDIT, HistoryOp.UNLINK, HistoryOp.UNLINK);
         assertThat(history(s, HistoryEntity.TEST_CASE, renumbered)).extracting(HistoryEntry::op)
@@ -161,6 +156,7 @@ class TestCaseMigrationTest {
         assertThat(retired.tags()).as("the old number keeps them").isEqualTo(before.tags());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9906")
     @Test
     @DisplayName("the new numbers follow the order of the request in each kind, and the history has the rows case by case: each row is of the milestones that its case had when it was changed")
     void theOrderOfTheNumbersAndTheHistory(Scenario s) {
@@ -204,6 +200,7 @@ class TestCaseMigrationTest {
         return s.ctx().spy().statements();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9907")
     @Test
     @DisplayName("the statements of a renumbering do not follow the number of its cases: the numbers of the cases and of the history are taken once")
     void statementsDoNotFollowTheCases(Scenario s) {
@@ -220,6 +217,7 @@ class TestCaseMigrationTest {
         assertThat(ofSix).hasSameSizeAs(ofTwo);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9908")
     @Test
     @DisplayName("the same request again, and a case that has the kind already, change nothing and answer with the cases as they are")
     void theSameRequestAgain(Scenario s) {
@@ -233,23 +231,26 @@ class TestCaseMigrationTest {
         assertThat(State.of(s)).isEqualTo(done);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9909")
     @Test
     @DisplayName("two requests at the same time give each case one new number")
-    void twoRequestsAtOnce(Scenario s) {
+    void twoRequestsAtOnce(Scenario s) throws Exception {
         TestRuns.enable(s, MILESTONE);
         String one = earlierCase(s, "a::one", MILESTONE);
         String two = earlierCase(s, "a::two", MILESTONE);
         RenumberRequest[] request = {new RenumberRequest(one, "INT"), new RenumberRequest(two, "INT")};
 
-        List<Parallel.Outcome<List<MigrationCase>>> outcomes = Parallel.all(List.of(() -> renumber(s, request),
-                () -> renumber(s, request)));
-
         List<MigrationCase> expected = List.of(new MigrationCase(s.code() + "-TC-INT-0001", "a::one"),
                 new MigrationCase(s.code() + "-TC-INT-0002", "a::two"));
-        assertThat(outcomes).allSatisfy(outcome -> assertThat(outcome.value()).isEqualTo(expected));
+
+        HeldTransaction<List<MigrationCase>> first = HeldTransaction.start(s.ctx(), () -> renumber(s, request));
+
+        assertThat(first.commitBefore(() -> renumber(s, request))).as("the second waits for the first").isEqualTo(expected);
+        assertThat(first.release()).isEqualTo(expected);
         assertThat(s.testCaseCountInProject()).isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9910")
     @Test
     @DisplayName("one request that cannot be carried out refuses all of them: a case of another project, one that is retired or listed twice, a kind that is not active")
     void allOrNothing(Scenario s) {

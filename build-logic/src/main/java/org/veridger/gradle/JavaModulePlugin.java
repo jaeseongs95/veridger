@@ -118,18 +118,29 @@ public class JavaModulePlugin implements Plugin<Project> {
             String compileOnly = sourceSet.getCompileOnlyConfigurationName();
             dependencies.add(compileOnly, dependencies.platform(Catalog.SPRING_BOOT_BOM));
             dependencies.add(compileOnly, "org.jspecify:jspecify");
+            // Lombok writes constructors, accessors and loggers while javac runs. Like JSpecify it stays out of every runtime
+            // classpath (VerifyRuntimeClasspath); its settings are in lombok.config of the root directory.
+            dependencies.add(compileOnly, Catalog.LOMBOK);
+            dependencies.add(sourceSet.getAnnotationProcessorConfigurationName(), Catalog.LOMBOK);
         });
 
         project.getTasks().withType(JavaCompile.class).configureEach(compile -> {
             compile.getOptions().getRelease().set(25);
             compile.getOptions().setEncoding("UTF-8");
-            compile.getOptions().getCompilerArgs().addAll(List.of("-Werror", "-Xlint:all", "-parameters"));
+            // Without "processing": with a processor on the path javac also reports each annotation that no processor claims, and
+            // those of JSpecify, Spring and JUnit are meant for other readers.
+            compile.getOptions().getCompilerArgs().addAll(List.of("-Werror", "-Xlint:all,-processing", "-parameters"));
+            // Lombok reads this file by itself, so Gradle has to be told that the classes depend on it.
+            compile.getInputs().file(root.file("lombok.config")).withPropertyName("lombokConfig")
+                    .withPathSensitivity(PathSensitivity.NONE);
         });
 
         project.getTasks().withType(Test.class).configureEach(test -> configureTest(project, test));
 
         registerSuites(project);
         registerChecks(project);
+        // The test adapter of the product, applied to the tests of the product: every test task writes its files for the ledger.
+        project.apply(Map.of("from", root.file("gradle/veridger-tests.gradle")));
     }
 
     /**
@@ -175,10 +186,24 @@ public class JavaModulePlugin implements Plugin<Project> {
     /** The test JVMs of a process test task at the same time, unless -Pledger.test.forks says otherwise. */
     static final int PROCESS_FORKS = 2;
 
+    /**
+     * The test tasks with a thread for each processor that run at the same time. One uses the whole machine. With more of them the
+     * processes of low priority get no processor: the ones of closed browser pages do not end then, and their memory adds up.
+     */
+    static final int PROCESSOR_TASKS = 1;
+
     private static void configureTest(Project project, Test test) {
+        // a test of Spring gets its beans through its constructor; without this, the constructor would need an annotation
+        test.systemProperty("spring.test.constructor.autowire.mode", "all");
         test.useJUnitPlatform();
         // All time is UTC: the JVM default zone is pinned for the tests as well.
         test.jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8");
+        // A test JVM ends before the second compiler pays for itself: it, and a collector with a thread per processor, cost more processor
+        // time than the tests of a Spring suite do. With the first compiler and the serial collector more test JVMs fit on the machine.
+        test.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC");
+        // A JVM starts with a heap of 1/64 of the memory of the machine and fills a part of it before it collects at all. The heap of a test
+        // JVM starts small on every machine and grows as the tests need it; its largest size is not set here.
+        test.setMinHeapSize("64m");
         // Optional limits of the test JVMs for machines with few resources. Without a property nothing is limited (Gradle defaults).
         // Pass them on the command line, e.g.
         // -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
@@ -202,14 +227,12 @@ public class JavaModulePlugin implements Plugin<Project> {
         // Every other suite has the source text as no input, so a comment does not run it again.
         boolean readsTheSources = test.getName().equals(TestSuites.REPOSITORY_SCAN) || test.getName().equals("test")
                 && !project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory();
-        // Small tests of a module whose tests are split by size run their classes at the same time in one JVM (JUnit Jupiter parallel
-        // execution, one thread per processor); the methods of a class run one after the other. A test that changes state of the
-        // JVM (a system property, a security provider, the standard streams) says so with @Isolated or @ResourceLock.
-        if (test.getName().equals("test") && project.file("src/" + TestSuites.REPOSITORY_SCAN + "/java").isDirectory()) {
-            test.systemProperty("junit.jupiter.execution.parallel.enabled", "true");
-            test.systemProperty("junit.jupiter.execution.parallel.mode.default", "same_thread");
-            test.systemProperty("junit.jupiter.execution.parallel.mode.classes.default", "concurrent");
-            test.systemProperty("junit.jupiter.execution.parallel.config.strategy", "dynamic");
+        // The small tests and the tests that read the repository compute and share nothing, so their classes run at the same time. One
+        // such task has a thread for each processor already: more of them at the same time take the memory of a JVM each and end no sooner.
+        if (test.getName().equals("test") || test.getName().equals(TestSuites.REPOSITORY_SCAN)) {
+            ConcurrentClasses.perProcessor(test);
+            test.usesService(project.getGradle().getSharedServices().registerIfAbsent("ledgerTestProcessors",
+                    TestProcessorsService.class, spec -> spec.getMaxParallelUsages().set(PROCESSOR_TASKS)));
         }
         if (readsTheSources) {
             test.getInputs().files(project.fileTree(project.getLayout().getProjectDirectory(),

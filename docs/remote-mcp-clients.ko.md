@@ -13,7 +13,7 @@ OAuth는 켜기 전까지 모든 설치에서 꺼져 있습니다. 여기서 말
 - 역방향 프록시를 통해 MCP 서버와 관리 웹이 각자의 `https` 호스트 이름으로 인터넷에서 접근되며, 두 서비스를 `--mcp-host=<host>`와
   `--admin-host=<host>`로 설치했습니다. [밖에서 접근하기](installation.ko.md#밖에서-접근하기)를 참고하세요. 이 안내서는 `mcp.example.com`과
   `admin.example.com`을 예로 씁니다.
-- 관리 웹에 소유자로 로그인할 수 있고, 서버에서 `ledger-cli`를 실행할 수 있습니다.
+- 관리 웹에 소유자로 로그인할 수 있고, 서버에서 `ledger-server-tool`을 실행할 수 있습니다.
 - 클라이언트가 스스로 등록하지 않는다면(동적 클라이언트 등록, 4단계) 클라이언트의 리다이렉트 URI를 알고 있습니다. 리다이렉트 URI는 `https`
   주소이거나 루프백 주소 `http://127.0.0.1`, `http://[::1]`, `http://localhost`이며 프래그먼트가 없어야 합니다. `com.example.app:/callback` 같은
   커스텀 URI 스킴은 받지 않습니다.
@@ -104,7 +104,7 @@ curl -sS -o /dev/null -D - -X POST https://mcp.example.com/mcp
    방식을 고르고 **클라이언트 등록**을 누릅니다. 또는 서버에서 다음 명령을 실행합니다.
 
    ```sh
-   ledger-cli oauth-client-add "Remote assistant" https://assistant.example.com/oauth/callback
+   ledger-server-tool oauth-client-add "Remote assistant" https://assistant.example.com/oauth/callback
    ```
 
 2. 클라이언트 ID(`oc_…`)를 클라이언트에 넣습니다. 기밀 클라이언트(`--auth-method=client_secret_post` 또는 `client_secret_basic`)는 클라이언트
@@ -124,7 +124,7 @@ curl -sS -o /dev/null -D - -X POST https://mcp.example.com/mcp
 등록은 모두 소유자 감사 기록에 `dcr:anonymous`의 `OAUTH_CLIENT_ADDED`로 남습니다. 등록한 클라이언트도 소유자가 승인하기 전에는 토큰을 받지
 못합니다. 정리 작업은 `ledger.mcp.oauth.prune-retention` 동안 코드도 토큰 계열도 없었던 동적 등록 클라이언트를 삭제합니다.
 
-**확인:** `ledger-cli oauth-client-list`에 클라이언트가 나옵니다.
+**확인:** `ledger-server-tool oauth-client-list`에 클라이언트가 나옵니다.
 
 ## 5. 연결하고 승인하기
 
@@ -144,7 +144,7 @@ curl -sS -o /dev/null -D - -X POST https://mcp.example.com/mcp
 5. **연결 승인** 또는 **거부**를 누릅니다. 브라우저는 클라이언트로 돌아갑니다.
 
 **확인:** 클라이언트가 `ledger_whoami`를 호출하면, 응답에 고른 세션 작성자와 그 권한이 나옵니다. 이 연결은 `/oauth`의 **연결(토큰 계열)**과
-`ledger-cli oauth-grant-list`에 나옵니다.
+`ledger-server-tool oauth-grant-list`에 나옵니다.
 
 ## 6. 연결이 할 수 있는 일 바꾸기
 
@@ -157,9 +157,9 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 
 ## 7. 연결 끝내기
 
-- 연결 하나를 해지하려면 **연결(토큰 계열)**의 해당 행에서 **해지…**를 누르고 확인하거나, `ledger-cli oauth-grant-list`와
-  `ledger-cli oauth-grant-revoke <family-id>`를 실행합니다.
-- 클라이언트와 그 모든 연결을 해지하려면 **등록된 클라이언트**의 해당 행에서 **해지…**를 누르고 이름을 입력하거나 `ledger-cli oauth-client-revoke <client-id>`를
+- 연결 하나를 해지하려면 **연결(토큰 계열)**의 해당 행에서 **해지…**를 누르고 확인하거나, `ledger-server-tool oauth-grant-list`와
+  `ledger-server-tool oauth-grant-revoke <family-id>`를 실행합니다.
+- 클라이언트와 그 모든 연결을 해지하려면 **등록된 클라이언트**의 해당 행에서 **해지…**를 누르고 이름을 입력하거나 `ledger-server-tool oauth-client-revoke <client-id>`를
   실행합니다.
 
 호출에는 둘 다 즉시 적용됩니다. 그 연결의 다음 읽기·쓰기 호출은 `401`로 응답합니다. 연결이 열어 둔 이벤트 스트림은 서버가 다음에 그
@@ -178,7 +178,7 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 
 - **허용 범위**: 액세스 토큰 유효 시간 `1m`–`24h`, 리프레시 토큰 유효 시간 `5m`–`365d`이며, 리프레시 토큰 유효 시간은 액세스 토큰보다 반드시 길어야 합니다. 기간 문자열은 `s`, `m`, `h`, `d` 단위를 사용합니다(예: `15m`, `6h`, `30d`).
 - **우선순위**: DB에 저장된 정책(`oauth_token_policy`)이 `local.yaml`보다 우선합니다. **서버 설정으로 되돌리기**를 누르면 DB 덮어쓰기가 해제되고 `local.yaml` 및 기본값으로 복귀합니다.
-- **적용 시점**: MCP 서버가 데이터베이스 정책을 최대 5초 동안 캐시하므로 재시작 없이 최대 5초 이내에 새로 발급되거나 갱신되는 토큰부터 적용됩니다. 이미 발급된 토큰, 은퇴한 서명 키 검증 창(상한 24h와 설정된 `access-token-ttl` 중 더 긴 값 유지), 기존 연결은 이미 발급된 만료 시각을 그대로 유지합니다.
+- **적용 시점**: MCP 서버가 데이터베이스 정책을 최대 5초 동안 캐시하므로 재시작 없이 최대 5초 이내에 새로 발급되거나 갱신되는 토큰부터 적용됩니다. 이미 발급된 토큰, 사용 중지된 서명 키 검증 창(상한 24h와 설정된 `access-token-ttl` 중 더 긴 값 유지), 기존 연결은 이미 발급된 만료 시각을 그대로 유지합니다.
 - **감사 기록**: 모든 변경과 초기화는 `owner_audit`에 `OAUTH_TTL_SET`으로 이전 값·새 값·소유자 식별자와 함께 기록됩니다.
 
 ## 8. 서명 키 교체
@@ -189,13 +189,13 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
    `https://mcp.example.com/.well-known/jwks.json`의 `kid`이기도 합니다.
 2. 키 파일을 폴더에서 지우고 MCP 서버를 다시 시작합니다. 사본은 두지 않습니다. 데이터베이스가 모든 키의 공개 키를 가지고 있으므로 옛 키는 자신이
    서명한 액세스 토큰을 계속 검증하며, 이제부터 새 키가 서명합니다.
-3. 옛 키를 은퇴시킵니다.
+3. 옛 키를 사용 중지합니다.
 
    ```sh
-   ledger-cli oauth-key-retire <key-id>
+   ledger-server-tool oauth-key-retire <key-id>
    ```
 
-   옛 키는 24h와 `ledger.mcp.oauth.access-token-ttl` 중 더 긴 시간 동안 더 자신의 토큰을 검증한 뒤 키 집합에서 빠지며 다시 서명하지 않습니다. 은퇴는 소유자 감사
+   옛 키는 24h와 `ledger.mcp.oauth.access-token-ttl` 중 더 긴 시간 동안 더 자신의 토큰을 검증한 뒤 키 집합에서 빠지며 다시 서명하지 않습니다. 사용 중지는 소유자 감사
    기록에 `OAUTH_KEY_RETIRED`로 남습니다. 지금 서명하는 키는 거부됩니다(`OAUTH_KEY_ACTIVE`).
 
 연결은 교체 뒤에도 이어지며, 다음 갱신에서 새 키로 서명한 토큰을 받습니다. 키 폴더는 데이터베이스를 담은 어떤 백업에도
@@ -214,7 +214,7 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 | MCP 서버가 시작하지 않음: `ledger.mcp.oauth.public-url, authorization-url, and key-directory are required when OAuth is enabled; the URLs use https (plain http for a loopback host only)` | 1단계의 설정이 빠졌거나, 루프백이 아닌 호스트에 평문 `http`를 썼거나, 주소에 쿼리나 프래그먼트가 있습니다. |
 | MCP 서버가 시작하지 않음: `ledger.mcp.oauth durations must be positive, refresh-token-ttl must exceed access-token-ttl, and prune-retention must be at least 15m` 또는 `ledger.mcp.oauth.dcr-max-clients must be between 1 and 10000` | 해당 설정을 고칩니다. |
 | 관리 웹이 시작하지 않음: `ledger.admin.oauth.mcp-resource-url must be an https URL (plain http for a loopback host only) without query, fragment, or user information` | `ledger.mcp.oauth.public-url`의 주소로 설정합니다. |
-| `OAUTH_SIGNING_KEY_UNUSABLE` | 키 폴더의 파일이 쓸 수 있는 키가 아닙니다. 줄이 빠졌거나, `Ed25519` 키 쌍이 없거나, 이름이 키와 맞지 않습니다. 그 파일을 키 폴더 밖으로 옮기고 MCP 서버를 다시 시작합니다. 쓸 수 있는 키가 남지 않으면 시작이 새 키를 만들고, 옛 키가 서명한 토큰은 데이터베이스가 계속 검증합니다. 그다음 옛 키를 은퇴시킵니다. 키 ID는 파일 이름에서 `.ed25519`를 뺀 것입니다([8단계](#8-서명-키-교체)). |
+| `OAUTH_SIGNING_KEY_UNUSABLE` | 키 폴더의 파일이 쓸 수 있는 키가 아닙니다. 줄이 빠졌거나, `Ed25519` 키 쌍이 없거나, 이름이 키와 맞지 않습니다. 그 파일을 키 폴더 밖으로 옮기고 MCP 서버를 다시 시작합니다. 쓸 수 있는 키가 남지 않으면 시작이 새 키를 만들고, 옛 키가 서명한 토큰은 데이터베이스가 계속 검증합니다. 그다음 옛 키를 사용 중지합니다. 키 ID는 파일 이름에서 `.ed25519`를 뺀 것입니다([8단계](#8-서명-키-교체)). |
 | `OAUTH_KEY_STORAGE_UNSAFE` | 키 폴더나 키 파일이 링크이거나, 폴더나 일반 파일이 아니거나, 서비스 계정만 읽을 수 있게 만들 수 없습니다. 서비스 계정의 일반 폴더를 씁니다. |
 | `OAUTH_KEY_STORAGE_IO_ERROR` | 키 폴더를 읽거나 쓸 수 없었습니다. 디스크, 경로, Linux에서는 `ReadWritePaths`를 확인합니다. |
 | 클라이언트가 인가 서버를 찾지 못하거나 `/.well-known/oauth-authorization-server`가 `404`로 응답 | MCP 서버에서 OAuth가 꺼져 있거나 프록시가 그 경로를 넘기지 않습니다(3단계). |
@@ -232,4 +232,4 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 | 동작하던 연결에서 `/mcp`가 `401`로 응답 | 액세스 토큰이 만료되었는데 클라이언트가 갱신하지 않았거나, 연결이나 클라이언트가 해지되었거나, 연결이 `ledger.mcp.oauth.refresh-token-ttl`에 이르렀습니다. 다시 연결합니다. |
 | 읽기나 쓰기가 `SESSION_NOT_GRANTED`를 반환 | 세션 작성자에게 그 프로젝트의 살아 있는 부여(`read` 또는 필요한 쓰기·검수 권한)가 없습니다. **세션 권한**에서 부여합니다. |
 | OAuth 클라이언트의 읽기나 쓰기가 `HOST_ATTESTATION_REQUIRED`나 `ATTESTATION_MALFORMED` 같은 증명 오류를 반환 | 클라이언트가 OAuth 대신 `ledger.mcp.token`으로 연결했거나 `_hostAttestation`을 보냈습니다. OAuth로 연결하고 `_hostAttestation`을 빼세요. |
-| `ledger-cli`가 `NO_LIVE_OAUTH_CLIENT`, `NO_LIVE_OAUTH_GRANT`, `OAUTH_KEY_ACTIVE`로 응답 | 클라이언트나 연결이 없거나 이미 해지되었거나, 그 키가 아직 서명합니다. `oauth-client-list`와 `oauth-grant-list`를 확인하고, 키는 교체한 뒤 은퇴시킵니다. |
+| `ledger-server-tool`이 `NO_LIVE_OAUTH_CLIENT`, `NO_LIVE_OAUTH_GRANT`, `OAUTH_KEY_ACTIVE`로 응답 | 클라이언트나 연결이 없거나 이미 해지되었거나, 그 키가 아직 서명합니다. `oauth-client-list`와 `oauth-grant-list`를 확인하고, 키는 교체한 뒤 사용 중지합니다. |

@@ -9,6 +9,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.testing.database.LockWaits;
@@ -18,10 +20,8 @@ import org.veridger.testing.database.LockWaits;
  * task) and collects their results. Platform threads, because a blocked JDBC call pins a virtual thread's carrier and
  * a test JVM with one processor would then never let the lock holder finish.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Parallel {
-
-    private Parallel() {
-    }
 
     /** Runs all tasks concurrently; a task that fails makes the call fail with its cause. */
     public static <T> List<T> all(List<Callable<T>> tasks) {

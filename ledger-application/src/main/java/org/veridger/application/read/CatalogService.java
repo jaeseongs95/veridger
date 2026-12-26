@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DefaultProjectRepository;
@@ -43,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** The projects and the common codes, in pages. Both lists are short; the page is cut from the ordered list. */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class CatalogService {
 
     public record ProjectsQuery(@Nullable Number maxRows, @Nullable String cursor, @Nullable String project,
@@ -117,11 +119,14 @@ public class CatalogService {
         }
     }
 
-    /** A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first. */
+    /**
+     * A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first.
+     * {@code version} is what a change of the milestone names as the version it was decided on.
+     */
     public record MilestoneView(String milestoneId, String name, long sortOrder, @Nullable String description,
             String status, long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks,
             long totalTasks, long criteriaTotal, long criteriaMet, long criteriaNotMet,
-            long criteriaAwaitingVerification, long closedUnverified) {}
+            long criteriaAwaitingVerification, long closedUnverified, long version) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
     public record ProjectListing(ProjectView project, @Nullable List<MilestoneView> milestones) {
@@ -165,19 +170,6 @@ public class CatalogService {
     private final WorkRuleReadRepository workRules;
     private final DefaultProjectRepository defaultProject;
 
-    public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
-            MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
-            WorkRuleReadRepository workRules, DefaultProjectRepository defaultProject) {
-        this.projects = projects;
-        this.codes = codes;
-        this.cursors = cursors;
-        this.milestones = milestones;
-        this.verifications = verifications;
-        this.attributes = attributes;
-        this.workRules = workRules;
-        this.defaultProject = defaultProject;
-    }
-
     /** The definitions of the project attributes, in the order of display. */
     public List<ProjectAttrDef> attributeDefinitions() {
         return attributes.definitions();
@@ -193,7 +185,7 @@ public class CatalogService {
                                         r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
                                         r.openTasks(), r.totalTasks(), r.criteriaTotal(), r.criteriaMet(),
                                         r.criteriaNotMet(), r.criteriaAwaitingVerification(),
-                                        r.closedUnverified()))
+                                        r.closedUnverified(), r.version()))
                                 .toList()));
     }
 

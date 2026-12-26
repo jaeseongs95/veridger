@@ -26,6 +26,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.attachment.AttachmentPanels.Panel;
 import org.veridger.application.attachment.AttachmentPanels.State;
@@ -41,6 +42,7 @@ import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.files.WindowsServiceAccount;
 
 /**
  * Verifies {@link AttachmentPanels} bundle-level overall state aggregation when files within a multi-file attachment
@@ -58,10 +60,10 @@ class AttachmentPanelsUnitTest {
         AttachmentProperties properties = new AttachmentProperties(work.resolve("att"), work.resolve("keys"), "k1",
                 DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4,
                 DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
-        PrivateFiles files = new PrivateFiles();
+        PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
         AttachmentKeys keys = new AttachmentKeys(properties, files, new SecureRandom());
         String keyId = keys.create();
-        AttachmentStore store = new AttachmentStore(properties, files, keys, new SegmentCipher(new SecureRandom()));
+        AttachmentStore store = AttachmentStore.create(properties, files, keys, new SegmentCipher(new SecureRandom()));
         store.prepare();
 
         Attachment attachment = new Attachment("att-mixed", AuthorId.OWNER, NOW);

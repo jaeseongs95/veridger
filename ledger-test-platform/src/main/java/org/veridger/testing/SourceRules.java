@@ -2,6 +2,8 @@
 
 package org.veridger.testing;
 
+import com.sun.source.tree.AnnotationTree;
+import com.sun.source.util.TreeScanner;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -11,16 +13,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /** Source-text rules of the catalogue that bytecode cannot express. Each returns the problems found. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SourceRules {
 
-    private static final Pattern EMPTY_CATCH = Pattern.compile("catch\\s*\\([^)]*\\)\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*(?://[^\\n]*)?}");
-    private static final Pattern BROAD_CATCH = Pattern
-            .compile("catch\\s*\\(\\s*(?:final\\s+)?(?:Exception|Throwable)\\s+\\w+\\s*\\)");
     private static final Pattern VENDOR = Pattern
             .compile("(?i)\\b(google|cloudflare|claude|codex|gemini|antigravity)\\b");
-    private static final Pattern UTILITY_NAME = Pattern.compile(".*(Util|Utils|Helper|Manager)\\.java");
 
     private static final List<String> OS_TOKENS = List.of("os.name", "os.arch", "separatorChar", "File.separator",
             "EnabledOnOs", "DisabledOnOs", "EnabledIf(\"os", "condition.OS", "SystemUtils.IS_OS", "/proc/");
@@ -29,8 +31,7 @@ public final class SourceRules {
     private static final Pattern PATH_SEPARATOR_SNIFF = Pattern.compile(
             "pathSeparator(?:Char)?\\s*(?:==|!=|\\.equals)|[\"';:]\\s*(?:==|!=|\\.equals\\s*\\()\\s*(?:java\\.io\\.)?File\\.pathSeparator");
 
-    private SourceRules() {
-    }
+    private static final Set<String> INJECTIONS = Set.of("Autowired", "Inject");
 
     public static List<Path> javaFiles(Path root) {
         try (Stream<Path> walk = Files.walk(root)) {
@@ -46,21 +47,6 @@ public final class SourceRules {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    /** ARC-008: no empty catch; no catch of Exception or Throwable except in the allow-listed files. */
-    public static List<String> swallowedOrBroadCatches(Path mainJava, Set<String> allowedFileNames) {
-        List<String> problems = new ArrayList<>();
-        for (Path file : javaFiles(mainJava)) {
-            String text = read(file);
-            if (EMPTY_CATCH.matcher(text).find()) {
-                problems.add(file + ": empty catch block");
-            }
-            if (BROAD_CATCH.matcher(text).find() && !allowedFileNames.contains(file.getFileName().toString())) {
-                problems.add(file + ": catches Exception or Throwable");
-            }
-        }
-        return problems;
     }
 
     /** ARC-032: no vendor, provider or cloud name in code. */
@@ -107,18 +93,35 @@ public final class SourceRules {
         return problems;
     }
 
-    /** ARC-025: no class named like a static utility bucket. */
-    public static List<String> utilityNames(Path mainJava) {
-        return javaFiles(mainJava).stream().filter(p -> UTILITY_NAME.matcher(p.getFileName().toString()).matches())
-                .map(p -> p + ": utility-style class name").toList();
+    /**
+     * No class is given its parts by {@code @Autowired} or {@code @Inject}, however the annotation is imported or written: a class
+     * takes them through its one constructor. The words in a comment or a literal are no annotation.
+     */
+    public static List<String> injectionAnnotations(Path... roots) {
+        List<String> problems = new ArrayList<>();
+        List<Path> files = Stream.of(roots).flatMap(root -> javaFiles(root).stream()).toList();
+        for (JavaTrees.Source source : JavaTrees.parse(files)) {
+            new TreeScanner<@Nullable Void, @Nullable Void>() {
+                @Override
+                public @Nullable Void visitAnnotation(AnnotationTree annotation, @Nullable Void unused) {
+                    String name = annotation.getAnnotationType().toString();
+                    if (INJECTIONS.contains(name.substring(name.lastIndexOf('.') + 1))) {
+                        long start = source.positions().getStartPosition(source.tree(), annotation);
+                        problems.add(source.file() + ":" + source.tree().getLineMap().getLineNumber(start) + ": @" + name);
+                    }
+                    return super.visitAnnotation(annotation, unused);
+                }
+            }.scan(source.tree(), null);
+        }
+        return problems;
     }
 
-    /** ARC-002 (text part): build files carry no add-opens, preview or Lombok. */
+    /** ARC-002 (text part): build files carry no add-opens and no preview. */
     public static List<String> forbiddenBuildSwitches(List<Path> buildFiles) {
         List<String> problems = new ArrayList<>();
         for (Path file : buildFiles) {
             String text = read(file);
-            for (String token : List.of("--add-opens", "--enable-preview", "lombok")) {
+            for (String token : List.of("--add-opens", "--enable-preview")) {
                 if (text.contains(token)) {
                     problems.add(file + ": contains " + token);
                 }

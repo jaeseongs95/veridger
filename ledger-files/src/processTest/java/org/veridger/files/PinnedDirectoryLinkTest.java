@@ -13,6 +13,7 @@ import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
 
@@ -62,6 +64,7 @@ class PinnedDirectoryLinkTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1576")
     @Test
     @DisplayName("a real hard link is refused as the source, the target and the file to read or delete, and the other name keeps its "
             + "content; once the other name is gone the file is plain again")
@@ -87,6 +90,45 @@ class PinnedDirectoryLinkTest {
             assertThat(pinned.readAllBytes("linked.txt", 64)).isEqualTo(bytes("data"));
             assertThat(pinned.listNames()).containsExactly("linked.txt");
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1679")
+    @Test
+    @DisplayName("a path that is given up is deleted in its own folder only: when a link to another folder has taken the place of a "
+            + "folder above it, the call fails and the entry of the same name behind the link stays")
+    void aPathIsGivenUpInItsOwnFolderOnly(@TempDir Path temp) throws IOException {
+        Path root = temp.toRealPath();
+        Path folder = Files.createDirectories(root.resolve("above").resolve("folder"));
+        Path file = Files.writeString(folder.resolve("work.tmp"), "mine");
+        Path empty = Files.createDirectory(folder.resolve("work"));
+        Path outside = Files.createDirectories(root.resolve("outside").resolve("folder"));
+        Path foreignFile = Files.writeString(outside.resolve("work.tmp"), "foreign");
+        Path foreignFolder = Files.createDirectory(outside.resolve("work"));
+        Path aside = Files.move(root.resolve("above"), root.resolve("aside"));
+        DirectoryLinks.createDirectoryLink(root.resolve("above"), root.resolve("outside"));
+
+        for (Path given : new Path[] {file, empty}) {
+            assertThatThrownBy(() -> PinnedDirectory.discard(given)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("symbolic link or reparse point");
+        }
+        assertThat(foreignFile).hasContent("foreign");
+        assertThat(foreignFolder).isDirectory();
+
+        for (String name : new String[] {"work.tmp", "work", "work"}) {
+            PinnedDirectory.discard(aside.resolve("folder").resolve(name));
+        }
+        assertThat(aside.resolve("folder")).isEmptyDirectory();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1680")
+    @Test
+    @DisplayName("a folder that is given up while it holds an entry is not deleted, and the failure says that it is not empty")
+    void aFolderWithAnEntryIsNotGivenUp(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.toRealPath().resolve("work"));
+        Path held = Files.createFile(folder.resolve("held"));
+
+        assertThatThrownBy(() -> PinnedDirectory.discard(folder)).isInstanceOf(DirectoryNotEmptyException.class);
+        assertThat(held).exists();
     }
 
     /** Makes a link; a proxy of the kernel can only pass an unchecked failure on. */
@@ -117,6 +159,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1577")
     @Test
     @DisplayName("a junction or a hard link that takes the name of the target right before the rename is refused: it stays, what it "
             + "names is unchanged, and no temporary file is left")
@@ -143,6 +186,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1578")
     @Test
     @DisplayName("a protected file that gets a hard link before its first byte is refused before the content is asked for; one that "
             + "gets it while it is written leaves nothing in the other name, and nobody can read it meanwhile")
@@ -182,6 +226,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1579")
     @Test
     @DisplayName("a target that is swapped for a junction or a hard link right before it is replaced is never followed: what the "
             + "link leads to is unchanged")
@@ -214,6 +259,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1580")
     @Test
     @DisplayName("a file that is moved cannot be deleted or renamed by anybody else until it has its new name")
     void aFileThatIsMovedIsHeld(@TempDir Path temp) throws IOException {
@@ -230,6 +276,7 @@ class PinnedDirectoryLinkTest {
         assertThat(temp.resolve("moved.txt")).hasContent("data");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1581")
     @Test
     @DisplayName("a file that a reader has open is replaced, and the reader keeps the content it opened")
     void anOpenTargetIsReplaced(@TempDir Path temp) throws IOException {
@@ -243,6 +290,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1582")
     @Test
     @DisplayName("every operation works in a folder whose path is longer than 260 characters, and a link above it is still refused")
     void longPathsWork(@TempDir Path temp) throws IOException {
@@ -276,6 +324,7 @@ class PinnedDirectoryLinkTest {
         }).isInstanceOf(FileSystemException.class).hasMessageContaining("link");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1583")
     @Test
     @DisplayName("on the real kernel, a handle that fails to close is told, and the pinned directory can be used further")
     void aFailureToCloseIsTold(@TempDir Path temp) throws IOException {
@@ -291,6 +340,7 @@ class PinnedDirectoryLinkTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1584")
     @Test
     @DisplayName("open rejects a directory link and a directory beneath an ancestor link")
     void openRejectsLinksAndAncestorLinks(@TempDir Path temp) throws IOException {
@@ -312,6 +362,7 @@ class PinnedDirectoryLinkTest {
         assertThat(Files.isDirectory(nested)).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1585")
     @Test
     @DisplayName("every child operation refuses a child directory link and leaves the target untouched")
     void childOperationsRefuseDirectoryLinks(@TempDir Path temp) throws IOException {

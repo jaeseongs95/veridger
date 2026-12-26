@@ -8,6 +8,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
@@ -15,10 +17,8 @@ import tools.jackson.databind.annotation.JsonNaming;
 /**
  * Typed MCP tool argument records for the 2.0 universal ledger tests.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Calls {
-
-    private Calls() {
-    }
 
     public static String freshKey() {
         return UUID.randomUUID().toString();
@@ -198,20 +198,22 @@ public final class Calls {
     public record RecordDeliverable(@Nullable String targetEntity, @Nullable String targetId, @Nullable String kind,
             @Nullable String deliverableRef, @Nullable String summary, @Nullable String reason,
             @Nullable String location, @Nullable String checkRef, @Nullable String checkResult,
-            @Nullable String checkedAt, @Nullable Boolean markDone,
+            @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable Long expectedVersion,
             @JsonProperty("operationKey") @Nullable String operationKey,
             @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
+        /** A deliverable that completes an issue that nobody has changed since it was made. */
         public static RecordDeliverable ofIssue(String issueId, String deliverableRef, @Nullable String author) {
             return new RecordDeliverable("issue", issueId, "document", deliverableRef,
-                    "deliverable summary for " + issueId, Scenario.REASON, "vault/docs", null, null, null, true,
+                    "deliverable summary for " + issueId, Scenario.REASON, "vault/docs", null, null, null, true, 1L,
                     freshKey(), author);
         }
 
+        /** A deliverable that completes a specification that nobody has changed since it was made. */
         public static RecordDeliverable ofSpec(String specId, String deliverableRef, String author) {
             return new RecordDeliverable("spec", specId, "specification", deliverableRef,
                     "completed specification deliverable for " + specId, Scenario.REASON, "vault/specs", null, null,
-                    null, true, freshKey(), author);
+                    null, true, 1L, freshKey(), author);
         }
     }
 
@@ -299,12 +301,6 @@ public final class Calls {
         public static Batch of(@Nullable String author, Op... ops) {
             return new Batch(List.of(ops), freshKey(), author);
         }
-    }
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record TextBatch(String ops, @JsonProperty("operationKey") String operationKey,
-            @JsonProperty("_hostAttestation") String hostAttestation) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

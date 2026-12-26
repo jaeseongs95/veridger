@@ -9,6 +9,8 @@ import java.security.SecureRandom;
 import java.util.List;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
+import lombok.RequiredArgsConstructor;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.StorageKey;
@@ -33,6 +35,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class SegmentCipher {
 
     public static final int LENGTH_BYTES = 4;
@@ -44,11 +47,8 @@ public class SegmentCipher {
     private static final String ALGORITHM = "AES/GCM/NoPadding";
     private static final int TAG_BITS = TAG_BYTES * 8;
 
+    @Qualifier(LedgerIdConfiguration.RANDOM)
     private final SecureRandom random;
-
-    public SegmentCipher(@Qualifier(AttachmentConfiguration.RANDOM) SecureRandom random) {
-        this.random = random;
-    }
 
     /** Precomputes the ASCII storage key prefix once for multi-segment operations on the same file. */
     public static byte[] aadPrefix(StorageKey storage) {

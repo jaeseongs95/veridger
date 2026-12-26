@@ -20,6 +20,7 @@ import java.nio.file.FileStore;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
@@ -56,6 +57,7 @@ import java.util.concurrent.Future;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -72,6 +74,13 @@ public final class FaultFileSystem extends FileSystem {
         CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, DELETE, ACCESS, READ_ATTRIBUTES
     }
 
+    /** What another program does on the real path in between. */
+    @FunctionalInterface
+    public interface Meanwhile {
+
+        void on(Path realPath) throws IOException;
+    }
+
     /** An account no installation has: the principal of the grant that {@link #exposed} paths show. */
     public record Stranger(String getName) implements UserPrincipal {
     }
@@ -79,6 +88,7 @@ public final class FaultFileSystem extends FileSystem {
     private final FileSystem delegate;
     private final Provider provider;
     private final Map<Operation, Predicate<Path>> failures = new HashMap<>();
+    private final Map<Operation, Meanwhile> interruptions = new HashMap<>();
     private @Nullable String swappedContent;
     private Predicate<Path> links = _ -> false;
     private Predicate<Path> exposed = _ -> false;
@@ -91,6 +101,8 @@ public final class FaultFileSystem extends FileSystem {
     private @Nullable Throwable lockFailure;
     private final List<FileChannel> fileChannels = new CopyOnWriteArrayList<>();
     private boolean closeFails;
+    private boolean writeFails;
+    private Predicate<Path> vanished = _ -> false;
 
     public FaultFileSystem(FileSystem delegate) {
         this.delegate = delegate;
@@ -114,6 +126,12 @@ public final class FaultFileSystem extends FileSystem {
     /** The operation fails with an {@code IOException} on every path the test accepts. */
     public FaultFileSystem failing(Operation operation, Predicate<Path> on) {
         failures.put(operation, on);
+        return this;
+    }
+
+    /** Another program does {@code first} right before the operation is done, once: on the first path it is asked for. */
+    public FaultFileSystem before(Operation operation, Meanwhile first) {
+        interruptions.put(operation, first);
         return this;
     }
 
@@ -205,11 +223,27 @@ public final class FaultFileSystem extends FileSystem {
         return this;
     }
 
+    /** A file channel opened from now on opens the real file and then fails to write to it. */
+    public FaultFileSystem failingWrites() {
+        this.writeFails = true;
+        return this;
+    }
+
+    /** The paths the test accepts are gone when their basic attributes are read, though a listing still named them. */
+    public FaultFileSystem vanished(Predicate<Path> on) {
+        this.vanished = on;
+        return this;
+    }
+
     private void check(Operation operation, Path path) throws IOException {
         Path real = real(path);
         if (failures.getOrDefault(operation, _ -> false).test(real)) {
             calls.add(operation + " " + real.getFileName());
             throw new IOException("simulated " + operation + " failure");
+        }
+        Meanwhile first = interruptions.remove(operation);
+        if (first != null) {
+            first.on(real);
         }
     }
 
@@ -292,13 +326,10 @@ public final class FaultFileSystem extends FileSystem {
         return delegate.newWatchService();
     }
 
+    @RequiredArgsConstructor
     private final class Provider extends FileSystemProvider {
 
         private final FileSystemProvider real;
-
-        Provider(FileSystemProvider real) {
-            this.real = real;
-        }
 
         @Override
         public String getScheme() {
@@ -338,6 +369,9 @@ public final class FaultFileSystem extends FileSystem {
             check(writes ? Operation.WRITE : Operation.READ, path);
             FileChannel channel = real.newFileChannel(real(path), options, attrs);
             fileChannels.add(channel);
+            if (writeFails) {
+                return new UnwritableChannel(channel);
+            }
             return closeFails ? new UnclosableChannel(channel) : channel;
         }
 
@@ -417,6 +451,9 @@ public final class FaultFileSystem extends FileSystem {
         public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options)
                 throws IOException {
             check(Operation.READ_ATTRIBUTES, path);
+            if (vanished.test(real(path))) {
+                throw new NoSuchFileException(real(path).toString());
+            }
             A attributes = real.readAttributes(real(path), type, options);
             if (attributes instanceof PosixFileAttributes posix && exposed.test(real(path))) {
                 return type.cast(new ExposedPosix(posix));
@@ -448,13 +485,10 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** The entries of a real directory as paths of this file system. */
+    @RequiredArgsConstructor
     private class Entries implements DirectoryStream<Path> {
 
         private final DirectoryStream<Path> real;
-
-        Entries(DirectoryStream<Path> real) {
-            this.real = real;
-        }
 
         @Override
         public Iterator<Path> iterator() {
@@ -535,13 +569,10 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** A file channel that does everything on the real one. */
+    @RequiredArgsConstructor
     private static class RealChannel extends FileChannel {
 
         final FileChannel real;
-
-        RealChannel(FileChannel real) {
-            this.real = real;
-        }
 
         @Override
         protected void implCloseChannel() throws IOException {
@@ -645,16 +676,25 @@ public final class FaultFileSystem extends FileSystem {
         }
     }
 
+    /** A file channel that is open and cannot be written to. */
+    private static final class UnwritableChannel extends RealChannel {
+
+        UnwritableChannel(FileChannel real) {
+            super(real);
+        }
+
+        @Override
+        public int write(ByteBuffer from) throws IOException {
+            throw new IOException("simulated WRITE failure");
+        }
+    }
+
     /** A channel whose locks end with {@code failure} and whose close fails after it closed the real channel. */
+    @RequiredArgsConstructor
     private static final class UnlockableChannel extends AsynchronousFileChannel {
 
         private final AsynchronousFileChannel real;
         private final Throwable failure;
-
-        UnlockableChannel(AsynchronousFileChannel real, Throwable failure) {
-            this.real = real;
-            this.failure = failure;
-        }
 
         @Override
         public Future<FileLock> lock(long position, long size, boolean shared) {

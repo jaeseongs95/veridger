@@ -611,13 +611,17 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6626")
     @Test
-    @DisplayName("ATA-048: param result_fields states the limits of ResultOptions (16 paths of up to 4 names) and that structured_only turns the text into OK")
+    @DisplayName("ATA-048: param result_fields states the limits of ResultOptions (16 paths of up to 4 names) and the fields that always stay, and that structured_only turns the text into OK")
     void resultOptionTexts() throws ReflectiveOperationException {
         Class<?> options = Class.forName("org.veridger.mcp.catalog.ResultOptions");
         var maxFields = options.getDeclaredField("MAX_FIELDS");
         maxFields.setAccessible(true);
         assertThat(en("param.result_fields")).contains("1.." + maxFields.getInt(null), "up to 4 names");
         assertThat(ko("param.result_fields")).contains("1.." + maxFields.getInt(null), "4단계");
+        for (ResourceBundle bundle : List.of(EN, KO)) {
+            assertThat(bundle.getString("param.result_fields"))
+                    .contains("truncated", "next_cursor", "at_from", "at_to", "not_found", "chain_truncated");
+        }
         assertThat(en("param.structured_only")).contains("just OK", "only when the client reads structuredContent");
         assertThat(ko("param.structured_only")).contains("OK", "structuredContent");
     }
@@ -681,7 +685,7 @@ class ToolDescriptionsTest {
             assertThat(bundle.getString("param.tc_environment"))
                     .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_ENVIRONMENT));
             assertThat(bundle.getString("param.sync_tests"))
-                    .contains(Integer.toString(org.veridger.application.tests.ingest.TestNames.MAX_BYTES), "UTF-8");
+                    .contains(Integer.toString(org.veridger.testformat.TestNames.MAX_BYTES), "UTF-8");
             assertThat(bundle.getString("param.tc_milestone_ids"))
                     .contains(Integer.toString(org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES));
             assertThat(bundle.getString("param.sync_milestone_ids"))
@@ -690,6 +694,7 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6876")
     @Test
     @DisplayName("MCC-029: the limits that the test case texts quote are the constants of the code in both languages: "
             + "framework, path, the number of tests, of their case numbers and of the parts of a result, the name of a "
@@ -698,10 +703,10 @@ class ToolDescriptionsTest {
         int framework = org.veridger.domain.value.TestCaseText.MAX_FRAMEWORK;
         int path = org.veridger.domain.value.TestCaseText.MAX_PATH;
         int tests = org.veridger.application.write.TestSyncOperation.MAX_TESTS;
-        int caseIds = org.veridger.application.tests.ingest.TestNdjsonReader.MAX_CASE_IDS;
+        int caseIds = org.veridger.testformat.TestNdjsonReader.MAX_CASE_IDS;
         int parts = org.veridger.domain.rule.TestCaseResult.MAX_PARTS;
-        int partMessage = org.veridger.application.tests.ingest.ResultMessage.MAX_PART_CHARS;
-        int suite = org.veridger.application.tests.ingest.TestNames.MAX_LABEL;
+        int partMessage = org.veridger.testformat.ResultMessage.MAX_PART_CHARS;
+        int suite = org.veridger.testformat.TestNames.MAX_LABEL;
         int milestones = org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES;
 
         assertThat(en("param.sync_tests")).contains("1.." + tests, "checks, 0.." + caseIds,
@@ -734,6 +739,7 @@ class ToolDescriptionsTest {
                 "그 밖의 id는 case");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6877")
     @Test
     @DisplayName("MCC-029: the kind of ledger_link names every structural link kind with the scope its check asks for, in both languages")
     void linkKindNamesEveryStructuralKindAndItsScope() {
@@ -872,15 +878,45 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6633")
     @Test
-    @DisplayName("MCC-029: the descriptions use none of the words of earlier editions (role, REPORTED_DONE, report done, defect, reopen)")
+    @DisplayName("MCC-029: the descriptions use none of the words of earlier editions (REPORTED_DONE, report done, defect, reopen, and role except for the argument of that name)")
     void noWordOfAnEarlierEditionIsLeft() {
+        Set<String> aboutTheArgument = textsOfToolsThatTakeARole();
+        assertThat(aboutTheArgument).contains("tool.ledger_rules", "tool.ledger_rule_propose", "param.rules_format");
         for (String key : texts(EN)) {
             assertThat(en(key)).as(key).doesNotContainIgnoringCase("REPORTED_DONE").doesNotContainIgnoringCase("report done")
-                    .doesNotContainIgnoringCase("defect").doesNotContainIgnoringCase("reopen")
-                    .doesNotContainPattern("\\brole\\b");
+                    .doesNotContainIgnoringCase("defect").doesNotContainIgnoringCase("reopen");
+            if (!aboutTheArgument.contains(key)) {
+                assertThat(en(key)).as(key).doesNotContainPattern("\\brole\\b");
+            }
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7971")
+    @Test
+    @DisplayName("the texts of the work rules call the argument role by its name in both languages")
+    void theArgumentRoleIsCalledByItsName() {
+        for (ResourceBundle bundle : List.of(EN, KO)) {
+            for (String key : List.of("tool.ledger_rules", "tool.ledger_rule_propose", "param.rules_format")) {
+                assertThat(bundle.getString(key)).as("%s %s", bundle.getLocale(), key).containsPattern("(?<![a-z_])role(?![a-z_])");
+            }
+        }
+    }
+
+    /** The keys of the texts of the tools with an argument {@code role}: of each tool and of all its arguments. */
+    private static Set<String> textsOfToolsThatTakeARole() {
+        Set<String> keys = new TreeSet<>();
+        toolMethods().forEach((tool, method) -> {
+            List<Parameter> parameters = List.of(method.getParameters());
+            if (parameters.stream().anyMatch(parameter -> "role".equals(parameter.getName()))) {
+                keys.add("tool." + tool);
+                parameters.stream().map(parameter -> parameter.getAnnotation(McpToolParam.class)).filter(Objects::nonNull)
+                        .forEach(described -> keys.add(described.description()));
+            }
+        });
+        return keys;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6878")
     @Test
     @DisplayName("an empty priority is described where it is accepted: it clears the priority on an edit")
     void theEmptyPriorityIsDescribedAndAccepted() {
@@ -897,8 +933,9 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6879")
     @Test
-    @DisplayName("both languages say the same about a decision made on create, the milestone of a test scope, the case of a waiver "
+    @DisplayName("both languages say the same about a decision made on create, the milestone of a test scope "
             + "and the IDs a test view takes")
     void bothLanguagesStateTheSameConditions() {
         assertThat(en("tool.ledger_adr_save")).contains("starts PROPOSED unless status is ACCEPTED or REJECTED",
@@ -909,10 +946,9 @@ class ToolDescriptionsTest {
         assertThat(ko("param.adr_status")).contains("바로 ACCEPTED 또는 REJECTED로 만들 수 있다");
 
         assertThat(en("param.ops")).contains("defaults to the one its selectors read, else the item's only one",
-                "the item must be in that milestone", "case_id of an active linked case",
-                "a reviewer decides with ledger_review");
+                "the item must be in that milestone");
         assertThat(ko("param.ops")).contains("선택자가 읽는 마일스톤이고, 선택자가 없으면 항목의 유일한 마일스톤",
-                "항목이 그 마일스톤에 있어야 한다", "연결된 활성 케이스의 case_id", "검토자가 ledger_review로 결정한다");
+                "항목이 그 마일스톤에 있어야 한다");
 
         for (ResourceBundle bundle : List.of(EN, KO)) {
             assertThat(bundle.getString("param.test_view_id")).contains("<PROJECT_CODE>-TC-<KIND>-<NNNN>",
@@ -924,20 +960,24 @@ class ToolDescriptionsTest {
         assertThat(TestCaseId.isPreV17Format("APP-TC-00001")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6880")
     @Test
-    @DisplayName("every text of the test gate says that a completion needs a met, non-empty test scope, and that a missing, empty or "
-            + "unmet one needs tests_waived_reason")
+    @DisplayName("every text of the test gate says that a completion needs met cases, and that tests_waived_reason is for work that "
+            + "has none; no text offers an agent a reason in place of a verification record or a rule check")
     void theTestGateNeedsAScope() {
         for (String key : List.of("tool.ledger_transition", "tool.ledger_record_deliverable", "param.mark_done")) {
-            assertThat(en(key)).as(key).contains("test_gate", "a met, non-empty test scope or tests_waived_reason");
-            assertThat(ko(key)).as(key).contains("test_gate", "비어 있지 않고 충족된 테스트 범위 또는 tests_waived_reason");
+            assertThat(en(key)).as(key).contains("test_gate", "tests_waived_reason", "no test case")
+                    .doesNotContain("verification_waived_reason", "rules_waived_reason");
+            assertThat(ko(key)).as(key).contains("test_gate", "tests_waived_reason", "케이스가 없는 일")
+                    .doesNotContain("verification_waived_reason", "rules_waived_reason");
         }
         assertThat(en("tool.ledger_projects")).contains("test_gate that completing issues and tasks needs a met, non-empty test scope");
         assertThat(ko("tool.ledger_projects")).contains("test_gate는 이슈·작업 완료에 비어 있지 않고 충족된 테스트 범위가 필요한지");
-        assertThat(en("param.tests_waived_reason")).contains("an issue or task whose test scope is missing, empty or unmet");
-        assertThat(ko("param.tests_waived_reason")).contains("테스트 범위가 없거나 비었거나 충족되지 않은 이슈·작업");
+        assertThat(en("param.tests_waived_reason")).contains("only while no case is in the test scope");
+        assertThat(ko("param.tests_waived_reason")).contains("테스트 범위에 케이스가 없을 때만");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6881")
     @Test
     @DisplayName("an operation of a batch declares the same closed set or code group for an argument as the tool that does it alone")
     void aBatchOperationHasTheChoicesOfItsTool() {

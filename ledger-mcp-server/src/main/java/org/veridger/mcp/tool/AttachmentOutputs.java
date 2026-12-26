@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
@@ -15,10 +17,8 @@ import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
 
 /** Wire output records returned by the attachment MCP tools. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AttachmentOutputs {
-
-    private AttachmentOutputs() {
-    }
 
     /** One staged file upload created by {@code artifact_begin}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -186,5 +186,4 @@ public final class AttachmentOutputs {
                 .map(f -> new KeptFile(f.seq(), f.fileName(), f.mediaType(), f.size(), f.sha256()))
                 .toList();
     }
-
 }

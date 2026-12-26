@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Validate public Git commit messages for repository security hygiene.
+"""Validate public Git commit messages and branch names for repository security hygiene.
 
-Public commit messages must never expose internal ledger or audit tracking identifiers, test-catalogue row IDs,
-static-analysis suppression markers, internal hostnames, or developer workstation paths. Run this script either on a
-commit-msg hook file (``--message-file``) or on a Git revision range in CI (``--range``).
+Public commit messages and branch names must never expose internal ledger or audit tracking identifiers, test-catalogue
+row IDs, static-analysis suppression markers, internal hostnames, or developer workstation paths. Run this script on a
+commit-msg hook file (``--message-file``), on a Git revision range (``--range``) or on a branch name (``--branch``).
 """
 
 from __future__ import annotations
@@ -15,8 +15,6 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-
-DEFAULT_RANGE = "HEAD"
 
 
 @dataclass(frozen=True)
@@ -43,17 +41,25 @@ _DRIVE_MOUNT_PATH = (
     r"(?<![A-Za-z0-9._:/-])(?:/mnt|/cygdrive)?/[A-Za-z]/(?!" + _DRIVE_FOLDERS_NAMED_ELSEWHERE + r")[\w.$~+-]+"
 )
 
+# Where an ID starts and ends: at any character that is no letter and no digit. An underscore joins an ID to the words of a
+# branch name (fix_<ID>_again), so the word boundary of a pattern, which counts it as a letter, is not used for an ID.
+_START = r"(?<![A-Za-z0-9])"
+_END = r"(?![A-Za-z0-9])"
+
+# The part of a ledger number after the project: an issue, spec, task, deliverable or criterion, a verification record, a
+# decision record, a test case.
+_LEDGER_NUMBER = r"(?:[ISTDC]-\d{4}|(?:VER|ADR|TC-[A-Z0-9_]+)-\d{4,})" + _END
+
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-[ISTD]-\d{4}\b", re.IGNORECASE)),
+    ("internal ledger item ID", re.compile(_START + r"[A-Z][A-Z0-9_]{1,31}-" + _LEDGER_NUMBER, re.IGNORECASE)),
     ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
-    ("internal tracking ID", re.compile(r"\b[ISTD]-\d{4}\b", re.IGNORECASE)),
-    ("internal audit marker", re.compile(r"\b(?:SEC|AUD)-\d{2,}\b|\bWave\s+\d+\b", re.IGNORECASE)),
+    ("internal tracking ID", re.compile(_START + _LEDGER_NUMBER, re.IGNORECASE)),
+    ("internal audit marker", re.compile(_START + r"(?:(?:SEC|AUD)-\d{2,}|Wave\s+\d+)" + _END, re.IGNORECASE)),
     (
         "test-catalogue ID",
         re.compile(
-            r"\b(?:ARC|ADM|ATA|CLI|DOC|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REM|RET|SET|SYS|TXD|TXF|TXP|UPD)"
-            r"-(?:[A-Z0-9]+-)?\d{2,3}\b"
-            r"|\bW\d+-(?:[A-Z0-9]+-)?\d+\b",
+            _START + r"(?:(?:ARC|ADM|ATA|CLI|DOC|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REM|RET|SET|SYS|TXD|TXF|TXP|UPD)"
+            r"-(?:[A-Z0-9]+-)?\d{2,3}|W\d+-(?:[A-Z0-9]+-)?\d+)" + _END,
             re.IGNORECASE,
         ),
     ),
@@ -189,16 +195,26 @@ def check_git_range(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Check public Git commit messages for hygiene compliance.")
+    parser = argparse.ArgumentParser(description="Check public Git commit messages and branch names for hygiene.")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--message-file", help="Path to a commit message file (comments ignored).")
     group.add_argument("--range", help="Git revision range to inspect with git log.")
+    group.add_argument("--branch", help="Branch name to inspect.")
     parser.add_argument(
         "--exclude-ancestors",
         default=None,
         help="Optional commit SHA whose reachable ancestors are excluded when checking --range.",
     )
     return parser
+
+
+def _report(findings: list[Finding], where: str) -> int:
+    if not findings:
+        return 0
+    print(f"commit-hygiene: prohibited internal identifier or workstation path in {where}:", file=sys.stderr)
+    for item in findings:
+        print(f"  - [{item.category}] {item.token}", file=sys.stderr)
+    return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -209,13 +225,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not path.is_file():
             print(f"commit-hygiene: message file not found: {path}", file=sys.stderr)
             return 1
-        findings = check_message(path.read_text(encoding="utf-8", errors="replace"), strip_comments=True)
-        if not findings:
-            return 0
-        print("commit-hygiene: prohibited internal identifier or workstation path in commit message:", file=sys.stderr)
-        for item in findings:
-            print(f"  - [{item.category}] {item.token}", file=sys.stderr)
-        return 1
+        message = path.read_text(encoding="utf-8", errors="replace")
+        return _report(check_message(message, strip_comments=True), "commit message")
+    if args.branch is not None:
+        return _report(check_message(args.branch), "branch name")
 
     try:
         violations = check_git_range(args.range, args.exclude_ancestors)

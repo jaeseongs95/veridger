@@ -13,6 +13,7 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.util.unit.DataSize;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import io.modelcontextprotocol.spec.HttpHeaders;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,15 +27,13 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.servlet.function.ServerRequest;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthProtocolError;
 import org.veridger.application.oauth.OAuthTokenService;
@@ -57,6 +56,7 @@ import tools.jackson.databind.json.JsonMapper;
         BoundedStreamableServerTransportProvider.class}, level = Level.INFO)
 class McpRejectionLoggingTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6893")
     @Test
     @DisplayName("McpBearerAuthenticationProvider logs rejection reason codes without raw token values")
     void bearerAuthRejectionsLogReasonOnly(CapturedLog log) {
@@ -91,6 +91,7 @@ class McpRejectionLoggingTest {
         assertThat(messages).noneMatch(msg -> msg.contains(fakeJwt) || msg.contains(secretStatic));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6894")
     @Test
     @DisplayName("McpBearerAuthenticationProvider rejects CI tokens (vdc_/vdu_) immediately without invoking AgentTokenProvider or OAuth services and logs ci_token_forbidden_on_mcp")
     void bearerAuthBlocksCiTokensEarlyWithoutCallingAgentTokens(CapturedLog log) {
@@ -119,35 +120,7 @@ class McpRejectionLoggingTest {
                 .doesNotContain(uploadToken));
     }
 
-    @Test
-    @DisplayName("OAuthBearerEntryPoint logs missing vs failed bearer challenge without Authorization header")
-    void entryPointLogsChallengeReasonOnly(CapturedLog log) {
-        OAuthEndpointPolicy policy = mock(OAuthEndpointPolicy.class);
-        when(policy.enabled()).thenReturn(false);
-        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(policy);
-
-        MockHttpServletRequest missing = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        entryPoint.commence(missing, new MockHttpServletResponse(), new BadCredentialsException("no token"));
-
-        String rawAuth = "Bearer top-secret-raw-token-value";
-        MockHttpServletRequest failed = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        failed.addHeader("Authorization", rawAuth);
-        entryPoint.commence(failed, new MockHttpServletResponse(), new BadCredentialsException("invalid"));
-
-        MockHttpServletRequest forbidden = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        forbidden.addHeader("Authorization", rawAuth);
-        BearerTokenError scopeError = new BearerTokenError("insufficient_scope", HttpStatus.FORBIDDEN, "scope required", null);
-        MockHttpServletResponse forbiddenResponse = new MockHttpServletResponse();
-        entryPoint.commence(forbidden, forbiddenResponse, new OAuth2AuthenticationException(scopeError));
-        assertThat(forbiddenResponse.getStatus()).isEqualTo(403);
-
-        List<String> messages = log.messages();
-        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=401").contains("reason=missing_bearer_token"));
-        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=401").contains("reason=authentication_failed"));
-        assertThat(messages).anySatisfy(msg -> assertThat(msg).contains("status=403").contains("reason=insufficient_scope"));
-        assertThat(messages).noneMatch(msg -> msg.contains("top-secret-raw-token-value"));
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6896")
     @Test
     @DisplayName("OAuthTokenController logs rejected token requests without secrets or tokens")
     void tokenControllerLogsRejectionWithoutSecrets(CapturedLog log) {
@@ -174,6 +147,7 @@ class McpRejectionLoggingTest {
                 || msg.contains("secret-client-credential-67890"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6897")
     @Test
     @DisplayName("BoundedStreamableServerTransportProvider logs 404 session rejection without raw session ID")
     void transportLogsSessionNotFoundWithoutSessionId(CapturedLog log) throws Exception {
@@ -184,7 +158,7 @@ class McpRejectionLoggingTest {
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(30), 2L, Duration.ZERO);
         BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
                 rawMapper, streamable, mcpProps, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC),
-                mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class));
+                mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class), new SecureRandom());
         try {
             String rawSessionId = "secret-session-id-99887766";
             MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");

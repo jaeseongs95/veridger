@@ -101,6 +101,11 @@ class BoundedTransportErrorBodyTest {
         assertJsonRpcError(send(transport, sseOnly), HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST,
                 "Invalid Accept header. Expected both application/json and text/event-stream");
 
+        MockHttpServletRequest jsonOnly = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
+        jsonOnly.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE);
+        assertJsonRpcError(send(transport, jsonOnly), HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST,
+                "Invalid Accept header. Expected both application/json and text/event-stream");
+
         MockHttpServletRequest getJson = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         getJson.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE);
         assertJsonRpcError(send(transport, getJson), HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_REQUEST,

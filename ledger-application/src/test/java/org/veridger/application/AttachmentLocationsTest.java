@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -26,6 +27,7 @@ import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testing.DirectoryLinks;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -34,6 +36,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class AttachmentLocationsTest {
 
     private static final OwnerIdentity OWNER = mock(OwnerIdentity.class);
+    /** A choice that is refused by itself is not compared with the place in use. */
+    private static final String NOT_COMPARED = "not compared";
 
     @TempDir
     Path root;
@@ -55,12 +59,12 @@ class AttachmentLocationsTest {
 
         for (@Nullable String invalid : new @Nullable String[] {null, "", "x".repeat(1001), "bad\u0000path", "relative",
                 root.resolve("not-allowed").toString()}) {
-            assertThat(service.select(invalid, OWNER)).isEqualTo(Change.NOT_ALLOWED);
+            assertThat(service.select(invalid, NOT_COMPARED, OWNER)).isEqualTo(Change.NOT_ALLOWED);
         }
-        assertThat(service.select(insideStorage.toString(), OWNER)).isEqualTo(Change.OVERLAPPING);
-        assertThat(service.select(insideKeys.toString(), OWNER)).isEqualTo(Change.OVERLAPPING);
-        assertThat(service.select(missing.toString(), OWNER)).isEqualTo(Change.UNAVAILABLE);
-        assertThat(service.select(regularFile.toString(), OWNER)).isEqualTo(Change.UNAVAILABLE);
+        assertThat(service.select(insideStorage.toString(), NOT_COMPARED, OWNER)).isEqualTo(Change.OVERLAPPING);
+        assertThat(service.select(insideKeys.toString(), NOT_COMPARED, OWNER)).isEqualTo(Change.OVERLAPPING);
+        assertThat(service.select(missing.toString(), NOT_COMPARED, OWNER)).isEqualTo(Change.UNAVAILABLE);
+        assertThat(service.select(regularFile.toString(), NOT_COMPARED, OWNER)).isEqualTo(Change.UNAVAILABLE);
         verifyNoInteractions(repository, uploads, audit);
     }
 
@@ -74,18 +78,40 @@ class AttachmentLocationsTest {
         when(repository.active()).thenReturn(alternate.toString());
         when(repository.registered()).thenReturn(List.of(alternate.toString()));
 
-        assertThat(service.select(alternate.toString(), OWNER)).isEqualTo(Change.UNCHANGED);
-        assertThat(service.select(nested.toString(), OWNER)).isEqualTo(Change.OVERLAPPING);
+        assertThat(service.select(alternate.toString(), service.shown(), OWNER)).isEqualTo(Change.UNCHANGED);
+        assertThat(service.select(nested.toString(), service.shown(), OWNER)).isEqualTo(Change.OVERLAPPING);
         verifyNoInteractions(audit);
 
         var primaryStore = mock(AttachmentStore.class);
         var alternateStore = mock(AttachmentStore.class);
         when(primaryStore.at(alternate.toString())).thenReturn(alternateStore);
         assertThat(service.stores(primaryStore)).containsExactly(primaryStore, alternateStore);
-        assertThat(service.select(directory.toString(), OWNER)).isEqualTo(Change.SAVED);
+        assertThat(service.select(directory.toString(), service.shown(), OWNER)).isEqualTo(Change.SAVED);
         verify(audit).record(eq(OWNER),
                 eq(OwnerAction.ATTACHMENT_LOCATION),
                 eq("attachments"), anyString());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8026")
+    @Test
+    @DisplayName("a place that the links of the settings lead to is no place of new uploads: not the folder of the keys, nor the folder of the files")
+    void refusesThePlacesThatLinksLeadTo() throws Exception {
+        Path place = Files.createDirectory(root.resolve("place"));
+        Path link = root.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, place);
+        try {
+            Path other = Files.createDirectory(root.resolve("other"));
+
+            assertThat(locations(root.resolve("attachments"), link, List.of(place, other)).select(place.toString(), NOT_COMPARED, OWNER))
+                    .as("the folder of the keys").isEqualTo(Change.OVERLAPPING);
+            var storageIsLinked = locations(link, root.resolve("keys"), List.of(place, other));
+            assertThat(storageIsLinked.select(place.toString(), NOT_COMPARED, OWNER)).as("the folder of the files")
+                    .isEqualTo(Change.OVERLAPPING);
+            verifyNoInteractions(repository, uploads, audit);
+            assertThat(storageIsLinked.select(other.toString(), storageIsLinked.shown(), OWNER)).isEqualTo(Change.SAVED);
+        } finally {
+            Files.deleteIfExists(link);
+        }
     }
 
     private AttachmentLocations locations(Path directory, Path keys, List<Path> allowed) {

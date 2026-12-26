@@ -4,11 +4,13 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +37,7 @@ import tools.jackson.databind.JsonNode;
 /**
  * The test case catalog tools over MCP: {@code ledger_test_case_save}, {@code ledger_test_sync},
  * {@code ledger_test_results}, {@code ledger_link(kind=test_case_milestone)}, {@code ledger_batch(op=test_case_save)},
- * {@code ledger_tests}, and Anti-Gaming protections.
+ * {@code ledger_tests}, and the cases that work lost.
  */
 @VeridgerKind("INT")
 @McpServerTest
@@ -63,8 +65,8 @@ class TestCaseToolsTest {
         TestCaseCalls.enable(scenario);
     }
 
-    private static void setTestGate(Scenario scenario, boolean enabled) {
-        TestCaseCalls.attribute(scenario, "test_gate", enabled);
+    private static void turnOnTestGate(Scenario scenario) {
+        TestCaseCalls.attribute(scenario, "test_gate", true);
     }
 
     private static String milestoneId(Scenario scenario, String name) {
@@ -109,7 +111,7 @@ class TestCaseToolsTest {
         assertThat(tests.properties()).containsKeys("view", "milestone_id", "milestone", "id", "kind", "state",
                 "priority", "spec_id", "without_test", "contains", "unmet_only", "_hostAttestation");
         assertThat(tests.at("view").orElseThrow().allowed())
-                .containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "waivers", "tags");
+                .containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "tags");
         assertThat(tests.at("state").orElseThrow().allowed()).containsExactly("ACTIVE", "RETIRED");
         assertThat(tests.at("priority").orElseThrow().allowed()).containsExactly("P1", "P2", "P3");
     }
@@ -202,20 +204,100 @@ class TestCaseToolsTest {
                 "cursor", Objects.requireNonNull(first.nextCursor())), TestOutputs.Tests.class);
         assertThat(second.cases()).extracting(TestOutputs.Case::id).containsExactly(three);
         assertThat(second.truncated()).isFalse();
+        TestOutputs.Tests numbers = session.ok("ledger_tests", read(project, "view", "catalog", "max_rows", 2,
+                "fields", List.of("cases.id")), TestOutputs.Tests.class);
+        assertThat(numbers.truncated()).as("a page of chosen fields says that there is more").isTrue();
+        assertThat(numbers.nextCursor()).isEqualTo(first.nextCursor());
 
         TestOutputs.Tests filtered = session.ok("ledger_tests", read(project, "view", "catalog", "contains",
                 "casetest"), TestOutputs.Tests.class);
         assertThat(filtered.cases()).extracting(TestOutputs.Case::id).containsExactly(one, two);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0849")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10072")
     @Test
-    @DisplayName("TCM-MCP-03: in one batch an agent gives a task of the milestone a test scope and asks for a waiver of a case; a reviewer approves the waiver with ledger_review, test_plan is rejected by ledger_review, and ledger_tests shows the waived case")
-    void aScopeAndAWaiver(McpSession session, Scenario scenario) {
+    @DisplayName("ledger_issue and ledger_task list the cases that the work lost before they were met, with who took them out, when and why, and leave the list out when there are none")
+    void theWorkListsTheCasesItLost(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
         enableTests(scenario);
-        scenario.grant(Scenario.REVIEWER, "test_review");
+        String lost = TestCaseCalls.create(session, project, "UNIT", "The export keeps its columns", "milestones",
+                List.of(MILESTONE));
+        String task = session.ok("ledger_task_save", Args.from(session.mapper(),
+                Calls.TaskSave.create(project, "work that loses a case", Scenario.AUTHOR)).with("milestone", MILESTONE),
+                WriteOutputs.Saved.class).id();
+        String issue = session.ok("ledger_issue_save", Args.from(session.mapper(),
+                Calls.IssueSave.create(project, "issue that loses a case", Scenario.AUTHOR)).with("milestone", MILESTONE),
+                WriteOutputs.Saved.class).id();
+        Map<String, String> work = Map.of("task", task, "issue", issue);
+        String why = "The export was removed";
+        for (Map<String, Object> change : List.of(Map.<String, Object>of("action", "add", "kind", "CASE", "pattern", lost),
+                Map.<String, Object>of("action", "remove", "selector_no", 1))) {
+            work.forEach((entity, id) -> {
+                assertThat(session.ok("ledger_" + entity, Args.of().with("id", id), JsonNode.class).has("dropped_cases"))
+                        .isFalse();
+                Map<String, Object> op = new HashMap<>(change);
+                op.putAll(Map.of("op", "test_scope", "project_id", project, "entity", entity, "id", id, "reason", why));
+                Map<String, Object> ops = call(Scenario.AUTHOR, "ops", List.of(op));
+                ops.remove("reason");
+                session.ok("ledger_batch", ops, JsonNode.class);
+            });
+        }
+
+        work.forEach((entity, id) -> {
+            JsonNode dropped = session.ok("ledger_" + entity, Args.of().with("id", id), JsonNode.class)
+                    .path("dropped_cases");
+            assertThat(dropped.size()).as(entity).isEqualTo(1);
+            assertThat(dropped.get(0).path("case_id").asString()).isEqualTo(lost);
+            assertThat(dropped.get(0).path("title").asString()).isEqualTo("The export keeps its columns");
+            assertThat(dropped.get(0).path("by").asString()).isEqualTo(Scenario.AUTHOR);
+            assertThat(dropped.get(0).path("at").asString()).isNotBlank();
+            assertThat(dropped.get(0).path("reason").asString()).isEqualTo(why);
+        });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10276")
+    @Test
+    @DisplayName("ledger_batch takes the action and the entity of test_scope and test_tag in any case and an empty mode as INCLUDE, as it always has, although the schema lists one spelling; a value that is none of them is refused with its name")
+    void otherSpellingsStayValid(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
+        enableTests(scenario);
+        TestCaseCalls.create(session, project, "UNIT", "Case one", "milestones", List.of(MILESTONE));
+        String task = session.ok("ledger_task_save", Args.from(session.mapper(),
+                Calls.TaskSave.create(project, "scoped task", Scenario.AUTHOR)).with("milestone", MILESTONE),
+                WriteOutputs.Saved.class).id();
+        Map<String, Object> scope = Map.of("op", "test_scope", "project_id", project, "entity", "TASK", "id", task, "action", "ADD",
+                "mode", "", "kind", "KIND", "pattern", "UNIT", "reason", Scenario.REASON);
+        Map<String, Object> tag = Map.of("op", "test_tag", "project_id", project, "action", "CREATE", "code", "SLOW", "name", "slow",
+                "reason", Scenario.REASON);
+
+        session.ok("ledger_batch", batch(List.of(scope, tag)), JsonNode.class);
+
+        assertThat(Objects.requireNonNull(session.ok("ledger_tests", read(project, "view", "scope", "id", task),
+                TestOutputs.Tests.class).scope()).selectors()).extracting(TestOutputs.Selector::mode).containsExactly("INCLUDE");
+        for (Map<String, Object> op : List.of(scope, tag)) {
+            Map<String, Object> unknown = new HashMap<>(op);
+            unknown.put("action", "ERASE");
+            ToolError refused = session.failed("ledger_batch", batch(List.of(unknown)));
+            assertThat(refused.code()).isEqualTo("VALIDATION_FAILED");
+            assertThat(refused.issues()).extracting(ToolError.Issue::path).allSatisfy(path -> assertThat(path).endsWith("action"));
+        }
+    }
+
+    private static Map<String, Object> batch(List<Map<String, Object>> ops) {
+        Map<String, Object> arguments = call(Scenario.AUTHOR, "ops", ops);
+        arguments.remove("reason");
+        return arguments;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0849")
+    @Test
+    @DisplayName("TCM-MCP-03: in one batch an agent gives a task of the milestone a test scope and asks for a waiver of a case; a reviewer approves the waiver with ledger_review, test_plan is rejected by ledger_review, and ledger_tests shows the waived case")
+    void aScope(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
+        enableTests(scenario);
         String one = TestCaseCalls.create(session, project, "UNIT", "Case one", "milestones", List.of(MILESTONE));
         String two = TestCaseCalls.create(session, project, "UNIT", "Case two", "milestones", List.of(MILESTONE));
         TestCaseCalls.create(session, project, "E2E", "Case out of the scope", "milestones", List.of(MILESTONE));
@@ -225,27 +307,18 @@ class TestCaseToolsTest {
 
         Map<String, Object> ops = call(Scenario.AUTHOR, "ops", List.of(
                 Map.of("op", "test_scope", "project_id", project, "entity", "task", "id", task, "action", "add",
-                        "kind", "KIND", "pattern", "UNIT", "reason", Scenario.REASON),
-                Map.of("op", "test_waiver", "project_id", project, "action", "request", "milestone", MILESTONE,
-                        "case_id", two, "kind", "FAIL", "reason", "fails on the build machine")));
+                        "kind", "KIND", "pattern", "UNIT", "reason", Scenario.REASON)));
         ops.remove("reason");
         JsonNode batch = session.ok("ledger_batch", ops, JsonNode.class);
         JsonNode scoped = batch.path("results").get(0);
         assertThat(scoped.path("selector_no").asInt()).isEqualTo(1);
         assertThat(scoped.path("members").asInt()).isEqualTo(2);
-        JsonNode asked = batch.path("results").get(1);
-        assertThat(asked.path("state").asString()).isEqualTo("REQUESTED");
 
         // Removed test_plan entity is rejected by ledger_review
         ToolError badEntity = session.failed("ledger_review", call(Scenario.REVIEWER, "entity", "test_plan",
-                "id", asked.path("waiver_id").asString(), "expected_version", 0L, "to", "APPROVED"));
+                "id", project, "expected_version", 0L, "to", "VERIFIED"));
         assertThat(badEntity.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(badEntity.issues()).extracting(ToolError.Issue::path).containsExactly("entity");
-
-        WriteOutputs.Transitioned approved = session.ok("ledger_review", call(Scenario.REVIEWER, "entity", "test_waiver",
-                "id", asked.path("waiver_id").asString(), "expected_version", asked.path("version").asLong(), "to",
-                "APPROVED"), WriteOutputs.Transitioned.class);
-        assertThat(approved.to()).isEqualTo("APPROVED");
 
         TestOutputs.Tests scope = session.ok("ledger_tests", read(project, "view", "scope", "id", task),
                 TestOutputs.Tests.class);
@@ -253,11 +326,7 @@ class TestCaseToolsTest {
                 .containsExactly("UNIT");
         assertThat(scope.gaps()).extracting(TestOutputs.Gap::caseId, TestOutputs.Gap::standing).containsExactlyInAnyOrder(
                 Tuple.tuple(one, "NOT_RUN"),
-                Tuple.tuple(two, "WAIVED"));
-        TestOutputs.Tests waivers = session.ok("ledger_tests", read(project, "view", "waivers", "milestone", MILESTONE),
-                TestOutputs.Tests.class);
-        assertThat(waivers.waivers()).extracting(TestOutputs.Waiver::caseId, TestOutputs.Waiver::state)
-                .containsExactly(Tuple.tuple(two, "APPROVED"));
+                Tuple.tuple(two, "NOT_RUN"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7503")
@@ -371,6 +440,41 @@ class TestCaseToolsTest {
                 .containsExactly(Tuple.tuple(secId, "SEC", "P2"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10063")
+    @Test
+    @DisplayName("the catalog of ledger_tests is narrowed to the cases that carry a tag, in its own project and together with the "
+            + "other filters; a code that the project does not have is refused")
+    void theCatalogIsNarrowedByATag(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        enableTests(scenario);
+        Scenario other = scenario.anotherProject();
+        enableTests(other);
+        TestCaseCalls.tags(session, project, "SMOKE", "SLOW");
+        TestCaseCalls.tags(session, other.projectId(), "SMOKE");
+        String smoke = taggedCase(session, project, "UNIT", "SMOKE", "SLOW");
+        taggedCase(session, project, "UNIT", "SLOW");
+        taggedCase(session, project, "UNIT");
+        String smokeByHand = taggedCase(session, project, "MANUAL", "SMOKE");
+        taggedCase(session, other.projectId(), "UNIT", "SMOKE");
+
+        TestOutputs.Tests first = session.ok("ledger_tests", read(project, "view", "catalog", "tag", "SMOKE", "max_rows", 1),
+                TestOutputs.Tests.class);
+        assertThat(first.cases()).extracting(TestOutputs.Case::id).containsExactly(smoke);
+        assertThat(session.ok("ledger_tests", read(project, "view", "catalog", "tag", "SMOKE", "max_rows", 1, "cursor",
+                Objects.requireNonNull(first.nextCursor())), TestOutputs.Tests.class).cases())
+                .extracting(TestOutputs.Case::id).containsExactly(smokeByHand);
+        assertThat(session.ok("ledger_tests", read(project, "view", "catalog", "tag", "SMOKE", "kind", "MANUAL"),
+                TestOutputs.Tests.class).cases()).extracting(TestOutputs.Case::id).containsExactly(smokeByHand);
+        assertThat(session.failed("ledger_tests", read(project, "view", "catalog", "tag", "smoke")).code())
+                .isEqualTo("NOT_FOUND");
+    }
+
+    private static String taggedCase(McpSession session, String project, String kind, String... tags) {
+        return session.ok("ledger_test_case_save", call(Scenario.AUTHOR, "project_id", project, "kind", kind, "title",
+                "Tagged case", "purpose", "Is found by its tags", "tags", List.of(tags)), WriteOutputs.TestCaseSaved.class).id();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9675")
     @Test
     @DisplayName("an empty priority clears the priority of a case in ledger_test_case_save and in ledger_batch; another text is "
             + "refused with the allowed values")
@@ -394,6 +498,7 @@ class TestCaseToolsTest {
         assertThat(unknown.issues()).extracting(ToolError.Issue::path).containsExactly("priority");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9676")
     @Test
     @DisplayName("an edit without tags keeps the tags of a case and an empty list of tags clears them, in ledger_test_case_save and in "
             + "ledger_batch")
@@ -444,15 +549,15 @@ class TestCaseToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7504")
     @Test
-    @DisplayName("TCM-MCP-07: ledger_link(test_case_milestone) links/unlinks across milestones, unlinked cases fail TEST_MILESTONE_EMPTY / TEST_CASE_NOT_IN_MILESTONE, and Anti-Gaming refuses unlinking/retiring unmet protected cases")
-    void milestoneLinkAndAntiGamingProtection(McpSession session, Scenario scenario) {
+    @DisplayName("TCM-MCP-07: ledger_link(test_case_milestone) links/unlinks across milestones, results for a milestone without cases or for a case outside it are refused, a sync that leaves a case out keeps its milestones, and a case without a result that an open task counts by its tag takes other tags, leaves a milestone and is retired")
+    void casesAreLinkedUnlinkedAndRetired(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
         scenario.bean(MilestoneService.class).add(project, MILESTONE_TWO, null);
         String m1Id = milestoneId(scenario, MILESTONE);
         String m2Id = milestoneId(scenario, MILESTONE_TWO);
         enableTests(scenario);
-        setTestGate(scenario, true);
+        turnOnTestGate(scenario);
 
         // Create two cases without linking them to any milestone yet
         TestCaseCalls.tags(session, project, "GUARD", "OTHER");
@@ -484,27 +589,12 @@ class TestCaseToolsTest {
         assertThat(notInMs.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(notInMs.issues()).extracting(ToolError.Issue::path).containsExactly("results[0]");
 
-        // Anti-Gaming under test_gate=Y while caseA is NOT_RUN on M1:
-        // 1) ledger_link(remove=true) refused
-        ToolError unlinkRefused = session.failed("ledger_link", call(Scenario.AUTHOR,
-                "kind", "test_case_milestone", "a", caseA, "b", m1Id, "remove", true));
-        assertThat(unlinkRefused.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(unlinkRefused.issues().getFirst().reason()).contains("not met yet");
-
-        // 2) retiring caseA via ledger_test_case_save refused
-        ToolError retireRefused = session.failed("ledger_test_case_save", call(Scenario.AUTHOR,
-                "project_id", project, "id", caseA, "expected_version", 0L, "state", "RETIRED"));
-        assertThat(retireRefused.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(retireRefused.issues()).extracting(ToolError.Issue::path).containsExactly("state");
-
-        // 3) a sync of tests that leaves caseA out keeps it in the milestone
+        // A sync of tests that leaves caseA out keeps it in the milestone
         session.ok("ledger_test_sync", TestCaseCalls.sync(project, SUITE,
                 List.of(TestCaseCalls.test("ag.GuardTest.b()", "UNIT", caseB))), WriteOutputs.TestSynced.class);
         assertThat(TestCaseCalls.read(session, project, caseA).milestoneIds()).containsExactlyInAnyOrder(m1Id, m2Id);
 
-        // Anti-Gaming under open task scope (even when test_gate=N):
-        // Link caseB to M1 and scope the task to both cases by their tag so removing satisfied caseA leaves caseB (afterCount=1)
-        setTestGate(scenario, false);
+        // An open task counts both cases by their tag, which keeps neither the tag nor the milestone nor the state of a case
         session.ok("ledger_link", call(Scenario.AUTHOR,
                 "kind", "test_case_milestone", "a", caseB, "b", m1Id), WriteOutputs.Linked.class);
         String task = session.ok("ledger_task_save", Args.from(session.mapper(),
@@ -516,19 +606,10 @@ class TestCaseToolsTest {
         scopeBatch.remove("reason");
         session.ok("ledger_batch", scopeBatch, JsonNode.class);
 
-        ToolError scopeReduced = session.failed("ledger_link", call(Scenario.AUTHOR,
-                "kind", "test_case_milestone", "a", caseA, "b", m1Id, "remove", true));
-        assertThat(scopeReduced.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(scopeReduced.issues().getFirst().reason()).contains("test scope of open work");
-        ToolError untagged = session.failed("ledger_test_case_save", call(Scenario.AUTHOR,
-                "project_id", project, "id", caseA, "expected_version", 0L, "tags", List.of("OTHER")));
-        assertThat(untagged.issues()).extracting(ToolError.Issue::path).containsExactly("tags");
-        assertThat(untagged.issues().getFirst().reason()).contains("test scope of open work");
+        session.ok("ledger_test_case_save", call(Scenario.AUTHOR,
+                "project_id", project, "id", caseA, "expected_version", 0L, "tags", List.of("OTHER")), JsonNode.class);
 
-        // Once caseA passes on M1, unlinking from M1 succeeds (scope still keeps caseB) while M2 link stays intact
-        session.ok("ledger_test_results", call(Scenario.AUTHOR,
-                "project_id", project, "milestone_id", m1Id, "run_key", "pass-a-1",
-                "results", List.of(result(caseA, "PASS"))), WriteOutputs.TestResultsRecorded.class);
+        // The case has no result yet; it leaves M1 and keeps its link to M2, and then it is retired
         WriteOutputs.Linked unlinked = session.ok("ledger_link", call(Scenario.AUTHOR,
                 "kind", "test_case_milestone", "a", caseA, "b", m1Id, "remove", true),
                 WriteOutputs.Linked.class);
@@ -536,26 +617,22 @@ class TestCaseToolsTest {
         TestOutputs.Case afterUnlink = Objects.requireNonNull(session.ok("ledger_tests",
                 read(project, "view", "case", "id", caseA), TestOutputs.Tests.class).testCase());
         assertThat(afterUnlink.milestoneIds()).containsExactly(m2Id);
+        session.ok("ledger_test_case_save", call(Scenario.AUTHOR,
+                "project_id", project, "id", caseA, "expected_version", 1L, "state", "RETIRED"), JsonNode.class);
+        assertThat(TestCaseCalls.read(session, project, caseA).state()).isEqualTo("RETIRED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9677")
     @Test
-    @DisplayName("TCM-MCP-08: 51 milestones are refused, the view without a name follows the ID (TC- or TR-), and the milestones of a "
+    @DisplayName("TCM-MCP-08: the view without a name follows the ID (TC- or TR-), and the milestones of a "
             + "sync are told apart when an operation key is used again")
-    void milestoneCapDefaultViewsAndReceipts(McpSession session, Scenario scenario) {
+    void defaultViewsAndReceipts(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
         String m1Id = milestoneId(scenario, MILESTONE);
         enableTests(scenario);
 
-        // 1) 51 milestones in ledger_test_sync fails VALIDATION_FAILED before DB lookup
-        List<String> tooMany = java.util.stream.IntStream.range(0, 51).mapToObj(i -> "M" + i).toList();
-        ToolError capExceeded = session.failed("ledger_test_sync", call(Scenario.AUTHOR,
-                "project_id", project, "milestones", tooMany,
-                "suite", SUITE, "tests", List.of(TestCaseCalls.test("cap.a()", "UNIT"))));
-        assertThat(capExceeded.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(capExceeded.issues()).extracting(ToolError.Issue::path).containsExactly("milestone_ids");
-
-        // 2) Default view resolves TC- -> case and TR- -> run automatically
+        // 1) Default view resolves TC- -> case and TR- -> run automatically
         String caseId = TestCaseCalls.create(session, project, "SEC", "Case of the default view", "milestone_ids",
                 List.of(m1Id));
         WriteOutputs.TestResultsRecorded run = session.ok("ledger_test_results", call(Scenario.AUTHOR,
@@ -570,7 +647,7 @@ class TestCaseToolsTest {
         assertThat(defaultRunView.view()).isEqualTo("run");
         assertThat(Objects.requireNonNull(defaultRunView.run()).id()).isEqualTo(run.runId());
 
-        // 3) Unambiguous receipt framing: reusing an operationKey with ["a,b"] vs ["a","b"] fails OPERATION_CONFLICT
+        // 2) Unambiguous receipt framing: reusing an operationKey with ["a,b"] vs ["a","b"] fails OPERATION_CONFLICT
         String sharedKey = java.util.UUID.randomUUID().toString();
         scenario.bean(MilestoneService.class).add(project, "a,b", null);
         scenario.bean(MilestoneService.class).add(project, "a", null);
@@ -625,6 +702,7 @@ class TestCaseToolsTest {
         assertThat(row.milestoneIds()).containsExactly(milestoneId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9678")
     @Test
     @DisplayName("TCM-MCP-09: every field keeps its own value through ledger_test_case_save and ledger_batch(op=test_case_save); "
             + "a batch with a failing operation leaves no case behind and uses up no number")
@@ -669,14 +747,15 @@ class TestCaseToolsTest {
                 TestOutputs.Tests.class).testCase()), "batch", "E2E", m1Id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9679")
     @Test
     @DisplayName("TCM-MCP-12: with the test gate on, ledger_record_deliverable and ledger_transition refuse to complete an issue and "
             + "a task without a test scope as TESTS_INCOMPLETE and write nothing; tests_waived_reason completes them")
     void workWithoutATestScopeCompletesOnlyWithAReason(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         enableTests(scenario);
-        setTestGate(scenario, true);
-        String attachment = Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        turnOnTestGate(scenario);
+        String attachment = Ledger.attachmentOf(scenario, Scenario.AUTHOR);
         String issue = session.ok("ledger_issue_save", Calls.IssueSave.create(project, "unscoped issue", Scenario.AUTHOR),
                 WriteOutputs.Saved.class).id();
         String task = session.ok("ledger_task_save", Calls.TaskSave.create(project, "unscoped task", Scenario.AUTHOR),
@@ -705,6 +784,7 @@ class TestCaseToolsTest {
                 WriteOutputs.Transitioned.class).to()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9680")
     @Test
     @DisplayName("TCM-MCP-10: ledger_test_sync links the union of milestone_id, milestone, milestone_ids and milestones; 50 "
             + "milestones in all are taken, 51 or 2000 copies of one name are refused on milestone_ids before any lookup")
@@ -714,8 +794,10 @@ class TestCaseToolsTest {
         List<String> names = java.util.stream.IntStream.rangeClosed(1, 50).mapToObj(i -> "U" + i).toList();
         names.forEach(name -> milestones.add(project, name, null));
         enableTests(scenario);
-        String a = milestoneId(scenario, "U1");
-        String b = milestoneId(scenario, "U2");
+        Map<String, String> idOf = milestones.list(project, true).stream()
+                .collect(Collectors.toMap(MilestoneService.Milestone::name, MilestoneService.Milestone::id));
+        String a = idOf.get("U1");
+        String b = idOf.get("U2");
         String caseId = TestCaseCalls.create(session, project, "UNIT", "Case of many milestones");
         List<Map<String, Object>> tests = List.of(TestCaseCalls.test("union.pair()", "UNIT", caseId));
 
@@ -725,7 +807,7 @@ class TestCaseToolsTest {
         assertThat(TestCaseCalls.read(session, project, caseId).milestoneIds()).containsExactlyInAnyOrder(a, b);
 
         // 50 in all across the four arguments are taken: one id, one name, 24 ids and 24 names
-        List<String> ids = names.subList(2, 26).stream().map(name -> milestoneId(scenario, name)).toList();
+        List<String> ids = names.subList(2, 26).stream().map(idOf::get).toList();
         WriteOutputs.TestSynced fifty = session.ok("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
                 "milestone_id", a, "milestone", "U2", "milestone_ids", ids, "milestones", names.subList(26, 50),
                 "suite", SUITE, "tests", tests), WriteOutputs.TestSynced.class);

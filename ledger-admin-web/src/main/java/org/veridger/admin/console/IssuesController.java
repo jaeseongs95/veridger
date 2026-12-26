@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
@@ -20,6 +21,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The issues of a project (filtered, paged) and the detail of one with its deliverables, links, and recent history. */
 @Controller
+@RequiredArgsConstructor
 public class IssuesController {
 
     /** The filters and the paging position of the list, as the query string carries them. */
@@ -37,13 +39,6 @@ public class IssuesController {
     private final DetailScreens details;
     private final ListPages listPages;
     private final Pages pages;
-
-    public IssuesController(ListScreens lists, DetailScreens details, ListPages listPages, Pages pages) {
-        this.lists = lists;
-        this.details = details;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
 
     @GetMapping("/issues")
     ModelAndView list(@ModelAttribute("filter") IssueFilter filter, @ModelAttribute("dates") ListDateFilter dates) {
@@ -70,11 +65,12 @@ public class IssuesController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey,
             @RequestParam(required = false) String verificationWaivedReason,
-            @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String testsWaivedReason,
+            @RequestParam(required = false) String rulesWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         return FlashKeys.afterOwnerStatusChange(flash, details.changeIssueStatus(owner,
                 new StatusForm(HistoryEntity.ISSUE, id, version, to, reason, operationKey, verificationWaivedReason,
-                        testsWaivedReason),
+                        testsWaivedReason, rulesWaivedReason),
                 pages.failure(request, "issue", Pages.REASON_INPUTS)), "/issues/{id}");
     }
 }

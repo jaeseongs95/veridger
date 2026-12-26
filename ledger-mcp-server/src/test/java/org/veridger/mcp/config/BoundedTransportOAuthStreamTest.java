@@ -20,6 +20,7 @@ import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.ProtocolVersions;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -181,6 +182,7 @@ class BoundedTransportOAuthStreamTest {
         verify(session).releaseListeningStream();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6890")
     @Test
     @DisplayName("OAP-10: with OAuth OFF at runtime no family is live: the stream of an OAuth family is released without asking the token service, the stream of the static token still receives")
     void oauthOffReleasesEveryFamilyStream() throws Exception {
@@ -230,7 +232,7 @@ class BoundedTransportOAuthStreamTest {
         return fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(rawMapper,
                 TransportFixture.streamable(false, null),
                 TransportFixture.settings(TransportFixture.SECRET, Duration.ofSeconds(30), 4L), CLOCK, tokens,
-                endpointPolicy));
+                endpointPolicy, new SecureRandom()));
     }
 
     /** An OAuth policy in the given runtime state whose existing tokens live for {@code retentionWindow}. */

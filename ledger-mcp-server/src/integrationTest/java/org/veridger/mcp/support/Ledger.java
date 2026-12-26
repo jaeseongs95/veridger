@@ -3,17 +3,23 @@
 package org.veridger.mcp.support;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import org.springframework.context.ApplicationContext;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.database.repository.AttachmentRepository;
+import org.veridger.domain.model.Attachment;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.tool.AttachmentOutputs;
 import org.veridger.mcp.tool.ReadOutputs;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.testplatform.database.TestSql;
 
 /** Reads of the ledger through the read tools, for the cases that check what was (not) written. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Ledger {
-
-    private Ledger() {
-    }
 
     public static String uploadEvidence(McpSession session, String author) {
         byte[] bytes = "Integration test evidence".getBytes(StandardCharsets.UTF_8);
@@ -36,23 +42,34 @@ public final class Ledger {
         return page.items();
     }
 
+    /**
+     * An attachment of the author with no file in it, written straight to the database: enough for a record that names it. A test
+     * that reads the file, or that is about the upload, uploads one ({@link #uploadEvidence}).
+     */
+    public static String attachmentOf(Scenario scenario, String author) {
+        return attachmentOf(scenario.bean(TransactionTemplate.class), scenario.bean(AttachmentRepository.class), author);
+    }
+
+    private static String attachmentOf(TransactionTemplate transaction, AttachmentRepository attachments, String author) {
+        String id = UUID.randomUUID().toString();
+        Attachment row = new Attachment(id, AuthorId.of(author), Instant.parse("2026-11-05T09:00:00Z"));
+        transaction.executeWithoutResult(_ -> attachments.insert(row));
+        return id;
+    }
+
     /** How many write receipts hold exactly this operation key (a refused call leaves none, a replay still one). */
     public static long receipts(Scenario scenario, String operationKey) {
-        return scenario.bean(JdbcClient.class).sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?")
+        return receipts(scenario.bean(TestSql.class), operationKey);
+    }
+
+    /** The same for a test that has no project of its own. */
+    public static long receipts(ApplicationContext context, String operationKey) {
+        return receipts(context.getBean(TestSql.class), operationKey);
+    }
+
+    private static long receipts(TestSql jdbc, String operationKey) {
+        return jdbc.sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?")
                 .param(operationKey).query(Long.class).single();
-    }
-
-    /** How many write receipts this author holds under exactly this operation key (the key is per author: 0 or 1). */
-    public static long receipts(Scenario scenario, String author, String operationKey) {
-        return scenario.bean(JdbcClient.class)
-                .sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ? AND operation_key = ?")
-                .param(author).param(operationKey).query(Long.class).single();
-    }
-
-    /** The operations ({@code SAVE}, {@code BATCH}, ...) of the receipts that hold exactly this operation key, in any order. */
-    public static List<String> receiptOperations(Scenario scenario, String operationKey) {
-        return scenario.bean(JdbcClient.class).sql("SELECT operation FROM request_receipt WHERE operation_key = ?")
-                .param(operationKey).query((row, _) -> row.getString("operation")).list();
     }
 
     /**
@@ -67,7 +84,7 @@ public final class Ledger {
 
     /** How many write receipts the author holds, for a call that has no key of its own to look for (it must change nothing). */
     public static long receiptsOf(Scenario scenario, String author) {
-        return scenario.bean(JdbcClient.class).sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?")
+        return scenario.bean(TestSql.class).sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?")
                 .param(author).query(Long.class).single();
     }
 

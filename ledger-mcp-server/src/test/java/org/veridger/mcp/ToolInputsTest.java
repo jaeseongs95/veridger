@@ -59,7 +59,6 @@ class ToolInputsTest {
         List<@Nullable BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOp.Link("issue_task", "a", "b", "own reason", true), new BatchOp.Correct(9L, null, "att"),
                 new BatchOp.Save("TASK", null, null, null, null, null, null),
-                new BatchOp.TestWaiver("p1", "request", null, "M1", "P1-TC-UNIT-0001", "FAIL", null, null, null),
                 new BatchOp.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, null, null, null,
                         "P1", List.of("fast"), null, List.of("ms-1"), null, List.of("P1-S-0001"), null));
 
@@ -70,7 +69,6 @@ class ToolInputsTest {
                 new BatchOpInput.Link("issue_task", "a", "b", "own reason", true),
                 new BatchOpInput.Correct(9L, "default", "att"),
                 new BatchOpInput.Save("TASK", null, "default", null, null, null),
-                new BatchOpInput.TestWaiver("p1", "request", null, "M1", "P1-TC-UNIT-0001", "FAIL", null, null, "default"),
                 new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, null, null,
                         null, "P1", List.of("fast"), null, List.of("ms-1"), null, List.of("P1-S-0001"), "default"));
         assertThat(Objects.requireNonNull(((BatchOpInput.Save) Objects.requireNonNull(inputs.getFirst())).fields())
@@ -99,6 +97,7 @@ class ToolInputsTest {
         assertThat(BeginFileInput.command("key-3", List.of(), "x").files()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6883")
     @Test
     @DisplayName("every field of a test of ledger_test_sync reaches the application in its own place: no two fields of "
             + "the same type change places")
@@ -119,6 +118,7 @@ class ToolInputsTest {
         assertThat(SuiteTestInput.inputs(null)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6884")
     @Test
     @DisplayName("every field of a test_case_save operation of a batch reaches the application in its own place")
     void everyFieldOfABatchTestCaseSaveKeepsItsPlace() {
@@ -150,6 +150,7 @@ class ToolInputsTest {
         assertThat(input.reason()).isEqualTo("own reason");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6885")
     @Test
     @DisplayName("every field of a link of ledger_adr_save and of a file to send reaches the application in its own place; "
             + "a file of a manifest gets the format of a manifest, and a missing list or file stays missing")
@@ -167,6 +168,7 @@ class ToolInputsTest {
         assertThat(TestManifestUploadInput.input(null)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6886")
     @Test
     @DisplayName("every argument of ledger_test_case_save reaches the command in its own place, and every field of the answer "
             + "is the field of the result")

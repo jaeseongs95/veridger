@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionGrant;
@@ -28,13 +29,10 @@ import org.springframework.stereotype.Repository;
  * until the write's transaction ends is what any UPDATE of a row does; no statement exists only for that (principle 4.4).
  */
 @Repository
+@RequiredArgsConstructor
 public class GrantStateRepository {
 
     private final JdbcClient jdbc;
-
-    public GrantStateRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Read-only pre-check that the author holds a live grant (not revoked, not expired) for the scope without taking a
@@ -84,11 +82,10 @@ public class GrantStateRepository {
 
     /** Revokes one live grant; false when it is already revoked or does not exist. */
     public boolean revoke(long id, Instant now) {
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE session_grant SET revoked_at = CASE WHEN granted_at > :now THEN granted_at ELSE :now END, "
-                + "active_key = :key "
+        return jdbc.sql("UPDATE session_grant SET " + EndTime.REVOKED_SINCE_GRANTED
+                + ", active_key = :key "
                 + "WHERE id = :id AND revoked_at IS NULL")
-                .param("now", UtcTime.toDb(now))
+                .param("at", UtcTime.toDb(now))
                 .param("key", SessionGrant.revokedKey(id))
                 .param("id", id)
                 .update() == 1;

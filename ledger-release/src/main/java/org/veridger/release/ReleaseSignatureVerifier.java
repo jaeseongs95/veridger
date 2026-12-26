@@ -49,11 +49,6 @@ public final class ReleaseSignatureVerifier {
     private final byte[] publicKeyBlob;
     private final PublicKey publicKey;
 
-    /** The verifier of the release key. */
-    public ReleaseSignatureVerifier() {
-        this(RELEASE_PUBLIC_KEY);
-    }
-
     /**
      * A verifier of the given key, in the form of a line of {@code authorized_keys} ({@code ssh-ed25519 <base64> [comment]}).
      * The key of a release is {@link #RELEASE_PUBLIC_KEY}; another key is for tests.

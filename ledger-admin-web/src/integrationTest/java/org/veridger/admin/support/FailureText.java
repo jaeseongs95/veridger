@@ -2,6 +2,8 @@
 
 package org.veridger.admin.support;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 
@@ -9,10 +11,8 @@ import org.springframework.boot.context.properties.bind.validation.BindValidatio
  * What a failed start says: the message of every cause, and for a failed validation of bound properties the message of
  * each violated constraint (the binder's exception carries them in its errors, not in its own message).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FailureText {
-
-    private FailureText() {
-    }
 
     /** The text of {@code failure}; empty when there is none (a start that did not fail). */
     public static String of(@Nullable Throwable failure) {

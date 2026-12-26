@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
@@ -43,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentMaintenanceService {
 
     /** Whether a storage key on disk is active, replaced by a newer rev, or unreferenced by any row. */
@@ -81,23 +83,6 @@ public class AttachmentMaintenanceService {
     private final IdAllocator ids;
     private final Clock clock;
 
-    public AttachmentMaintenanceService(
-            UploadStagingRepository uploads,
-            AttachmentRepository attachments,
-            AttachmentFileRepository files,
-            AttachmentStorageRepository storages,
-            OwnerAuditRepository audit,
-            IdAllocator ids,
-            Clock clock) {
-        this.uploads = uploads;
-        this.attachments = attachments;
-        this.files = files;
-        this.storages = storages;
-        this.audit = audit;
-        this.ids = ids;
-        this.clock = clock;
-    }
-
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MILLIS);
     }
@@ -105,11 +90,6 @@ public class AttachmentMaintenanceService {
     @Transactional(readOnly = true)
     public List<UploadStaging> expiredUploads(Instant now, int limit) {
         return uploads.expired(now, limit);
-    }
-
-    @Transactional(readOnly = true)
-    public List<UploadStaging> completedUploads(int limit) {
-        return uploads.completed(limit);
     }
 
     /** Removes an expired open upload and releases the bytes that it held in the quota gate, in one transaction. */
@@ -139,11 +119,6 @@ public class AttachmentMaintenanceService {
             uploads.setQuotaCounters(actual);
         }
         return drift;
-    }
-
-    @Transactional
-    public boolean removeCompleted(String uploadId) {
-        return uploads.deleteCompleted(uploadId);
     }
 
     @Transactional(readOnly = true)

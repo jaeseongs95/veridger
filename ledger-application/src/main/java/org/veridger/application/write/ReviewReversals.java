@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.database.repository.DeliverableRepository;
@@ -31,17 +32,12 @@ import org.springframework.stereotype.Component;
  * {@code VERIFIED} stays refused for every other record.
  */
 @Component
+@RequiredArgsConstructor
 class ReviewReversals {
 
     private final DeliverableRepository deliverables;
     private final IssueCaseRepository cases;
     private final HistoryQueryRepository historyQueries;
-
-    ReviewReversals(DeliverableRepository deliverables, IssueCaseRepository cases, HistoryQueryRepository historyQueries) {
-        this.deliverables = deliverables;
-        this.cases = cases;
-        this.historyQueries = historyQueries;
-    }
 
     /**
      * The rows of a record that are steps of the work, without those that undid a return that stood. The reviewer who undoes a

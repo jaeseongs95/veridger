@@ -33,22 +33,19 @@ import org.veridger.application.oauth.OAuthTokenService.RevokeRequest;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
-import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.Sha256;
 
 /**
  * OAP-13: the token endpoint, the revocation endpoint and the access-token check refuse each malformed or foreign input
- * with the error RFC 6749, RFC 7009 and RFC 6750 name for it, authenticate a confidential client by exactly one method,
- * and settle two requests that race on one code or one refresh token so that one wins and the token family of a reused
- * credential is revoked.
+ * with the error RFC 6749, RFC 7009 and RFC 6750 name for it, and authenticate a confidential client by exactly one method.
+ * Two requests that race on one code or one refresh token are in {@link OAuthConcurrentUseTest}.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -58,12 +55,12 @@ class OAuthTokenEndpointEdgeTest {
     private static final TokenPolicy POLICY = OAuthFlows.POLICY;
     private static final Duration ACCESS = POLICY.accessTokenTtl();
 
-    private static OAuthTokenService tokens(Scenario s) {
-        return s.bean(OAuthTokenService.class);
+    private static OAuthTokenService tokens(LedgerAppContext ctx) {
+        return ctx.bean(OAuthTokenService.class);
     }
 
-    private static RegisteredClient confidential(Scenario s, OAuthClientAuthMethod method) {
-        return s.bean(OAuthAdminService.class).registerManualClient(new ManualClientCommand(
+    private static RegisteredClient confidential(LedgerAppContext ctx, OAuthClientAuthMethod method) {
+        return ctx.bean(OAuthAdminService.class).registerManualClient(new ManualClientCommand(
                 "Edge Client " + UUID.randomUUID(), List.of(REDIRECT), method), OAuthFlows.OWNER);
     }
 
@@ -89,22 +86,22 @@ class OAuthTokenEndpointEdgeTest {
         return new ClientCredentials(null, clientId, null);
     }
 
-    private static OAuthTokenFamily family(Scenario s, String familyId) {
-        return s.bean(OAuthTokenRepository.class).findFamily(familyId).orElseThrow();
+    private static OAuthTokenFamily family(LedgerAppContext ctx, String familyId) {
+        return ctx.bean(OAuthTokenRepository.class).findFamily(familyId).orElseThrow();
     }
 
-    private static String familyOf(Scenario s, String accessToken) {
-        return tokens(s).authenticateAccessToken(accessToken, POLICY).orElseThrow().familyId();
+    private static String familyOf(LedgerAppContext ctx, String accessToken) {
+        return tokens(ctx).authenticateAccessToken(accessToken, POLICY).orElseThrow().familyId();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8454")
     @Test
     @DisplayName("OAP-13: a token or revocation request without its required parts is invalid_request, an unknown grant type unsupported_grant_type, and missing credentials invalid_client")
-    void malformedRequests(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+    void malformedRequests(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        String clientId = OAuthFlows.publicClient(ctx, REDIRECT);
         ClientCredentials client = publicCredentials(clientId);
-        OAuthTokenService service = tokens(s);
+        OAuthTokenService service = tokens(ctx);
 
         assertThat(Stream.of(null,
                 new TokenRequest("authorization_code", "c", REDIRECT, OAuthFlows.VERIFIER, null, null, null, client, null),
@@ -141,13 +138,13 @@ class OAuthTokenEndpointEdgeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8455")
     @Test
     @DisplayName("OAP-13: a confidential client authenticates by exactly one method with its secret; two methods, a malformed Basic header, another id in the form, a wrong method or secret, and a revoked client are refused")
-    void clientAuthentication(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        RegisteredClient basicClient = confidential(s, OAuthClientAuthMethod.CLIENT_SECRET_BASIC);
-        RegisteredClient postClient = confidential(s, OAuthClientAuthMethod.CLIENT_SECRET_POST);
+    void clientAuthentication(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        RegisteredClient basicClient = confidential(ctx, OAuthClientAuthMethod.CLIENT_SECRET_BASIC);
+        RegisteredClient postClient = confidential(ctx, OAuthClientAuthMethod.CLIENT_SECRET_POST);
         String basicId = basicClient.client().clientId();
         String postId = postClient.client().clientId();
-        OAuthTokenService service = tokens(s);
+        OAuthTokenService service = tokens(ctx);
         String basicSecret = Objects.requireNonNull(basicClient.clientSecret());
         String postSecret = Objects.requireNonNull(postClient.clientSecret());
         String header = basic(basicId, basicSecret);
@@ -200,7 +197,7 @@ class OAuthTokenEndpointEdgeTest {
                 .allSatisfy(result -> assertThat(result)
                         .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT)));
 
-        s.bean(OAuthAdminService.class).revokeClient(basicId, OAuthFlows.OWNER);
+        ctx.bean(OAuthAdminService.class).revokeClient(basicId, OAuthFlows.OWNER);
         assertThat(service.exchange(refreshRequest("unknown", null, null,
                 new ClientCredentials(header, null, null))))
                 .as("a revoked client").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
@@ -209,15 +206,15 @@ class OAuthTokenEndpointEdgeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8456")
     @Test
     @DisplayName("OAP-13: a code or refresh exchange for another resource is invalid_target, for a scope it was not granted invalid_scope, and a refresh of an expired family or of another client invalid_grant")
-    void targetsScopesAndFamilies(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+    void targetsScopesAndFamilies(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        String clientId = OAuthFlows.publicClient(ctx, REDIRECT);
         ClientCredentials client = publicCredentials(clientId);
-        OAuthTokenService service = tokens(s);
+        OAuthTokenService service = tokens(ctx);
         TokenPolicy otherServer = new TokenPolicy(OAuthFlows.ISSUER, "https://other.example.test/mcp",
                 POLICY.accessTokenTtl(), POLICY.refreshTokenTtl());
 
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
+        String code = OAuthFlows.approvedCode(ctx, OAuthFlows.query(clientId, REDIRECT, null));
         assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT,
                 "https://other.example.test/mcp", null, client, POLICY)))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
@@ -234,39 +231,39 @@ class OAuthTokenEndpointEdgeTest {
                 REDIRECT, " ", null, client, POLICY));
         assertThat(issued.refreshToken()).isNotNull();
         String refreshToken = Objects.requireNonNull(issued.refreshToken());
-        String familyId = familyOf(s, issued.accessToken());
+        String familyId = familyOf(ctx, issued.accessToken());
 
         assertThat(service.exchange(refreshRequest(refreshToken, "https://other.example.test/mcp", null,
                 client))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
         assertThat(service.exchange(refreshRequest(refreshToken, null, "mcp:admin", client)))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE));
-        String otherClient = OAuthFlows.publicClient(s, REDIRECT);
+        String otherClient = OAuthFlows.publicClient(ctx, REDIRECT);
         assertThat(service.exchange(refreshRequest(refreshToken, null, null, publicCredentials(otherClient))))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
 
-        TestClock clock = s.bean(TestClock.class);
-        String late = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
+        TestClock clock = ctx.bean(TestClock.class);
+        String late = OAuthFlows.approvedCode(ctx, OAuthFlows.query(clientId, REDIRECT, null));
         clock.set(clock.instant().plus(OAuthConsentService.AUTH_CODE_TTL).plusSeconds(1));
         assertThat(service.exchange(codeRequest(late, OAuthFlows.VERIFIER, REDIRECT, null, null, client, POLICY)))
                 .as("an expired code").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         clock.set(clock.instant().plus(POLICY.refreshTokenTtl()).plusSeconds(1));
         assertThat(service.exchange(refreshRequest(refreshToken, null, null, client)))
                 .as("the family expired").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        assertThat(family(s, familyId).revokedAt()).isNull();
+        assertThat(family(ctx, familyId).revokedAt()).isNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8457")
     @Test
     @DisplayName("OAP-13: revocation revokes a refresh token or an access token of the calling client only; a foreign, unknown or unverifiable token is answered with success and changes nothing")
-    void revocation(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        OAuthTokenService service = tokens(s);
-        TokenOutcome.Issued first = OAuthFlows.issued(s, REDIRECT, null);
-        String firstClient = tokens(s).authenticateAccessToken(first.accessToken(), POLICY).orElseThrow().clientId();
-        TokenOutcome.Issued second = OAuthFlows.issued(s, REDIRECT, null);
-        String secondClient = tokens(s).authenticateAccessToken(second.accessToken(), POLICY).orElseThrow().clientId();
-        String firstFamily = familyOf(s, first.accessToken());
-        String secondFamily = familyOf(s, second.accessToken());
+    void revocation(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        OAuthTokenService service = tokens(ctx);
+        TokenOutcome.Issued first = OAuthFlows.issued(ctx, REDIRECT, null);
+        String firstClient = tokens(ctx).authenticateAccessToken(first.accessToken(), POLICY).orElseThrow().clientId();
+        TokenOutcome.Issued second = OAuthFlows.issued(ctx, REDIRECT, null);
+        String secondClient = tokens(ctx).authenticateAccessToken(second.accessToken(), POLICY).orElseThrow().clientId();
+        String firstFamily = familyOf(ctx, first.accessToken());
+        String secondFamily = familyOf(ctx, second.accessToken());
         TokenPolicy unusableResource = new TokenPolicy(OAuthFlows.ISSUER, "not a uri", POLICY.accessTokenTtl(),
                 POLICY.refreshTokenTtl());
 
@@ -277,26 +274,26 @@ class OAuthTokenEndpointEdgeTest {
                 new RevokeRequest(second.accessToken(), null, publicCredentials(secondClient), unusableResource))) {
             assertThat(service.revoke(foreign)).isEqualTo(new RevokeOutcome.Succeeded());
         }
-        assertThat(family(s, secondFamily).revokedAt()).isNull();
-        assertThat(family(s, firstFamily).revokedAt()).isNull();
+        assertThat(family(ctx, secondFamily).revokedAt()).isNull();
+        assertThat(family(ctx, firstFamily).revokedAt()).isNull();
 
         assertThat(service.revoke(new RevokeRequest(" " + second.accessToken() + " ", "access_token",
                 publicCredentials(secondClient), POLICY))).isEqualTo(new RevokeOutcome.Succeeded());
-        assertThat(family(s, secondFamily).revocationReason()).isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
-        assertThat(family(s, firstFamily).revokedAt()).isNull();
+        assertThat(family(ctx, secondFamily).revocationReason()).isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
+        assertThat(family(ctx, firstFamily).revokedAt()).isNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8458")
     @Test
     @DisplayName("OAP-13: an access token is refused when it is blank, when the resource is unusable, when its family is unknown, revoked, of another client or of another author, and when its client is revoked; the family check answers the same")
-    void accessTokenChecks(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        OAuthTokenService service = tokens(s);
-        TokenOutcome.Issued issued = OAuthFlows.issued(s, REDIRECT, null);
+    void accessTokenChecks(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        OAuthTokenService service = tokens(ctx);
+        TokenOutcome.Issued issued = OAuthFlows.issued(ctx, REDIRECT, null);
         OAuthTokenService.AuthenticatedOAuthCaller caller = service.authenticateAccessToken(issued.accessToken(),
                 POLICY).orElseThrow();
-        OAuthAccessTokenCodec codec = s.bean(OAuthAccessTokenCodec.class);
-        Instant now = s.bean(TestClock.class).instant();
+        OAuthAccessTokenCodec codec = ctx.bean(OAuthAccessTokenCodec.class);
+        Instant now = ctx.bean(TestClock.class).instant();
         Instant later = now.plus(Duration.ofMinutes(10));
 
         assertThat(service.authenticateAccessToken(null, POLICY)).isEmpty();
@@ -317,85 +314,33 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(service.isFamilyLive(" ", ACCESS)).isFalse();
         assertThat(service.isFamilyLive(UUID.randomUUID().toString(), ACCESS)).isFalse();
 
-        TokenOutcome.Issued other = OAuthFlows.issued(s, REDIRECT, null);
-        String otherFamily = familyOf(s, other.accessToken());
-        s.bean(OAuthTokenRepository.class).revokeFamily(otherFamily, now, "test", OAuthRevocationReason.TOKEN_REVOKED);
+        TokenOutcome.Issued other = OAuthFlows.issued(ctx, REDIRECT, null);
+        String otherFamily = familyOf(ctx, other.accessToken());
+        ctx.txVoid(() -> ctx.bean(OAuthTokenRepository.class).revokeFamily(otherFamily, now, "test", OAuthRevocationReason.TOKEN_REVOKED));
         assertThat(service.isFamilyLive(otherFamily, ACCESS)).isFalse();
         assertThat(service.authenticateAccessToken(other.accessToken(), POLICY)).isEmpty();
 
-        s.bean(OAuthAdminService.class).revokeClient(caller.clientId(), OAuthFlows.OWNER);
-        s.ctx().jdbc().sql("UPDATE oauth_token_family SET revoked_at = NULL, revoked_by = NULL, "
+        ctx.bean(OAuthAdminService.class).revokeClient(caller.clientId(), OAuthFlows.OWNER);
+        ctx.jdbc().sql("UPDATE oauth_token_family SET revoked_at = NULL, revoked_by = NULL, "
                 + "revocation_reason = NULL WHERE family_id = :id").param("id", caller.familyId()).update();
         assertThat(service.authenticateAccessToken(issued.accessToken(), POLICY)).as("a revoked client").isEmpty();
         assertThat(service.isFamilyLive(caller.familyId(), ACCESS)).as("a live family of a revoked client").isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8459")
-    @Test
-    @DisplayName("OAP-13: two exchanges of one code that meet on its row end with one token family, which the second one revokes as a replay")
-    void codeExchangedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.Approved approved = OAuthFlows.approved(s, keys, REDIRECT, null);
-        HeldTransaction.Met<TokenOutcome, TokenOutcome> met = OAuthFlows.holdCode(s, approved.code()).commitBeforeBoth(
-                () -> approved.exchange(s, null), () -> approved.exchange(s, null));
-
-        List<TokenOutcome> outcomes = List.of(met.first(), met.second());
-        assertThat(outcomes).containsOnlyOnce(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        TokenOutcome.Issued issued = outcomes.stream().filter(TokenOutcome.Issued.class::isInstance)
-                .map(TokenOutcome.Issued.class::cast).findFirst().orElseThrow();
-        assertThat(tokens(s).authenticateAccessToken(issued.accessToken(), POLICY)).isEmpty();
-        assertThat(s.ctx().jdbc().sql("SELECT revocation_reason FROM oauth_token_family f JOIN oauth_auth_code c "
-                + "ON c.family_id = f.family_id WHERE c.code_hash = :hash")
-                .param("hash", Sha256.ofText(approved.code()).hex())
-                .query(String.class).single()).isEqualTo(OAuthRevocationReason.CODE_REPLAY.name());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8460")
-    @Test
-    @DisplayName("OAP-13: two refreshes of one refresh token that meet on its row end with one new token, and the second revokes the family as a reuse")
-    void refreshTokenUsedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.Connection connection = OAuthFlows.connected(s, keys, REDIRECT);
-        String refreshToken = Objects.requireNonNull(connection.issued().refreshToken());
-        // the first refresh waits for the held row and the second one behind the first
-        HeldTransaction.Met<TokenOutcome, TokenOutcome> met = OAuthFlows.holdRefreshToken(s, refreshToken).commitBeforeBoth(
-                () -> OAuthFlows.refresh(s, connection.clientId(), refreshToken, null),
-                () -> OAuthFlows.refresh(s, connection.clientId(), refreshToken, null));
-
-        List<TokenOutcome> outcomes = List.of(met.first(), met.second());
-        assertThat(outcomes).containsOnlyOnce(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        assertThat(outcomes).filteredOn(TokenOutcome.Issued.class::isInstance).hasSize(1);
-        assertThat(family(s, connection.familyId()).revocationReason()).isEqualTo(OAuthRevocationReason.REUSE_DETECTED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8461")
-    @Test
-    @DisplayName("OAP-13: a refresh whose family is revoked while it waits for the family row is invalid_grant")
-    void familyRevokedDuringRefresh(Scenario s, @TempDir Path keys) throws Exception {
-        OAuthFlows.Connection connection = OAuthFlows.connected(s, keys, REDIRECT);
-        String refreshToken = Objects.requireNonNull(connection.issued().refreshToken());
-        String familyId = connection.familyId();
-        Instant now = s.bean(TestClock.class).instant();
-        HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> s.bean(OAuthTokenRepository.class)
-                .revokeFamily(familyId, now, "test", OAuthRevocationReason.CLIENT_REVOKED));
-
-        assertThat(revoking.commitBefore(() -> OAuthFlows.refresh(s, connection.clientId(), refreshToken, null)))
-                .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        assertThat(family(s, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.CLIENT_REVOKED);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8462")
     @Test
     @DisplayName("OAP-13: a family stored as revoked keeps its revocation, and a pruning with no batch removes nothing")
-    void storedRevocationAndEmptyPruning(Scenario s) {
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
+    void storedRevocationAndEmptyPruning(LedgerAppContext ctx) {
+        String clientId = OAuthFlows.publicClient(ctx, REDIRECT);
+        OAuthTokenRepository families = ctx.bean(OAuthTokenRepository.class);
         Instant longAgo = Instant.parse("2001-01-01T00:00:00Z");
         String familyId = UUID.randomUUID().toString();
-        families.insertFamily(new OAuthTokenFamily(familyId, clientId, AuthorId.of("oauth:stored-revoked"),
+        ctx.txVoid(() -> families.insertFamily(new OAuthTokenFamily(familyId, clientId, AuthorId.of("oauth:stored-revoked"),
                 OAuthFlows.RESOURCE_URI, "mcp:tools", OAuthFlows.OWNER.value(), longAgo, longAgo,
-                longAgo.plus(Duration.ofDays(1)), longAgo, "test", OAuthRevocationReason.TOKEN_REVOKED));
+                longAgo.plus(Duration.ofDays(1)), longAgo, "test", OAuthRevocationReason.TOKEN_REVOKED)));
 
-        assertThat(family(s, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
-        assertThat(families.pruneExpiredAndRevoked(Instant.parse("2030-01-01T00:00:00Z"), 0))
+        assertThat(family(ctx, familyId).revocationReason()).isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
+        assertThat(ctx.tx(() -> families.pruneExpiredAndRevoked(Instant.parse("2030-01-01T00:00:00Z"), 0)))
                 .isEqualTo(new OAuthTokenRepository.PruneResult(0, 0));
         assertThat(families.findFamily(familyId)).isPresent();
     }

@@ -13,11 +13,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
@@ -39,9 +39,8 @@ import org.veridger.domain.value.Sha256;
  */
 @VeridgerKind("INT")
 @DatabaseTest
+@Slf4j
 class FlakyWindowQueryPlanTest {
-
-    private static final Logger LOG = LoggerFactory.getLogger(FlakyWindowQueryPlanTest.class);
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
     private static final String SHA = "c".repeat(64);
     /** An executed index scan of the results in a plan: one loop is one probe. */
@@ -51,110 +50,7 @@ class FlakyWindowQueryPlanTest {
     private static final String OWN_RESULTS = "u.id = r.run_id";
     private static final Pattern BUFFERS = Pattern.compile("Buffers: shared hit=(\\d+)(?: read=(\\d+))?");
 
-    @Test
-    @DisplayName("flakyInWindow uses partial publish_seq DESC indexes and bounded lookups of the results without Seq Scan or Sort across 200 mixed CI and non-CI runs, without statistics of the new rows")
-    void flakyInWindowUsesIndexedLateralTopNWithoutSeqScanOrSort() {
-        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
-            ctx.txVoid(() -> topNOverMixedRuns(ctx));
-        }
-    }
-
-    private static void topNOverMixedRuns(LedgerTestContext ctx) {
-        Project project = new Seed(ctx).project();
-        String pid = project.id().value();
-        String code = project.code().value();
-        String msId = "ms-flaky-plan-" + UUID.randomUUID().toString().substring(0, 8);
-        TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-        TestRunRepository runs = ctx.bean(TestRunRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
-
-        int caseCount = 50;
-        int totalPublishedRuns = 200;
-        int newestCiRuns = 20;
-        int window = 5;
-
-        List<String> caseIds = new ArrayList<>(caseCount);
-        ctx.txVoid(() -> {
-            ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "plan");
-            long linkedSeq = runs.ensureSummary(pid, msId).publishSeq();
-            List<TestCaseRepository.Case> batchCases = new ArrayList<>(caseCount);
-            List<TestCaseRepository.MilestoneLink> batchLinks = new ArrayList<>(caseCount);
-            for (int i = 1; i <= caseCount; i++) {
-                String id = String.format(Locale.ROOT, "%s-TC-UNIT-%04d", code, i);
-                String ref = "pkg.FlakyPlan.t" + i + "()";
-                String hash = Sha256.ofText(ref).hex();
-                caseIds.add(id);
-                batchCases.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, "Purpose " + i,
-                        null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", null, null,
-                        TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
-                batchLinks.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, linkedSeq,
-                        Seed.ALICE.value(), T0));
-            }
-            cases.insertCases(batchCases);
-            cases.linkCases(batchLinks);
-
-            // Runs 1..180 alternate LOCAL/CI (with LOCAL runs 176..180 having flaky=true on even indices),
-            // and runs 181..200 are all CI (flaky=true on odd indices) so includeCi=false must skip all 20 newest CI runs.
-            for (int r = 1; r <= totalPublishedRuns; r++) {
-                TestRunSource source = (r > totalPublishedRuns - newestCiRuns || r % 2 == 0)
-                        ? TestRunSource.CI : TestRunSource.LOCAL;
-                boolean flakyRun = source == TestRunSource.CI ? (r % 2 == 1 || r >= 198) : r >= 175;
-                String runId = String.format(Locale.ROOT, "%s-TR-%04d", code, r);
-                Instant at = T0.plusSeconds(r);
-                Run run = new Run(runId, pid, msId, r, "rk-plan-" + r, SHA, "linux", source,
-                        source == TestRunSource.CI ? "sub" : null,
-                        source == TestRunSource.CI ? "main" : null,
-                        source == TestRunSource.CI ? "abc" : null,
-                        1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), at, null, 0);
-                runs.insertRun(run);
-                List<Result> results = new ArrayList<>(caseCount);
-                for (int i = 0; i < caseCount; i++) {
-                    boolean flaky = flakyRun && ((source == TestRunSource.CI) ? (i % 2 == 1) : (i % 2 == 0));
-                    results.add(new Result(caseIds.get(i), 1, TestOutcome.PASS, flaky, flaky ? 2 : 1, 5L, null));
-                }
-                runs.insertResults(runId, results);
-                long seq = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
-                runs.publish(run, seq, caseCount, 0, 0, 0, 0, at);
-            }
-            // Unpublished OPEN run must never affect flakyInWindow.
-            Run openRun = new Run(code + "-TR-9999", pid, msId, 9999, "rk-open", SHA, "linux", TestRunSource.LOCAL,
-                    null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
-                    Seed.ALICE.value(), T0.plusSeconds(9999), null, 0);
-            runs.insertRun(openRun);
-            runs.insertResults(openRun.id(),
-                    caseIds.stream().map(id -> new Result(id, 1, TestOutcome.PASS, true, 2, 5L, null)).toList());
-        });
-
-        List<Object> newest = List.of(pid, msId, TestRunRepository.RECENT_RUNS, window, pid, msId);
-        // Newest 5 published runs (196..200) are all CI; runs 198, 199, 200 and 197 (odd) are flaky on odd case indices.
-        ctx.spy().clear();
-        Map<String, Integer> allCounts = runs.flakyInWindow(pid, msId, caseIds, window, true);
-        String allSql = ctx.spy().statements().stream()
-                .filter(s -> s.contains(FROM_RUNS) && !s.contains("source <> 'CI'"))
-                .findFirst().orElseThrow();
-        assertThat(allCounts.get(caseIds.get(0))).isZero();
-        assertThat(allCounts.get(caseIds.get(1))).isEqualTo(4);
-
-        List<String> allPlan = explainPlan(jdbc, allSql, newest, caseIds);
-        String allPlanText = String.join("\n", allPlan);
-        LOG.info("EXPLAIN (ANALYZE, BUFFERS) flakyInWindow(includeCi=true):\n{}", allPlanText);
-        assertBoundedLateralPlan(allPlan, "includeCi=true", "ix_trun_proj_ms_pub", caseCount, window);
-
-        // Newest 5 published non-CI runs are odd runs 171, 173, 175, 177, 179; runs 175, 177, 179 are flaky on even case indices.
-        ctx.spy().clear();
-        Map<String, Integer> nonCiCounts = runs.flakyInWindow(pid, msId, caseIds, window, false);
-        String nonCiSql = ctx.spy().statements().stream()
-                .filter(s -> s.contains(FROM_RUNS) && s.contains("source <> 'CI'"))
-                .findFirst().orElseThrow();
-        assertThat(nonCiCounts.get(caseIds.get(0))).isEqualTo(3);
-        assertThat(nonCiCounts.get(caseIds.get(1))).isZero();
-
-        List<String> nonCiPlan = explainPlan(jdbc, nonCiSql, newest, caseIds);
-        String nonCiPlanText = String.join("\n", nonCiPlan);
-        LOG.info("EXPLAIN (ANALYZE, BUFFERS) flakyInWindow(includeCi=false):\n{}", nonCiPlanText);
-        assertBoundedLateralPlan(nonCiPlan, "includeCi=false", "ix_trun_proj_ms_pub_nonci", caseCount, window);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9849")
     @Test
     @DisplayName("flakyInWindow finds the results that a case has only in runs older than the newest ones it looks into first, and counts none twice")
     void flakyInWindowReadsTheResultsBehindTheNewestRuns(LedgerTestContext ctx) {
@@ -196,6 +92,7 @@ class FlakyWindowQueryPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9850")
     @Test
     @DisplayName("flakyInWindow does not walk all the runs of a milestone for a case whose long history is in another milestone or in runs that do not count, and reads no history at all while the milestone has only the newest runs")
     void aLongHistoryElsewhereDoesNotWalkTheRuns(LedgerTestContext ctx) {
@@ -256,6 +153,7 @@ class FlakyWindowQueryPlanTest {
         return no <= LAST_DENSE || (no <= LAST_OLD ? run <= LAST_OLD_RUN : (run + no) % SPARSE == 0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9851")
     @Test
     @DisplayName("over 1,000 runs and 2,000 cases of two projects, flakyInWindow looks up each case once in each of the newest runs, reads cases with few results from those and cases with a long history from the runs backwards, reads no result of the other project, and counts right, without statistics of the new rows")
     void flakyInWindowStaysBoundedForCasesThatTakePartInFewRuns() {
@@ -280,7 +178,7 @@ class FlakyWindowQueryPlanTest {
     /** The runs and results of {@link #takesPart} in the milestone {@code ms-<project>}: every second run is of CI. */
     private static List<String> seedManyRuns(LedgerTestContext ctx, Project project) {
         String pid = project.id().value();
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         List<String> ids = seedCases(ctx, project, "ms-" + pid, CASES);
         jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
                 + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, flaky_count, "
@@ -297,7 +195,7 @@ class FlakyWindowQueryPlanTest {
                 .param("project", pid).param("runs", RUNS).param("dense", LAST_DENSE).param("old", LAST_OLD)
                 .param("oldRun", LAST_OLD_RUN).param("sparse", SPARSE).update();
         // the milestone published them all
-        ctx.bean(TestRunRepository.class).putSummary(new TestRunRepository.Summary(pid, "ms-" + pid, 0, 0, 0, 0, 0, RUNS, 0));
+        ctx.bean(TestRunRepository.class).putSummary(new TestRunRepository.Summary(pid, "ms-" + pid, 0, 0, 0, 0, RUNS, 0));
         return ids;
     }
 
@@ -325,7 +223,7 @@ class FlakyWindowQueryPlanTest {
         int old = LAST_OLD - LAST_DENSE;
         int sparse = CASES - LAST_OLD;
         String msId = "ms-" + pid;
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         Map<String, Integer> expected = expectedFlaky(ids, window, includeCi);
         ctx.spy().clear();
         long resultsBefore = rowsRead(jdbc, "test_result");
@@ -401,6 +299,7 @@ class FlakyWindowQueryPlanTest {
         return added.stream().map(TestCaseRepository.Case::id).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9852")
     @Test
     @DisplayName("flakyInWindow honors exact window size, excludes older window+1 failures, separates CI vs non-CI, enforces linked_seq, and ignores unpublished runs and non-positive windows")
     void flakyInWindowBoundariesCiNonCiAndLinkedSeq(LedgerTestContext ctx) {

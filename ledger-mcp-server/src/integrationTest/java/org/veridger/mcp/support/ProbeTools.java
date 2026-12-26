@@ -3,15 +3,18 @@
 package org.veridger.mcp.support;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * Tool adapters of the tests, wired as Spring {@link ToolAdapter} beans in {@code RuntimeToolTest}. They are real
+ * Tool adapters of the tests, wired as Spring {@link ToolAdapter} beans in {@link CatalogServer}. They are real
  * adapters (the same kind of class as the tools of the server), not stand-ins: one that works and two that fail in the
  * way an unexpected runtime exception or the database fails, with texts that must never reach a model.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ProbeTools {
 
     /** The text that an unexpected failure carries and that no result may contain. */
@@ -19,9 +22,6 @@ public final class ProbeTools {
 
     /** The text of a database failure that no result may contain. */
     public static final String SQL_DETAIL = "could not execute statement [insert into history values (?)] HISTORY_PK";
-
-    private ProbeTools() {
-    }
 
     /** What the working probe tool answers. */
     public record Pong(@JsonProperty("answer") String answer) {

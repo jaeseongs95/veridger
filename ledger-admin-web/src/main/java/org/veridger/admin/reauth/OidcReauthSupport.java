@@ -17,9 +17,9 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.MessageSource;
 import org.springframework.http.HttpHeaders;
@@ -73,6 +73,8 @@ import org.veridger.application.admin.StepUpState;
  * the target itself (a refresh and a link): that navigation starts on this site and brings the cookie.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public final class OidcReauthSupport {
 
     /** Minimal allowed clock skew between this application and the OIDC provider when checking {@code auth_time}. */
@@ -90,8 +92,6 @@ public final class OidcReauthSupport {
     private static final String FAMILY = STEP_UP_ATTRIBUTE + ".family";
     /** The message key of the title of the page that ends an accepted sign-in or step-up. */
     private static final String SIGNED_IN = "login.continue.title";
-
-    private static final Logger LOG = LoggerFactory.getLogger(OidcReauthSupport.class);
 
     /**
      * A step-up re-authentication in progress: the owner it is for, the page to return to, when it started, the
@@ -141,15 +141,6 @@ public final class OidcReauthSupport {
     private final MessageSource messages;
     private final LocaleResolver locales;
     private final RequestCache savedPages = new HttpSessionRequestCache();
-
-    public OidcReauthSupport(OwnerActorResolver owners, Clock clock, ObjectProvider<AdminSessionService> sessions,
-            MessageSource messages, LocaleResolver locales) {
-        this.owners = owners;
-        this.clock = clock;
-        this.sessions = sessions;
-        this.messages = messages;
-        this.locales = locales;
-    }
 
     /** Creates the PKCE-enabled OIDC authorization request resolver that appends {@code max_age=0} & {@code prompt=login} on step-up. */
     public OAuth2AuthorizationRequestResolver authorizationRequestResolver(ClientRegistrationRepository registrations) {

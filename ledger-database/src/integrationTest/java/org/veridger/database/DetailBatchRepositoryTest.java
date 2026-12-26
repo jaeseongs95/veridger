@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,7 +47,6 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -57,45 +57,34 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class DetailBatchRepositoryTest {
 
     private static final Instant START = LedgerTestContext.START;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private IssueRepository issues;
+    private final IssueRepository issues;
 
-    @Autowired
-    private SpecRepository specs;
+    private final SpecRepository specs;
 
-    @Autowired
-    private TaskRepository tasks;
+    private final TaskRepository tasks;
 
-    @Autowired
-    private CriterionRepository criteria;
+    private final CriterionRepository criteria;
 
-    @Autowired
-    private IssueCaseRepository cases;
+    private final IssueCaseRepository cases;
 
-    @Autowired
-    private DeliverableRepository deliverables;
+    private final DeliverableRepository deliverables;
 
-    @Autowired
-    private LinkRepository links;
+    private final LinkRepository links;
 
-    @Autowired
-    private MergeChainRepository mergeChains;
+    private final MergeChainRepository mergeChains;
 
-    @Autowired
-    private MilestoneRepository milestones;
+    private final MilestoneRepository milestones;
 
-    @Autowired
-    private IdAllocator ids;
+    private final IdAllocator ids;
 
     private Seed seed;
 
@@ -108,28 +97,6 @@ class DetailBatchRepositoryTest {
         Issue child = seed.issue(project, number, "merged " + number, START);
         LedgerTestContext.as(Seed.ALICE, () -> issues.save(child.transitioned(IssueStatus.MERGED, target, START)));
         return child.id();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0487")
-    @Test
-    @DisplayName("the issues of a list of ids and the cases of a list of issues are read by one statement each, and are exactly the rows of the ids in the list")
-    void issuesAndCasesOfAListOfIds() {
-        Project project = seed.project();
-        Issue i1 = seed.issue(project, 1, "one", START);
-        Issue i2 = seed.issue(project, 2, "two", START);
-        Issue i3 = seed.issue(project, 3, "three", START);
-        IssueCase c1 = observe(i2.id(), "on two");
-        IssueCase c2 = observe(i1.id(), "on one");
-        IssueCase c3 = observe(i2.id(), "again on two");
-        observe(i3.id(), "on three");
-        assertIssuesByIdIn(project, i1, i2, i3);
-
-        spy.clear();
-        assertThat(cases.findByIssueIdInOrderById(List.of(i1.id(), i2.id()))).extracting(IssueCase::id)
-                .containsExactly(c1.id(), c2.id(), c3.id());
-        assertThat(spy.statements()).hasSize(1);
-        assertThat(cases.findByIssueIdInOrderById(List.of(i1.id()))).extracting(IssueCase::issueId)
-                .containsOnly(i1.id());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0488")
@@ -158,11 +125,12 @@ class DetailBatchRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0489")
     @Test
-    @DisplayName("the deliverables and the cases of several targets are read at once, in id order, each with its own target")
+    @DisplayName("the deliverables and the cases of several targets are read at once, in id order, each with its own target: the cases of a list of issues by one statement, and none of another issue")
     void deliverablesAndCasesOfSeveralTargets() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "one", START);
         Issue i2 = seed.issue(project, 2, "two", START);
+        Issue i3 = seed.issue(project, 3, "three", START);
         Spec spec = seed.spec(project, 1, "spec", START);
         Deliverable d1 = issueDeliverable(i1.id().value(), "a");
         Deliverable d2 = issueDeliverable(i2.id().value(), "b");
@@ -171,14 +139,17 @@ class DetailBatchRepositoryTest {
         IssueCase c1 = observe(i2.id(), "on two");
         IssueCase c2 = observe(i1.id(), "on one");
         IssueCase c3 = observe(i2.id(), "again on two");
+        observe(i3.id(), "on three");
 
         assertThat(deliverables.findByTargetEntityAndTargetIdInOrderById(DeliverableTarget.ISSUE,
                 List.of(i2.id().value(), i1.id().value()))).extracting(Deliverable::id)
                 .containsExactly(d1.id(), d2.id(), d3.id());
         assertThat(deliverables.findByTargetEntityAndTargetIdInOrderById(DeliverableTarget.SPEC,
                 List.of(spec.id().value(), i1.id().value()))).hasSize(1);
+        spy.clear();
         assertThat(cases.findByIssueIdInOrderById(List.of(i1.id(), i2.id()))).extracting(IssueCase::id)
                 .containsExactly(c1.id(), c2.id(), c3.id());
+        assertThat(spy.statements()).hasSize(1);
         assertThat(cases.findByIssueIdInOrderById(List.of(i1.id()))).extracting(IssueCase::issueId)
                 .containsOnly(i1.id());
     }

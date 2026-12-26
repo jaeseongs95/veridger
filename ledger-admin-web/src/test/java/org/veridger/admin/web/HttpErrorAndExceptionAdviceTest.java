@@ -65,6 +65,7 @@ class HttpErrorAndExceptionAdviceTest {
         messages.addMessage("form.error.REQUIRED", Locale.ENGLISH, "Enter a value.");
         messages.addMessage("form.error.family_ids.REQUIRED", Locale.ENGLISH, "Select a connection.");
         messages.addMessage("form.error.sentValue", Locale.ENGLISH, "Load the page again ({0}).");
+        messages.addMessage("form.outdated", Locale.ENGLISH, "The content changed.");
         messages.addMessage("projects.attributes", Locale.ENGLISH, "Attributes");
         messages.addMessage("col.title", Locale.ENGLISH, "Title");
         messages.addMessage("error.DUPLICATE_KEY", Locale.ENGLISH, "{0} is taken.");
@@ -197,6 +198,7 @@ class HttpErrorAndExceptionAdviceTest {
                 new ServletWebRequest(dispatcherRequest(MediaType.TEXT_HTML_VALUE), committed))).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7486")
     @Test
     @DisplayName("Exception advice keeps Allow on a 405 and Accept on a 415 and forwards no other header of the base response")
     void adviceForwardsOnlyTheHeadersAProblemCarries() throws Exception {
@@ -309,7 +311,8 @@ class HttpErrorAndExceptionAdviceTest {
                 .containsEntry("formErrorDetail", "Check the highlighted fields.");
         ModelAndView staleView = (ModelAndView) advice.ledger(
                 new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("project", "demo", "1", "2")), takenReq);
-        assertThat(staleView.getModel()).doesNotContainKey("fieldErrors");
+        assertThat(staleView.getModel()).doesNotContainKey("fieldErrors")
+                .containsEntry("formErrorDetail", "The content changed.");
 
         // 5xx failure ignores registered 4xx HTML recovery and renders error view
         MockHttpServletRequest serverErrorWithRecovery = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
@@ -328,6 +331,7 @@ class HttpErrorAndExceptionAdviceTest {
         return request;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7487")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "title | Title: Enter a value.",
@@ -371,6 +375,7 @@ class HttpErrorAndExceptionAdviceTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7488")
     @Test
     @DisplayName("a browser navigation that a filter refused before the dispatcher gets the HTML page with the status of every "
             + "refusal (a ledger failure, the missing driver, a standard 403 or 413), never the raw problem; a page script "

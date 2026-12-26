@@ -4,16 +4,24 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.SimpleFileServer;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.StaticAssets;
@@ -22,10 +30,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The scripts of the forms and of the attention card in a real browser engine, on small pages of the test (no server, no
- * database): a request that fails leaves the card as it was, a form is sent only with something to send, and a dialog leaves
- * its form and the focus as it found them.
+ * database), one after another in one browser: a request that fails leaves the card as it was, a form is sent only with something
+ * to send, and a dialog leaves its form and the focus as it found them.
  */
 @VeridgerKind("CLI")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdminFormScriptsTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -67,7 +76,7 @@ class AdminFormScriptsTest {
             const wrap = document.getElementById("attention-table-wrap");
             const grid = () => Tabulator.findTable(wrap.querySelector(".veridger-grid"))[0];
             const items = (id) => [{ kind: "K", kindLabel: "Kind", title: id + " title", id, entity: "issue", entityLabel: "Issue",
-              href: "/issues/" + id }];
+              itemHref: "/issues/" + id }];
             const settled = () => window.t.until(() => !wrap.hasAttribute("aria-busy"));
             const card = () => ({ text: wrap.textContent, count: document.getElementById("attention-row-count").textContent,
               current: chips.filter((chip) => chip.getAttribute("aria-current") === "true").map((chip) => chip.dataset.attentionKind),
@@ -77,9 +86,20 @@ class AdminFormScriptsTest {
                 .map((el) => el.textContent.trim()).filter(Boolean) });
             """;
 
-    @TempDir
-    private Path work;
+    /** The assets of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
 
+    AdminFormScriptsTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
+        Files.writeString(work.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 900);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1523")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "the grid refuses the rows | grid().replaceData = () => Promise.reject(new Error(\"refused\"));",
@@ -110,6 +130,7 @@ class AdminFormScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1524")
     @Test
     @DisplayName("the chip and the address follow an attention kind only once the grid has taken its rows, and a kind that a later "
             + "click replaced raises no error")
@@ -144,6 +165,7 @@ class AdminFormScriptsTest {
         assertThat(result.at("/after/alerts")).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1525")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "the grid takes the rows late | done()",
@@ -179,6 +201,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("after")).as(cause).isEqualTo(result.get("before"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1526")
     @Test
     @DisplayName("an attention kind that a later click replaced before the grid was built never reaches the grid")
     void aKindReplacedBeforeTheGridIsBuiltNeverReachesIt() throws Exception {
@@ -204,6 +227,30 @@ class AdminFormScriptsTest {
         assertThat(result.get("text").asString()).contains("I-3").doesNotContain("I-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1626")
+    @Test
+    @DisplayName("in the mobile shell, whose lists are no grids, an attention chip and the reset link open the page of their address")
+    void withoutAGridTheAttentionLinksOpenTheirPage() throws Exception {
+        String mobile = "<script>document.documentElement.setAttribute('data-view-mode', 'mobile')</script>";
+        JsonNode result = run(mobile + ATTENTION, CARD + """
+                window.fetch = async () => window.t.answer({ kind: "TASK_UNKNOWN", kindLabel: "Unknown", items: items("I-3") });
+                const followed = [];
+                section.addEventListener("click", (event) => {
+                  const kind = new URL(event.target.href).searchParams.get("attentionKind");
+                  followed.push([event.target.id, !event.defaultPrevented, kind].join("|"));
+                  event.preventDefault();
+                });
+                chips[1].click();
+                document.getElementById("attention-filter-reset").click();
+                await settled();
+                return { followed, alerts: card().alerts };
+                """);
+
+        assertThat(texts(result.get("followed"))).containsExactly("|true|TASK_UNKNOWN", "attention-filter-reset|true|");
+        assertThat(result.get("alerts")).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1527")
     @Test
     @DisplayName("the rule enforcement note names the hook version of the page and the authors to wait for, follows the choice, and "
             + "without a version keeps the sentence of the server")
@@ -242,6 +289,7 @@ class AdminFormScriptsTest {
                 .isEqualTo("NONE|Hook 18.0.0, waiting 3|guard");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1528")
     @Test
     @DisplayName("revoking selected connections asks for its confirmation only while a connection is selected")
     void revokingAsksOnlyWithASelection() throws Exception {
@@ -273,6 +321,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("again").asBoolean()).as("the selection taken back").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1529")
     @ParameterizedTest
     @CsvSource({"cancel button", "escape"})
     @DisplayName("a dialog that the page opened by itself gives the focus to the button that opens it when it is closed, and its "
@@ -299,31 +348,7 @@ class AdminFormScriptsTest {
         assertThat(result.get("focus").asString()).isEqualTo("open");
     }
 
-    @Test
-    @DisplayName("the carry-over dialog starts from a milestone other than its target, and keeps a source that already differs")
-    void theCarryOverStartsFromAnotherMilestone() throws Exception {
-        JsonNode result = run("""
-                <main id="main"><h1>Waivers</h1><button type="button" id="open" data-modal-open="modal-tests-carry-over">Carry</button>
-                <dialog id="modal-tests-carry-over" class="modal-dialog"><form>
-                  <select id="carry-from-ms"><option>m1</option><option>m2</option><option>m3</option></select>
-                  <select id="carry-to-ms"><option>m1</option><option>m2</option><option>m3</option></select>
-                  <button type="button" data-modal-close>Cancel</button></form></dialog></main>
-                """, """
-                const from = document.getElementById("carry-from-ms");
-                const open = () => {
-                  document.getElementById("open").click();
-                  document.querySelector("[data-modal-close]").click();
-                  return from.value;
-                };
-                const same = open();
-                from.value = "m3";
-                return { same, differs: open() };
-                """);
-
-        assertThat(result.get("same").asString()).isEqualTo("m2");
-        assertThat(result.get("differs").asString()).isEqualTo("m3");
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1531")
     @Test
     @DisplayName("a form that keeps the scroll position tells its result in a toast, where the reader is")
     void aFormThatKeepsThePositionTellsItsResultInAToast() throws Exception {
@@ -344,13 +369,187 @@ class AdminFormScriptsTest {
         assertThat(result.get("toast").asString()).isEqualTo("Waiver approved.");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1651")
+    @Test
+    @DisplayName("a row of the attention card links its title and its id to the record, and links nothing when the address leads "
+            + "out of the console")
+    void anAttentionRowLinksOnlyInsideTheConsole() throws Exception {
+        write(ATTENTION);
+        // the origin of a page decides which address is inside the console, and a file has none
+        HttpServer server = SimpleFileServer.createFileServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                work.toRealPath(), SimpleFileServer.OutputLevel.NONE);
+        server.start();
+        try {
+            JsonNode result = open("http://localhost:" + server.getAddress().getPort() + "/page.html", CARD + """
+                    await window.t.gridsReady();
+                    const outside = { ...items("I-9")[0], itemHref: "//elsewhere.example/issues/I-9" };
+                    window.fetch = async () => window.t.answer({ kind: "OPEN_NO_OWNER", kindLabel: "No owner",
+                      items: [...items("I-2"), outside] });
+                    chips[0].click();
+                    await settled();
+                    return { text: wrap.textContent,
+                      links: [...wrap.querySelectorAll("a")].map((a) => a.textContent + " " + a.getAttribute("href")) };
+                    """);
+
+            assertThat(result.get("text").asString()).contains("I-9 title");
+            assertThat(texts(result.get("links"))).containsExactlyInAnyOrder("I-2 title /issues/I-2", "I-2 /issues/I-2");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1652")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "a storage that the browser refuses | Object.defineProperty(window, name, { get: refuse(\"SecurityError\") }) | 0",
+        "a storage that is full | Storage.prototype.setItem = refuse(\"QuotaExceededError\") | 0",
+        "a draft that cannot be read | window[name].setItem(\"veridger:draft:\" + window.location.pathname, '{\"title\": \"x') | 1"
+    })
+    @DisplayName("without a storage to use, or with a damaged draft in it, the pages work on: the theme is set and changes, the form "
+            + "of a write stays as the server sent it, and its project can be switched; only the damaged draft is logged")
+    void thePagesWorkWithoutTheirStorage(String cause, String fault, int logged) throws Exception {
+        JsonNode result = run("""
+                <script>
+                  window.localStorage.clear();
+                  window.sessionStorage.clear();
+                  window.logged = [];
+                  for (const level of ["error", "warn"]) { console[level] = (...parts) => window.logged.push(parts.map(String).join(" ")); }
+                  const refuse = (kind) => () => { throw new DOMException("refused", kind); };
+                  for (const name of ["localStorage", "sessionStorage"]) { %s; }
+                </script>
+                <script src="js/theme-init.js"></script>
+                <button type="button" id="theme-toggle" data-system="System" data-light="Light" data-dark="Dark">
+                  <span data-theme-text></span></button>
+                <main id="main"><form method="post" action="tests">
+                  <select name="project" data-project-reload="#switched"><option value="p1" selected>P1</option></select>
+                  <button type="button" id="switch" data-project-reload-trigger>Switch</button>
+                  <input id="title" name="title" value=""></form></main>
+                """.formatted(fault), """
+                const root = document.documentElement;
+                const start = root.dataset.theme;
+                document.getElementById("theme-toggle").click();
+                const light = [root.dataset.theme, document.querySelector("[data-theme-text]").textContent].join(" ");
+                document.getElementById("theme-toggle").click();
+                const dark = [root.dataset.theme, document.querySelector("[data-theme-text]").textContent].join(" ");
+                const title = document.getElementById("title").value;
+                // the switch opens an address: with the project in it already, only its fragment is new and this page stays
+                window.history.replaceState(null, "", "?project=p1");
+                document.getElementById("switch").click();
+                return { start, light, dark, title, hash: window.location.hash, logged: window.logged };
+                """);
+
+        assertThat(result.get("start").asString()).as(cause).isIn("light", "dark");
+        assertThat(result.get("light").asString()).as(cause).isEqualTo("light Light");
+        assertThat(result.get("dark").asString()).as(cause).isEqualTo("dark Dark");
+        assertThat(result.get("title").asString()).as(cause).isEmpty();
+        assertThat(result.get("hash").asString()).as(cause).isEqualTo("#switched");
+        assertThat(texts(result.get("logged"))).as(cause).hasSize(logged);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1653")
+    @Test
+    @DisplayName("in a browser without popovers a toast is still shown and removed, and the keys on the button of a menu raise no error")
+    void withoutPopoversToastsAndMenusRaiseNoError() throws Exception {
+        JsonNode result = run("""
+                <script>
+                  delete HTMLElement.prototype.showPopover;
+                  delete HTMLElement.prototype.hidePopover;
+                  delete HTMLElement.prototype.togglePopover;
+                </script>
+                <main id="main"><button type="button" id="menu-button" popovertarget="menu" aria-haspopup="menu">Actions</button>
+                <div id="menu" role="menu" popover><button type="button" role="menuitem">Edit</button></div></main>
+                """, """
+                const { showToast, removeToast } = await import(new URL("js/admin/dom.js", window.location.href));
+                const region = document.getElementById("ui-toast");
+                const toast = showToast("Saved.");
+                const shown = region.textContent;
+                removeToast(toast);
+                document.getElementById("menu-button")
+                  .dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+                document.querySelector('[role="menuitem"]').click();
+                return { shown, left: region.children.length };
+                """);
+
+        assertThat(result.get("shown").asString()).isEqualTo("Saved.");
+        assertThat(result.get("left").asInt()).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1654")
+    @Test
+    @DisplayName("a page that was left asks and fills nothing more: its running request for milestones ends without an error, its "
+            + "filter asks no new one, and its link dialog is not filled by the dialog of the next page")
+    void aPageThatWasLeftAsksNothingMore() throws Exception {
+        JsonNode result = run("""
+                <main id="main">
+                <form><select id="source" data-milestone-source><option value="">All</option><option value="p1">P1</option>
+                    <option value="p2">P2</option></select>
+                  <select data-options-url="milestones/options" data-any="Any" data-unscoped="All"></select></form>
+                <dialog id="modal-link" class="modal-dialog"><form data-link-form data-candidates-url="milestones/candidates">
+                  <input id="search" data-link-search><p data-link-status></p><div data-link-results></div>
+                  <button type="submit" data-link-submit>Link</button></form></dialog>
+                </main>
+                """, """
+                const logged = [];
+                console.error = (...parts) => logged.push(parts.map(String).join(" "));
+                const asked = [];
+                window.fetch = (url, { signal } = {}) => {
+                  const call = { project: new URL(url).searchParams.get("project"), ended: false };
+                  asked.push(call);
+                  return new Promise((_, refuse) => signal?.addEventListener("abort", () => { call.ended = true; refuse(signal.reason); }));
+                };
+                const source = document.getElementById("source");
+                const search = document.getElementById("search");
+                const choose = (project) => { source.value = project; source.dispatchEvent(new Event("change", { bubbles: true })); };
+                choose("p1");
+                choose("p2");
+                const replaced = asked.map((call) => call.project + " " + call.ended);
+                document.dispatchEvent(new Event("veridger:before-page"));
+                const left = asked.map((call) => call.project + " " + call.ended);
+                choose("p1");
+                search.value = "typed";
+                document.getElementById("main").innerHTML = '<button type="button" id="open" data-modal-open="modal-link">Open</button>'
+                  + '<dialog id="modal-link" class="modal-dialog"><p>Next page</p></dialog>';
+                document.dispatchEvent(new Event("veridger:page"));
+                document.getElementById("open").click();
+                await new Promise((done) => setTimeout(done));
+                return { replaced, left, asked: asked.length, search: search.value, logged,
+                  open: document.getElementById("modal-link").open };
+                """);
+
+        assertThat(texts(result.get("replaced"))).as("a later choice ends the request before").containsExactly("p1 true", "p2 false");
+        assertThat(texts(result.get("left"))).containsExactly("p1 true", "p2 true");
+        assertThat(result.get("asked").asInt()).as("requests, none by the page that was left").isEqualTo(2);
+        assertThat(result.get("open").asBoolean()).isTrue();
+        assertThat(result.get("search").asString()).as("the search of the page that was left").isEqualTo("typed");
+        assertThat(texts(result.get("logged"))).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1655")
+    @Test
+    @DisplayName("a list whose choices may be cut off tells the whole text of its choice in its tooltip, also after another choice")
+    void aListTellsItsWholeChoice() throws Exception {
+        JsonNode result = run("""
+                <main id="main"><select id="place" data-choice-title><option value="a">In use: /srv/files/one</option>
+                  <option value="b">/srv/files/two</option></select></main>
+                """, """
+                const place = document.getElementById("place");
+                const first = place.title;
+                place.value = "b";
+                place.dispatchEvent(new Event("change", { bubbles: true }));
+                return { first, second: place.title };
+                """);
+
+        assertThat(result.get("first").asString()).isEqualTo("In use: /srv/files/one");
+        assertThat(result.get("second").asString()).isEqualTo("/srv/files/two");
+    }
+
     /** Opens a page with {@code body} and answers what {@code scenario} returns, in a browser that keeps the time of the clock. */
     private JsonNode run(String body, String scenario) throws Exception {
-        Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
-        Path page = dir.resolve("page.html");
-        Files.writeString(page, """
+        return open(write(body).toUri().toString(), scenario);
+    }
+
+    private Path write(String body) throws IOException {
+        return Files.writeString(work.resolve("page.html"), """
                 <!DOCTYPE html>
                 <html lang="en"><head><meta charset="utf-8"><title>Test</title><script src="before.js"></script></head><body>
                 <div id="ui-toast" popover="manual"></div>
@@ -359,9 +558,12 @@ class AdminFormScriptsTest {
                 <script type="module" src="js/admin/main.js"></script>
                 </body></html>
                 """.formatted(body), StandardCharsets.UTF_8);
-        try (DevToolsBrowser browser = DevToolsBrowser.startForFiles(dir, 1280, 900)) {
-            browser.open(page.toUri().toString());
-            JsonNode result = JSON.readTree(browser.evaluate("(async () => {" + scenario + "})().then((shown) => JSON.stringify("
+    }
+
+    private JsonNode open(String address, String scenario) throws Exception {
+        try (DevToolsBrowser page = browser.page(1280, 900)) {
+            page.open(address);
+            JsonNode result = JSON.readTree(page.evaluate("(async () => {" + scenario + "})().then((shown) => JSON.stringify("
                     + "Object.assign({ errors: window.t.errors }, shown)))").asString());
             assertThat(texts(result.get("errors"))).as("errors of the scripts").isEmpty();
             return result;

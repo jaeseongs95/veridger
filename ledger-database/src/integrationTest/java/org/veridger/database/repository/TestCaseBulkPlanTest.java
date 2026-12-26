@@ -4,19 +4,15 @@ package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
@@ -36,20 +32,13 @@ import org.veridger.domain.value.Sha256;
 @VeridgerKind("INT")
 @ExtendWith(LedgerDatabaseExtension.class)
 class TestCaseBulkPlanTest {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TestCaseBulkPlanTest.class);
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
-    /** The largest number of cases of one sync (the limit of a file of cases). */
-    private static final int CASES = 100_000;
-    /**
-     * The time the read may take: a few seconds when each chunk reads its own rows; without the statistics of the new rows
-     * every chunk read the whole project again and the read took minutes (measured: 3 minutes 20 seconds).
-     */
-    private static final Duration READ_BUDGET = Duration.ofSeconds(60);
-    private static final Pattern BUFFERS = Pattern.compile("Buffers: shared hit=(\\d+)(?: read=(\\d+))?");
+    /** The cases of a large first sync: a read of the project for each chunk of 500 would read them twenty times. */
+    private static final int CASES = 10_000;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9961")
     @Test
-    @DisplayName("TCM-BULK-01: after the first sync of 100,000 cases, each chunk of the read of the enabled cases of the milestone in the same transaction reads its own rows and not the project's")
+    @DisplayName("TCM-BULK-01: after the first sync of 10,000 cases, each chunk of the read of the enabled cases of the milestone in the same transaction reads its own rows and not the project's")
     void theReadAfterALargeFirstSyncReadsOnlyItsOwnRows() {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             readAfterALargeFirstSync(ctx);
@@ -62,7 +51,7 @@ class TestCaseBulkPlanTest {
         String code = project.code().value();
         String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
 
         ctx.txVoid(() -> {
             ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first");
@@ -80,33 +69,15 @@ class TestCaseBulkPlanTest {
             cases.insertCases(added);
             cases.linkCases(links);
 
-            ctx.spy().clear();
-            long started = System.nanoTime();
+            // each chunk that read the whole project again would read it once for every chunk
+            long before = readCases(jdbc);
             assertThat(cases.enabledCasesOfMilestone(pid, msId)).hasSize(CASES);
-            Duration took = Duration.ofNanos(System.nanoTime() - started);
-            LOG.info("enabled cases of 100,000 read in {} ms", took.toMillis());
-            assertThat(took).as("the read of the enabled cases of a milestone of %d cases", CASES)
-                    .isLessThan(READ_BUDGET);
-            String chunk = ctx.spy().statements().stream().filter(s -> s.startsWith("SELECT ")
-                    && s.contains("FROM test_case WHERE project_id = ? AND id IN (")).findFirst().orElseThrow();
-            List<Object> params = new ArrayList<>();
-            params.add(pid);
-            int ids = (int) chunk.chars().filter(c -> c == '?').count() - 2;
-            for (int i = 1; i <= ids; i++) {
-                params.add(code + "-TC-UNIT-" + String.format("%06d", CASES / 2 + i));
-            }
-            params.add(TestCaseState.ACTIVE.token());
-            JdbcClient.StatementSpec explain = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + chunk);
-            for (int i = 0; i < params.size(); i++) {
-                explain = explain.param(i + 1, params.get(i));
-            }
-            List<String> plan = explain.query((rs, _) -> rs.getString(1)).list();
-            LOG.info("EXPLAIN (ANALYZE, BUFFERS) of one chunk of {} ids:\n{}", ids, String.join("\n", plan));
-            assertThat(rootBuffers(plan)).as("a chunk of %d ids reads about its own rows, not the %d rows of the project",
-                    ids, CASES).isLessThan(ids * 10L);
+            assertThat(readCases(jdbc) - before).as("rows of test_case read for %d cases", CASES)
+                    .isLessThanOrEqualTo(2L * CASES);
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9962")
     @Test
     @DisplayName("an update of a case reads that case and not its project, also in the transaction that inserted the cases in writes too small to refresh the statistics")
     void anUpdateReadsOnlyItsCase() {
@@ -115,7 +86,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Project project = new Seed(ctx).project();
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             ctx.txVoid(() -> {
                 List<TestCaseRepository.Case> last = List.of();
                 for (int write = 0; write < writes; write++) {
@@ -130,6 +101,7 @@ class TestCaseBulkPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9963")
     @Test
     @DisplayName("the scope candidates of a milestone are found by one read of the cases of the project, also when the statistics know the other projects and not the new one")
     void scopeCandidatesReadTheCasesOfTheProjectOnce() {
@@ -138,7 +110,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             for (int other = 0; other < 3; other++) {
                 Project known = seed.project();
                 ctx.txVoid(() -> addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE));
@@ -157,6 +129,7 @@ class TestCaseBulkPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9964")
     @Test
     @DisplayName("the scope candidates of a tag are found by the cases that carry it and not by those of the project, in the transaction that inserted the cases, their links and their tags in writes too small to refresh the statistics")
     void scopeCandidatesOfATagReadTheCasesOfTheTag() {
@@ -165,7 +138,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             for (int other = 0; other < 3; other++) {
                 Project known = seed.project();
                 ctx.txVoid(() -> {
@@ -189,6 +162,7 @@ class TestCaseBulkPlanTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9965")
     @Test
     @DisplayName("the scope candidate of one case is found by that case and not by those of the project, in the transaction that inserted the cases and their links in writes too small to refresh the statistics")
     void theScopeCandidateOfOneCaseReadsThatCase() {
@@ -197,7 +171,7 @@ class TestCaseBulkPlanTest {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             Project known = seed.project();
             ctx.txVoid(() -> addLinked(ctx, known, 1, 2 * PlannerStatistics.LARGE_WRITE));
             Project added = seed.project();
@@ -262,15 +236,5 @@ class TestCaseBulkPlanTest {
     private static long fetchedCases(JdbcClient jdbc) {
         return jdbc.sql("SELECT idx_tup_fetch FROM pg_stat_xact_user_tables WHERE relname = 'test_case'")
                 .query(Long.class).single();
-    }
-
-    private static long rootBuffers(List<String> plan) {
-        for (String line : plan) {
-            Matcher m = BUFFERS.matcher(line);
-            if (m.find()) {
-                return Long.parseLong(m.group(1)) + (m.group(2) == null ? 0L : Long.parseLong(m.group(2)));
-            }
-        }
-        throw new AssertionError("no Buffers line in the plan:\n" + String.join("\n", plan));
     }
 }

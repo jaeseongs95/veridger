@@ -76,11 +76,8 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             }
             Map<String, Object> source = mapper.convertValue(output, DATA_OBJECT);
             Map<String, @Nullable Object> selected = takeProperties(source);
-            if (children.containsKey("items")) {
-                // the period of a page of history rows says which rows were left out, so it stays with them
-                keep(source, selected, "truncated", "next_cursor", "at_from", "at_to");
-            }
-            keep(source, selected, "not_found");
+            // what says that the answer is not the whole: more rows, the period of a page of history rows, the IDs not found
+            keep(source, selected, "truncated", "next_cursor", "at_from", "at_to", "not_found");
             if (source.containsKey("totalBytes") && (children.containsKey("text") || children.containsKey("data"))) {
                 keep(source, selected, "offsetBytes", "size", "totalBytes");
             }
@@ -91,7 +88,7 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             return selected;
         }
 
-        private static void keep(Map<String, Object> source, Map<String, @Nullable Object> target, String... keys) {
+        private static void keep(Map<?, ?> source, Map<String, @Nullable Object> target, String... keys) {
             for (String key : keys) {
                 if (source.containsKey(key)) {
                     target.putIfAbsent(key, source.get(key));
@@ -116,6 +113,10 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
                 if (properties.containsKey(key)) {
                     selected.put(key, field.getValue().take(properties.get(key)));
                 }
+            }
+            if (children.containsKey("chain")) {
+                // a chain that was cut looks like a whole one without the mark beside it
+                keep(properties, selected, "chain_truncated");
             }
             return selected;
         }

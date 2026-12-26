@@ -58,9 +58,13 @@ class PublicDocsLedgerIdsTest {
     private static final Set<String> WRITTEN_BY_COMMANDS = Set.of("RELEASE_NOTES.md");
 
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", "build", "node_modules");
+    /** The names that the repository has: read once, because every document is held to the same ones. */
+    private static final Set<String> MARKDOWN_NAMES = Set.copyOf(markdownNames());
 
     private static final List<Pattern> FORBIDDEN = List.of(
             Pattern.compile("(?<![A-Za-z0-9_<>-])[IDSTC]-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(?<![A-Za-z0-9_<>-])ADR-\\d{4}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
+            Pattern.compile("(?<![A-Za-z0-9_<>-])TC-[A-Z][A-Z0-9_]*-\\d{4,}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("\\bPG_LEDGER_MCP\\b", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(?<![A-Za-z0-9_-])(?:SEC|AUD)-\\d{1,3}(?![A-Za-z0-9])", Pattern.CASE_INSENSITIVE),
             Pattern.compile("(?<![A-Za-z0-9_-])(?:ARC|ADM|ATA|BLD|CLI|CMP|DOC|DOM|DRV|E2E|FUP|GUX|INS|LGN|M1X|OPK|PCS|PSK|REL|REM|RET|SET|SFR|SPL|SYS|TDB|TXD|TXF|TXP|UPD|UPG|VRF)-(?:[A-Z0-9]+-)?\\d{2,3}(?![A-Za-z0-9])",
@@ -152,7 +156,7 @@ class PublicDocsLedgerIdsTest {
     }
 
     /** The names of the Markdown files of the repository, the folders of the build and of the tools left out. */
-    static Set<String> markdownNames() {
+    private static Set<String> markdownNames() {
         Path root = Repository.resolve("");
         Set<String> names = new HashSet<>(WRITTEN_BY_COMMANDS);
         try {
@@ -203,7 +207,7 @@ class PublicDocsLedgerIdsTest {
     @ParameterizedTest(name = "{0} names no id, label or plan file of the internal records")
     @MethodSource("documents")
     void noPublicDocumentNamesAnInternalRecord(String document) {
-        assertThat(disclosures(Repository.read(document), markdownNames())).as("internal records named in %s", document)
+        assertThat(disclosures(Repository.read(document), MARKDOWN_NAMES)).as("internal records named in %s", document)
                 .isEmpty();
     }
 
@@ -224,15 +228,17 @@ class PublicDocsLedgerIdsTest {
     @DisplayName("The check finds every form of internal id, deprecated test id, and audit label while keeping product notations")
     void theCheckFindsEveryFormAndNothingElse() {
         Set<String> names = Set.of("README.md", "guide.md");
-        List<String> found = List.of("I-0217", "D-0012", "S-0023", "T-0008", "C-0001", "i-0217", "PG_LEDGER_MCP-I-0217",
-                "PG_LEDGER_MCP", "(I-0131)", "`D-0071`", "SEC-01", "SEC-7", "SEC-001", "SEC-016", "AUD-12", "Wave 6", "wave 12",
+        List<String> found = List.of("I-0217", "D-0012", "S-0023", "T-0008", "C-0001", "ADR-0067", "TC-UNIT-0001",
+                "i-0217", "PG_LEDGER_MCP-I-0217", "PG_LEDGER_MCP",
+                "(I-0131)", "`D-0071`", "SEC-01", "SEC-7", "SEC-001", "SEC-016", "AUD-12", "Wave 6", "wave 12",
                 "SYS-001", "SYS-012", "REL-01", "ARC-021", "DOC-012", "W7-SEC-01", "W7-SYS-02", "R9-D0065", "R9-D0095-A",
                 "R2-BLOCKING-1", "R5-F2", "I0130-01", "Ledger-Issue: x", "AGS-3446", "ags-3446-solid-plan.md", "AGS3-D-0268",
                 "BLOCKING-L3", "(BLOCKING-L1)", "audit F4", "audit D8", "audit2 N3", "Audit U7", "R3 F1", "R5 F1, NB3");
         for (String text : found) {
             assertThat(disclosures("fixed by " + text + ".", names)).as(text).isNotEmpty();
         }
-        List<String> kept = List.of("<CODE>-D-0001", "<CODE>-T-0005", "<code>-t-0005", "STUDIO-T-0012", "WEB-I-0007",
+        List<String> kept = List.of("<CODE>-D-0001", "<CODE>-T-0005", "<code>-t-0005", "<CODE>-ADR-0001",
+                "<CODE>-TC-UNIT-0001", "STUDIO-T-0012", "WEB-I-0007",
                 "E2E-D-0001", "e2e-d-0001", "OLD-D-0001", "AGS-D-0001", "MISSING-I-1000", "SEC-0xx", "S-1-5-18", "SHA-256",
                 "UTF-8", "V28", "ISO-8601", "I-018", "D-00001", "waves 6", "AGS-ledger", "an audit row", "the audit of V27",
                 "R3, F1", "an independent audit", "README.md", "SECURITY.md", "`guide.md`", "docs/plan.md", "../plan.md",
@@ -279,12 +285,11 @@ class PublicDocsLedgerIdsTest {
     @Test
     @DisplayName("A Markdown name that no file of the repository has is an internal plan; a name of a file of the repository is not")
     void aMarkdownNameWithoutAFileIsAnInternalPlan() {
-        Set<String> names = markdownNames();
-
-        assertThat(names).contains("README.md", "development.md", "RELEASE_NOTES_FORMAT.md", "AGENTS.md", "RELEASE_NOTES.md")
-                .doesNotContain("luminous-baking-garden.md");
-        assertThat(disclosures("Design authority: the approved plan (`luminous-baking-garden.md`).", names))
+        assertThat(MARKDOWN_NAMES).contains("README.md", "development.md", "RELEASE_NOTES_FORMAT.md", "AGENTS.md",
+                "RELEASE_NOTES.md").doesNotContain("luminous-baking-garden.md");
+        assertThat(disclosures("Design authority: the approved plan (`luminous-baking-garden.md`).", MARKDOWN_NAMES))
                 .containsExactly("1: luminous-baking-garden.md");
-        assertThat(disclosures("See `AGENTS.md`, development.md and [the format](../RELEASE_NOTES_FORMAT.md).", names)).isEmpty();
+        assertThat(disclosures("See `AGENTS.md`, development.md and [the format](../RELEASE_NOTES_FORMAT.md).", MARKDOWN_NAMES))
+                .isEmpty();
     }
 }

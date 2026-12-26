@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -20,15 +21,12 @@ import org.veridger.domain.rule.OAuthKeyState;
 /** Plain ANSI SQL persistence for {@code oauth_signing_key} public key metadata. */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class OAuthSigningKeyRepository {
 
     private static final String COLUMNS = "key_id, public_key, key_state, created_at, retired_at";
 
     private final JdbcClient jdbc;
-
-    public OAuthSigningKeyRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public void insert(@Valid OAuthSigningKey key) {
         jdbc.sql("INSERT INTO oauth_signing_key (" + COLUMNS + ") VALUES (:keyId, :publicKey, :state, :createdAt, :retiredAt)")
@@ -77,9 +75,10 @@ public class OAuthSigningKeyRepository {
                 .list();
     }
 
-    /** The ids of the {@code RETIRED} keys, which never sign again. */
-    public List<String> findRetiredKeyIds() {
-        return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state = :retired")
+    /** The ids of the {@code VERIFY_ONLY} and {@code RETIRED} keys, which never sign again. */
+    public List<String> findKeyIdsThatStoppedSigning() {
+        return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state IN (:verifyOnly, :retired)")
+                .param("verifyOnly", OAuthKeyState.VERIFY_ONLY.name())
                 .param("retired", OAuthKeyState.RETIRED.name())
                 .query((rs, _) -> rs.getString(1))
                 .list();
@@ -87,12 +86,10 @@ public class OAuthSigningKeyRepository {
 
     public boolean transitionState(String keyId, OAuthKeyState fromState, OAuthKeyState toState,
             @Nullable Instant retiredAt) {
-        // the end is never before the beginning: the clock may have been set back in between
         return jdbc.sql("UPDATE oauth_signing_key SET key_state = :toState, "
-                + "retired_at = CASE WHEN created_at > :retiredAt THEN created_at ELSE :retiredAt END "
-                + "WHERE key_id = :keyId AND key_state = :fromState")
+                + EndTime.RETIRED_SINCE_CREATED + " WHERE key_id = :keyId AND key_state = :fromState")
                 .param("toState", toState.name())
-                .param("retiredAt", UtcTime.toDb(retiredAt))
+                .param("at", UtcTime.toDb(retiredAt))
                 .param("keyId", keyId)
                 .param("fromState", fromState.name())
                 .update() == 1;

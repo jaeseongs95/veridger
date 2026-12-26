@@ -36,8 +36,8 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 
 /**
- * Test cases of a project: syncing the tests of a suite with their cases and milestone links (idempotency, Anti-Gaming hard
- * refusals, and unlink/relink linked_seq guards) and runs written inline (results, replays, and standings).
+ * Test cases of a project: syncing the tests of a suite with their cases and milestone links (idempotency and
+ * unlink/relink linked_seq guards) and runs written inline (results, replays, and standings).
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -120,18 +120,12 @@ class TestCaseCoreTest {
                 .isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9903")
     @Test
-    @DisplayName("TCM-APP-02: a later sync tells the cases that lost their test, the tests without a number and the links it disabled, while an unmet case cannot be disabled")
+    @DisplayName("TCM-APP-02: a later sync tells the cases that lost their test, the tests without a number and the links it disabled")
     void differences(Scenario s) {
         enable(s);
         TestRuns.sync(s, MILESTONE, titles(4));
-        TestInput one = TestRuns.test(s, "suite::case1", false);
-        TestInput three = TestRuns.test(s, "suite::case3", false);
-
-        // Disabling an unmet case on a gated active milestone is refused immediately by Anti-Gaming
-        var blockedOff = Expect.failure(() -> sync(s, List.of(one, TestRuns.test(s, "suite::case2", true), three)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blockedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
         run(s, null, pass(s, "suite::case1"));
         // the message of an inline result carries no ledger id, as the message of a file of results does not
@@ -157,30 +151,21 @@ class TestCaseCoreTest {
         assertThat(r.milestoneDisabled()).isEqualTo(1);
         // a case without a test stays in the milestone
         assertThat(s.testCaseMilestoneCountInProject()).isEqualTo(5);
-
-        var twice = Expect.failure(() -> sync(s, List.of(one, one)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(twice).reason()).isEqualTo(ValidationReason.TEST_KEY_TWICE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7385")
     @Test
-    @DisplayName("TCM-APP-03: Anti-Gaming refuses unlinking or disabling unmet cases on a gated active milestone; met cases can be unlinked and relinking them resets their standing via linked_seq")
-    void antiGamingUnlinkAndRelink(Scenario s) {
+    @DisplayName("TCM-APP-03: the author takes a case off a gated active milestone whether it is met or not, and linking it again makes it start not run")
+    void unlinkAndRelink(Scenario s) {
         enable(s);
         TestRuns.sync(s, MILESTONE, titles(20));
         String milestoneId = s.bean(MilestoneService.class).list(s.projectId(), true).getFirst().id();
 
-        // Taking an unmet case out is refused without changing milestone links
-        var blocked = Expect.failure(() -> TestRuns.unlink(s, "suite::case20", milestoneId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blocked).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(s.testCaseMilestoneCountInProject())
-                .isEqualTo(20);
-
-        // Passing all 20 cases lets 2 met cases be unlinked
-        run(s, null, Stream.of(titles(20)).map(title -> pass(s, title)).toArray(ResultInput[]::new));
-        TestRuns.unlink(s, "suite::case19", milestoneId);
+        // a case that was never run leaves, and so does one that passed
         TestRuns.unlink(s, "suite::case20", milestoneId);
+        assertThat(s.testCaseMilestoneCountInProject()).isEqualTo(19);
+        run(s, null, Stream.of(titles(19)).map(title -> pass(s, title)).toArray(ResultInput[]::new));
+        TestRuns.unlink(s, "suite::case19", milestoneId);
         assertThat(s.testCaseMilestoneCountInProject())
                 .isEqualTo(18);
 

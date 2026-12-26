@@ -165,11 +165,6 @@ public sealed interface WriteResult {
             implements WriteResult {
     }
 
-    /** A waiver of a test case asked or taken back: its id, the case, and its state and version after the call. */
-    record TestWaiverResult(WriteStatus status, String projectId, String milestoneId, String waiverId, String caseId,
-            String state, long version, long historyId, String author, String login) implements WriteResult {
-    }
-
     /** A tag of the test cases of a project made or changed: its code, and its name, state and version after the call. */
     record TestTagResult(WriteStatus status, String projectId, String code, String name, String state, long version,
             long historyId, String author, String login) implements WriteResult {
@@ -177,10 +172,11 @@ public sealed interface WriteResult {
 
     /**
      * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
-     * (absent in an answer stored before 15.0.0 and replayed).
+     * (absent in an answer stored before 15.0.0 and replayed), and {@code version} its version (absent in one stored before
+     * 18.1.0).
      */
     record MilestoneResult(String projectId, String milestoneId, String name, boolean created, @Nullable Long sortOrder,
-            int linked, int unlinked, String author, String reason) implements WriteResult {
+            @Nullable Long version, int linked, int unlinked, String author, String reason) implements WriteResult {
     }
 
     record RuleProposeResult(WriteStatus status, String proposalId, String projectId, String setCode, String action,

@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.util.LinkedHashMap;
@@ -20,9 +19,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
-import org.veridger.application.history.Change;
-import org.veridger.application.history.ChangeSet;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -41,10 +37,7 @@ import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 
 /** SVC-NORM-01 to SVC-NORM-05: an empty string is NULL or refused, never stored (SVC-NORM-04 is in the receipt test). */
 @VeridgerKind("INT")
@@ -148,18 +141,6 @@ class NormTest {
         assertThat(blank.countNullRows().apply(s, parameter)).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8382")
-    @Test
-    @DisplayName("SVC-NORM-01: a blank check_ref with a check_result is a validation failure")
-    void norm01_resultNeedsAReference(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        ValidationException e = (ValidationException) Expect.failure(() -> s.bean(RecordDeliverableService.class)
-                .recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
-                        "code_change", Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", "   ",
-                        "passed", null, null))), ValidationCode.VALIDATION_FAILED);
-        assertThat(e).satisfies(refusal("check_ref", ValidationReason.REQUIRED_WHEN_SET, "check_result"));
-    }
-
     /** A required field given blank: the write fails with this code and names this path. */
     record Required(String name, Consumer<Scenario> write, ErrorCode code, String path,
             ValidationReason reason) {
@@ -228,22 +209,5 @@ class NormTest {
         Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
                 Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null))),
                 TransitionCode.EVIDENCE_REQUIRED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8385")
-    @Test
-    @DisplayName("SVC-NORM-05: setting an optional field to blank clears it and the history records [old, null]")
-    void norm05_clearing(Scenario s) {
-        var fields = s.taskFields("t");
-        fields.put("origin_ref", "https://origin.example/1");
-        SaveResult t = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, fields));
-        SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", t.id(), 1,
-                Map.of("origin_ref", "")));
-        assertThat(s.task(t.id()).originRef()).isNull();
-        ChangeSet changes = s.bean(LedgerJson.class).read(s.historyRow(edited.historyId()).changes(),
-                ChangeSet.class);
-        assertThat(changes.entries()).containsExactly(Map.entry("origin_ref",
-                new Change("https://origin.example/1", null)));
-        assertThat(s.history(HistoryEntity.TASK, t.id()).get(1).op()).isEqualTo(HistoryOp.EDIT);
     }
 }

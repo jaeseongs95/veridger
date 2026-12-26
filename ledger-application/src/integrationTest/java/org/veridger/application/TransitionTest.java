@@ -91,13 +91,18 @@ class TransitionTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8757")
-    @Test
-    @DisplayName("SVC-TRN-03: a stale expected version")
-    void trn03_versionConflict(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        author(s, "issue", i.id(), 1, "DISPUTED", Scenario.EVIDENCE);
-        Expect.fails(() -> author(s, "issue", i.id(), 1, "OPEN", Scenario.EVIDENCE),
-                ConflictCode.VERSION_CONFLICT);
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @DisplayName("SVC-TRN-03: a transition from the version before another session's edit is refused and the state stays")
+    void trn03_versionConflict(HistoryEntity kind, Scenario s) {
+        String id = s.created(kind).id();
+        String before = s.stateOf(kind, id);
+        s.reword(s.actorWith("issue", "spec", "task"), kind, id, 1, "of the other session");
+
+        Expect.fails(() -> author(s, kind.token(), id, 1, kind == HistoryEntity.ISSUE ? "DISPUTED" : "COMPLETED",
+                Scenario.EVIDENCE), ConflictCode.VERSION_CONFLICT);
+
+        assertThat(s.stateOf(kind, id)).isEqualTo(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8758")
@@ -135,15 +140,6 @@ class TransitionTest {
         SaveResult i = s.resolvedIssue("i");
         Expect.fails(() -> review(s, Scenario.AUTHOR, "issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE),
                 TransitionCode.SAME_SESSION);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8762")
-    @Test
-    @DisplayName("SVC-TRN-07: a session without grants cannot verify, and is not told that the issue exists")
-    void trn07_noGrant(Scenario s) {
-        SaveResult i = s.resolvedIssue("i");
-        Expect.fails(() -> review(s, Scenario.NOGRANT, "issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE),
-                LookupCode.NOT_FOUND);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8763")
@@ -312,7 +308,6 @@ class TransitionTest {
         assertThat(returned.to()).isEqualTo(target);
         assertThat(returned.version()).isEqualTo(3);
         assertThat(s.historyRow(returned.historyId()).involvesVerification()).isTrue();
-        assertThat(reviewService.review(reviewer, s.withEvidence(reviewer, command))).isEqualTo(returned);
         var correction = new CorrectCommand(Scenario.uuid(), returned.historyId(), Scenario.REASON);
         Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);

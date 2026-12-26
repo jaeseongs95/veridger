@@ -76,20 +76,22 @@ class ConfigBindingTest {
     @Test
     @DisplayName("ADM-052: an agent token that differs from the admin token and has 16 characters binds")
     void adm052_aUsableAgentTokenBinds() {
-        runner().withPropertyValues(AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY)
+        runner().withPropertyValues(AdminTestSettings.TOKEN_PROPERTY,
+                "ledger.admin.agent-token=" + AdminTestSettings.AGENT_TOKEN.substring(0, 16))
                 .run(context -> assertThat(context).hasNotFailed());
     }
 
     static Stream<String> unusableHealthUrls() {
         return Stream.of("http://user:" + SECRET_IN_URL + "@127.0.0.1:1/health",
                 "https://:" + SECRET_IN_URL + "@example.test/healthz", "ftp://127.0.0.1/health", "127.0.0.1:1/health",
-                "http:/health");
+                "http:/health", "http://[::1/" + SECRET_IN_URL, "http://127.0.0.1:port/" + SECRET_IN_URL,
+                "http://127.0.0.1:1/healthz?token=" + SECRET_IN_URL + "&bad=%ZZ");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7597")
     @ParameterizedTest
     @MethodSource("unusableHealthUrls")
-    @DisplayName("ADM-055: a health URL with user information, without a host or that is not http(s) stops the start; the "
+    @DisplayName("ADM-055: a health URL with user information, without a host, that is not http(s) or that is no URI stops the start; the "
             + "failure names the key and prints no password")
     void adm055_healthUrlMustBeUsable(String url) {
         runner().withPropertyValues(AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
@@ -137,8 +139,11 @@ class ConfigBindingTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7601")
     @ParameterizedTest
-    @ValueSource(strings = {"ledger.admin.lockout.global-max-failures=0", "ledger.admin.lockout.global-delay=-1s"})
-    @DisplayName("LGN-011: a global budget below 1 or a negative delay stops the start and names the setting")
+    @ValueSource(strings = {"ledger.admin.lockout.global-max-failures=0", "ledger.admin.lockout.global-delay=-1s",
+        "ledger.admin.lockout.window=0s", "ledger.admin.lockout.window=-10s", "ledger.admin.lockout.window=109500d",
+        "ledger.admin.mcp.timeout=0s", "ledger.admin.mcp.timeout=-1s"})
+    @DisplayName("LGN-011: a global budget below 1, a negative delay, a window or a timeout that is not positive, and a window that no "
+            + "clock of the server can count stop the start and name the setting")
     void lgn011_unusableLimitStopsTheStart(String property) {
         // the failure of a constraint on a component names the property as the record does (globalMaxFailures), a failure of the
         // message of an assertion as the key (global-delay)

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -38,6 +39,7 @@ class ClosedWithoutVerificationTest {
                 .filter(row -> name.equals(row.name())).findFirst().orElseThrow();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10025")
     @Test
     @DisplayName("the readiness, the statistics and the project list count the rejected, merged and cancelled items, and the state stays")
     void countsWhatWasNeverVerified(Scenario s) {

@@ -5,6 +5,8 @@ package org.veridger.mcp.reflection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -13,10 +15,8 @@ import org.jspecify.annotations.Nullable;
  * {@code {key=name}}, its type key and the name of the variant: {@code ops[]{op=test_case_save}.kind} is the
  * {@code kind} of the {@code test_case_save} operations only, never the {@code kind} of another operation.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SlotPath {
-
-    private SlotPath() {
-    }
 
     /** One step of a path: the property, whether it is the item of an array, and the variant it selects, if any. */
     public record Segment(String name, boolean item, @Nullable String typeKey, @Nullable String typeName) {

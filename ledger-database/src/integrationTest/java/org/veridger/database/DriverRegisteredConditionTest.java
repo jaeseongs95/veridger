@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
@@ -137,6 +136,7 @@ class DriverRegisteredConditionTest {
                 "ledger.jdbc.password=" + settings.ownerPassword().orElseThrow(), "ledger.jdbc.pool-size=1"};
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9535")
     @Test
     @DisplayName("the registered driver is loaded once per context: the evaluations of the condition on two classes in both configuration phases and the registeredDriver bean share one load, the data source uses that driver, and closing the context closes it")
     void theDriverIsLoadedOncePerContext() {
@@ -157,6 +157,7 @@ class DriverRegisteredConditionTest {
                 .doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9536")
     @Test
     @DisplayName("DRV-053 with one attempt: a registered driver whose load fails after the jar was read is tried once per context, the database is not made and the context still starts")
     void aFailedLoadIsTriedOncePerContext() {
@@ -172,20 +173,13 @@ class DriverRegisteredConditionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0302")
     @Test
-    @DisplayName("the embedded profile is gone: with that profile active and nothing registered the database is not made, and no case of this class is left over from the profile")
+    @DisplayName("the embedded profile is gone: with that profile active and nothing registered the database is not made")
     void theEmbeddedProfileIsGone() {
         runner.withInitializer(context -> context.getEnvironment().addActiveProfile("embedded"))
                 .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database"));
         new ApplicationContextRunner().withUserConfiguration(GuardedByAProgramThatDoesNotNeedIt.class)
                 .withInitializer(context -> context.getEnvironment().addActiveProfile("embedded"))
                 .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database"));
-        String removedCase = "DRV-0" + "51";
-        for (Method method : DriverRegisteredConditionTest.class.getDeclaredMethods()) {
-            DisplayName name = method.getAnnotation(DisplayName.class);
-            if (name != null) {
-                assertThat(name.value()).as(method.getName()).doesNotContain(removedCase);
-            }
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0303")

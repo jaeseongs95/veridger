@@ -34,7 +34,7 @@ class LedgerMcpOAuthPropertiesTest {
     /** The shortest retention the settings accept: every case that is not about the retention keeps it valid. */
     private static final Duration KEEP = OAuthPruneService.MIN_RETENTION;
 
-    private static OAuth oauth(@Nullable String publicUrl, String authorizationUrl, @Nullable Path keyDirectory,
+    private static OAuth oauth(@Nullable String publicUrl, @Nullable String authorizationUrl, @Nullable Path keyDirectory,
             Duration access, Duration refresh, Duration pruneInterval, Duration retention) {
         return new OAuth(true, publicUrl, authorizationUrl, keyDirectory, true, OAuth.DEFAULT_DCR_MAX_CLIENTS, access,
                 refresh, pruneInterval, retention);
@@ -65,7 +65,7 @@ class LedgerMcpOAuthPropertiesTest {
         assertThat(on.isOAuthDurationsUsable()).isTrue();
         assertThat(with(oauth("http://127.0.0.1:8765/mcp", "http://localhost:8766/oauth/authorize", KEYS, MINUTE,
                 MINUTE.multipliedBy(2), MINUTE, KEEP)).isOAuthUrlsAndKeyDirectoryUsable()).isTrue();
-        assertThat(with(oauth(PUBLIC, AUTHORIZE, KEYS, MINUTE, MINUTE.multipliedBy(2), MINUTE, KEEP))
+        assertThat(with(oauth(PUBLIC, AUTHORIZE, KEYS, MINUTE, MINUTE.plusNanos(1), MINUTE, KEEP))
                 .isOAuthDurationsUsable()).isTrue();
     }
 
@@ -78,6 +78,8 @@ class LedgerMcpOAuthPropertiesTest {
                 oauth("http://mcp.example.test/mcp", AUTHORIZE, KEYS, MINUTE, MINUTE.multipliedBy(2), MINUTE, KEEP),
                 oauth(PUBLIC, "http://admin.example.test/oauth/authorize", KEYS, MINUTE, MINUTE.multipliedBy(2),
                         MINUTE, KEEP),
+                oauth("not a url", AUTHORIZE, KEYS, MINUTE, MINUTE.multipliedBy(2), MINUTE, KEEP),
+                oauth(PUBLIC, null, KEYS, MINUTE, MINUTE.multipliedBy(2), MINUTE, KEEP),
                 oauth(null, AUTHORIZE, KEYS, MINUTE, MINUTE.multipliedBy(2), MINUTE, KEEP))) {
             assertThat(with(refused).isOAuthUrlsAndKeyDirectoryUsable()).as(refused.toString()).isFalse();
         }

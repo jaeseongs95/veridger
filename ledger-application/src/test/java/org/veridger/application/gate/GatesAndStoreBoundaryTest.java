@@ -27,8 +27,6 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.ResourceAccessMode;
-import org.junit.jupiter.api.parallel.ResourceLock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -150,6 +148,7 @@ class GatesAndStoreBoundaryTest {
         assertThat(readGate.allowedProjectsOf(author)).containsExactly(p1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7644")
     @Test
     @DisplayName("WriteGate looks up nothing for a caller that cannot prove its author, even for a verification")
     void nothingIsLookedUpForAnUnprovenCaller() {
@@ -169,6 +168,7 @@ class GatesAndStoreBoundaryTest {
         verifyNoInteractions(grants);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7645")
     @Test
     @DisplayName("WriteGate reads all the grants of an author only when it refuses a record found by its id")
     void aWriteThatGoesOnCostsNoLookupOfTheGrants() {
@@ -193,7 +193,6 @@ class GatesAndStoreBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1489")
     @Test
-    @ResourceLock(value = SignedAttestationVerifierDummyKeyTest.VERIFIER_LOG, mode = ResourceAccessMode.READ)
     @DisplayName("SignedAttestationVerifier treats host-attested tokens claiming ci/ci-oidc namespaces as malformed authors")
     void signedAttestationVerifierRejectsCiNamespaceInHostAttestation() throws Exception {
         KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
@@ -205,7 +204,8 @@ class GatesAndStoreBoundaryTest {
 
         HostKeyStateRepository keys = mock(HostKeyStateRepository.class);
         AttestationProperties props = new AttestationProperties(Duration.ofMinutes(5));
-        SignedAttestationVerifier verifier = new SignedAttestationVerifier(keys, props, FIXED_CLOCK);
+        SignedAttestationVerifier verifier = new SignedAttestationVerifier(keys, props, FIXED_CLOCK,
+                SignedAttestationVerifier.newDummyKey());
 
         McpCallerResolver.Proof proof = verifier.prove(signed, new ToolCall.Outside(), "op-1");
         assertThat(proof).isInstanceOfSatisfying(McpCallerResolver.Proof.MalformedAuthor.class,
@@ -218,7 +218,7 @@ class GatesAndStoreBoundaryTest {
     void attachmentStoreFolderValidatesNames() {
         AttachmentProperties props = mock(AttachmentProperties.class);
         when(props.directory()).thenReturn(Path.of("attachments"));
-        AttachmentStore store = new AttachmentStore(props, mock(PrivateFiles.class), mock(AttachmentKeys.class),
+        AttachmentStore store = AttachmentStore.create(props, mock(PrivateFiles.class), mock(AttachmentKeys.class),
                 mock(SegmentCipher.class));
 
         assertThatThrownBy(() -> store.folder(null)).isInstanceOf(IllegalArgumentException.class)

@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -14,11 +15,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,8 +32,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.application.admin.ProjectAttributeService.ValuesPlan;
+import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.tests.TestStandings.UnmetCase;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -41,7 +42,7 @@ import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
+import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -53,15 +54,16 @@ import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.workrule.RulesEnforce;
 
 @VeridgerKind("UNIT")
@@ -85,7 +87,7 @@ class ProjectAttributesBoundaryTest {
         WorkRuleEnforcementPolicy rulesPolicy = mock(WorkRuleEnforcementPolicy.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         TestStandings standings = mock(TestStandings.class);
-        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, codes, rulesPolicy, audit,
+        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, mock(ProjectPinner.class), codes, rulesPolicy, audit,
                 standings, CLOCK);
 
         // 1. DuplicateKeyException on insert -> ConflictException(DUPLICATE_KEY).
@@ -175,13 +177,14 @@ class ProjectAttributesBoundaryTest {
         verify(audit).record(eq(OWNER), any(), eq("cat"), anyString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7608")
     @Test
     @DisplayName("A definition without a version is an add and never changes the one of that name; one with a version is a change and never adds")
     void anAddIsNotAChange() {
         ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         ProjectAttributeService service = new ProjectAttributeService(attrs, mock(ProjectRepository.class),
-                mock(CommonCodeRepository.class), mock(WorkRuleEnforcementPolicy.class), audit,
+                mock(ProjectPinner.class), mock(CommonCodeRepository.class), mock(WorkRuleEnforcementPolicy.class), audit,
                 mock(TestStandings.class), CLOCK);
         when(attrs.findDefinition("test_cases")).thenReturn(Optional.of(flagDef("test_cases", "N")));
         when(attrs.findDefinition("gone")).thenReturn(Optional.empty());
@@ -212,10 +215,10 @@ class ProjectAttributesBoundaryTest {
         WorkRuleEnforcementPolicy rulesPolicy = mock(WorkRuleEnforcementPolicy.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
         TestStandings standings = mock(TestStandings.class);
-        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, codes, rulesPolicy, audit,
+        ProjectAttributeService service = new ProjectAttributeService(attrs, projects, mock(ProjectPinner.class), codes, rulesPolicy, audit,
                 standings, CLOCK);
 
-        when(rulesPolicy.parseCandidate(null)).thenReturn(RulesEnforce.NONE);
+        when(rulesPolicy.defaultAfterProjectLock()).thenReturn(RulesEnforce.NONE);
 
         // plannedRulesEnforce: null plan, empty list, text value (code==null), code value.
         assertThat(service.plannedRulesEnforce(null)).isEmpty();
@@ -261,15 +264,77 @@ class ProjectAttributesBoundaryTest {
         verify(standings).refreshAllForProject("P2");
     }
 
+    private static ProjectAttrDef rulesDefinition(String defaultValue) {
+        return ProjectAttrDef.of(ProjectAttrDef.RULES_ENFORCE, "규칙", "Rules", AttributeFormat.CODE,
+                CodeGroup.RULES_ENFORCEMENT, false, false, false, true, 1, defaultValue, null, 3, CodeState.ACTIVE, 1L,
+                AuthorId.OWNER, NOW);
+    }
+
+    private static ProjectAttributeService attributeService(ProjectAttrRepository attrs, WorkRuleEnforcementPolicy policy) {
+        return new ProjectAttributeService(attrs, mock(ProjectRepository.class), mock(ProjectPinner.class),
+                mock(CommonCodeRepository.class), policy,
+                mock(OwnerAuditWriter.class), mock(TestStandings.class), CLOCK);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7856")
+    @Test
+    @DisplayName("the default of rules_enforce is in force for a project without a value of its own: at the gate, when its value is "
+            + "cleared, and when its verification records are turned off")
+    void theDefaultOfRulesEnforceIsInForceWithoutAValue() {
+        ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
+        ProjectAttrDef definition = rulesDefinition("CHECK");
+        when(attrs.definitions()).thenReturn(List.of(definition));
+        when(attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE)).thenReturn(Optional.of(definition));
+        when(attrs.values("OWN")).thenReturn(List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE,
+                CodeGroup.RULES_ENFORCEMENT, CodeValue.of("NONE"), false)));
+        WorkRuleEnforcementPolicy policy = new WorkRuleEnforcementPolicy(attrs, mock(VerificationRepository.class));
+
+        assertThat(policy.currentForGate("P1")).isEqualTo(RulesEnforce.CHECK);
+        assertThat(policy.currentForGate("OWN")).isEqualTo(RulesEnforce.NONE);
+        assertThat(attributeService(attrs, policy).plannedRulesEnforce(
+                new ValuesPlan("P1", Map.of(ProjectAttrDef.RULES_ENFORCE, List.of()), List.of()))).contains(RulesEnforce.CHECK);
+        assertThatThrownBy(() -> policy.requireVerificationDisableAllowedAfterProjectLock(ProjectId.of("P1")))
+                .satisfies(refusal("verification_required", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7857")
+    @Test
+    @DisplayName("a default of rules_enforce outside its values is refused, and CHECK is refused while a project without a value of "
+            + "its own keeps no verification records")
+    void aDefaultOfRulesEnforceThatCannotHoldIsRefused() {
+        ProjectAttrRepository attrs = mock(ProjectAttrRepository.class);
+        when(attrs.findDefinition(ProjectAttrDef.RULES_ENFORCE)).thenReturn(Optional.of(rulesDefinition("NONE")));
+        when(attrs.updateDefinition(any(), anyLong())).thenReturn(true);
+        when(attrs.values("OWN")).thenReturn(List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE,
+                CodeGroup.RULES_ENFORCEMENT, CodeValue.of("NONE"), false)));
+        VerificationRepository verifications = mock(VerificationRepository.class);
+        ProjectAttributeService service = attributeService(attrs, new WorkRuleEnforcementPolicy(attrs, verifications));
+
+        assertThatThrownBy(() -> service.define(defaultOfRules("STRICT"), OWNER))
+                .satisfies(refusal("default_val", ValidationReason.UNKNOWN_VALUE, "STRICT"));
+        when(verifications.projectsWithoutVerification()).thenReturn(Set.of("OWN", "P1"));
+        assertThatThrownBy(() -> service.define(defaultOfRules("CHECK"), OWNER))
+                .satisfies(refusal("default_val", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION));
+        verify(attrs, never()).updateDefinition(any(), anyLong());
+
+        when(verifications.projectsWithoutVerification()).thenReturn(Set.of("OWN"));
+        service.define(defaultOfRules("CHECK"), OWNER);
+        verify(attrs).updateDefinition(any(), eq(1L));
+    }
+
+    private static DefinitionCommand defaultOfRules(String value) {
+        return new DefinitionCommand(ProjectAttrDef.RULES_ENFORCE, null, null, null, null, null, null, null, null, value, null,
+                null, null, 1L);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1347")
     @Test
     void testStandingsCoversOfScopeGuardsSinceFilteringAndUnmetPreviewBothCiModesAndPagination() {
         TestCaseRepository cases = mock(TestCaseRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
-        TestWaiverRepository waivers = mock(TestWaiverRepository.class);
         ProjectAttrRepository projectAttrs = mock(ProjectAttrRepository.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
-        TestStandings standings = new TestStandings(cases, runs, waivers, projectAttrs, milestones);
+        TestStandings standings = new TestStandings(cases, runs, projectAttrs, milestones);
 
         // 1. ofScope guards: null/empty caseIds, empty links, disabled link or retired/missing case.
         assertThat(standings.ofScope("P1", "M1", null, null)).isEmpty();
@@ -291,29 +356,24 @@ class ProjectAttributesBoundaryTest {
         assertThat(standings.ofScope("P1", "M1", List.of(c1.id(), c2.id()), null)).isEmpty();
 
         // refreshSummary updates eager test_ms_summary even when there are no enabled cases
-        when(runs.ensureSummary("P1", "M1")).thenReturn(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
+        when(runs.ensureSummary("P1", "M1")).thenReturn(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
         assertThat(standings.refreshSummary("P1", "M1")).isEqualTo(TestTally.EMPTY);
-        verify(runs).putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
+        verify(runs).putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
 
         // refreshAllForProject refreshes every milestone listed for project and persists summary
         when(milestones.list(List.of("P1"), true)).thenReturn(List.of(
                 new MilestoneRepository.Entry("P1", "M1", "1.0", null, MilestoneStatus.ACTIVE, 1L)));
         standings.refreshAllForProject("P1");
         verify(runs, org.mockito.Mockito.times(2))
-                .putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
+                .putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
 
-        // milestoneCoverage subtracts both met and waived from members to compute exact unmet count
+        // the counts of a milestone come from its summary row, and what is not met is every member that is not met
         when(runs.summary("P1", "M_COV")).thenReturn(Optional.of(
-                new TestRunRepository.Summary("P1", "M_COV", 5, 2, 1, 1, 1, 4L, 2L)));
-        when(cases.unmetCandidatesPage("P1", "M_COV", "", 25, false)).thenReturn(List.of());
-        TestStandings.MilestoneCoverage coverage = standings.milestoneCoverage("P1", "M_COV", 10);
-        assertThat(coverage.hasCases()).isTrue();
-        assertThat(coverage.members()).isEqualTo(5);
-        assertThat(coverage.met()).isEqualTo(2);
-        assertThat(coverage.failed()).isEqualTo(1);
-        assertThat(coverage.notRun()).isEqualTo(1);
-        assertThat(coverage.waived()).isEqualTo(1);
-        assertThat(coverage.unmet()).isEqualTo(2);
+                new TestRunRepository.Summary("P1", "M_COV", 5, 2, 1, 2, 4L, 2L)));
+        TestStandings.MilestoneCounts counts = standings.milestoneCounts("P1", "M_COV");
+        assertThat(counts).isEqualTo(new TestStandings.MilestoneCounts(5, 2, 1, 2));
+        assertThat(counts.unmet()).isEqualTo(3);
+        assertThat(standings.milestoneCounts("P1", "M_NONE")).isEqualTo(new TestStandings.MilestoneCounts(0, 0, 0, 0));
 
         // 2. of(project, milestone, since) filters out states at or before since.
         List<ProjectAttrDef> defs = List.of(flagDef(ProjectAttrDef.TEST_CASES, "Y"),
@@ -326,77 +386,36 @@ class ProjectAttributesBoundaryTest {
         mutableStates.put(c2.id(), new TestRunRepository.CaseState(c2.id(), TestOutcome.PASS, false, "R2", 3,
                 NOW.plusSeconds(10)));
         when(runs.countedStates("P1", "M1", false)).thenReturn(mutableStates);
-        when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of());
         Map<String, TestStanding> afterSince = standings.of("P1", "M1", NOW);
         assertThat(afterSince).containsEntry(c1.id(), TestStanding.NOT_RUN).containsEntry(c2.id(), TestStanding.MET);
 
-        // 2b. APPROVED waiver on milestone waives a failing case in TestStandings.of
-        Map<String, TestRunRepository.CaseState> failingStates = new LinkedHashMap<>();
-        failingStates.put(c1.id(), new TestRunRepository.CaseState(c1.id(), TestOutcome.FAIL, false, "R1", 2, NOW));
-        when(runs.countedStates("P1", "M1", false)).thenReturn(failingStates);
-        when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of(
-                new TestWaiverRepository.Waiver("w-ok", "P1", "M1", c1.id(),
-                        org.veridger.domain.rule.TestWaiverKind.FAIL, "waived", TestWaiverState.APPROVED,
-                        "claude:a", NOW, "claude:r", NOW, "approved", 1L)));
-        Map<String, TestStanding> withWaiver = standings.of("P1", "M1");
-        assertThat(withWaiver.get(c1.id())).isEqualTo(TestStanding.WAIVED);
-        when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of());
+        // 3. The cases of a page with their standing; a page that holds every shown case has no next one.
+        when(cases.milestoneCasePage("P1", "M1", MilestoneCaseView.UNMET, null, "", 3, false)).thenReturn(List.of(
+                new TestCaseRepository.CaseCandidate("C1", "UNIT", "T1", null, false),
+                new TestCaseRepository.CaseCandidate("C2", "MANUAL", "T2", TestOutcome.FAIL, false)));
+        when(runs.countedStatesAmong("P1", "M1", List.of("C1", "C2"), false)).thenReturn(
+                Map.of("C2", new TestRunRepository.CaseState("C2", TestOutcome.FAIL, false, "R2", 3, NOW)));
+        assertThat(standings.milestoneCases("P1", "M1", MilestoneCaseView.UNMET, null, "", 2)).isEqualTo(
+                new TestStandings.MilestoneCasePage(List.of(
+                        new TestStandings.MilestoneCase("C1", "UNIT", "T1", TestStanding.NOT_RUN, null),
+                        new TestStandings.MilestoneCase("C2", "MANUAL", "T2", TestStanding.FAIL, "R2")), null));
 
-        // 3. unmetPreview guards: limit <= 0, includeCi=false keyset empty and non-empty.
-        assertThat(standings.unmetPreview("P1", "M1", 0)).isEmpty();
-
-        // includeCi=false, empty candidates -> empty list.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, false)).thenReturn(List.of());
-        assertThat(standings.unmetPreview("P1", "M1", 5)).isEmpty();
-
-        // includeCi=false, keyset unmet candidates return NOT_RUN / FAIL without loading full catalog.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, false)).thenReturn(List.of(
-                new TestCaseRepository.UnmetCandidate("C1", "UNIT", "T1", null, false),
-                new TestCaseRepository.UnmetCandidate("C2", "MANUAL", "T2", TestOutcome.FAIL, false)));
-        assertThat(standings.unmetPreview("P1", "M1", 5)).containsExactly(
-                new UnmetCase("C1", "UNIT", "T1", TestStanding.NOT_RUN),
-                new UnmetCase("C2", "MANUAL", "T2", TestStanding.FAIL));
-
-        // 4. includeCi=true keyset pagination, flaky window filtering (satisfied vs unstable), multi-batch, and early limit stop.
+        // 4. Candidates that passed on a retry and stand as met are left out, and the rest of the page is read after them.
         when(projectAttrs.values("P1")).thenReturn(List.of(
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"),
                 ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "Y")));
-
-        // 4a. Empty first batch stops immediately.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(List.of());
-        assertThat(standings.unmetPreview("P1", "M1", 2)).isEmpty();
-
-        // 4b. Full batch (25 items) of flaky PASS cases where 24 are stable (flaky count 1 -> MET) and 1 is UNSTABLE,
-        // followed by a second, larger batch with FAIL + NOT_RUN hitting limit=2!
-        List<TestCaseRepository.UnmetCandidate> page1 = new ArrayList<>();
-        Map<String, Integer> page1Window = new LinkedHashMap<>();
-        for (int i = 1; i <= 25; i++) {
-            String cid = String.format("P-TC-UNIT-%04d", i);
-            page1.add(new TestCaseRepository.UnmetCandidate(cid, "UNIT", "Title " + i, TestOutcome.PASS, true));
-            page1Window.put(cid, i == 25 ? TestStanding.UNSTABLE_LIMIT : 1);
-        }
-        List<TestCaseRepository.UnmetCandidate> page2 = List.of(
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0026", "UNIT", "Title 26", TestOutcome.FAIL, false),
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0027", "UNIT", "Title 27", null, false));
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(page1);
+        when(cases.milestoneCasePage("P1", "M1", MilestoneCaseView.UNMET, null, "", 3, true)).thenReturn(List.of(
+                new TestCaseRepository.CaseCandidate("C1", "UNIT", "T1", TestOutcome.PASS, true),
+                new TestCaseRepository.CaseCandidate("C2", "UNIT", "T2", TestOutcome.PASS, true),
+                new TestCaseRepository.CaseCandidate("C3", "UNIT", "T3", TestOutcome.PASS, true)));
         when(runs.flakyInWindow(eq("P1"), eq("M1"), any(), eq(TestStanding.UNSTABLE_WINDOW), eq(true)))
-                .thenReturn(page1Window);
-        when(cases.unmetCandidatesPage("P1", "M1", "P-TC-UNIT-0025", 50, true)).thenReturn(page2);
-
-        List<UnmetCase> ciPreview = standings.unmetPreview("P1", "M1", 2);
-        assertThat(ciPreview).hasSize(2);
-        assertThat(ciPreview.get(0).caseId()).isEqualTo("P-TC-UNIT-0025");
-        assertThat(ciPreview.get(0).standing()).isEqualTo(TestStanding.UNSTABLE);
-        assertThat(ciPreview.get(1).caseId()).isEqualTo("P-TC-UNIT-0026");
-        assertThat(ciPreview.get(1).standing()).isEqualTo(TestStanding.FAIL);
-
-        // 4c. Short batch (< 25) terminates cleanly after emitting fewer than limit.
-        when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(List.of(
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0030", "UNIT", "Title 30", null, false)));
-        List<UnmetCase> shortBatch = standings.unmetPreview("P1", "M1", 5);
-        assertThat(shortBatch).singleElement().satisfies(u -> {
-            assertThat(u.caseId()).isEqualTo("P-TC-UNIT-0030");
-            assertThat(u.standing()).isEqualTo(TestStanding.NOT_RUN);
-        });
+                .thenReturn(Map.of("C1", 1, "C2", 1, "C3", TestStanding.UNSTABLE_LIMIT));
+        when(cases.milestoneCasePage("P1", "M1", MilestoneCaseView.UNMET, null, "C3", 6, true)).thenReturn(List.of(
+                new TestCaseRepository.CaseCandidate("C4", "UNIT", "T4", TestOutcome.FAIL, false),
+                new TestCaseRepository.CaseCandidate("C5", "UNIT", "T5", null, false)));
+        TestStandings.MilestoneCasePage page = standings.milestoneCases("P1", "M1", MilestoneCaseView.UNMET, null, "", 2);
+        assertThat(page.cases()).extracting(TestStandings.MilestoneCase::caseId, TestStandings.MilestoneCase::standing)
+                .containsExactly(tuple("C3", TestStanding.UNSTABLE), tuple("C4", TestStanding.FAIL));
+        assertThat(page.next()).isEqualTo("C4");
     }
 }

@@ -4,6 +4,8 @@ package org.veridger.domain.value;
 
 import java.text.Normalizer;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -21,10 +23,8 @@ import org.veridger.domain.error.ValidationReason;
  * <p>{@link #text} is the one order of the checks: a character the field may not hold is refused before anything is stripped,
  * so a control character at an edge of a value is refused, never trimmed away.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VisibleText {
-
-    private VisibleText() {
-    }
 
     /**
      * The value of a human-entered text field, normalized and checked the one way every such field is: CR LF and CR become LF in

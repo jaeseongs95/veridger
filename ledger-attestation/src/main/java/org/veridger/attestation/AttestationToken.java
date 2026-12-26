@@ -12,6 +12,9 @@ import java.security.PublicKey;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -31,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  * tell the hook to update instead of calling its token malformed. The formats before this one ({@code ala4} and older)
  * carried no version; their hooks are older than {@value #FIRST_VERSIONED_RELEASE}.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AttestationToken {
 
     /** The prefix that names the format and its version. */
@@ -51,13 +55,9 @@ public final class AttestationToken {
     private static final int SIGNATURE_LENGTH = 64;
     private static final Pattern EPOCH = Pattern.compile("0|[1-9][0-9]{0,14}");
 
+    @Getter
     private final AttestationClaims claims;
     private final byte[] signature;
-
-    private AttestationToken(AttestationClaims claims, byte[] signature) {
-        this.claims = claims;
-        this.signature = signature;
-    }
 
     /** Signs the claims with the private key of the host. */
     public static AttestationToken sign(AttestationClaims claims, PrivateKey key) {
@@ -127,10 +127,6 @@ public final class AttestationToken {
         } catch (AttestationException notText) {
             return Optional.empty();
         }
-    }
-
-    public AttestationClaims claims() {
-        return claims;
     }
 
     /** The text form that {@link #parse} reads back. */

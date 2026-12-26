@@ -2,40 +2,49 @@
 
 package org.veridger.application.read;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.database.repository.TestScopeDropRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The detail of an issue, specification or task with its verification state, read in one transaction: the reads of
+ * The detail of an issue, specification or task with its verification state, and for an issue or a task the test cases that it
+ * lost before they were met, read in one transaction: the reads of
  * {@code ledger_issue}, {@code ledger_spec} and {@code ledger_task}, so the tool calls one service method.
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class VerifiedDetailService {
 
     /** The newest verification records a detail lists. */
     public static final int RECENT = 5;
 
-    public record Issue(DetailService.IssueDetail detail, VerificationReadService.ForTarget verification) {
+    /** A test case that left the scope of an issue or a task before it was met, and who took it out, when and why. */
+    public record DroppedCase(String caseId, String title, String by, Instant at, String reason) {
+    }
+
+    public record Issue(DetailService.IssueDetail detail, VerificationReadService.ForTarget verification,
+            List<DroppedCase> droppedCases) {
     }
 
     public record Spec(DetailService.SpecDetail detail, VerificationReadService.ForTarget verification) {
     }
 
-    public record Task(DetailService.TaskDetail detail, VerificationReadService.ForTarget verification) {
+    public record Task(DetailService.TaskDetail detail, VerificationReadService.ForTarget verification,
+            List<DroppedCase> droppedCases) {
     }
 
     private final DetailService details;
     private final VerificationReadService verifications;
-
-    public VerifiedDetailService(DetailService details, VerificationReadService verifications) {
-        this.details = details;
-        this.verifications = verifications;
-    }
+    private final TestScopeDropRepository drops;
 
     public Issue issue(String rawId) {
         return issue(rawId, null);
@@ -43,7 +52,8 @@ public class VerifiedDetailService {
 
     public Issue issue(String rawId, @Nullable Set<ProjectId> allowedProjects) {
         DetailService.IssueDetail detail = details.issue(rawId, allowedProjects);
-        return new Issue(detail, verifications.forTarget(HistoryEntity.ISSUE, detail.id(), detail.projectId(), RECENT));
+        return new Issue(detail, verifications.forTarget(HistoryEntity.ISSUE, detail.id(), detail.projectId(), RECENT),
+                droppedCases(HistoryEntity.ISSUE, detail.id(), detail.projectId()));
     }
 
     public Spec spec(String rawId) {
@@ -61,6 +71,12 @@ public class VerifiedDetailService {
 
     public Task task(String rawId, @Nullable Set<ProjectId> allowedProjects) {
         DetailService.TaskDetail detail = details.task(rawId, allowedProjects);
-        return new Task(detail, verifications.forTarget(HistoryEntity.TASK, detail.id(), detail.projectId(), RECENT));
+        return new Task(detail, verifications.forTarget(HistoryEntity.TASK, detail.id(), detail.projectId(), RECENT),
+                droppedCases(HistoryEntity.TASK, detail.id(), detail.projectId()));
+    }
+
+    private List<DroppedCase> droppedCases(HistoryEntity entity, String id, String project) {
+        return drops.ofOwner(new TestScopeRepository.Owner(entity.name(), id), project).stream()
+                .map(d -> new DroppedCase(d.caseId(), d.title(), d.droppedBy(), d.droppedAt(), d.reason())).toList();
     }
 }

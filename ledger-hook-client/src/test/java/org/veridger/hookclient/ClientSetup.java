@@ -47,9 +47,9 @@ record ClientSetup(ClientEnvironment environment, StateFolder state, ResidentJar
     /** The client of this environment that keeps its state in {@code state}. */
     static ClientSetup of(ClientEnvironment environment, StateFolder state) throws IOException {
         ResidentProcess processes = new ResidentProcess();
-        AddressFile addressFile = new AddressFile(state.addressFile());
+        AddressFile addressFile = AddressFile.of(state.addressFile());
         return new ClientSetup(environment, state, ResidentJar.besideClient(environment.clientJar()), processes, addressFile,
-                new ResidentFinder(addressFile, processes), new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS));
+                new ResidentFinder(addressFile, processes, false), new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS));
     }
 
     Path home() {
@@ -64,11 +64,17 @@ record ClientSetup(ClientEnvironment environment, StateFolder state, ResidentJar
     }
 
     ResidentLauncher launcher() {
-        return new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile);
+        return launcher(Ticker.SYSTEM);
+    }
+
+    /** The launcher of {@link #launcher()}, whose waits run on this clock; the programs it starts are real processes too. */
+    ResidentLauncher launcher(Ticker ticker) {
+        return new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile,
+                ResidentLauncher.GONE_WAIT_MILLIS, ticker, null);
     }
 
     HookClient hook() {
-        return new HookClient(jar, finder, client, launcher(), processes);
+        return new HookClient(jar, finder, client, launcher(), HookClient.CALL_BUDGET_MILLIS, Ticker.SYSTEM);
     }
 
     /** The address of a program of this build at {@code port} that is live for the whole test: it names this JVM. */

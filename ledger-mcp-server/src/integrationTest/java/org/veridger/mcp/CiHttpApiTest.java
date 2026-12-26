@@ -21,16 +21,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.ci.CiOidcExchangeService;
 import org.veridger.application.ci.CiTokenService;
-import org.veridger.application.ci.OidcJwtVerifier;
 import org.veridger.application.ci.OidcKeySource;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
@@ -45,6 +45,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.StubOidcKeys;
 import org.veridger.mcp.support.TestCaseCalls;
 import org.veridger.mcp.support.TransferHttp;
 import org.veridger.mcp.support.TransferHttp.Chunk;
@@ -61,6 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class CiHttpApiTest {
 
     private static final String OIDC_ISSUER = "https://oidc.example.test";
@@ -68,37 +70,22 @@ class CiHttpApiTest {
 
     private final HttpClient http = HttpClient.newHttpClient();
 
-    @Autowired
-    private Environment environment;
-
-    @Autowired
-    private JsonMapper mapper;
-
-    @Autowired
-    private LedgerJson ledgerJson;
-
-    @Autowired
-    private ProjectAttributeService attrs;
-
-    @Autowired
-    private MilestoneService milestones;
-
-    @Autowired
-    private CiTokenService ciTokens;
-
-    @Autowired
-    private OidcTrustService trusts;
-
-    @Autowired
-    private CiOidcExchangeService exchanges;
-
-    @Autowired
-    private Clock clock;
+    private final Environment environment;
+    private final JsonMapper mapper;
+    private final LedgerJson ledgerJson;
+    private final ProjectAttributeService attrs;
+    private final MilestoneService milestones;
+    private final CiTokenService ciTokens;
+    private final OidcTrustService trusts;
+    private final CiOidcExchangeService exchanges;
+    private final StubOidcKeys oidcKeys;
+    private final Clock clock;
 
     private URI url(String path) {
         return URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + path);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9652")
     @Test
     @DisplayName("CI upload token stages file, uploads chunks via /tests/ingest-chunk, publishes via /api/ci/tests/results, fails mid-upload when revoked, and is rejected on /mcp and /api/ci/tests/sync")
     void ciTokenChunkUploadMidRevokeAndIsolation(McpSession session, Scenario scenario, RawHttp rawHttp,
@@ -194,6 +181,7 @@ class CiHttpApiTest {
         assertThat(publishAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9653")
     @Test
     @DisplayName("CI HTTP endpoints return 400 VALIDATION_FAILED on null elements in results, their parts and tests, and on unknown ingest kind")
     void ciEndpointsRejectNullArrayElementsAndUnknownIngestKind(McpSession session, Scenario scenario,
@@ -284,6 +272,7 @@ class CiHttpApiTest {
                 .isNotEqualTo(explicitIngestId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9654")
     @Test
     @DisplayName("CI ingest refuses a request without operation_key with 400 VALIDATION_FAILED, and a retry with the same key "
             + "replays the staged file instead of staging a second one")
@@ -307,6 +296,7 @@ class CiHttpApiTest {
 
         HttpResponse<String> keyless = postJson("/api/ci/tests/ingest", bearer, body);
         assertThat(keyless.statusCode()).isEqualTo(400);
+        assertThat(keyless.headers().allValues("Set-Cookie")).as("a request of the CI starts no session").isEmpty();
         assertThat(keyless.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(mapper.readTree(keyless.body()).get("code").asString()).isEqualTo("VALIDATION_FAILED");
 
@@ -319,6 +309,7 @@ class CiHttpApiTest {
                 .isEqualTo(mapper.readTree(first.body()).get("ingest_id").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9655")
     @Test
     @DisplayName("an OIDC credential allowed to sync posts to /api/ci/tests/sync: every field of a test is stored as sent, "
             + "the cases link to the union of milestone_id, milestone, milestone_ids and milestones, a disabled test counts "
@@ -402,12 +393,12 @@ class CiHttpApiTest {
     private String oidcSyncToken(String project) throws Exception {
         trusts.create(new OidcTrustService.SavePolicyCommand(project, "ci sync", OIDC_ISSUER, OIDC_AUDIENCE,
                 "job:release-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)), true, false,
-                "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+                "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
         KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
         generator.initialize(2048);
         KeyPair pair = generator.generateKeyPair();
-        OidcKeySource keys = (_, _, _) -> List.of(
-                new OidcKeySource.VerificationKey("rsa-1", "RS256", pair.getPublic()));
+        oidcKeys.put(OIDC_ISSUER, (_, _, _) -> List.of(
+                new OidcKeySource.VerificationKey("rsa-1", "RS256", pair.getPublic())));
         Instant now = clock.instant();
         Map<String, Object> claims = new LinkedHashMap<>();
         claims.put("iss", OIDC_ISSUER);
@@ -425,8 +416,7 @@ class CiHttpApiTest {
         signature.initSign(pair.getPrivate());
         signature.update((header + "." + payload).getBytes(StandardCharsets.US_ASCII));
         String jwt = header + "." + payload + "." + b64Url(signature.sign());
-        CiOidcExchangeService.ExchangeResult exchanged = exchanges.withVerifier(
-                new OidcJwtVerifier(keys, ledgerJson, clock)).exchange(project, jwt, null);
+        CiOidcExchangeService.ExchangeResult exchanged = exchanges.exchange(project, jwt, null);
         assertThat(exchanged.scopes()).contains("test_sync");
         return exchanged.accessToken();
     }
@@ -451,6 +441,7 @@ class CiHttpApiTest {
         return http.send(req, HttpResponse.BodyHandlers.ofString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9656")
     @Test
     @DisplayName("a CI run sends the manifest v3 of its suite and then a results file v3: each case gets its test, and in a project "
             + "that counts the results of CI (test_ci_gate) one goes from NOT_RUN to met and the one with a failing part to FAIL; "

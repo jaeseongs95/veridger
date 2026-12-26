@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
@@ -25,8 +26,6 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * Boundary tests for {@link Labels} test-domain localization helpers, {@link CodesController.CodeForm}, {@link Links},
@@ -50,17 +49,16 @@ class ConsoleLabelsAndFormsBoundaryTest {
         messages.addMessage("tests.runSource." + TestRunSource.LOCAL.name(), Locale.ENGLISH, "Local");
         messages.addMessage("tests.outcome." + TestOutcome.PASS.name(), Locale.ENGLISH, "Pass");
         messages.addMessage("tests.standing." + TestStanding.MET.name(), Locale.ENGLISH, "Met");
-        messages.addMessage("tests.waiverKind." + TestWaiverKind.SKIP.name(), Locale.ENGLISH, "Skip");
-        messages.addMessage("tests.waiverState." + TestWaiverState.REQUESTED.name(), Locale.ENGLISH, "Requested");
 
         ChoiceLists choices = mock(ChoiceLists.class);
         when(choices.allCodes()).thenReturn(List.of());
         return new Labels(messages, choices);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7301")
     @Test
-    @DisplayName("Labels localizes all test-management enums, blank inputs, unknown fallbacks, and test history states")
-    void labelsCoversTestEnumsAndHistoryStates() {
+    @DisplayName("Labels localizes all test-management enums, blank inputs, and unknown fallbacks")
+    void labelsCoversTestEnums() {
         Labels labels = testLabels();
         LocaleContextHolder.setLocale(Locale.ENGLISH);
 
@@ -91,27 +89,15 @@ class ConsoleLabelsAndFormsBoundaryTest {
         assertThat(labels.testStanding("")).isEmpty();
         assertThat(labels.testStanding(TestStanding.MET.name())).isEqualTo("Met");
         assertThat(labels.testStanding("UNKNOWN")).isEqualTo("UNKNOWN");
-
-        assertThat(labels.testWaiverKind(" ")).isEmpty();
-        assertThat(labels.testWaiverKind(TestWaiverKind.SKIP.name())).isEqualTo("Skip");
-        assertThat(labels.testWaiverKind("UNKNOWN")).isEqualTo("UNKNOWN");
-
-        assertThat(labels.testWaiverState(null)).isEmpty();
-        assertThat(labels.testWaiverState(TestWaiverState.REQUESTED.name())).isEqualTo("Requested");
-        assertThat(labels.testWaiverState("UNKNOWN")).isEqualTo("UNKNOWN");
-
-        // historyState disambiguation for test_run and test_case (waiver vs case state)
-        assertThat(labels.historyState("test_run", TestRunState.PUBLISHED.name())).isEqualTo("Published Run");
-        assertThat(labels.historyState("test_case", TestWaiverState.REQUESTED.name())).isEqualTo("Requested");
-        assertThat(labels.historyState("test_case", "ACTIVE")).isEqualTo("Active Case");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7302")
     @Test
     @DisplayName("CodesController.CodeForm without attribute columns keeps the attributes as they are, and FlashKeys handles null/empty/non-empty unchecked rules")
     void codeFormAndFlashKeysBoundaries() {
         CodesController.CodeForm form = new CodesController.CodeForm(
                 CodeGroup.PROJECT_KIND, "WEB", "웹", "Web", null, null, 10,
-                CodeState.ACTIVE, CodeDirection.CANONICAL, null, null, null);
+                CodeState.ACTIVE, CodeDirection.CANONICAL, null, null, null, null);
         assertThat(form.attribute(1)).isNull();
         assertThat(form.command().attributes()).isNull();
         assertThat(form.confirmsImpact()).isFalse();

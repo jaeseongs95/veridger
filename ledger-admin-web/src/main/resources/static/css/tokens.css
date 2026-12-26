@@ -136,10 +136,11 @@
     /* The dimmed page behind a drawer and behind a dialog */
     --scrim: rgba(15, 23, 42, 0.5);
     --scrim-modal: rgba(15, 23, 42, 0.55);
-    /* The sidebar is dark in both themes: its brand mark and its strongest text keep one color */
+    /* The sidebar is dark in both themes: its brand mark, its strongest text and its focus ring keep one color */
     --brand-mark-bg: #a9b6ff;
     --brand-mark-text: #1a2348;
     --sidebar-text-strong: #ffffff;
+    --sidebar-focus-ring: #fbbf24;
 
     /* Z-index layers */
     --z-base: 1;

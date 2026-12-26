@@ -2,8 +2,9 @@
 
 package org.veridger.application.oauth;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.rule.OAuthRevocationReason;
@@ -15,12 +16,9 @@ import org.veridger.domain.rule.OAuthRevocationReason;
  * token, an authorization code, a handoff, a client secret or a value a client chose freely (such as its name), so the log
  * can neither replay a grant nor be forged line by line by a client.
  */
+@Slf4j
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class OAuthOperationsLog {
-
-    private static final Logger LOG = LoggerFactory.getLogger(OAuthOperationsLog.class);
-
-    private OAuthOperationsLog() {
-    }
 
     static void clientRegistered(String clientId, OAuthRegistrationKind kind, OAuthClientAuthMethod method, String by) {
         LOG.info("oauth client {} registered ({}, auth method {}) by {}", clientId, kind, method.wireValue(), by);
@@ -56,12 +54,6 @@ final class OAuthOperationsLog {
 
     static void dcrCapacityReached(int limit) {
         LOG.warn("oauth dynamic registration refused: live dynamic client limit {} reached", limit);
-    }
-
-    static void pendingConsentCapacityReached(String clientId) {
-        LOG.warn("oauth pending consent refused for client {}: capacity limit reached (global={} per_client={})",
-                clientId, OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL,
-                OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
     }
 
     static void allFamiliesRevoked(int count, String by) {

@@ -18,10 +18,6 @@ import org.veridger.domain.value.IssueId;
 @VeridgerKind("UNIT")
 class IssueRelationTest {
 
-    private static final IssueId I1 = IssueId.of("E2E-I-0001");
-
-    private static final IssueId I2 = IssueId.of("E2E-I-0002");
-
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2143")
     @DisplayName("DOM-042 relation pair ordering honors CodeDirection")
@@ -43,24 +39,11 @@ class IssueRelationTest {
                 AuthorId.OWNER);
         assertThat(directed.a()).isEqualTo(two);
         assertThat(directed.b()).isEqualTo(one);
+        assertThat(IssueRelation.between(one, two, CodeValue.of("caused_by"), CodeDirection.GIVEN, AuthorId.OWNER))
+                .as("(a, b) and (b, a) of a directed kind are two relations").isNotEqualTo(directed);
         assertThat(IssueRelation.Pair.of(IssueId.of("E2E-I-10000"), IssueId.of("E2E-I-9999"), CodeDirection.CANONICAL)
                 .first().value()).isEqualTo("E2E-I-10000");
         assertThat(IssueRelation.Pair.of(IssueId.of("E2E-I-9999"), IssueId.of("E2E-I-10000"), CodeDirection.GIVEN)
                 .first().value()).isEqualTo("E2E-I-9999");
-    }
-
-    @DisplayName("LDIR-02: a directed relation keeps the order of the caller")
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2251")
-    void ldir02_aDirectedRelationKeepsTheOrderOfTheCallerAndItsHistoryIdFollowsIt() {
-        CodeValue kind = CodeValue.of("caused_by");
-        IssueRelation ab = IssueRelation.between(I1, I2, kind, CodeDirection.GIVEN, AuthorId.OWNER);
-        IssueRelation ba = IssueRelation.between(I2, I1, kind, CodeDirection.GIVEN, AuthorId.OWNER);
-        assertThat(ab).as("(a, b) and (b, a) of a directed kind are two relations").isNotEqualTo(ba);
-        assertThat(ab.a()).isEqualTo(I1);
-        assertThat(ab.b()).isEqualTo(I2);
-        assertThat(ba.a()).isEqualTo(I2);
-        assertThat(ba.b()).isEqualTo(I1);
-        Expect.assertNotStorable(IssueRelation.between(I1, I1, kind, CodeDirection.GIVEN, AuthorId.OWNER));
     }
 }

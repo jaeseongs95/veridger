@@ -3,12 +3,12 @@
 package org.veridger.database.driver;
 
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /** Loaders for the tests of other packages of this module. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DriverLoaders {
-
-    private DriverLoaders() {
-    }
 
     /**
      * A loader whose private copies go to {@code directory}, a folder that the calling test owns: the test can count

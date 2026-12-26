@@ -7,16 +7,16 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.util.ReflectionUtils;
 
 /**
  * The keys that Jackson reads for the declarations of a tool. An annotation without a name means the default name of Jackson,
  * not an empty key.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class WireNames {
-
-    private WireNames() {
-    }
 
     /**
      * The key of a record component: the name of its {@code @JsonProperty}, or its own. {@code @JsonProperty} has no record

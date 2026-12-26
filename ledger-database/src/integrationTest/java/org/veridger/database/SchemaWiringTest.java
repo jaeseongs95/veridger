@@ -22,6 +22,7 @@ import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.support.Databases;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.transaction.autoconfigure.TransactionAutoConfiguration;
@@ -29,6 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * SCH-031: the schema services are components found by the scan of their configuration (not {@code @Bean} methods), and
@@ -40,7 +42,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class SchemaWiringTest {
 
     private static ApplicationContextRunner runner(DataSource pool, Class<?> configuration) {
-        String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
+        String schema = TestSql.client(pool).sql("SELECT current_schema()").query(String.class).single();
         return new ApplicationContextRunner().withUserConfiguration(configuration)
                 // the pool belongs to the test, which runs several contexts on it: a context must not close it with itself
                 .withBean(DataSource.class, () -> pool, definition -> definition.setDestroyMethodName(""))
@@ -48,7 +50,7 @@ class SchemaWiringTest {
                 .withBean(JdbcClient.class, () -> JdbcClient.create(pool))
                 .withBean(JdbcTemplate.class, () -> new JdbcTemplate(pool))
                 .withConfiguration(AutoConfigurations.of(DataSourceTransactionManagerAutoConfiguration.class,
-                        TransactionAutoConfiguration.class))
+                        TransactionAutoConfiguration.class, JacksonAutoConfiguration.class))
                 .withBean(Clock.class, Clock::systemUTC)
                 .withPropertyValues("ledger.schema.name=" + schema, "ledger.schema.require-utc=false");
     }
@@ -82,9 +84,8 @@ class SchemaWiringTest {
             runner(pool, LedgerSchemaGuardConfiguration.class).run(context -> assertThat(context).hasFailed()
                     .getFailure().hasStackTraceContaining("SCHEMA_HISTORY_MISSING"));
 
-            runner(pool, LedgerSchemaConfiguration.class).run(context -> context.getBean(SchemaMigrator.class).migrate());
-
-            runner(pool, LedgerSchemaGuardConfiguration.class).run(context -> assertThat(context).hasNotFailed()
+            DataSource migrated = Databases.tablesOf(databases.newDatabase());
+            runner(migrated, LedgerSchemaGuardConfiguration.class).run(context -> assertThat(context).hasNotFailed()
                     .hasSingleBean(SchemaGuard.class).hasSingleBean(SchemaVerifier.class));
         }
     }

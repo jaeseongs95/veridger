@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.driver.DriverRegistrationFile.Location;
 import org.veridger.domain.error.InfrastructureCode;
@@ -62,6 +63,7 @@ class DriverRegistrationFileFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7560")
     @Test
     @DisplayName("a file of another account that takes the path of the new file before it is written does not get its content")
     void theContentNeverGoesToAnotherFile() throws IOException {
@@ -89,6 +91,7 @@ class DriverRegistrationFileFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7561")
     @Test
     @DisplayName("a file of another account that takes the path of the new file before it is moved does not become the registration")
     void anotherFileIsNeverTheRegistration() throws IOException {
@@ -105,6 +108,7 @@ class DriverRegistrationFileFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7562")
     @Test
     @DisplayName("a new file that cannot be written fails before the audit row, and the registration stays as it was")
     void anUnwrittenFileFailsBeforeTheAuditRow() throws IOException {
@@ -121,6 +125,7 @@ class DriverRegistrationFileFaultTest {
         assertRegistered(OLD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7563")
     @Test
     @DisplayName("a folder of the registration that is reached through a link is used, as the configuration import uses it")
     void aLinkedFolderIsUsed() throws IOException {

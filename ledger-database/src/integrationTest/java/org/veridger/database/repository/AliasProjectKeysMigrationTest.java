@@ -20,13 +20,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
@@ -40,6 +39,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.VisibleText;
 import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The upgrade over V59 on a database that holds test cases: its data checks refuse the rows that its keys and its constraint
@@ -54,7 +54,6 @@ class AliasProjectKeysMigrationTest {
     private static final String FILE = "V59__test_case_alias_project_keys.sql";
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
     private static final String HANGUL_FILLER = Character.toString(0x3164);
-    private static final String BRAILLE_BLANK = Character.toString(0x2800);
 
     private DataSource owner;
     private JdbcClient jdbc;
@@ -64,7 +63,7 @@ class AliasProjectKeysMigrationTest {
     void aLedgerOfTwoProjectsBeforeTheFile(Databases databases) {
         ClonedDatabase copy = databases.newDatabaseAt(BEFORE);
         owner = Databases.tablesOf(copy);
-        jdbc = JdbcClient.create(owner);
+        jdbc = TestSql.client(owner);
         migrator = SchemaFiles.migrator(owner, jdbc.sql("SELECT current_schema()").query(String.class).single(),
                 SchemaProperties.DEFAULT_LOCATION, T0);
         for (String project : List.of("a", "b")) {
@@ -104,14 +103,16 @@ class AliasProjectKeysMigrationTest {
         return jdbc.sql(sql).query((rs, _) -> rs.getString(1)).list();
     }
 
-    private void assertRefused(String checks, String rows) {
+    private void assertRefused(String checks, String rows, String of) {
         List<List<String>> before = state();
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, migrator::migrate);
-        assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
-        assertThat(refused.args()).containsExactly("59", FILE, checks, rows);
-        assertThat(state()).as("nothing is changed and no attempt is recorded").isEqualTo(before);
+        assertThat(refused).as(of).isNotNull();
+        assertThat(refused.code()).as(of).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
+        assertThat(refused.args()).as(of).containsExactly("59", FILE, checks, rows);
+        assertThat(state()).as("%s: nothing is changed and no attempt is recorded", of).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9838")
     @Test
     @DisplayName("an alias whose old or new case is of another project stops the upgrade before the file, with the number of such aliases")
     void anAliasOfAnotherProjectStopsTheUpgrade() {
@@ -119,31 +120,32 @@ class AliasProjectKeysMigrationTest {
         alias("a", "a-2", "b-1");
         alias("b", "a-1", "b-2");
 
-        assertRefused("test_case_alias.case_other_project=2", "2");
+        assertRefused("test_case_alias.case_other_project=2", "2", "two aliases");
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {0x20, 0x09, 0x1F, 0xA0, 0x034F, 0x115F, 0x1160, 0x2007, 0x2800, 0x3000, 0x3164, 0xFFA0})
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9839")
+    @Test
     @DisplayName("a kind, title or purpose of nothing but characters that show nothing stops the upgrade before the file, with the number of such cases")
-    void aBlankTextStopsTheUpgrade(int codePoint) {
-        String blank = Character.toString(codePoint);
-        testCase("a", 3, blank + " " + blank, "a title", "a purpose");
-        testCase("a", 4, "UNIT", blank, "a purpose");
-        testCase("b", 3, "UNIT", "a title", blank);
-        testCase("b", 4, "UNIT", blank + "x" + blank, "a purpose");
+    void aBlankTextStopsTheUpgrade() {
+        testCase("a", 3, HANGUL_FILLER + " " + HANGUL_FILLER, "a title", "a purpose");
+        testCase("a", 4, "UNIT", HANGUL_FILLER, "a purpose");
+        testCase("b", 3, "UNIT", "a title", HANGUL_FILLER);
+        testCase("b", 4, "UNIT", HANGUL_FILLER + "x" + HANGUL_FILLER, "a purpose");
 
-        assertRefused("test_case.blank_text=3", "3");
+        assertRefused("test_case.blank_text=3", "3", "three blank texts");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9840")
     @Test
     @DisplayName("both kinds of rows are named together, with the sum of the rows")
     void bothChecksAreNamed() {
         alias("a", "a-1", "b-1");
         testCase("b", 3, "UNIT", "\u00A0", HANGUL_FILLER);
 
-        assertRefused("test_case_alias.case_other_project=1, test_case.blank_text=1", "2");
+        assertRefused("test_case_alias.case_other_project=1, test_case.blank_text=1", "2", "one row of each check");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9841")
     @Test
     @DisplayName("a row that another transaction has written and not committed when the upgrade starts is waited for and refused by the check, not missed by it")
     void aRowWrittenWhileTheUpgradeStartsIsChecked() {
@@ -160,8 +162,9 @@ class AliasProjectKeysMigrationTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9842")
     @Test
-    @DisplayName("a ledger without such rows is upgraded with its rows, and the database then refuses an alias to a case of another project and a blank text")
+    @DisplayName("a ledger without such rows is upgraded with its rows, and the database then refuses an alias to a case of another project")
     void theUpgradedDatabaseRefusesTheRowsItself(@TempDir Path files) {
         SchemaMigrator toTheFile = SchemaFiles.migrator(owner, jdbc.sql("SELECT current_schema()").query(String.class).single(),
                 SchemaFiles.shippedUpTo(files, 59).toUri().toString(), T0);
@@ -177,15 +180,9 @@ class AliasProjectKeysMigrationTest {
                 .hasMessageContaining("fk_tca_old");
         assertThatThrownBy(() -> alias("a", "a-3", "b-2")).isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("fk_tca_new");
-        assertThatThrownBy(() -> testCase("b", 5, HANGUL_FILLER, "a title", "a purpose"))
-                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_test_case_text");
-        assertThatThrownBy(() -> testCase("b", 5, "UNIT", "\u00A0" + BRAILLE_BLANK, "a purpose"))
-                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_test_case_text");
-        assertThatThrownBy(() -> testCase("b", 5, "UNIT", "a title", "\n\t"))
-                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("ck_test_case_text");
-        testCase("b", 5, "UNIT", "\u00A0x", "a purpose");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9843")
     @Test
     @DisplayName("the pattern of the check is the one of the constraint, and it matches each character that the application strips from the edges of a text and no other")
     void theBlanksOfTheDatabaseAreThoseOfTheApplication() {

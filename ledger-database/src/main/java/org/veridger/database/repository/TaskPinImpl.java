@@ -2,18 +2,16 @@
 
 package org.veridger.database.repository;
 
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Spring Data fragment implementation of {@link TaskPin}. */
+@RequiredArgsConstructor
 public class TaskPinImpl implements TaskPin {
 
     private final JdbcClient jdbc;
-
-    public TaskPinImpl(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     @Override
     public boolean pinProject(TaskId task, ProjectId project) {

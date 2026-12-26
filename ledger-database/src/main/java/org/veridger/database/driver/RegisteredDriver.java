@@ -9,11 +9,13 @@ import java.sql.Driver;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * A driver instance loaded from the registered jar, with the class loader that holds it. The classes come from a
@@ -21,25 +23,16 @@ import org.slf4j.LoggerFactory;
  * replaced at any time, also on Windows, without changing what runs). Closing the driver closes the class loader and
  * then deletes the private copy. The driver is never registered with {@code java.sql.DriverManager} by this code.
  */
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class RegisteredDriver implements AutoCloseable {
-
-    private static final Logger LOG = LoggerFactory.getLogger(RegisteredDriver.class);
     private static final Pattern PASSWORD_PARAMETER = Pattern.compile("(?i)((?:password|pwd)=)[^&;]*");
     private static final Pattern USER_INFO = Pattern.compile("(//[^/:@]+:)[^@/]*@");
 
+    @Getter
     private final Driver driver;
     private final URLClassLoader loader;
     private final Path privateCopy;
-
-    RegisteredDriver(Driver driver, URLClassLoader loader, Path privateCopy) {
-        this.driver = driver;
-        this.loader = loader;
-        this.privateCopy = privateCopy;
-    }
-
-    public Driver driver() {
-        return driver;
-    }
 
     /** Fails with DRIVER_INVALID unless the driver accepts {@code url}; the URL in the message has no password. */
     public void requireAccepts(@Nullable String url) {

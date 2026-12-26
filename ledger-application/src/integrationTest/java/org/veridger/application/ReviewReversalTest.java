@@ -137,6 +137,7 @@ class ReviewReversalTest {
         assertThat(review(s, s.actorWith("verify"), kind, id, version, verdict, EVIDENCE).to()).isEqualTo(verdict);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9895")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
     @DisplayName("a session that reports finished work through the review tool is a session of the work: it cannot verify it, another reviewer can")
@@ -163,6 +164,7 @@ class ReviewReversalTest {
         refusesItsOwnReport(s, session, kind, record.id(), report.version());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9896")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a report through the review tool after the return no longer stood is work: its session cannot verify it")
@@ -178,6 +180,7 @@ class ReviewReversalTest {
         refusesItsOwnReport(s, session, kind, record.id(), report.version());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9897")
     @Test
     @DisplayName("a deliverable between the return and the report makes the report work, one after an undone return does not")
     void aDeliverableTellsAReportFromAnUndoneReturn(Scenario s) {

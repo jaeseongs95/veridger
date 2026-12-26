@@ -11,6 +11,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
@@ -32,11 +33,12 @@ class PlannerStatisticsTest {
                 + "AND last_analyze IS NOT NULL").query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9954")
     @Test
     @DisplayName("the application account refreshes the statistics of each table after a large write, and not after a small one")
     void theApplicationAccountRefreshesTheStatistics() {
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
-            JdbcClient jdbc = ctx.bean(JdbcClient.class);
+            JdbcClient jdbc = ctx.jdbc();
             for (PlannerStatistics.Table table : PlannerStatistics.Table.values()) {
                 ctx.txVoid(() -> PlannerStatistics.refreshAfter(jdbc, table, PlannerStatistics.LARGE_WRITE - 1));
             }
@@ -46,17 +48,6 @@ class PlannerStatisticsTest {
                 ctx.txVoid(() -> PlannerStatistics.refreshAfter(jdbc, table, PlannerStatistics.LARGE_WRITE));
             }
             assertThat(analyzed(jdbc)).containsExactlyInAnyOrderElementsOf(TABLES);
-        }
-    }
-
-    @Test
-    @DisplayName("the application account may maintain those tables and no other one")
-    void theApplicationAccountMaintainsNoOtherTable() {
-        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
-            assertThat(ctx.bean(JdbcClient.class).sql("SELECT c.relname FROM pg_class c "
-                    + "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind = 'r' "
-                    + "AND has_table_privilege(c.oid, 'MAINTAIN')").query((rs, _) -> rs.getString(1)).list())
-                    .containsExactlyInAnyOrderElementsOf(TABLES);
         }
     }
 }

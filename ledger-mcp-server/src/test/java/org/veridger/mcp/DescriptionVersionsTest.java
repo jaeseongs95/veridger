@@ -15,15 +15,13 @@ import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.rule.Deprecations;
 import org.veridger.mcp.catalog.DescriptionVersions;
-import org.veridger.mcp.support.ToolNames;
 
 /**
  * The description gate: the marker {@code [Veridger <version>]} in front of every tool description is the version of
@@ -44,19 +42,14 @@ class DescriptionVersionsTest {
         }
     }
 
-    private static DescriptionVersions versionsOf(String serverVersion) {
-        McpServerProperties server = new McpServerProperties();
-        server.setVersion(serverVersion);
-        return new DescriptionVersions(server, new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH));
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6874")
     @Test
     @DisplayName("the marker refuses server settings without a version instead of stamping without one")
     void refusesSettingsWithoutAVersion() {
         McpServerProperties unversioned = mock(McpServerProperties.class);
         MessageSourceAccessor messages = new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH);
 
-        assertThatThrownBy(() -> new DescriptionVersions(unversioned, messages))
+        assertThatThrownBy(() -> new DescriptionVersions(unversioned.getVersion(), Deprecations.PRODUCT, messages))
                 .isInstanceOf(NullPointerException.class).hasMessage("serverVersion");
     }
 
@@ -64,7 +57,10 @@ class DescriptionVersionsTest {
     @Test
     @DisplayName("the marker is the product and the version of the server in brackets in front of the description")
     void theMarkerStandsInFrontOfTheDescription() {
-        DescriptionVersions versions = versionsOf("11.1.0");
+        McpServerProperties server = new McpServerProperties();
+        server.setVersion("11.1.0");
+        DescriptionVersions versions = new DescriptionVersions(server.getVersion(), Deprecations.PRODUCT,
+                new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH));
 
         assertThat(versions.serverVersion()).isEqualTo("11.1.0");
         assertThat(versions.marker("ledger_get")).isEqualTo("[Veridger 11.1.0] ");
@@ -78,16 +74,5 @@ class DescriptionVersionsTest {
         for (String path : List.of("/messages/mcp.properties", "/messages/mcp_ko.properties")) {
             assertThat(bundle(path).keySet()).as(path).noneMatch(key -> key.endsWith(RETIRED_VERSION_KEY_SUFFIX));
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6578")
-    @ParameterizedTest(name = "server version {0}")
-    @ValueSource(strings = {"14.0.0", "14.0.1", "15.0.0-rc.1"})
-    @DisplayName("the marker of every tool follows the version of the server alone, whatever the version is")
-    void everyToolShowsTheVersionOfTheServer(String serverVersion) {
-        DescriptionVersions versions = versionsOf(serverVersion);
-
-        assertThat(ToolNames.all()).isNotEmpty().allSatisfy(tool -> assertThat(versions.marker(tool)).as(tool)
-                .isEqualTo("[Veridger " + serverVersion + "] "));
     }
 }

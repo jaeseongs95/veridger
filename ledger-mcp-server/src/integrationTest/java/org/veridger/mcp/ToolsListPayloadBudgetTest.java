@@ -5,13 +5,12 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import io.modelcontextprotocol.spec.McpSchema.Tool;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -23,19 +22,7 @@ import org.veridger.mcp.support.SharedSeed;
 @McpServerTest
 class ToolsListPayloadBudgetTest {
 
-    @Test
-    @DisplayName("tools/list serves the 50 tools, and its size is reported for the reader: no limit is set on it")
-    void theSizeOfTheToolsListIsReported(McpSession session, TestReporter reporter) {
-        List<Tool> tools = session.tools();
-
-        assertThat(tools).hasSize(50);
-
-        String json = session.mapper().writeValueAsString(tools);
-        reporter.publishEntry(Map.of(
-                "toolsListChars", Integer.toString(json.length()),
-                "toolsListBytes", Integer.toString(json.getBytes(StandardCharsets.UTF_8).length)));
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9933")
     @Test
     @DisplayName("primary read responses omit null/empty auxiliary envelope fields and stay compact on seeded data")
     void primaryReadResponsesStayCompactAndOmitNullAuxiliaryFields(McpSession session, SharedSeed shared,

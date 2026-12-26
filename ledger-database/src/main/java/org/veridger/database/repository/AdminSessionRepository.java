@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -27,6 +28,7 @@ import org.veridger.domain.validation.Between;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class AdminSessionRepository {
 
     /** The shortest session of the console, in minutes. */
@@ -66,11 +68,6 @@ public class AdminSessionRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public AdminSessionRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public PolicyRow readPolicy() {
         return jdbc.sql("SELECT ttl_minutes, updated_by, updated_at FROM admin_session_policy WHERE id = 1")
@@ -188,9 +185,8 @@ public class AdminSessionRepository {
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy,
             AdminSessionRevocationReason reason) {
         Objects.requireNonNull(reason, "reason");
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE admin_session_family SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END, "
-                + "revoked_by = :by, "
+        return jdbc.sql("UPDATE admin_session_family SET " + EndTime.REVOKED_SINCE_CREATED
+                + ", revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt)).param("by", revokedBy).param("reason", reason.name())
                 .param("id", familyId).update() == 1;

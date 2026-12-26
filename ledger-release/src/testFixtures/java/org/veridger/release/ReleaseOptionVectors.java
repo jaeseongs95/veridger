@@ -4,12 +4,15 @@ package org.veridger.release;
 
 import java.util.List;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The values of the options that name a release, and the lines of its {@code SHA256SUMS}, for the tests of every entry point
  * that takes them: the Java commands, the settings of the admin console and the scripts in {@code deploy/}. All of them must
  * agree on every value.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ReleaseOptionVectors {
 
     /** Repositories that every entry point accepts. */
@@ -25,10 +28,10 @@ public final class ReleaseOptionVectors {
     /** Release tags that every entry point accepts. */
     public static final List<String> VALID_TAGS = List.of("v0.0.1", "v18.0.0", "v10.20.30", "v1.2.999999999");
 
-    /** Release tags that every entry point refuses. */
+    /** Release tags that every entry point refuses; the last three have an empty number and no more than two dots. */
     public static final List<String> INVALID_TAGS = List.of("v1..2.3", "v1.2", "v1.2.3.4", "v.1.2.3", "v1.2.3.", "v1.2.3-rc1",
             "v01.2.3", "v1.02.3", "v1.2.03", "V1.2.3", "v1.2.1000000000", "v1.2.2147483647", "v1.2.99999999999", "v1.2.٣",
-            " v1.2.3", "v1.2.3 ", "v+1.2.3");
+            " v1.2.3", "v1.2.3 ", "v+1.2.3", "v.2.3", "v1.2.", "v1..3");
 
     /** Whole numbers of seconds for a health wait that every entry point refuses. */
     public static final List<String> INVALID_HEALTH_CEILINGS = List.of("0", "-1", "9999999999999", "99999999999999999999", "2147483648",
@@ -57,7 +60,4 @@ public final class ReleaseOptionVectors {
             DIGEST + "  Com1.jar", DIGEST + "  *lpt0", DIGEST + "  é.jar", DIGEST + "  a&b", DIGEST + "  %PATH%",
             DIGEST + "  \"a\"", DIGEST + "\u000Ba", DIGEST + "  a\r" + DIGEST + "  b", DIGEST + "  ledger-cli.jar",
             DIGEST + "  LEDGER-CLI.JAR", DIGEST + "  a\n" + DIGEST + "  a", DIGEST + "  a\n" + DIGEST + "  *A");
-
-    private ReleaseOptionVectors() {
-    }
 }

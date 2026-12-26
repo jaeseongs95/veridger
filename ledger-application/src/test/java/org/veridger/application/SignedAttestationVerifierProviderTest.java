@@ -30,6 +30,11 @@ import org.veridger.database.repository.HostKeyStateRepository;
 @Isolated("takes the Ed25519 providers out of the security provider list of the JVM")
 class SignedAttestationVerifierProviderTest {
 
+    /** The verifier as the application makes it. */
+    private static SignedAttestationVerifier verifier(HostKeyStateRepository keys, AttestationProperties properties) {
+        return new LedgerApplicationConfiguration().signedAttestationVerifier(keys, properties, Clock.systemUTC());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0486")
     @Test
     @DisplayName("OCV-22: without an Ed25519 provider the attestation verifier is not made (IllegalStateException: This JDK has no Ed25519 key pair generator); with the provider back it is")
@@ -44,7 +49,7 @@ class SignedAttestationVerifierProviderTest {
             for (Provider provider : ed25519) {
                 Security.removeProvider(provider.getName());
             }
-            assertThatThrownBy(() -> new SignedAttestationVerifier(keys, properties, Clock.systemUTC()))
+            assertThatThrownBy(() -> verifier(keys, properties))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessage("This JDK has no Ed25519 key pair generator");
         } finally {
@@ -53,6 +58,6 @@ class SignedAttestationVerifierProviderTest {
             }
         }
         assertThat(Security.getProviders()).containsExactly(before);
-        assertThat(new SignedAttestationVerifier(keys, properties, Clock.systemUTC())).isNotNull();
+        assertThat(verifier(keys, properties)).isNotNull();
     }
 }

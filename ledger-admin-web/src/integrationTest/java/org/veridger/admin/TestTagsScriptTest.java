@@ -4,26 +4,24 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.context.ContextConfiguration;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTestInfrastructure;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.DevToolsBrowser.Key;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -32,20 +30,14 @@ import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
 /** The tag screens in a real browser, used with the keyboard: the list of the tags and the tags to choose on a case. */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
-            AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
-            AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token"})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, Seeds.class})
+@AdminServerTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class TestTagsScriptTest {
 
     private static final int MANY = 300;
@@ -70,14 +62,15 @@ class TestTagsScriptTest {
 
     @LocalServerPort
     private int port;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private TestTagRepository tags;
+    private final Seeds seeds;
+    private final ProjectAttributeService attributes;
+    private final GrantService grants;
+    private final TestTagRepository tags;
+    private final TestSql jdbc;
+
+    /** The browser of the tests. */
+    @RegisterExtension
+    private final TestBrowser chrome = TestBrowser.ofPages(1280, 800);
 
     private Seeded testsProject() {
         Seeded project = seeds.project();
@@ -86,9 +79,10 @@ class TestTagsScriptTest {
         return project;
     }
 
-    private void tag(Seeded project, String code, String name) {
-        tags.insert(new TestTagRepository.Tag(project.project(), code, name, TestTagState.ACTIVE, 0, "user:owner",
-                Instant.parse("2026-12-23T00:00:00Z")));
+    /** A tag SLOW of the project, named "Slow test". */
+    private void slowTag(Seeded project) {
+        jdbc.inTransaction(() -> tags.insert(new TestTagRepository.Tag(project.project(), "SLOW", "Slow test", TestTagState.ACTIVE, 0, "user:owner",
+                Instant.parse("2026-12-23T00:00:00Z"))));
     }
 
     private void signIn(DevToolsBrowser browser, String language) {
@@ -133,16 +127,19 @@ class TestTagsScriptTest {
         browser.type(text);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9782")
     @Test
     @DisplayName("the owner adds, renames and retires a tag with the keyboard alone: a wrong code is not sent, a refused form puts the focus on the input that is wrong with the typed text kept, and a retired tag is told")
-    void theTagsAreKeptWithTheKeyboard(@TempDir Path work) throws Exception {
+    void theTagsAreKeptWithTheKeyboard() throws Exception {
         Seeded project = testsProject();
         String focused = "document.activeElement.id + '=' + document.activeElement.value";
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1280, 800)) {
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
             signIn(browser, "en-US");
-            browser.open("http://127.0.0.1:" + port + "/tests/tags?project=" + project.project());
+            browser.open("http://127.0.0.1:" + port + "/tests?project=" + project.project());
 
-            focus(browser, "#tag-code");
+            focus(browser, "main [data-modal-open=\"modal-test-tags\"]");
+            browser.press(Key.ENTER);
+            assertThat(text(browser, "document.activeElement.id")).as("the focus in the dialog").isEqualTo("tag-code");
             browser.type("smoke");
             browser.press(Key.TAB);
             browser.type("Smoke test");
@@ -152,13 +149,11 @@ class TestTagsScriptTest {
             retype(browser, "SMOKE");
             send(browser, Key.ENTER);
             assertThat(text(browser, "document.querySelector('.version-list li').innerText")).contains("Smoke test", "SMOKE", "Active");
-            assertThat(text(browser, "document.querySelector('.global-alerts .alert-success').innerText")).isEqualTo("Tag SMOKE added.");
+            assertThat(text(browser, "document.querySelector('dialog[open] .alert-success').innerText")).isEqualTo("Tag SMOKE added.");
 
-            tag(project, "SLOW", "Slow test");
+            slowTag(project);
             browser.reload();
-            focus(browser, ".milestone-add-details > summary");
-            browser.press(Key.ENTER);
-            browser.press(Key.TAB);
+            assertThat(text(browser, "document.activeElement.id")).isEqualTo("tag-code");
             browser.type("OTHER");
             browser.press(Key.TAB);
             browser.type("Slow test");
@@ -182,27 +177,33 @@ class TestTagsScriptTest {
             focus(browser, ".version-list li:nth-child(2) button[name=\"state\"]");
             send(browser, Key.SPACE);
             assertThat(text(browser, "document.querySelector('.version-list li:nth-child(2)').innerText")).contains("Retired", "Use again");
-            assertThat(text(browser, "document.getElementById('ui-toast').innerText")).isEqualTo("Tag SMOKE retired.");
+            assertThat(text(browser, "document.querySelector('dialog[open] .alert-success').innerText")).isEqualTo("Tag SMOKE retired.");
+            browser.press(Key.ESCAPE);
+            assertThat(text(browser, "String(document.querySelector('dialog[open]')) + document.activeElement.dataset.modalOpen"))
+                    .as("the focus after the dialog").isEqualTo("nullmodal-test-tags");
             assertThat(browser.runtimeExceptions()).isEmpty();
             assertThat(browser.cspViolations()).isEmpty();
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9783")
     @ParameterizedTest
     @CsvSource({"en-US, 1280, false, '1 chosen, 300 of 300 shown', '2 chosen, 10 of 300 shown'",
         "ko-KR, 390, true, '1개 선택, 300개 중 300개 표시', '2개 선택, 300개 중 10개 표시'"})
     @DisplayName("among some hundred tags the owner finds one by name and chooses it with the keyboard: the search sends nothing and is no edit, a Korean syllable that is being composed narrows nothing yet, and the focus goes back to the button of the dialog")
-    void aTagIsFoundAmongHundreds(String language, int width, boolean mobile, String before, String after, @TempDir Path work)
+    void aTagIsFoundAmongHundreds(String language, int width, boolean mobile, String before, String after)
             throws Exception {
         Seeded project = testsProject();
-        for (int number = 0; number < MANY; number++) {
-            tag(project, "T%03d".formatted(number), "시험 묶음 %03d".formatted(number));
-        }
+        jdbc.sql("""
+                INSERT INTO test_tag (project_id, tag_code, name, state, version, created_by, created_at)
+                SELECT :project, 'T' || lpad(n::text, 3, '0'), '시험 묶음 ' || lpad(n::text, 3, '0'), 'ACTIVE', 0, 'user:owner',
+                       TIMESTAMP '2026-12-23 00:00:00'
+                FROM generate_series(0, :last) AS n""").param("project", project.project()).param("last", MANY - 1).update();
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync"), null, null), TestOwners.OWNER);
         seeds.milestone(project, "2026.12");
         String caseId = seeds.testCase(project, "MANUAL", "Case with a tag", "2026.12");
-        tags.attach(List.of(new TestTagRepository.CaseTag(project.project(), caseId, "T250")));
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, width, 800)) {
+        jdbc.inTransaction(() -> tags.attach(List.of(new TestTagRepository.CaseTag(project.project(), caseId, "T250"))));
+        try (DevToolsBrowser browser = chrome.get().page(width, 800)) {
             browser.setViewport(width, 800, mobile);
             signIn(browser, language);
             browser.open("http://127.0.0.1:" + port + "/tests/" + caseId);

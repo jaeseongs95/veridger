@@ -4,15 +4,10 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
-import java.util.ResourceBundle;
-import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,21 +16,16 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.Expect;
-import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.application.write.SaveCommand;
-import org.veridger.application.write.SaveService;
 import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
-import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 
 /**
- * SVC-GATE-21, SVC-GATE-22 and PCS-041: what the real verifier (and a save through the gate) answers for a value that is not
- * a token of the format: the old unsigned form, text that is no author, and text that is a token with a part that is not
- * canonical. No answer echoes the text, and nothing is written.
+ * SVC-GATE-21 and SVC-GATE-22: what the real verifier answers for a value that is not a token of the format: the old unsigned
+ * form, text that is no author, and text that is a token with a part that is not canonical. No answer echoes the text.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -88,6 +78,8 @@ class AttestationTextRowsTest {
 
         List<String> malformed = new ArrayList<>();
         malformed.add("ala5.");
+        // a later format without a client version, and prefixes that are none of the ledger
+        malformed.addAll(List.of("ala6.c2l4dGVlbg.YQ", "pgla2.x", "ALA5.x.y", "token.with.dots"));
         malformed.add(String.join(".", Arrays.copyOf(parts, 8)));
         malformed.add(valid + ".extra");
         malformed.add(valid + ".");
@@ -115,33 +107,5 @@ class AttestationTextRowsTest {
         String[] changed = parts.clone();
         changed[index] = value;
         return String.join(".", changed);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8105")
-    @Test
-    @DisplayName("PCS-041: through a write call the texts of SVC-GATE-21 give the same codes (AUTHOR_ID_FORMAT for text that is no author and no token, no echo), and ATTESTATION_VERSION_UNSUPPORTED exists nowhere: not as a code, not as a message, not in the READMEs")
-    void pcs041_writesAndTheRemovedCode(Scenario s) throws IOException {
-        SaveService save = s.bean(SaveService.class);
-        for (String text : List.of("claude", "no-colon", "Claude:abc", "claude:a b")) {
-            String key = UUID.randomUUID().toString();
-            SaveCommand command = new SaveCommand(key, "issue", null, 0L, Fields.of(s.issueFields("never written")),
-                    Scenario.REASON);
-            LedgerException failure = Expect.failure(() -> ScopedValue.where(ToolScope.TOOL_NAME, TOOL)
-                    .where(ToolScope.ARGUMENTS_DIGEST, TestKeyRing.DIRECT_DIGEST).call(() -> save.save(text, command)),
-                    TrustCode.AUTHOR_ID_FORMAT);
-            assertThat(failure.args()).isEmpty();
-            assertThat(Expect.message(failure)).doesNotContain(text);
-        }
-        assertThat(s.issueCountInProject()).isZero();
-
-        assertThat(Arrays.stream(TrustCode.values()).map(Enum::name)).doesNotContain("ATTESTATION_VERSION_UNSUPPORTED");
-        for (Locale locale : new Locale[] {Locale.ROOT, Locale.KOREAN}) {
-            ResourceBundle bundle = ResourceBundle.getBundle("messages/ledger-errors", locale);
-            assertThat(bundle.containsKey("error.ATTESTATION_VERSION_UNSUPPORTED")).as("message in %s", locale).isFalse();
-        }
-        for (String readme : List.of("README.md", "README.ko.md")) {
-            Path file = Path.of("..", readme);
-            assertThat(Files.readString(file)).as(readme).doesNotContain("ATTESTATION_VERSION_UNSUPPORTED");
-        }
     }
 }

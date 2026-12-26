@@ -14,6 +14,7 @@ import java.util.Objects;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
@@ -38,6 +39,7 @@ class TestCaseNumberTest {
     private static final String MILESTONE = "M1";
     private static final String SUITE = "backend";
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9668")
     @Test
     @DisplayName("a sync replaces the tests of its suite only: a renamed test keeps its case, a case whose test is gone is named with "
             + "the test it had, a test without a number is reported, and the cases stay in the milestone")
@@ -80,6 +82,7 @@ class TestCaseNumberTest {
                 .containsExactly(Tuple.tuple(kept, false), Tuple.tuple(dropped, true));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9669")
     @Test
     @DisplayName("a refused sync tells the agent the place and the reason with the number and the test it is about, and changes "
             + "nothing: an unknown number, one of another project, a retired case, another kind, one number on two tests of a "
@@ -124,6 +127,7 @@ class TestCaseNumberTest {
         assertThat(read(session, project, free).test()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9670")
     @Test
     @DisplayName("a project whose attribute test_case_id_required is on refuses a sync with a test without a number, names that test, "
             + "and takes the sync once the test carries the number of a case")
@@ -140,10 +144,10 @@ class TestCaseNumberTest {
                 WriteOutputs.TestSynced.class).linkedCases()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9671")
     @Test
-    @DisplayName("under test_gate a sync that turns off the test of an unmet case is refused with the case and the milestone; once "
-            + "the case is met the same sync turns it off in the milestone")
-    void turningOffAnUnmetTestIsRefused(McpSession session, Scenario scenario) {
+    @DisplayName("under test_gate a sync turns off the test of an unmet case in the milestone, as an author may take a case out")
+    void turningOffAnUnmetTestIsAccepted(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         TestCaseCalls.milestone(scenario, MILESTONE);
         TestCaseCalls.enable(scenario);
@@ -154,18 +158,13 @@ class TestCaseNumberTest {
         Map<String, Object> off = test("demo.A.one()", "UNIT", caseId);
         off.put("disabled", true);
 
-        assertRefusal(session.failed("ledger_test_sync", sync(project, SUITE, List.of(off), "milestone", MILESTONE)), "tests",
-                caseId, MILESTONE, "not met yet");
-        assertThat(Objects.requireNonNull(read(session, project, caseId).test()).disabled()).isFalse();
-
-        session.ok("ledger_test_results", Calls.write(Scenario.AUTHOR, "project_id", project, "milestone", MILESTONE,
-                "results", List.of(TestCaseCalls.result(caseId, "PASS"))), WriteOutputs.TestResultsRecorded.class);
         WriteOutputs.TestSynced synced = session.ok("ledger_test_sync", sync(project, SUITE, List.of(off), "milestone",
                 MILESTONE), WriteOutputs.TestSynced.class);
         assertThat(synced.milestoneDisabled()).isEqualTo(1);
         assertThat(Objects.requireNonNull(read(session, project, caseId).test()).disabled()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9672")
     @Test
     @DisplayName("a case is linked to a specification when it is created or with ledger_link(kind=test_case_spec): ledger_spec and "
             + "ledger_get list the case with where it stands in its milestone, ledger_tests finds it by spec_id, and "
@@ -200,6 +199,7 @@ class TestCaseNumberTest {
         assertThat(casesOfSpec(session, project, spec)).containsExactly(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9673")
     @Test
     @DisplayName("a case is not linked to a specification of another project, neither on create nor with ledger_link, and an author "
             + "who may write test cases but no specifications can do neither")
@@ -227,6 +227,7 @@ class TestCaseNumberTest {
         assertThat(casesOfSpec(session, project, spec)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9674")
     @Test
     @DisplayName("a result with parts tells which value and environment failed: ledger_tests(view=run) counts the parts and lists those "
             + "that did not pass; a part that is worse than its case and a case named by nothing but a test are refused")

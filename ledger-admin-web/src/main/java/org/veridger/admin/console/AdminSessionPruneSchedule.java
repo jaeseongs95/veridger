@@ -2,9 +2,8 @@
 
 package org.veridger.admin.console;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.boot.task.SimpleAsyncTaskSchedulerCustomizer;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.task.ThreadPoolTaskSchedulerCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -18,17 +17,12 @@ import org.veridger.application.admin.AdminSessionPruner;
  * of batches per run (see {@link AdminSessionPruner}); what a run leaves is taken by the next one.
  */
 @Configuration(proxyBeanMethods = false)
+@Slf4j
+@RequiredArgsConstructor
 public class AdminSessionPruneSchedule implements SchedulingConfigurer {
-
-    private static final Logger LOG = LoggerFactory.getLogger(AdminSessionPruneSchedule.class);
 
     private final AdminSessionPruner pruner;
     private final AdminSessionProperties properties;
-
-    public AdminSessionPruneSchedule(AdminSessionPruner pruner, AdminSessionProperties properties) {
-        this.pruner = pruner;
-        this.properties = properties;
-    }
 
     @Override
     public void configureTasks(ScheduledTaskRegistrar registrar) {
@@ -48,11 +42,6 @@ public class AdminSessionPruneSchedule implements SchedulingConfigurer {
 
     @Bean
     ThreadPoolTaskSchedulerCustomizer scheduledSessionPruneErrorLogging() {
-        return scheduler -> scheduler.setErrorHandler(failure -> LOG.error("admin session cleanup failed", failure));
-    }
-
-    @Bean
-    SimpleAsyncTaskSchedulerCustomizer virtualScheduledSessionPruneErrorLogging() {
         return scheduler -> scheduler.setErrorHandler(failure -> LOG.error("admin session cleanup failed", failure));
     }
 }

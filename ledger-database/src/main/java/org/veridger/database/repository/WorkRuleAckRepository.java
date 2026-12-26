@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import java.sql.Types;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
@@ -20,13 +21,10 @@ import org.veridger.domain.workrule.RulesRevision;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class WorkRuleAckRepository {
 
     private final JdbcClient jdbc;
-
-    public WorkRuleAckRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * Inserts an author acknowledgement row if not already present (idempotent across operation keys).

@@ -10,21 +10,19 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributeView;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * The temporary folders of the attachment tests: made with a name of their own and removed with every file in them. A finished file
  * of the attachments is read only, which a file system that has only the DOS attribute keeps from deleting it, so the attribute is
  * cleared before each file is deleted.
  */
+@Slf4j
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestTrees {
-
-    private static final Logger LOG = LoggerFactory.getLogger(TestTrees.class);
-
-    private TestTrees() {
-    }
 
     /** A new empty folder in the temporary folder of the machine (its real path, so that two spellings of it never differ). */
     public static Path create(String prefix) {

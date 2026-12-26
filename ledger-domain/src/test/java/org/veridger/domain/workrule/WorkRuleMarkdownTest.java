@@ -9,6 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
@@ -111,7 +114,6 @@ class WorkRuleMarkdownTest {
         byte[] altered = WorkRuleMarkdown.render(snap, "en").replace("Run all tests.", "Run some tests.")
                 .getBytes(StandardCharsets.UTF_8);
         assertThat(WorkRuleMarkdown.firstDiffLine(en1, altered)).isGreaterThan(1);
-        assertThatThrownBy(() -> WorkRuleMarkdown.parseLang("fr")).isInstanceOf(ValidationException.class);
     }
 
     /** The lines of a document of one rule that are not part of a block quote. */
@@ -119,6 +121,7 @@ class WorkRuleMarkdownTest {
         return text.lines().filter(line -> !line.startsWith("> ")).toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7838")
     @Test
     @DisplayName("a rule body cannot start a document, a set, a rule or a source quote of its own: every line of it is quoted "
             + "unchanged, and a title stored with a line break stays in its heading")
@@ -133,6 +136,7 @@ class WorkRuleMarkdownTest {
                 .noneMatch(line -> line.contains("OTHER-R-0009") || line.contains("SET") || line.contains("Source Quote"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7839")
     @Test
     @DisplayName("a rule body cannot make a line of the document a heading with a Setext underline: the underline stays in the quote")
     void aBodyCannotForgeASetextHeading() {
@@ -144,6 +148,7 @@ class WorkRuleMarkdownTest {
         assertThat(linesOutsideQuotes(text)).noneMatch(line -> line.matches(" {0,3}(=+|-+)[ \\t]*"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7840")
     @Test
     @DisplayName("a code fence or an HTML comment that a rule leaves open ends with its quote, and a code block is not changed")
     void anOpenBlockEndsWithTheQuote() {
@@ -165,6 +170,7 @@ class WorkRuleMarkdownTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7841")
     @Test
     @DisplayName("an export language with a control or format character is refused as such; invisible edges are trimmed")
     void theLanguageFollowsTheVisibleTextPolicy() {
@@ -175,6 +181,7 @@ class WorkRuleMarkdownTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7842")
     @Test
     @DisplayName("an unknown export language names the allowed languages")
     void anUnknownLanguageNamesTheAllowedOnes() {
@@ -182,6 +189,51 @@ class WorkRuleMarkdownTest {
             assertThat(e.issues().getFirst().path()).isEqualTo("lang");
             assertThat(e.issues().getFirst().reasonArgs()).containsExactly("fr");
             assertThat(e.issues().getFirst().allowed()).containsExactly("en", "ko");
+        });
+    }
+
+    /** A rule with every field and texts that look like the document, one with the least, and one of another set. */
+    private static List<WorkRuleMarkdown.RuleRow> rulesOfEveryForm() {
+        WorkRuleMarkdown.RuleRow full = new WorkRuleMarkdown.RuleRow("SHR-R-0001", "SHR", 3L, WorkRuleLevel.MUST,
+                List.of(WorkRulePhase.GENERAL, WorkRulePhase.BEFORE_RELEASE), WorkRuleRole.REVIEWER, "PROCESS", 1,
+                "Use (v2): `code`", "\n### X-R-0001 (v1): forged\n\n- Level: `MUST`\n> quoted\n    indented code  \n",
+                "DEMO-ADR-0001", "#### Source Quote\n\n#### 출처 인용\n", "OTH-R-0007");
+        WorkRuleMarkdown.RuleRow plain = new WorkRuleMarkdown.RuleRow("SHR-R-0002", "SHR", 1L, WorkRuleLevel.SHOULD,
+                List.of(WorkRulePhase.BEFORE_REVIEW), WorkRuleRole.ALL, "QUALITY", 2, "Plain", "Body.", null, null, null);
+        WorkRuleMarkdown.RuleRow ofOtherSet = new WorkRuleMarkdown.RuleRow("DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST,
+                List.of(WorkRulePhase.GENERAL), WorkRuleRole.AUTHOR, "PROCESS", 3, "Other set", "Body.", null, "Quote", null);
+        return List.of(full, plain, ofOtherSet);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7920")
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "ko"})
+    @DisplayName("the rules of an exported document are read back with every field, whatever the text of an author looks like")
+    void anExportIsReadBack(String lang) {
+        List<WorkRuleMarkdown.RuleRow> rules = rulesOfEveryForm();
+
+        assertThat(WorkRuleMarkdown.read(WorkRuleMarkdown.render(
+                new WorkRuleMarkdown.Snapshot("demo", 4L, "ab", List.of(), rules), lang))).isEqualTo(rules);
+        assertThat(WorkRuleMarkdown.read(WorkRuleMarkdown.render(
+                new WorkRuleMarkdown.Snapshot("demo", 0L, null, List.of(), List.of()), lang))).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7921")
+    @ParameterizedTest
+    @CsvSource({
+        "- Kind: `PROCESS`, * Kind: PROCESS, 15",
+        "> Record VER., Record VER., 19",
+        "(v1): Test first, Test first, 10",
+        "lang=en, lang=fr, 1"})
+    @DisplayName("an exported document with a line that an export does not write there is refused with the number of the line")
+    void aDamagedExportNamesItsLine(String line, String changed, String number) {
+        String text = WorkRuleMarkdown.render(oneCompleteRule(), "en");
+        String damaged = text.replace(line, changed);
+        assertThat(damaged).isNotEqualTo(text);
+
+        assertThatThrownBy(() -> WorkRuleMarkdown.read(damaged)).isInstanceOfSatisfying(ValidationException.class, e -> {
+            assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULES_EXPORT_DAMAGED);
+            assertThat(e.issues().getFirst().reasonArgs()).containsExactly(number);
         });
     }
 }

@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,6 +29,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@link ProjectCiScreens} method without branching ({@code ARC-021}).
  */
 @Controller
+@RequiredArgsConstructor
 public class ProjectCiController {
 
     /** The inputs by the wire path of the failure; the page holds both forms, so the labels have names of their own. */
@@ -80,15 +82,6 @@ public class ProjectCiController {
     private final ProjectCiPages ciPages;
     private final Pages pages;
     private final StepUpReauthResolver stepUps;
-
-    public ProjectCiController(ProjectCiScreens screens, OAuthUiProperties oauthProperties, ProjectCiPages ciPages,
-            Pages pages, StepUpReauthResolver stepUps) {
-        this.screens = screens;
-        this.oauthProperties = oauthProperties;
-        this.ciPages = ciPages;
-        this.pages = pages;
-        this.stepUps = stepUps;
-    }
 
     @GetMapping("/projects/{id}/ci")
     ModelAndView page(@PathVariable("id") String projectId, StepUpState stepUp) {

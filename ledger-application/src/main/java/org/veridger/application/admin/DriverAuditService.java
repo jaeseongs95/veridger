@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.repository.DriverAuditKeyRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -23,17 +24,12 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class DriverAuditService {
 
     private final OwnerAuditWriter writer;
     private final OwnerAuditRepository trail;
     private final DriverAuditKeyRepository keys;
-
-    public DriverAuditService(OwnerAuditWriter writer, OwnerAuditRepository trail, DriverAuditKeyRepository keys) {
-        this.writer = writer;
-        this.trail = trail;
-        this.keys = keys;
-    }
 
     /** Appends the row {@link OwnerAction#DRIVER_REGISTERED} of a registration the owner has just made. */
     public void recordRegistered(OwnerIdentity actor, String className, String detail) {

@@ -5,9 +5,6 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.servlet.http.HttpSession;
-import jakarta.servlet.http.HttpSessionEvent;
-import jakarta.servlet.http.HttpSessionIdListener;
-import jakarta.servlet.http.HttpSessionListener;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -16,93 +13,40 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.admin.support.AdminTestInfrastructure;
-import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
-import org.springframework.test.context.ContextConfiguration;
+import org.veridger.admin.support.AdminServerTest;
+import org.veridger.admin.support.CaughtSessions;
 import org.veridger.admin.support.RealHttp;
 import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.admin.support.RealHttp.Reply;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Import;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.veridger.testing.Waits;
 import java.time.Duration;
+import lombok.RequiredArgsConstructor;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The cases that need a real servlet container, because they are about what Tomcat and the firewall do with HTTP
  * itself: the attributes of the session cookie and the session id after the sign-in (ADM-009, ADM-014, fixation), the
- * end of a session (ADM-012), the Host allow list (ADM-027) and the paths that must never reach a handler (ADM-035).
+ * end of a session (ADM-012), the Host allow list (ADM-027), and the paths that must never reach a handler (ADM-035).
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY, AdminTestSettings.INSECURE_COOKIE,
-            AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER, AdminTestSettings.QUIET_LOG,
-            AdminTestSettings.NO_JMX})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, RealServerTest.Sessions.class})
+@AdminServerTest
+@RequiredArgsConstructor
 class RealServerTest {
-
-    /** Keeps the sessions the container creates, so that a test can shorten the life of one. */
-    @TestConfiguration(proxyBeanMethods = false)
-    static class Sessions {
-
-        static final class Catcher implements HttpSessionListener, HttpSessionIdListener {
-
-            private final Map<String, HttpSession> sessions = new ConcurrentHashMap<>();
-
-            @Override
-            public void sessionCreated(HttpSessionEvent event) {
-                sessions.put(event.getSession().getId(), event.getSession());
-            }
-
-            @Override
-            public void sessionIdChanged(HttpSessionEvent event, String oldSessionId) {
-                sessions.remove(oldSessionId);
-                sessions.put(event.getSession().getId(), event.getSession());
-            }
-
-            @Override
-            public void sessionDestroyed(HttpSessionEvent event) {
-                sessions.remove(event.getSession().getId());
-            }
-
-            HttpSession session(String id) {
-                return sessions.get(id);
-            }
-        }
-
-        @Bean
-        Catcher sessionCatcher() {
-            return new Catcher();
-        }
-    }
 
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private Sessions.Catcher catcher;
+    private final CaughtSessions catcher;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
 
     private RealHttp http() {
         return new RealHttp(port);
@@ -110,7 +54,7 @@ class RealServerTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7857")
     @Test
-    @DisplayName("ADM-009/ADM-014: the session cookie is HttpOnly and SameSite=Strict under the configured name; the sign-in "
+    @DisplayName("ADM-009/ADM-014/ADM-056: by default the session cookie is Secure (also on a plain HTTP request), HttpOnly and SameSite=Strict under the configured name; the sign-in "
             + "gives a new session id and the old one is dead (fixation)")
     void adm009_cookieAndFixation() {
         RealHttp http = http();
@@ -118,7 +62,7 @@ class RealServerTest {
 
         String cookie = page.sessionCookieLine().orElseThrow();
         assertThat(cookie).startsWith("LEDGER_ADMIN_SESSION=").contains("HttpOnly").contains("SameSite=Strict")
-                .contains("Path=/").doesNotContain("Secure");
+                .contains("Path=/").contains("; Secure");
 
         String before = page.sessionId().orElseThrow();
         Reply login = http.postForm("/login/ott", "token=" + enrolmentCodes.issue() + "&_csrf="

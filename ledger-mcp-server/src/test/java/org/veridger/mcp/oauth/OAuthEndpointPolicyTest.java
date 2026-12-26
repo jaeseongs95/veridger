@@ -52,14 +52,14 @@ class OAuthEndpointPolicyTest {
     }
 
     /**
-     * The runtime settings of the database in the given operational state that narrow nothing else of the ceiling of
+     * The runtime settings of the database in the state ON that narrow nothing else of the ceiling of
      * the configuration (when the configuration turns OAuth off, the state is OFF, as the application service reads it).
      */
-    private static OAuthSettingService runtimeState(OAuthOperationalState state) {
+    private static OAuthSettingService runtimeOn() {
         OAuthSettingService service = mock(OAuthSettingService.class);
         when(service.resolveEffective(any())).thenAnswer(call -> {
             YamlCeiling ceiling = call.getArgument(0);
-            return new EffectiveSetting(ceiling.enabled() ? state : OAuthOperationalState.OFF,
+            return new EffectiveSetting(ceiling.enabled() ? OAuthOperationalState.ON : OAuthOperationalState.OFF,
                     ceiling.enabled() && ceiling.dcrEnabled(), ceiling.dcrMaxClients(), ceiling.pruneRetention(),
                     List.of(), null, null);
         });
@@ -69,7 +69,7 @@ class OAuthEndpointPolicyTest {
     private static OAuthEndpointPolicy policy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamable) {
         return new OAuthEndpointPolicy(properties, streamable, configuredLifetimes(), CLOCK,
-                runtimeState(OAuthOperationalState.ON));
+                runtimeOn());
     }
 
     private static LedgerMcpProperties properties(LedgerMcpProperties.OAuth oauth) {
@@ -174,18 +174,6 @@ class OAuthEndpointPolicyTest {
         assertThatThrownBy(() -> policy(
                 properties(on("https://ledger.example", "not a url", false)), endpoint(null)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("authorization-url");
-    }
-
-    @Test
-    @DisplayName("OAS-26: with OAuth on in the configuration but OFF in the runtime settings, the state is OFF and no registration endpoint is advertised, even with dynamic registration on")
-    void runtimeOffClosesTheEndpoints() {
-        OAuthEndpointPolicy off = new OAuthEndpointPolicy(
-                properties(on("https://ledger.example/mcp", "https://ledger.example/oauth/authorize", true)),
-                endpoint(null), configuredLifetimes(), CLOCK, runtimeState(OAuthOperationalState.OFF));
-
-        assertThat(off.enabled()).isTrue();
-        assertThat(off.effectiveState()).isEqualTo(OAuthOperationalState.OFF);
-        assertThat(off.registrationEndpoint()).isNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6740")

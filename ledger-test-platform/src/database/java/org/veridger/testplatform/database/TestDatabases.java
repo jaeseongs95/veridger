@@ -33,9 +33,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
@@ -54,6 +56,7 @@ import org.veridger.database.schema.SchemaProperties;
  * interrupted earlier run, the templates of other schema files and an unfinished template build are dropped when the instance is
  * first used ({@link #sweep}).
  */
+@Slf4j
 public final class TestDatabases {
 
     /** The schema of the product's tables in the template and in every copy. */
@@ -62,10 +65,9 @@ public final class TestDatabases {
     public static final Duration LEFTOVER_AGE = Duration.ofHours(2);
     /** Connections of the pool of the owner account on the base database (the statements that make and drop databases). */
     static final int ADMIN_POOL_SIZE = 2;
-
-    private static final Logger LOG = LoggerFactory.getLogger(TestDatabases.class);
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
+    @Getter
     private final DatabaseSettings settings;
     private final Pattern clonePattern;
     private final Pattern templatePattern;
@@ -105,10 +107,6 @@ public final class TestDatabases {
     /** The databases of this test JVM, configured by the system properties of the build. */
     public static TestDatabases shared() {
         return Shared.DATABASES;
-    }
-
-    public DatabaseSettings settings() {
-        return settings;
     }
 
     // ---- copies --------------------------------------------------------------------------------------------------
@@ -294,7 +292,7 @@ public final class TestDatabases {
         try (HikariDataSource pool = Pools.open(settings, database, settings.user(), settings.ownerPassword().orElse(null), 2,
                 DatabaseSettings.USER_PROPERTY)) {
             if (last >= newestVersion()) {
-                SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
+                SchemaServices.migrator(SchemaDataSource.of(pool, SCHEMA),
                         new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, SCHEMA), Clock.systemUTC()).migrate();
                 return;
             }
@@ -304,7 +302,7 @@ public final class TestDatabases {
                         Files.writeString(folder.directory().resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
                     }
                 }
-                SchemaServices.migrator(new SchemaDataSource(pool, SCHEMA),
+                SchemaServices.migrator(SchemaDataSource.of(pool, SCHEMA),
                         new SchemaProperties(folder.directory().toUri().toString(), true, SCHEMA), Clock.systemUTC()).migrate();
             }
         } catch (IOException e) {
@@ -542,44 +540,20 @@ public final class TestDatabases {
     }
 
     /** Isolated leftover databases used by sweep tests without exposing raw DDL helpers. */
+    @RequiredArgsConstructor
     final class SweepFixture implements AutoCloseable {
 
+        @Getter(AccessLevel.PACKAGE)
         private final TestDatabases isolated;
         private final String baseName;
+        @Getter(AccessLevel.PACKAGE)
         private final String oldCopy;
+        @Getter(AccessLevel.PACKAGE)
         private final String youngCopy;
+        @Getter(AccessLevel.PACKAGE)
         private final String otherTemplate;
+        @Getter(AccessLevel.PACKAGE)
         private final String currentTemplate;
-
-        SweepFixture(TestDatabases isolated, String baseName, String oldCopy, String youngCopy,
-                String otherTemplate, String currentTemplate) {
-            this.isolated = isolated;
-            this.baseName = baseName;
-            this.oldCopy = oldCopy;
-            this.youngCopy = youngCopy;
-            this.otherTemplate = otherTemplate;
-            this.currentTemplate = currentTemplate;
-        }
-
-        TestDatabases isolated() {
-            return isolated;
-        }
-
-        String oldCopy() {
-            return oldCopy;
-        }
-
-        String youngCopy() {
-            return youngCopy;
-        }
-
-        String otherTemplate() {
-            return otherTemplate;
-        }
-
-        String currentTemplate() {
-            return currentTemplate;
-        }
 
         /** Closes the pool of the isolated databases and drops every database of the fixture, also when one of them fails. */
         @Override
@@ -704,7 +678,11 @@ public final class TestDatabases {
         }
     }
 
-    /** Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. Done once. */
+    /**
+     * Drops the copies that are still there, then closes the pool: one hook, so the order is fixed. Done once. The hook of Spring
+     * closes the contexts at the same time, so a copy may still have sessions; nothing needs them any more, and a drop that does not
+     * end them waits five seconds for each copy before it is refused.
+     */
     void shutDown() {
         synchronized (lock) {
             if (closed) {
@@ -713,7 +691,7 @@ public final class TestDatabases {
             try (HikariDataSource _ = admin) {
                 for (String name : List.copyOf(open)) {
                     try {
-                        dropDatabase(name);
+                        dropDatabaseIfExists(name, true);
                     } catch (RuntimeException e) {
                         LOG.warn("the test database {} could not be dropped at the end of the test JVM; a later run sweeps it", name, e);
                     }

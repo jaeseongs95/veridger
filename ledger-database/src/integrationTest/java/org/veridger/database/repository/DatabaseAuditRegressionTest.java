@@ -3,13 +3,7 @@
 package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
-import java.math.BigDecimal;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -27,7 +21,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
@@ -53,6 +46,7 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -60,8 +54,6 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
@@ -78,8 +70,8 @@ import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
 
 /**
- * Regression tests for database layer fixes: {@code AttentionSql} milestone-scoped waivers and non-CI failure preservation,
- * portable numeric reading in {@code OAuthSettingRepository}, batch work-rule/grant lookups, and affected-project code
+ * Regression tests for database layer fixes: {@code AttentionSql} milestone-scoped links and non-CI failure preservation,
+ * the round trip of the OAuth settings, batch work-rule/grant lookups, and affected-project code
  * counting.
  */
 @VeridgerKind("INT")
@@ -165,9 +157,8 @@ class DatabaseAuditRegressionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7428")
     @Test
-    @DisplayName("AttentionSql enforces linked_seq on relinked cases, honors waivers, and keeps local failures visible after CI runs when test_ci_gate=N")
-    void attentionSqlChecksLinkedSeqWaiversAndNonCiLatestOutcome() {
-        TestWaiverRepository waivers = ctx.bean(TestWaiverRepository.class);
+    @DisplayName("AttentionSql enforces linked_seq on relinked cases and keeps local failures visible after CI runs when test_ci_gate=N")
+    void attentionSqlChecksLinkedSeqAndNonCiLatestOutcome() {
         long[] seqs = new long[2];
 
         LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
@@ -208,7 +199,7 @@ class DatabaseAuditRegressionTest {
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
 
-        // Back to test_ci_gate='N' -> alert returns; adding APPROVED waiver hides it
+        // Back to test_ci_gate='N' -> alert returns
         ctx.txVoid(() -> attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
@@ -224,17 +215,6 @@ class DatabaseAuditRegressionTest {
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(issue.id().value());
-
-        ctx.txVoid(() -> {
-            String currWaiverId = "w-curr-" + code;
-            waivers.insert(new TestWaiverRepository.Waiver(currWaiverId, pid, msId, caseId,
-                    TestWaiverKind.FAIL, "current waiver", TestWaiverState.REQUESTED, Seed.ALICE.value(),
-                    T0.plusSeconds(40), null, null, null, 0));
-            assertThat(waivers.decide(currWaiverId, 0L, new TestWaiverRepository.Decision(TestWaiverState.APPROVED,
-                    AuthorId.OWNER.value(), T0.plusSeconds(41), "approved"))).isTrue();
-        });
-        assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
-                .isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0262")
@@ -313,6 +293,7 @@ class DatabaseAuditRegressionTest {
                 .isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9845")
     @Test
     @DisplayName("for every kind of an issue, a task and a specification the filtered list, its pages, its count and the attention list have the same rows: those of the kind alone, in the milestone when one is given, and none where the project has none")
     void filteredListsCountsAndTheAttentionListAgreeForEveryKind() {
@@ -384,6 +365,7 @@ class DatabaseAuditRegressionTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9846")
     @Test
     @DisplayName("the list of issues, its pages and its count have the rows that match every given condition: with no condition, with each one, with each two and with all of them")
     void issueListsAndCountsMatchEveryCombinationOfConditions() {
@@ -395,7 +377,7 @@ class DatabaseAuditRegressionTest {
         ctx.txVoid(() -> {
             for (int i = 2; i <= 25; i++) {
                 String id = seed.issue(project, i, "issue " + i, T0.plusSeconds(i)).id().value();
-                ctx.bean(JdbcClient.class).sql("UPDATE issue SET status = :status, severity = :severity, category = :category, "
+                ctx.jdbc().sql("UPDATE issue SET status = :status, severity = :severity, category = :category, "
                         + "owner_actor_id = :owner, updated_at = :updated WHERE id = :id")
                         .param("status", (i % 4 < 3 ? IssueStatus.OPEN : IssueStatus.RESOLVED).name())
                         .param("severity", i % 3 < 2 ? "P1" : "P2").param("category", i % 5 < 3 ? "PROCESS" : "CODE")
@@ -445,6 +427,7 @@ class DatabaseAuditRegressionTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9847")
     @Test
     @DisplayName("the list of tasks, its pages and its count have the rows that match every given condition: with no condition, with each one, with each two and with all of them")
     void taskListsAndCountsMatchEveryCombinationOfConditions() {
@@ -453,7 +436,7 @@ class DatabaseAuditRegressionTest {
         ctx.txVoid(() -> {
             for (int i = 1; i <= 24; i++) {
                 String id = seed.task(project, i, "task " + i).id().value();
-                ctx.bean(JdbcClient.class).sql("UPDATE task SET state = :state, owner_actor_id = :owner, created_at = :created, "
+                ctx.jdbc().sql("UPDATE task SET state = :state, owner_actor_id = :owner, created_at = :created, "
                         + "updated_at = :updated WHERE id = :id")
                         .param("state", (i % 4 < 3 ? TaskState.COMPLETED : TaskState.ACTIVE).name())
                         .param("owner", i % 2 == 0 ? owner : null, Types.VARCHAR)
@@ -585,37 +568,23 @@ class DatabaseAuditRegressionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0261")
     @Test
-    @DisplayName("OAuthSettingRepository.readRow handles BigDecimal, Long, Integer, and null JDBC column types")
-    void oauthSettingRepositoryReadsPortableNumbers() throws SQLException {
-        ResultSet rs = mock(ResultSet.class);
-        when(rs.getString("op_state")).thenReturn("ON");
-        when(rs.getObject("dcr_enabled")).thenReturn(BigDecimal.ONE);
-        when(rs.getObject("dcr_max_clients")).thenReturn(42L);
-        when(rs.getObject("prune_retention_sec")).thenReturn(null);
-        when(rs.getString("dcr_redirect_hosts")).thenReturn("[\"example.test\"]");
-        when(rs.getString("updated_by")).thenReturn("user:owner");
-        when(rs.getTimestamp("updated_at")).thenReturn(Timestamp.from(T0));
+    @DisplayName("the OAuth settings of a new installation are ON with nothing else set, and they are read back as they were written, with an unset number as none")
+    void theOAuthSettingsAreReadBackAsWritten() {
+        OAuthSettingRepository settings = ctx.bean(OAuthSettingRepository.class);
+        OAuthSettingRepository.SettingRow installed = new OAuthSettingRepository.SettingRow(OAuthOperationalState.ON, null, null,
+                null, null, null, null);
+        assertThat(settings.read()).isEqualTo(installed);
+        JsonDocument hosts = JsonDocument.of("[\"example.test\"]");
+        try {
+            ctx.txVoid(() -> settings.update(OAuthOperationalState.PAUSED, 1, 42, null, hosts, "user:owner", T0));
 
-        OAuthSettingRepository.SettingRow row = OAuthSettingRepository.readRow(rs);
-        assertThat(row.dcrEnabledFlag()).isEqualTo(1);
-        assertThat(row.dcrMaxClients()).isEqualTo(42);
-        assertThat(row.pruneRetentionSec()).isNull();
-
-        ResultSet rsInt = mock(ResultSet.class);
-        when(rsInt.getString("op_state")).thenReturn("PAUSED");
-        when(rsInt.getObject("dcr_enabled")).thenReturn(0);
-        when(rsInt.getObject("dcr_max_clients")).thenReturn(BigDecimal.valueOf(10));
-        when(rsInt.getObject("prune_retention_sec")).thenReturn("3600");
-        when(rsInt.getInt("prune_retention_sec")).thenReturn(3600);
-        when(rsInt.wasNull()).thenReturn(false);
-        when(rsInt.getString("dcr_redirect_hosts")).thenReturn(null);
-        when(rsInt.getString("updated_by")).thenReturn(null);
-        when(rsInt.getTimestamp("updated_at")).thenReturn(null);
-
-        OAuthSettingRepository.SettingRow row2 = OAuthSettingRepository.readRow(rsInt);
-        assertThat(row2.dcrEnabledFlag()).isEqualTo(0);
-        assertThat(row2.dcrMaxClients()).isEqualTo(10);
-        assertThat(row2.pruneRetentionSec()).isEqualTo(3600);
+            assertThat(settings.read()).isEqualTo(new OAuthSettingRepository.SettingRow(OAuthOperationalState.PAUSED, 1, 42, null,
+                    hosts, "user:owner", T0));
+        } finally {
+            // the row is the only one of the shared database
+            ctx.txVoid(() -> settings.update(OAuthOperationalState.ON, null, null, null, null, null, null));
+        }
+        assertThat(settings.read()).isEqualTo(installed);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0263")

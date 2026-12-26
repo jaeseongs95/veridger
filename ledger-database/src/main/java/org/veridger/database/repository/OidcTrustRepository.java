@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -23,6 +24,7 @@ import org.veridger.domain.value.JsonDocument;
 /** Plain ANSI SQL persistence for vendor-neutral project CI OIDC trust policies ({@code test_oidc_trust}). */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class OidcTrustRepository {
 
     /** Raw database row of {@code test_oidc_trust}; claim rules JSON is parsed by the application layer. */
@@ -39,11 +41,6 @@ public class OidcTrustRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public OidcTrustRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insert(@Valid PolicyRow row) {
         jdbc.sql("INSERT INTO test_oidc_trust (" + COLUMNS + ") VALUES (:id, :projectId, :label, :issuer, :audience, "
@@ -102,6 +99,17 @@ public class OidcTrustRepository {
                 .param("updatedAt", UtcTime.toDb(updatedAt))
                 .param("id", id)
                 .param("expectedVersion", expectedVersion)
+                .update() == 1;
+    }
+
+    /**
+     * True when the policy is active; it then stays so until the transaction ends, as a change of the policy waits for the row that
+     * this conditional UPDATE writes. False when the policy is not active, also when a change that it waited for ended it.
+     */
+    public boolean holdActive(String id) {
+        return jdbc.sql("UPDATE test_oidc_trust SET state = :active WHERE id = :id AND state = :active")
+                .param("active", OidcTrustState.ACTIVE.name())
+                .param("id", id)
                 .update() == 1;
     }
 

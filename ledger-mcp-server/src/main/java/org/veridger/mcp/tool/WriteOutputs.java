@@ -12,6 +12,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.WhoamiService;
@@ -23,15 +25,13 @@ import org.veridger.application.write.WriteStatus;
  * Null fields are omitted to keep MCP tool responses concise; {@code Batched} hoists shared {@code status},
  * {@code author}, and {@code login} to the top level instead of repeating them on every result item.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WriteOutputs {
-
-    private WriteOutputs() {
-    }
 
     /** What one write operation did; a batch lists one of these per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
             MilestoneChanged, VerificationRecorded, TestCaseSaved, TestSynced, TestResultsRecorded, TestScopeChanged,
-            TestWaiverChanged, TestTagChanged {
+            TestTagChanged {
     }
 
     /**
@@ -44,15 +44,6 @@ public final class WriteOutputs {
             @JsonProperty("action") String action, @JsonProperty("selector_no") int selectorNo,
             @JsonProperty("members") int members, @JsonProperty("left") int left,
             @JsonProperty("history_id") @Nullable Long historyId) implements Result {
-    }
-
-    /** A waiver of a test case asked for or taken back: its id, its state and its version for a later write. */
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record TestWaiverChanged(@JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("waiver_id") String waiverId,
-            @JsonProperty("case_id") String caseId, @JsonProperty("state") String state,
-            @JsonProperty("version") long version, @JsonProperty("history_id") @Nullable Long historyId)
-            implements Result {
     }
 
     /** A tag made or changed: its code, and its name, state and version for a later write. */
@@ -312,6 +303,7 @@ public final class WriteOutputs {
     public record MilestoneChanged(@JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
             @JsonProperty("created") boolean created, @JsonProperty("sort_order") @Nullable Long sortOrder,
+            @JsonProperty("version") @Nullable Long version,
             @JsonProperty("linked") int linked, @JsonProperty("unlinked") int unlinked) implements Result {
     }
 
@@ -455,7 +447,7 @@ public final class WriteOutputs {
                     null);
             case WriteResult.CorrectResult r -> new Corrected(null, r.corrects(), r.historyId(), null, null, null);
             case WriteResult.MilestoneResult r -> new MilestoneChanged(r.projectId(), r.milestoneId(), r.name(),
-                    r.created(), r.sortOrder(), r.linked(), r.unlinked());
+                    r.created(), r.sortOrder(), r.version(), r.linked(), r.unlinked());
             case WriteResult.AdrResult r -> new Saved(null, r.entity(), r.id(), r.version(), r.historyId(), null, null,
                     null);
             case WriteResult.RecordVerificationResult r -> new VerificationRecorded(null, r.id(), r.projectId(), r.result(),
@@ -468,8 +460,6 @@ public final class WriteOutputs {
                     r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null);
             case WriteResult.TestScopeResult r -> new TestScopeChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
                     r.action(), r.selectorNo(), r.members(), r.left(), r.historyId());
-            case WriteResult.TestWaiverResult r -> new TestWaiverChanged(r.projectId(), r.milestoneId(), r.waiverId(),
-                    r.caseId(), r.state(), r.version(), r.historyId());
             case WriteResult.TestTagResult r -> new TestTagChanged(r.projectId(), r.code(), r.name(), r.state(),
                     r.version(), r.historyId());
             case WriteResult.RuleProposeResult r -> new Saved(null, "rule_proposal", r.proposalId(), 0L, r.historyId(),
@@ -502,7 +492,6 @@ public final class WriteOutputs {
             case WriteResult.TestSyncResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestResultsResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestScopeResult r -> new Attribution(r.author(), r.login());
-            case WriteResult.TestWaiverResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestTagResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RuleProposeResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RulesAckResult r -> new Attribution(r.author(), r.login());

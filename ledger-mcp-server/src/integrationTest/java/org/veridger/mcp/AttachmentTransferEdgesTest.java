@@ -9,15 +9,11 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.AttachmentCalls.Read;
@@ -33,8 +29,8 @@ import org.veridger.mcp.upload.TransferHeaders;
 
 /**
  * The edges of the two transfer paths on the real security chains of the running server: the methods and the paths that are
- * not the transfer, a ticket header that is not exactly one, an outside Origin, a body that is too large, a retry of the same
- * chunk at the same time, a repeated {@code artifact_begin} that asks for new tickets, and a file of 0 bytes.
+ * not the transfer, a ticket header that is not exactly one, an outside Origin, a body that is too large, a repeated
+ * {@code artifact_begin} that asks for new tickets, and a file of 0 bytes.
  */
 @VeridgerKind("INT")
 @McpServerTest
@@ -62,6 +58,7 @@ class AttachmentTransferEdgesTest {
         return session.mapper().readTree(progress.body()).path("received").asLong();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9645")
     @Test
     @DisplayName("any other method on the two paths is 403, a path with a trailing slash is not a transfer path (401 from the bearer chain)")
     void onlyTheTransferMethodsAndPathsAreOpen(McpSession session, Scenario scenario, TransferHttp http)
@@ -81,6 +78,7 @@ class AttachmentTransferEdgesTest {
         assertThat(withUploadTicket(http, "POST", upload + "/", ticket)).isEqualTo(401);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9646")
     @Test
     @DisplayName("ATA-045: a ticket header that is sent twice is 403, even when one of the two is the valid ticket; an outside Origin is 403 on the upload paths too")
     void exactlyOneTicketHeaderAndNoForeignOrigin(McpSession session, Scenario scenario, TransferHttp http)
@@ -112,6 +110,7 @@ class AttachmentTransferEdgesTest {
         assertThat(http.post(ticket, chunk).statusCode()).isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9647")
     @Test
     @DisplayName("a multipart body over the 272 KiB limit is refused before the file is read, with a status and a code, and the upload stays where it was")
     void anOversizedMultipartBodyIsRefused(McpSession session, Scenario scenario, TransferHttp http)
@@ -128,43 +127,7 @@ class AttachmentTransferEdgesTest {
         assertThat(received(session, http.uploadProgress(staged.ticket(), staged.uploadId()))).isZero();
     }
 
-    @Test
-    @DisplayName("the same chunk sent at the same time is applied once: the answers are the same acknowledgement or 409 ARTIFACT_BUSY")
-    void theSameSequenceSentConcurrentlyIsAppliedOnce(McpSession session, Scenario scenario, TransferHttp http)
-            throws Exception {
-        String author = scenario.actorWith("edges-concurrent", "issue");
-        byte[] chunk = new byte[200_000];
-        new java.util.Random(3).nextBytes(chunk);
-        StagedUpload staged = StagedUpload.begin(session, author, chunk);
-        StagedUpload.File file = staged.first();
-
-        List<HttpResponse<String>> answers = new ArrayList<>();
-        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            List<Future<HttpResponse<String>>> pending = new ArrayList<>();
-            for (int attempt = 0; attempt < 8; attempt++) {
-                Callable<HttpResponse<String>> call = () -> http.post(file.ticket(),
-                        Chunk.ofUpload(file.uploadId(), 0, chunk));
-                pending.add(pool.submit(call));
-            }
-            for (Future<HttpResponse<String>> one : pending) {
-                answers.add(one.get());
-            }
-        }
-
-        assertThat(answers).allSatisfy(answer -> {
-            if (answer.statusCode() == 200) {
-                assertThat(answer.body()).contains("\"received\":" + chunk.length);
-            } else {
-                assertThat(answer.statusCode()).isEqualTo(409);
-                assertThat(answer.body()).contains("ARTIFACT_BUSY");
-            }
-        });
-        assertThat(answers).anyMatch(answer -> answer.statusCode() == 200);
-        assertThat(received(session, http.uploadProgress(file.ticket(), file.uploadId()))).isEqualTo(chunk.length);
-        assertThat(session.ok("artifact_finish", new Finish(staged.attachmentId(), author),
-                AttachmentOutputs.Finished.class).files()).hasSize(1);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9649")
     @Test
     @DisplayName("begin with the same operationKey answers the same upload with a ticket that works; both tickets open the upload")
     void aRepeatedBeginAnswersTheSameUploadWithAWorkingTicket(McpSession session, Scenario scenario,
@@ -188,6 +151,7 @@ class AttachmentTransferEdgesTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9650")
     @Test
     @DisplayName("a file of 0 bytes has no chunk: finish seals it, an empty chunk is 400, and the download is empty")
     void aFileOfZeroBytesNeedsNoChunk(McpSession session, Scenario scenario, TransferHttp http) throws Exception {

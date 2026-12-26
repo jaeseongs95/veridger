@@ -5,6 +5,7 @@ package org.veridger.application.oauth;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.oauth.OAuthPruneService.BatchPruneResult;
@@ -14,6 +15,7 @@ import org.veridger.application.oauth.OAuthPruneService.BatchPruneResult;
  * registered clients.
  */
 @Component
+@RequiredArgsConstructor
 public class OAuthPruner {
 
     public record Run(int deletedCodes, int deletedFamilies, int deletedRefreshTokens, int deletedClients, int batches,
@@ -22,11 +24,6 @@ public class OAuthPruner {
 
     private final OAuthPruneService pruneService;
     private final Clock clock;
-
-    public OAuthPruner(OAuthPruneService pruneService, Clock clock) {
-        this.pruneService = pruneService;
-        this.clock = clock;
-    }
 
     /**
      * Ends the live connections without an unused refresh token whose last access token has expired, by storing that
@@ -54,10 +51,6 @@ public class OAuthPruner {
         }
         Instant now = clock.instant();
         Instant cutoff = now.minus(retention);
-        Duration unusedDcrRetention = retention.compareTo(OAuthPruneService.UNUSED_DCR_RETENTION) < 0
-                ? retention
-                : OAuthPruneService.UNUSED_DCR_RETENTION;
-        Instant unusedDcrCutoff = now.minus(unusedDcrRetention);
         int codes = 0;
         int families = 0;
         int refreshTokens = 0;
@@ -66,7 +59,7 @@ public class OAuthPruner {
             // two transactions: the clients are deleted after the codes, pending consents, and families of the batch committed
             BatchPruneResult tokens = pruneService.pruneCodesAndFamilies(cutoff, batchSize);
             BatchPruneResult step = new BatchPruneResult(tokens.deletedCodes(), tokens.deletedFamilies(),
-                    tokens.deletedRefreshTokens(), pruneService.pruneUnusedClients(unusedDcrCutoff, batchSize));
+                    tokens.deletedRefreshTokens(), pruneService.pruneUnusedClients(cutoff, batchSize));
             codes += step.deletedCodes();
             families += step.deletedFamilies();
             refreshTokens += step.deletedRefreshTokens();

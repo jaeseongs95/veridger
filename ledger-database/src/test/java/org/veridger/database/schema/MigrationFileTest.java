@@ -13,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -50,14 +52,16 @@ class MigrationFileTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5878")
-    @Test
-    @DisplayName("a file with content and another name is an error, not passed over")
-    void aFileWithAnotherNameIsAnError() throws IOException {
-        Files.writeString(location.resolve("V1__first.sql"), "SELECT 1;");
-        Files.writeString(location.resolve("NOTES"), "not a schema file");
+    @ParameterizedTest
+    @ValueSource(strings = {"NOTES", "v1__x.sql", "V1_x.sql", "V01__x.sql", "V1__x.txt", "V1__X.sql", "V1x.sql"})
+    @DisplayName("a file with content and another name is an error that names it, not passed over")
+    void aFileWithAnotherNameIsAnError(String name) throws IOException {
+        Files.writeString(location.resolve(name), "SELECT 1;");
 
-        assertThatThrownBy(this::load).isInstanceOfSatisfying(InfrastructureException.class,
-                error -> assertThat(error.code()).isEqualTo(InfrastructureCode.SCHEMA_FILE_NAME_INVALID));
+        assertThatThrownBy(this::load).isInstanceOfSatisfying(InfrastructureException.class, error -> {
+            assertThat(error.code()).isEqualTo(InfrastructureCode.SCHEMA_FILE_NAME_INVALID);
+            assertThat(error.args()).containsExactly(name);
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5879")
@@ -67,8 +71,10 @@ class MigrationFileTest {
         Files.writeString(location.resolve("V1__first.sql"), "SELECT 1;");
         Files.writeString(location.resolve("V1__again.sql"), "SELECT 2;");
 
-        assertThatThrownBy(this::load).isInstanceOfSatisfying(InfrastructureException.class,
-                error -> assertThat(error.code()).isEqualTo(InfrastructureCode.SCHEMA_VERSION_DUPLICATE));
+        assertThatThrownBy(this::load).isInstanceOfSatisfying(InfrastructureException.class, error -> {
+            assertThat(error.code()).isEqualTo(InfrastructureCode.SCHEMA_VERSION_DUPLICATE);
+            assertThat(error.args()).containsExactly("1");
+        });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5880")

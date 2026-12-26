@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.passkey.OwnerAccounts;
 import org.veridger.admin.web.AdminProblems;
@@ -43,6 +44,7 @@ import org.springframework.web.servlet.LocaleResolver;
  * what to do, and any other client gets a 403 problem with the same token.
  */
 @Component
+@RequiredArgsConstructor
 public final class SecurityFailures implements AuthenticationEntryPoint, AuthenticationFailureHandler,
         AccessDeniedHandler {
 
@@ -65,19 +67,12 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
             "authorization_request_not_found", OIDC_SIGN_IN_EXPIRED,
             "invalid_state_parameter", OIDC_SIGN_IN_EXPIRED);
 
+    @Qualifier("handlerExceptionResolver")
     private final HandlerExceptionResolver resolver;
     private final LocaleResolver locales;
     private final AdminProblems problems;
     private final AdminMode mode;
     private final RedirectStrategy redirects = new DefaultRedirectStrategy();
-
-    public SecurityFailures(@Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver,
-            LocaleResolver locales, AdminProblems problems, AdminMode mode) {
-        this.resolver = resolver;
-        this.locales = locales;
-        this.problems = problems;
-        this.mode = mode;
-    }
 
     /** No credentials, for a client that wants a problem (the JSON endpoints): 401. */
     @Override
@@ -129,7 +124,7 @@ public final class SecurityFailures implements AuthenticationEntryPoint, Authent
             problem = new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of());
         } else {
             // somebody is signed in (an anonymous request goes to the entry point), but with an authority that does not
-            // reach this path: the enrolment session of a one-time code, or a bearer of the read-only endpoints
+            // reach this path: the enrolment session of a one-time code, or a bearer token that only reads the JSON endpoints
             problem = new ErrorResponseException(HttpStatus.FORBIDDEN,
                     problems.problem(HttpStatus.FORBIDDEN, AdminProblems.FORBIDDEN, locales.resolveLocale(request)),
                     failure);

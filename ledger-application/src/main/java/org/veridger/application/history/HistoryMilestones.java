@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.history.EntryMilestones.Item;
@@ -28,6 +29,7 @@ import org.veridger.domain.rule.HistoryEntity;
  * linked, unlinked or renamed is taken back before the rows of the one before it.
  */
 @Component
+@RequiredArgsConstructor
 class HistoryMilestones {
 
     /** A history row that was inserted, with the entry it was made from. */
@@ -46,11 +48,6 @@ class HistoryMilestones {
 
     private final HistoryMilestoneRepository rows;
     private final MilestoneRepository milestones;
-
-    HistoryMilestones(HistoryMilestoneRepository rows, MilestoneRepository milestones) {
-        this.rows = rows;
-        this.milestones = milestones;
-    }
 
     void append(List<Written> written) {
         Map<Owned, Set<String>> links = linksAfterTheWrite(written);

@@ -11,19 +11,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTestInfrastructure;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.Seeds;
@@ -43,60 +38,46 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.domain.value.Patch;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Real-browser empirical audit of the desktop and mobile layouts chosen by user agent, the manual mode toggle and the topbar
- * project quick-nav. It covers the Tabulator Flexbox auto-height and outer padding, the verification multi-target summary
+ * Real-browser empirical audit of the desktop and mobile layouts chosen by user agent, the manual mode toggle and the one
+ * topbar. It covers the Tabulator Flexbox auto-height and outer padding, the verification multi-target summary
  * modal, and the compact row height and expandable preview of the history. It also covers the top-layer Quick links modal of
  * /projects, the hidden button of /project-attributes, and Korean ranges with a single tilde in Markdown. Optionally writes
  * full-page Korean screenshots when
  * {@code -Dveridger.visual.audit.dir=<dir>} is set.
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
-            AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
-            AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token",
-            "ledger.admin.oauth.enabled=true", "ledger.admin.update.enabled=false"})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, Seeds.class})
+@AdminServerTest
+@RequiredArgsConstructor
 class AdminUiDesktopMobileAndFixesScriptTest {
 
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
-    @Autowired
-    private RecordVerificationService verifications;
+    private final RecordVerificationService verifications;
 
-    @Autowired
-    private RecordDeliverableService deliverables;
+    private final RecordDeliverableService deliverables;
 
-    @Autowired
-    private AdrService adrs;
+    private final AdrService adrs;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private SaveService saves;
+    private final SaveService saves;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7377")
     @Test
-    @DisplayName("Desktop/mobile UA shell split, topbar quick-nav, grid heights/padding, target & quick-links modals, and Korean Markdown hold in real Chromium")
+    @DisplayName("Desktop/mobile UA shell split, one topbar, grid heights/padding, target & quick-links modals, and Korean Markdown hold in real Chromium")
     void desktopMobileSplitAndAllUiFixesHold(@TempDir Path work) throws Exception {
         Seeded project = seeds.project();
-        Seeded second = seeds.project();
+        // a second project, so the pages list and offer more than the one that is looked at
+        seeds.project();
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(),
                 List.of("issue_update", "verification_record", "adr_create", "adr_update", "deliverable_create"),
                 null, null), TestOwners.OWNER);
@@ -178,7 +159,6 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                         (() => {
                           const mode = document.documentElement.getAttribute("data-view-mode");
                           const headerCount = document.querySelectorAll("header.topbar").length;
-                          const quickNavCount = document.querySelectorAll(".vg-quick-actions, .topbar-quick-nav").length;
                           const overflow = document.documentElement.scrollWidth - window.innerWidth;
                           const bottomNav = document.getElementById("bottom-nav");
                           const bottomNavVisible = Boolean(bottomNav && getComputedStyle(bottomNav).display !== "none");
@@ -202,13 +182,12 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                             }
                           }
                           return {
-                            mode, headerCount, quickNavCount, overflow, bottomNavVisible, staleHeightCells,
+                            mode, headerCount, overflow, bottomNavVisible, staleHeightCells,
                             firstCellPadL, firstColPadL, maxRowHeight, clippedCells
                           };
                         })()""");
                 assertThat(audit.get("mode").asString()).as(entry.getKey() + " desktop mode").isEqualTo("desktop");
                 assertThat(audit.get("headerCount").asInt()).as(entry.getKey() + " exactly one topbar").isEqualTo(1);
-                assertThat(audit.get("quickNavCount").asInt()).as(entry.getKey() + " no redundant quick-nav bar").isZero();
                 assertThat(audit.get("overflow").asInt()).as(entry.getKey() + " horizontal overflow").isLessThanOrEqualTo(0);
                 assertThat(audit.get("bottomNavVisible").asBoolean()).as(entry.getKey() + " bottom nav hidden on desktop").isFalse();
                 assertThat(audit.get("staleHeightCells").asInt()).as(entry.getKey() + " zero stale inline heights").isZero();
@@ -222,23 +201,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                 }
             }
 
-            // 2. Verify /issues at 1280x800 has clean single topbar and zero redundant quick-nav bar
-            browser.setViewport(1280, 800, false);
-            browser.open(base + "/issues?project=" + project.project());
-            JsonNode navCheck = browser.evaluate("""
-                    (() => ({
-                      headerCount: document.querySelectorAll("header.topbar").length,
-                      quickNavCount: document.querySelectorAll(".vg-quick-actions, .topbar-quick-nav").length,
-                      overflow: document.documentElement.scrollWidth - window.innerWidth
-                    }))()""");
-            assertThat(navCheck.get("headerCount").asInt()).isEqualTo(1);
-            assertThat(navCheck.get("quickNavCount").asInt()).isZero();
-            assertThat(navCheck.get("overflow").asInt()).isLessThanOrEqualTo(0);
-            if (captureDir != null) {
-                browser.captureViewport(captureDir.resolve("desktop-1280x800-issues.png"));
-            }
-
-            // 3. Verify /verifications multi-target summary + modal & zero clipping at 1920x1080
+            // 2. Verify /verifications multi-target summary + modal & zero clipping at 1920x1080
             browser.setViewport(1920, 1080, false);
             browser.open(base + "/verifications?project=" + project.project());
             JsonNode verCheck = browser.evaluate("""
@@ -269,7 +232,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                 browser.captureViewport(captureDir.resolve("desktop-1920x1080-verifications-modal.png"));
             }
 
-            // 4. Verify /history compact row height with huge JSON + expanding <details> never overlaps header
+            // 3. Verify /history compact row height with huge JSON + expanding <details> never overlaps header
             browser.open(base + "/history?project=" + project.project());
             JsonNode histCheck = browser.evaluate("""
                     (() => {
@@ -304,7 +267,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                 browser.captureViewport(captureDir.resolve("desktop-1920x1080-history-expanded.png"));
             }
 
-            // 5. Verify /projects hides /project-attributes button & Quick links opens unclipped top-layer modal
+            // 4. Verify /projects hides /project-attributes button & Quick links opens unclipped top-layer modal
             browser.open(base + "/projects");
             JsonNode projCheck = browser.evaluate("""
                     (() => {
@@ -329,8 +292,9 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                 browser.captureViewport(captureDir.resolve("desktop-1920x1080-projects-links-modal.png"));
             }
 
-            // 6. Verify /milestones Korean single-tilde range text has ZERO bogus strikethrough
+            // 5. Verify the description of a milestone: Korean single-tilde range text has ZERO bogus strikethrough
             browser.open(base + "/milestones?project=" + project.project());
+            browser.open(base + browser.evaluate("document.querySelector('.milestone-name').getAttribute('href')").asString());
             JsonNode msCheck = browser.evaluate("""
                     (() => {
                       const dels = [...document.querySelectorAll(".md-prose del")].map((d) => d.textContent.trim());
@@ -342,7 +306,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
             assertThat(msCheck.get("dels").size()).isEqualTo(1);
             assertThat(msCheck.get("dels").get(0).asString()).isEqualTo("취소선");
 
-            // 7. Verify issue detail '최근 변경' <details> expands cleanly without overlapping or clipping header/rows
+            // 6. Verify issue detail '최근 변경' <details> expands cleanly without overlapping or clipping header/rows
             browser.open(base + "/issues/" + longIssue);
             JsonNode detailHist = browser.evaluate("""
                     (() => {
@@ -380,7 +344,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                 browser.captureViewport(captureDir.resolve("desktop-1920x1080-issue-detail-expanded.png"));
             }
 
-            // 8. Verify footer manual toggle: Desktop -> Mobile -> Auto
+            // 7. Verify footer manual toggle: Desktop -> Mobile -> Auto
             browser.open(base + "/issues?project=" + project.project());
             browser.submit("""
                     document.querySelector('.view-mode-switch button[value="mobile"]').click();
@@ -410,7 +374,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
             assertThat(restoredDesktop.get("hasAutoReset").asBoolean()).isFalse();
             assertThat(restoredDesktop.get("gridCount").asInt()).isPositive();
 
-            // 9. Verify real Mobile UA (390x844, Sec-CH-UA-Mobile: ?1) dedicated mobile shell
+            // 8. Verify real Mobile UA (390x844, Sec-CH-UA-Mobile: ?1) dedicated mobile shell
             browser.setViewport(390, 844, true);
             for (String screen : List.of("overview", "issues", "verifications", "history", "projects")) {
                 browser.open(base + desktopScreens.get(screen));
@@ -420,21 +384,18 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                           headerCount: document.querySelectorAll("header.topbar").length,
                           overflow: document.documentElement.scrollWidth - window.innerWidth,
                           bottomNavVisible: getComputedStyle(document.getElementById("bottom-nav")).display !== "none",
-                          quickNavCount: document.querySelectorAll(".vg-quick-actions, .topbar-quick-nav").length,
                           gridCount: document.querySelectorAll(".veridger-grid").length
                         }))()""");
                 assertThat(mob.get("mode").asString()).as("mobile UA " + screen).isEqualTo("mobile");
                 assertThat(mob.get("headerCount").asInt()).as("mobile single topbar " + screen).isEqualTo(1);
                 assertThat(mob.get("overflow").asInt()).as("mobile overflow " + screen).isLessThanOrEqualTo(0);
                 assertThat(mob.get("bottomNavVisible").asBoolean()).as("mobile bottom nav " + screen).isTrue();
-                assertThat(mob.get("quickNavCount").asInt()).as("mobile no quick nav " + screen).isZero();
                 assertThat(mob.get("gridCount").asInt()).as("mobile uses stacked cards not Tabulator " + screen).isZero();
                 if (captureDir != null) {
                     browser.captureViewport(captureDir.resolve("mobile-390x844-" + screen + ".png"));
                 }
             }
             assertThat(browser.cspViolations()).as("zero CSP violations across desktop and mobile audit").isEmpty();
-            assertThat(second.project()).isNotBlank();
         }
     }
 

@@ -4,14 +4,14 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.database.support.LedgerDataJdbcTest;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.SearchQueryRepository;
@@ -19,67 +19,21 @@ import org.veridger.database.repository.SearchQueryRepository.Filter;
 import org.veridger.database.repository.SearchQueryRepository.Hit;
 import org.veridger.database.repository.SearchQueryRepository.Kind;
 import org.veridger.database.repository.SearchQueryRepository.Position;
-import org.veridger.database.repository.SqlBuilder;
-import org.veridger.database.schema.LedgerSchemaConfiguration;
-import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.domain.value.MaxRows;
-import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.veridger.domain.value.ProjectId;
-import org.springframework.beans.factory.SmartInitializingSingleton;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
-import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.ContextConfiguration;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/**
- * REPO-060 (F7), as a {@code @JdbcTest} slice (principle 7.2: a repository is tested with the JDBC slice, on the PostgreSQL
- * of the test PC, with no other bean than the repository and the schema): the names of the SQL parameters of the
- * search never come from a value. The schema (named by {@code ledger.schema.name}, one of its own) is built by the real
- * {@code db/V*.sql} files when the context starts; every test runs in a transaction that Spring rolls back.
- */
-// The DataSource is the one of the test database support (the shared pool, every connection in the schema of this context), so
-// Boot's own replacement of the database is switched off (Replace.NONE).
+/** REPO-060 (F7): the names of the SQL parameters of the search never come from a value; and the pages of a search over several kinds. */
 @VeridgerKind("INT")
-@JdbcTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@ContextConfiguration(classes = SearchQueryRepositoryJdbcTest.Slice.class, initializers = ClonedDatabaseInitializer.class)
+@LedgerDataJdbcTest
+@RequiredArgsConstructor
 class SearchQueryRepositoryJdbcTest {
 
-    /** The slice: the schema services, the repository under test, the clock and the client they need. */
-    @Configuration(proxyBeanMethods = false)
-    @Import({LedgerSchemaConfiguration.class, SearchQueryRepository.class, SqlBuilder.class,
-            ClonedDataSourceConfiguration.class})
-    static class Slice {
+    private final JdbcClient jdbc;
 
-        @Bean
-        Clock clock() {
-            return Clock.systemUTC();
-        }
-
-        @Bean
-        JdbcClient jdbcClient(DataSource dataSource) {
-            return JdbcClient.create(dataSource);
-        }
-
-        /** Builds the schema once, when the context starts (DDL is not part of the rolled back test transaction). */
-        @Bean
-        SmartInitializingSingleton schemaIsMigrated(SchemaMigrator migrator) {
-            return migrator::migrate;
-        }
-    }
-
-    @Autowired
-    private JdbcClient jdbc;
-
-    @Autowired
-    private SearchQueryRepository search;
+    private final SearchQueryRepository search;
 
     private void issue(String id, String status) {
         jdbc.sql("INSERT INTO issue (id, project_id, title, category, severity, status, symptom, root_cause, version, "

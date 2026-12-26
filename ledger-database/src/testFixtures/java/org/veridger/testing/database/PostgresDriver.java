@@ -4,12 +4,15 @@ package org.veridger.testing.database;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The PostgreSQL JDBC driver as the sample driver of the tests that register a driver by its jar path (the loader of the
  * product reads a jar and a class name). The path of the jar is passed in by the build ({@value #JAR_PROPERTY}, resolved by
  * Gradle from a test-only configuration), never guessed from a cache directory.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PostgresDriver {
 
     /** The system property that carries the path of the driver jar. */
@@ -17,9 +20,6 @@ public final class PostgresDriver {
 
     /** The driver class of the jar. */
     public static final String CLASS_NAME = "org.postgresql.Driver";
-
-    private PostgresDriver() {
-    }
 
     /**
      * The path of the driver jar.

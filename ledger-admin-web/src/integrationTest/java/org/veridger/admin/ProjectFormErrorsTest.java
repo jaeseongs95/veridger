@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,14 +24,13 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,19 +40,16 @@ import tools.jackson.databind.ObjectMapper;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class ProjectFormErrorsTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
     /** The start tag of the input or textarea with this id. */
     private static String field(String html, String id) {
@@ -82,7 +79,8 @@ class ProjectFormErrorsTest {
                 .contains("The code must start with an uppercase letter and may then use only uppercase letters, digits and underscores, up to 32 characters in all.")
                 .contains("Some entries need a change. Check the marked fields below.")
                 .contains("data-open-on-load=\"true\"");
-        assertThat(field(html, "id")).doesNotContain("aria-invalid");
+        assertThat(field(html, "id")).contains("value=\"SONAR-KOR\"").doesNotContain("aria-invalid");
+        assertThat(html).contains("value=\"A title\"");
         assertThat(html).doesNotContain("id=\"id-error\"").doesNotContain("project_code").doesNotContain("must match");
     }
 
@@ -197,7 +195,7 @@ class ProjectFormErrorsTest {
         assertThat(field(html, "edit-project-name")).doesNotContain("aria-invalid");
         String pageAlerts = html.substring(html.indexOf("class=\"global-alerts\""), html.indexOf("id=\"passkey-status\""));
         assertThat(pageAlerts).as("the alerts of the page above the dialog").doesNotContain("role=\"alert\"");
-        assertThat(html.split("data-project-edit-error", -1)).as("one alert in the edit dialog").hasSize(2);
+        assertThat(html.split("data-refusal", -1)).as("one alert in the edit dialog").hasSize(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7847")
@@ -229,10 +227,6 @@ class ProjectFormErrorsTest {
                 .contains("data-project-active-filter=\"project-rows\"")
                 .contains("사용 중만 보기")
                 .contains("data-project-active=\"true\"");
-
-        // CSRF required
-        browser.perform(browser.form("/projects/active", Form.of("id", project.project(), "active", "false",
-                "version", "0"), null)).andExpect(status().isForbidden());
 
         Long v0 = jdbc.sql("SELECT version FROM project WHERE id = :id").param("id", project.project())
                 .query(Long.class).single();

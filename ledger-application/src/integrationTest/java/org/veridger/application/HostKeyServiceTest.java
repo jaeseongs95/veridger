@@ -16,11 +16,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.HostKeyService;
+import org.veridger.application.admin.HostKeyService.PresentedCommand;
 import org.veridger.application.admin.HostKeyService.PresentedKey;
+import org.veridger.application.admin.HostKeyService.PresentedRegistration;
 import org.veridger.application.admin.HostKeyService.Registered;
 import org.veridger.application.support.Expect;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.apptest.TestKeyRing;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.domain.error.ConflictCode;
@@ -30,10 +32,9 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.testing.TestOwners;
 
 /**
- * SVC-HK-01 to SVC-HK-10: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
+ * SVC-HK-01 to SVC-HK-11: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
  * the idempotent registration, the two uniqueness rules, the audit trail, and what the owner pastes.
  */
 @VeridgerKind("INT")
@@ -62,15 +63,16 @@ class HostKeyServiceTest {
         return new HostKeyService.RegisterCommand(label, text(pair), null);
     }
 
-    private static long audits(Scenario s, String operation, String subject) {
-        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?").param(operation).param(subject).query(Long.class).single();
+    private static long audits(LedgerAppContext ctx, String operation, String subject) {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?").param(operation).param(subject).query(Long.class).single();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8308")
     @Test
-    @DisplayName("SVC-HK-01 a key is registered under a label: its row, the fingerprint, who registered it, and one HOST_KEY_REGISTERED audit row")
-    void registersAKey(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    @DisplayName("SVC-HK-01 a key is registered under a label: its row, the fingerprint, who registered it, and one "
+            + "HOST_KEY_REGISTERED audit row of the same owner")
+    void registersAKey(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
         KeyPair pair = pair();
         String label = label();
         Registered registered = keys.register(new HostKeyService.RegisterCommand(label, text(pair), "my laptop"), CLI);
@@ -83,16 +85,17 @@ class HostKeyServiceTest {
         assertThat(row.registeredBy()).isEqualTo("cli:tester");
         assertThat(row.revokedAt()).isNull();
         assertThat(row.note()).isEqualTo("my laptop");
-        assertThat(audits(s, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'HOST_KEY_REGISTERED' AND subject = ? "
-                + "AND detail = ?").param(label).param("key=" + fingerprint(pair)).query(Long.class).single()).isEqualTo(1);
+        assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
+        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'HOST_KEY_REGISTERED' AND subject = ? "
+                + "AND detail = ? AND actor = 'cli:tester'").param(label).param("key=" + fingerprint(pair))
+                .query(Long.class).single()).isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8309")
     @Test
     @DisplayName("SVC-HK-02 the same key under the same label again is idempotent: the existing row, no second row, no second audit row; the key text may have white space")
-    void registeringAgainChangesNothing(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    void registeringAgainChangesNothing(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
         KeyPair pair = pair();
         String label = label();
         Registered first = keys.register(command(label, pair), CLI);
@@ -100,14 +103,14 @@ class HostKeyServiceTest {
         assertThat(again.created()).isFalse();
         assertThat(again.id()).isEqualTo(first.id());
         assertThat(keys.liveKeys().stream().filter(key -> key.label().equals(label))).hasSize(1);
-        assertThat(audits(s, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
+        assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8310")
     @Test
     @DisplayName("SVC-HK-03 the same key under another label, and another key under a live label, are refused DUPLICATE_KEY; nothing is written or audited")
-    void uniquenessRules(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    void uniquenessRules(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
         KeyPair pair = pair();
         String label = label();
         keys.register(command(label, pair), CLI);
@@ -118,16 +121,16 @@ class HostKeyServiceTest {
         LedgerException sameLabel = Expect.failure(() -> keys.register(command(label, pair()), CLI),
                 ConflictCode.DUPLICATE_KEY);
         assertThat(sameLabel.args()).containsExactly("host key label " + label);
-        assertThat(audits(s, "HOST_KEY_REGISTERED", otherLabel)).isZero();
-        assertThat(audits(s, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
+        assertThat(audits(ctx, "HOST_KEY_REGISTERED", otherLabel)).isZero();
+        assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
         assertThat(keys.liveKeys().stream().filter(key -> key.label().equals(otherLabel))).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8311")
     @Test
     @DisplayName("SVC-HK-04 revoking closes the key by its fingerprint (any letter case) or its label, records HOST_KEY_REVOKED, keeps the row, and frees the label and the key")
-    void revokes(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    void revokes(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
         KeyPair byFingerprint = pair();
         KeyPair byLabel = pair();
         String firstLabel = label();
@@ -141,10 +144,10 @@ class HostKeyServiceTest {
         HostKeyService.Revoked two = keys.revoke(secondLabel, CLI);
         assertThat(two.fingerprint()).isEqualTo(fingerprint(byLabel));
         assertThat(keys.liveKeys().stream().map(HostKey::label)).doesNotContain(firstLabel, secondLabel);
-        assertThat(audits(s, "HOST_KEY_REVOKED", firstLabel)).isEqualTo(1);
-        assertThat(audits(s, "HOST_KEY_REVOKED", secondLabel)).isEqualTo(1);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label IN (?, ?)").param(firstLabel).param(secondLabel).query(Long.class).single()).isEqualTo(2);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ? AND revoked_at IS NOT NULL AND label_key = "
+        assertThat(audits(ctx, "HOST_KEY_REVOKED", firstLabel)).isEqualTo(1);
+        assertThat(audits(ctx, "HOST_KEY_REVOKED", secondLabel)).isEqualTo(1);
+        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label IN (?, ?)").param(firstLabel).param(secondLabel).query(Long.class).single()).isEqualTo(2);
+        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ? AND revoked_at IS NOT NULL AND label_key = "
                 + "'revoked:' || CAST(id AS VARCHAR(20))").param(firstLabel).query(Long.class).single()).isEqualTo(1);
 
         // the label and the key are free again
@@ -152,14 +155,14 @@ class HostKeyServiceTest {
         Registered key2 = keys.register(command(label(), byFingerprint), CLI);
         assertThat(label2.created()).isTrue();
         assertThat(key2.created()).isTrue();
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ?").param(firstLabel).query(Long.class).single()).isEqualTo(2);
+        assertThat(ctx.jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ?").param(firstLabel).query(Long.class).single()).isEqualTo(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8312")
     @Test
     @DisplayName("SVC-HK-05 revoking a key that is not live (unknown, already revoked, blank) is NOT_FOUND or REQUIRED, and nothing is audited")
-    void revokeRefusals(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    void revokeRefusals(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
         String label = label();
         KeyPair pair = pair();
         keys.register(command(label, pair), CLI);
@@ -173,15 +176,15 @@ class HostKeyServiceTest {
             assertThat(Expect.firstIssue(failure).path()).isEqualTo("host_key");
             assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.REQUIRED);
         }
-        assertThat(audits(s, "HOST_KEY_REVOKED", label)).isEqualTo(1);
+        assertThat(audits(ctx, "HOST_KEY_REVOKED", label)).isEqualTo(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8313")
     @ParameterizedTest
     @ValueSource(strings = {"-a", ".a", "a b", "a:b", "한글", "revoked:1", "a/b"})
     @DisplayName("SVC-HK-06 a label that has not the format of a label (a letter or digit first, then letters, digits, dot, underscore, hyphen) is VALIDATION_FAILED path label, MUST_MATCH")
-    void badLabels(String label, Scenario s) {
-        LedgerException failure = Expect.failure(() -> s.bean(HostKeyService.class).register(
+    void badLabels(String label, LedgerAppContext ctx) {
+        LedgerException failure = Expect.failure(() -> ctx.bean(HostKeyService.class).register(
                 command(label, pair()), CLI), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(failure).path()).isEqualTo("label");
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.MUST_MATCH);
@@ -191,8 +194,8 @@ class HostKeyServiceTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8314")
     @Test
     @DisplayName("SVC-HK-07 a missing label or key, a label of the form of a fingerprint, a key that is not an Ed25519 key: VALIDATION_FAILED; nothing is stored")
-    void badInput(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    void badInput(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
         KeyPair pair = pair();
         LedgerException noLabel = Expect.failure(() -> keys.register(new HostKeyService.RegisterCommand(null, text(pair),
                 null), CLI), ValidationCode.VALIDATION_FAILED);
@@ -213,8 +216,8 @@ class HostKeyServiceTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8315")
     @Test
     @DisplayName("SVC-HK-08 present reads the bare key and the three-line block of the hook command: the canonical key, its fingerprint and the server of the block (null for the bare key)")
-    void presentsWhatTheOwnerPasted(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    void presentsWhatTheOwnerPasted(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
         KeyPair pair = pair();
         PresentedKey bare = keys.present(" " + text(pair) + " ");
         assertThat(bare).isEqualTo(new PresentedKey(text(pair), fingerprint(pair), null));
@@ -225,8 +228,8 @@ class HostKeyServiceTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8316")
     @Test
     @DisplayName("SVC-HK-09 a block with a missing or extra line (the old four-line block with an author included), a changed fingerprint line, or a bad key is refused with its reason; null is REQUIRED")
-    void refusesBadBlocks(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    void refusesBadBlocks(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
         KeyPair pair = pair();
         String key = text(pair);
         String fingerprint = fingerprint(pair);
@@ -249,14 +252,26 @@ class HostKeyServiceTest {
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.REQUIRED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8317")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10203")
     @Test
-    @DisplayName("SVC-HK-10 the owner identity of an MCP-less tool is kept as given: the registrar of the row is the owner identity and the audit actor is the same")
-    void registrarIsTheOwner(Scenario s) {
-        HostKeyService keys = s.bean(HostKeyService.class);
+    @DisplayName("SVC-HK-11 what the owner presents is registered only with the fingerprint of the key (white space and letter case do not matter); another one is refused with the fingerprint of the key, a missing one is REQUIRED, and a block names its server")
+    void registersOnlyAfterTheComparison(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
+        KeyPair pair = pair();
         String label = label();
-        keys.register(command(label, pair()), TestOwners.OWNER);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ? AND registered_by = ?").param(label).param(TestOwners.OWNER.value()).query(Long.class).single()).isEqualTo(1);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND actor = ?").param(label).param(TestOwners.OWNER.value()).query(Long.class).single()).isEqualTo(1);
+        String block = "server: test.ledger\npublic-key: " + text(pair) + "\nfingerprint: " + fingerprint(pair) + "\n";
+
+        Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, fingerprint(pair())), CLI),
+                "fingerprint", ValidationReason.KEY_FINGERPRINT_DIFFERS, fingerprint(pair));
+        Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, null), CLI), "fingerprint",
+                ValidationReason.REQUIRED);
+        assertThat(keys.liveKeys()).extracting(HostKey::label).doesNotContain(label);
+        assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isZero();
+
+        String typed = " " + fingerprint(pair).toUpperCase(Locale.ROOT) + "\n";
+        assertThat(keys.registerPresented(new PresentedCommand(label, block, typed), CLI))
+                .isEqualTo(new PresentedRegistration(label, fingerprint(pair), true, "test.ledger"));
+        assertThat(keys.registerPresented(new PresentedCommand(label, text(pair), typed), CLI))
+                .isEqualTo(new PresentedRegistration(label, fingerprint(pair), false, null));
     }
 }

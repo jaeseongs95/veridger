@@ -51,7 +51,7 @@ public record GrantPreset(
     public static final int MAX_PRESETS = 50;
 
     private static final Set<Scope> SENSITIVE_SCOPES = EnumSet.of(
-            Scope.VERIFY, Scope.TEST_REVIEW, Scope.RULE_PUBLISH, Scope.RULE_PROPOSE);
+            Scope.VERIFY, Scope.RULE_PUBLISH, Scope.RULE_PROPOSE);
 
     public GrantPreset {
         Objects.requireNonNull(id, "id");
@@ -129,10 +129,6 @@ public record GrantPreset(
 
     public boolean hasVerify() {
         return scopes.contains(Scope.VERIFY);
-    }
-
-    public boolean hasTestReview() {
-        return scopes.contains(Scope.TEST_REVIEW);
     }
 
     public boolean hasRulePublish() {

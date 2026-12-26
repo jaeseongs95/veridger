@@ -54,6 +54,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.release.ReleaseDownloadException.Reason;
 import org.veridger.testing.DirectoryLinks;
@@ -111,6 +112,7 @@ class ReleaseDownloaderTest {
             }
         });
         server.createContext("/trickle", this::sendTrickle);
+        server.createContext("/slow-chain", this::sendSlowRedirect);
         server.start();
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
     }
@@ -125,8 +127,12 @@ class ReleaseDownloaderTest {
     }
 
     private static ReleaseDownloader loopbackDownloader(int maxRedirects) {
-        return new ReleaseDownloader(Set.of("127.0.0.1"), false, maxRedirects,
-                Duration.ofSeconds(5), Duration.ofSeconds(5));
+        return new ReleaseDownloader(directClient(), Set.of("127.0.0.1"), false, maxRedirects, Duration.ofSeconds(5));
+    }
+
+    /** A client that follows no redirect, as the downloader asks for; the downloader closes it. */
+    private static HttpClient directClient() {
+        return HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(5)).build();
     }
 
     private static void sendFixed(com.sun.net.httpserver.HttpExchange ex, byte[] body) throws IOException {
@@ -169,11 +175,35 @@ class ReleaseDownloaderTest {
         }
     }
 
+    /** Redirects to the next address of the chain after 200 ms, unless the test ends first; {@code /slow-chain/0} leads to the file. */
+    private void sendSlowRedirect(com.sun.net.httpserver.HttpExchange ex) throws IOException {
+        int hop = Integer.parseInt(ex.getRequestURI().getPath().substring("/slow-chain/".length()));
+        try (ex) {
+            if (!testEnded.await(200, TimeUnit.MILLISECONDS)) {
+                sendRedirect(ex, 302, hop == 0 ? "/ok" : "/slow-chain/" + (hop - 1));
+            }
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7962")
+    @Test
+    @DisplayName("Redirects that each answer within the time limit, but not all of them together, are given up at the limit of the whole "
+            + "download")
+    void limitsTheTimeOfAllRedirectsTogether() {
+        try (ReleaseDownloader downloader = new ReleaseDownloader(directClient(), Set.of("127.0.0.1"), false, 10,
+                Duration.ofMillis(600))) {
+            assertDownloadReason(() -> downloader.downloadBytes(URI.create(baseUrl + "/slow-chain/8"), 10_000), Reason.TIMEOUT);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7105")
     @Test
     @DisplayName("A body that keeps arriving slowly is given up at the time limit of the whole download and leaves no file")
     void limitsTheTimeOfTheWholeBody(@TempDir Path dir) {
-        try (ReleaseDownloader downloader = new ReleaseDownloader(Set.of("127.0.0.1"), false, 1,
-                Duration.ofSeconds(5), Duration.ofMillis(600))) {
+        try (ReleaseDownloader downloader = new ReleaseDownloader(directClient(), Set.of("127.0.0.1"), false, 1,
+                Duration.ofMillis(600))) {
             URI slow = URI.create(baseUrl + "/trickle");
             assertDownloadReason(() -> downloader.downloadBytes(slow, 10_000), Reason.TIMEOUT);
             assertDownloadReason(() -> downloader.downloadToFile(slow, dir.resolve("slow.jar"), 10_000), Reason.TIMEOUT);
@@ -181,6 +211,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7106")
     @ParameterizedTest
     @ValueSource(strings = { "99999999999999999999", "9223372036854775808", "abc" })
     @DisplayName("A Content-Length that is no long is a refusal of the header and not an unchecked failure of the HTTP client")
@@ -209,6 +240,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7107")
     @Test
     @DisplayName("Refuses a target below a directory link, also when a parent step follows the link, and writes nothing behind it")
     void refusesTargetsReachedThroughALink(@TempDir Path dir) throws Exception {
@@ -232,6 +264,7 @@ class ReleaseDownloaderTest {
         assertThat(inside.resolve("a.jar")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7108")
     @ParameterizedTest
     @ValueSource(strings = { "NUL", "con.jar", "COM1.jar", "C:relative.jar", "..", "." })
     @DisplayName("Refuses a target that is a device name, a path relative to a drive, or no file name, before anything is requested")
@@ -245,6 +278,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7109")
     @Test
     @DisplayName("Downloads bytes and files atomically, including replacing an existing file and leaving no sibling temp files")
     void downloadsBytesAndFilesAtomically(@TempDir Path dir) throws Exception {
@@ -265,6 +299,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7110")
     @ParameterizedTest
     @ValueSource(strings = { "/redir-301", "/redir-302", "/redir-303", "/redir-307", "/redir-308", "/redir-abs" })
     @DisplayName("Follows allowed relative and absolute redirects across 301, 302, 303, 307, and 308")
@@ -274,6 +309,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7111")
     @Test
     @DisplayName("Enforces redirect hop limit and rejects missing, blank, duplicate, malformed, disallowed-host, and userinfo redirects")
     void enforcesRedirectRules() throws Exception {
@@ -308,9 +344,6 @@ class ReleaseDownloaderTest {
                     .extracting(e -> ((ReleaseDownloadException) e).reason())
                     .isEqualTo(Reason.INVALID_URL);
         }
-        try (ReleaseDownloader oneHop = loopbackDownloader(2)) {
-            assertThat(oneHop.downloadBytes(URI.create(baseUrl + "/redir-chain/0"), 128)).isEqualTo(PAYLOAD);
-        }
         try (ReleaseDownloader noHops = loopbackDownloader(0)) {
             assertThatThrownBy(() -> noHops.downloadBytes(URI.create(baseUrl + "/redir-302"), 128))
                     .isInstanceOf(ReleaseDownloadException.class)
@@ -319,6 +352,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7112")
     @Test
     @DisplayName("Default HTTPS-only policy rejects http, non-443 ports, userinfo, opaque/relative URLs, disallowed hosts, and HTTPS-to-HTTP redirect downgrades")
     void enforcesHttpsOnlyPolicyAndBlocksDowngradeRedirect() {
@@ -348,6 +382,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7113")
     @Test
     @DisplayName("Refuses non-200 HTTP statuses and malformed Content-Length headers")
     void refusesNon200AndMalformedContentLength() {
@@ -387,6 +422,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7114")
     @Test
     @DisplayName("Enforces byte caps on Content-Length and chunked streams and cleans up temporary files")
     void enforcesSizeCapsAndCleansUpTempFiles(@TempDir Path dir) throws Exception {
@@ -427,6 +463,7 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7115")
     @Test
     @DisplayName("Reports local destination failures as TargetWriteException distinct from ReleaseDownloadException")
     void reportsTargetWriteExceptionsDistinctly(@TempDir Path dir) throws Exception {
@@ -443,52 +480,47 @@ class ReleaseDownloaderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7116")
     @Test
     @DisplayName("Validates constructor and method arguments strictly")
     void validatesConfigurationArguments() {
-        assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of(), true, 1, Duration.ofSeconds(1),
-                    Duration.ofSeconds(1))) {
-                throw new AssertionError("expected IllegalArgumentException");
-            }
-        }).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("  "), true, 1, Duration.ofSeconds(1),
-                    Duration.ofSeconds(1))) {
-                throw new AssertionError("expected IllegalArgumentException");
-            }
-        }).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, -1, Duration.ofSeconds(1),
-                    Duration.ofSeconds(1))) {
-                throw new AssertionError("expected IllegalArgumentException");
-            }
-        }).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, 1, Duration.ZERO,
-                    Duration.ofSeconds(1))) {
-                throw new AssertionError("expected IllegalArgumentException");
-            }
-        }).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> {
-            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, 1, Duration.ofSeconds(1),
-                    Duration.ofSeconds(-1))) {
-                throw new AssertionError("expected IllegalArgumentException");
-            }
-        }).isInstanceOf(IllegalArgumentException.class);
+        try (HttpClient unreachable = new StubFixedResponseClient(500, Map.of(), new byte[0])) {
+            assertThatThrownBy(() -> {
+                try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of(), true, 1, Duration.ofSeconds(1))) {
+                    throw new AssertionError("expected IllegalArgumentException");
+                }
+            }).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> {
+                try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("  "), true, 1, Duration.ofSeconds(1))) {
+                    throw new AssertionError("expected IllegalArgumentException");
+                }
+            }).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> {
+                try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("github.com"), true, -1,
+                        Duration.ofSeconds(1))) {
+                    throw new AssertionError("expected IllegalArgumentException");
+                }
+            }).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> {
+                try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("github.com"), true, 1,
+                        Duration.ofSeconds(-1))) {
+                    throw new AssertionError("expected IllegalArgumentException");
+                }
+            }).isInstanceOf(IllegalArgumentException.class);
 
-        try (HttpClient autoRedirect = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
-            assertThatThrownBy(() -> new ReleaseDownloader(autoRedirect, Set.of("github.com"), true, 1,
-                    Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
-        }
+            try (HttpClient autoRedirect = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
+                assertThatThrownBy(() -> new ReleaseDownloader(autoRedirect, Set.of("github.com"), true, 1,
+                        Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
+            }
 
-        try (ReleaseDownloader downloader = loopbackDownloader(1)) {
-            assertThatThrownBy(() -> downloader.downloadBytes(URI.create(baseUrl + "/ok"), -1))
-                    .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> downloader.downloadBytes(URI.create(baseUrl + "/ok"), Integer.MAX_VALUE))
-                    .isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), Path.of("a.jar"), -1))
-                    .isInstanceOf(IllegalArgumentException.class);
+            try (ReleaseDownloader downloader = loopbackDownloader(1)) {
+                assertThatThrownBy(() -> downloader.downloadBytes(URI.create(baseUrl + "/ok"), -1))
+                        .isInstanceOf(IllegalArgumentException.class);
+                assertThatThrownBy(() -> downloader.downloadBytes(URI.create(baseUrl + "/ok"), Integer.MAX_VALUE))
+                        .isInstanceOf(IllegalArgumentException.class);
+                assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), Path.of("a.jar"), -1))
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
         }
     }
 

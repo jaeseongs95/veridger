@@ -42,23 +42,17 @@ class GrantPresetTest {
         assertThat(preset.hasVerify()).isTrue();
         assertThat(preset.hasRulePublish()).isTrue();
         assertThat(preset.hasRulePropose()).isFalse();
-        assertThat(preset.hasTestReview()).isFalse();
 
         GrantPreset safe = new GrantPreset("p2", "Read Only", null, List.of(Scope.READ, Scope.ISSUE_CREATE),
                 null, 1L, T0, T0);
         assertThat(safe.hasSensitiveScopes()).isFalse();
         assertThat(safe.hasVerify()).isFalse();
-        assertThat(safe.hasTestReview()).isFalse();
         assertThat(safe.hasRulePublish()).isFalse();
         assertThat(safe.hasRulePropose()).isFalse();
 
         GrantPreset proposeOnly = new GrantPreset("p3", "Proposer", null, List.of(Scope.RULE_PROPOSE), null, 1L, T0, T0);
         assertThat(proposeOnly.hasSensitiveScopes()).isTrue();
         assertThat(proposeOnly.hasRulePropose()).isTrue();
-
-        GrantPreset testRevOnly = new GrantPreset("p4", "Test Rev", null, List.of(Scope.TEST_REVIEW), null, 1L, T0, T0);
-        assertThat(testRevOnly.hasSensitiveScopes()).isTrue();
-        assertThat(testRevOnly.hasTestReview()).isTrue();
 
         GrantPreset empty = new GrantPreset("p5", "Empty", null, List.of(), null, 1L, T0, T0);
         assertThat(empty.scopes()).isEmpty();
@@ -76,6 +70,7 @@ class GrantPresetTest {
         assertThat(GrantPreset.normalizeNameKey("구현\u3000에이전트")).isEqualTo("구현 에이전트");
         assertThat(GrantPreset.normalizeNameKey("\u00A0구현\u00A0\u3000에이전트\u3000")).isEqualTo("구현 에이전트");
         assertThat(GrantPreset.normalizeNameKey("\u00A0\u3000")).isEmpty();
+        assertThat(GrantPreset.normalizeNameKey("admin" + Character.toString(0x3164))).as("a Hangul filler").isEqualTo("admin");
         // Unicode NFD decomposes to the same normalized key as NFC
         String hangulNfd = Normalizer.normalize("구현 에이전트", Normalizer.Form.NFD);
         assertThat(hangulNfd).isNotEqualTo("구현 에이전트");
@@ -83,6 +78,7 @@ class GrantPresetTest {
         assertThat(GrantPreset.normalizeNameKey("E\u0301clair")).isEqualTo(GrantPreset.normalizeNameKey("Éclair"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7761")
     @Test
     @DisplayName("the compatibility forms of a letter are one name; look-alike letters of different scripts are different names")
     void compatibilityFormsAreOneName() {
@@ -98,6 +94,7 @@ class GrantPresetTest {
                 () -> new GrantPreset("p", name, description, List.of(Scope.READ), 1, 1L, T0, T0)).issues().getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7762")
     @Test
     @DisplayName("a preset cannot be built with a name, a description or an expiry that a caller may not give")
     void thePresetChecksItsOwnValues() {
@@ -118,6 +115,7 @@ class GrantPresetTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7763")
     @Test
     @DisplayName("a missing scope in the list is a refusal of the scopes, not a failure of the program")
     void aMissingScopeIsRefused() {

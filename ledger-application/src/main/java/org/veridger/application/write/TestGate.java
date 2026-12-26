@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -33,16 +34,17 @@ import org.veridger.domain.value.ProjectId;
 /**
  * The test gate of a completion, beside {@link VerificationGate} and asked at the same places under the same row lock:
  * an issue that moves to {@code RESOLVED} and a task that moves to {@code COMPLETED}, in a project whose test gate is
- * on, needs a non-empty test scope with every case met (or waived by a reviewer) by results published after the case's
- * {@code linked_seq} and after the last return of the work by a reviewer; otherwise the completion is refused with
- * {@code TESTS_INCOMPLETE}, unless {@code tests_waived_reason} is provided. Work without a test scope has nothing that
- * shows it was tested, so it needs the reason too.
+ * on, needs a non-empty test scope with every case met by results published after the case's {@code linked_seq} and after
+ * the last return of the work by a reviewer; otherwise the completion is refused with {@code TESTS_INCOMPLETE}. Work that
+ * has no case (research, a document, an installation) is completed with {@code tests_waived_reason}, which its reviewer
+ * judges. While a case is unmet only the owner at the admin console can complete the work, for a reason too.
  *
  * <p>The gate pins the eager {@code test_ms_summary} row of the milestone ({@link TestMilestonePin}, Tier 9 in the
  * global lock order) before reading case states and scope membership so a concurrent publication or unlink cannot slip
  * past the gate.
  */
 @Component
+@RequiredArgsConstructor
 public class TestGate {
 
     /**
@@ -53,7 +55,7 @@ public class TestGate {
 
         static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY);
 
-        /** Whether a completion is refused without a waiver reason. */
+        /** Whether a completion is refused without a waiver reason that counts. */
         public boolean blocks() {
             return required && !tally.satisfied();
         }
@@ -67,19 +69,6 @@ public class TestGate {
     private final HistoryRepository history;
     private final TestCompletionWaiverRepository waivers;
     private final Clock clock;
-
-    public TestGate(ProjectAttributeService attributes, TestScopeRepository scopes, TestStandings standings,
-            TestMilestonePin milestonePin, VerificationRepository verifications, HistoryRepository history,
-            TestCompletionWaiverRepository waivers, Clock clock) {
-        this.attributes = attributes;
-        this.scopes = scopes;
-        this.standings = standings;
-        this.milestonePin = milestonePin;
-        this.verifications = verifications;
-        this.history = history;
-        this.waivers = waivers;
-        this.clock = clock;
-    }
 
     /** The status of the completion of an issue or task of {@code project} as it is now (read-only console display). */
     public Status status(HistoryEntity entity, String id, ProjectId project) {
@@ -102,18 +91,25 @@ public class TestGate {
         if (pin) {
             milestonePin.pin(project.value(), milestone);
         }
+        return new Status(true, milestone, TestTally.of(standingsOf(owner, project.value(), milestone).values()));
+    }
+
+    /**
+     * How each active, enabled case of the scope of an issue or task stands, by case id. A result that was published before a
+     * reviewer last returned the work does not count. A completion is decided on these standings, and the pages and
+     * {@code ledger_tests} show the same ones.
+     */
+    public Map<String, TestStanding> standingsOf(TestScopeRepository.Owner owner, String project, String milestoneId) {
         Set<String> members = scopes.members(owner);
         if (members.isEmpty()) {
-            return new Status(true, milestone, TestTally.EMPTY);
+            return Map.of();
         }
-        Optional<Instant> returned = returnedAt(entity, id);
-        Map<String, TestStanding> scoped = standings.ofScope(project.value(), milestone, members,
-                returned.isPresent() ? returned.orElseThrow() : null);
-        return new Status(true, milestone, TestTally.of(scoped.values()));
+        Optional<Instant> returned = returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
+        return standings.ofScope(project, milestoneId, members, returned.isPresent() ? returned.orElseThrow() : null);
     }
 
     /** When a reviewer last returned the work, if anyone did: results published until then do not count. */
-    public Optional<Instant> returnedAt(HistoryEntity entity, String id) {
+    Optional<Instant> returnedAt(HistoryEntity entity, String id) {
         OptionalLong returned = verifications.lastReturn(DeliverableTarget.of(entity), id);
         if (returned.isEmpty()) {
             return Optional.empty();
@@ -124,10 +120,10 @@ public class TestGate {
     /**
      * Decides a completion of {@code entity} {@code id} (the caller holds its row): passes when the move is not a
      * completion the gate covers or the gate does not hold the issue or task; otherwise returns the status to record
-     * with the waiver of the call, or refuses the completion when the scope is missing, empty or not met and there is no
-     * waiver reason.
+     * with the waiver of the call, or refuses the completion when there is no waiver reason, or when a case is unmet and
+     * the reason is not the owner's.
      */
-    @Nullable Status waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to,
+    @Nullable Status waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, LifecycleState to,
             @Nullable String waiverReason) {
         if (VerificationGate.isExempt(entity, to)) {
             return null;
@@ -136,8 +132,8 @@ public class TestGate {
         if (!status.blocks()) {
             return null;
         }
-        if (waiverReason == null) {
-            TestTally t = status.tally();
+        TestTally t = status.tally();
+        if (waiverReason == null || (t.members() > 0 && !ctx.session().console())) {
             String milestoneId = status.milestoneId();
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("target", List.of(entity.token(), id));

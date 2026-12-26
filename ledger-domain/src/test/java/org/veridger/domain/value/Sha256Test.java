@@ -26,6 +26,7 @@ class Sha256Test {
         assertThat(Sha256.ofBytes(bytes).hex()).isEqualTo(org.veridger.attestation.Sha256Hex.of(bytes));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7821")
     @Test
     @DisplayName("half of a surrogate pair that stands alone has a digest of its own: it is neither the other halves nor the characters that replace it")
     void loneSurrogatesHaveTheirOwnDigests() {

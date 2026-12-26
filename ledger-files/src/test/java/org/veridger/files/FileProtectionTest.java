@@ -40,8 +40,6 @@ import org.veridger.testing.files.InMemoryFileSystem;
 @VeridgerKind("UNIT")
 class FileProtectionTest {
 
-    private static final String REF = "org.veridger.files.InMemoryViewsTest.";
-
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2293")
     @DisplayName("select chooses POSIX, the ACL of the caller (asked only on an ACL volume) or nothing, by the volume of the path")
@@ -175,6 +173,7 @@ class FileProtectionTest {
                 .as("without the reader its entry is an exposure").contains(new Exposure.AclPrincipal("other"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7205")
     @Test
     @DisplayName("the reader of a file may read it as the ACL of a file grants it, and no more: the right to run it, which the read "
             + "of a folder holds, is an exposure on a file")
@@ -283,6 +282,7 @@ class FileProtectionTest {
         assertThat(PrivateTemp.directory(temp, "voldir-")).isDirectory();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7206")
     @Test
     @DisplayName("an exposure says in one set of words what is open, for every user of the module: the empty ACL, the mode, the account")
     void anExposureDescribesWhatIsOpen() {

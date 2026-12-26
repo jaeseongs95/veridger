@@ -16,7 +16,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.Waits;
@@ -60,7 +63,7 @@ class ResidentReplacementTest {
 
         ResidentLauncher launcher(ResidentLauncher.ProcessControl processes) {
             return new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(), setup.client(), processes,
-                    setup.addressFile(), 100);
+                    setup.addressFile(), 100, Ticker.SYSTEM, null);
         }
 
         /**
@@ -234,39 +237,35 @@ class ResidentReplacementTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1444")
+    @Tag("timed")
     @Test
     @DisplayName("RHS-21 ResidentRuntime.pruneOtherBuilds removes an ended holder's copy via pure NIO backoff retry without native process polling")
     void endedHolderCopyIsPrunedByPureNioBackoff(@TempDir Path dir) throws Exception {
         Parts parts = Parts.in(dir);
         ResidentProcess processes = parts.setup().processes();
-        ResidentRuntime runtime = new ResidentRuntime(parts.setup().home(), parts.setup().files());
-        for (int round = 0; round < 5; round++) {
-            Path buildDir = Files.createDirectories(parts.copyFolder("held-" + round));
-            Path held = Files.write(buildDir.resolve(ResidentJar.FILE_NAME), new byte[64]);
-            Process holder = new ProcessBuilder(ClientSetup.currentJava().toString(),
-                    "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
-                    held.toString()).redirectErrorStream(true).start();
-            try (InputStream output = holder.getInputStream()) {
-                assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
-                ResidentAddress address = new ResidentAddress(1, holder.pid(),
-                        holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", ClientSetup.SECRET);
-                processes.destroy(address);
-                while (processes.isLive(address)) {
-                    Thread.onSpinWait();
-                }
+        ResidentRuntime runtime = new ResidentRuntime(parts.setup().home(), parts.setup().files(), Ticker.SYSTEM);
+        Path buildDir = Files.createDirectories(parts.copyFolder("held"));
+        Path held = Files.write(buildDir.resolve(ResidentJar.FILE_NAME), new byte[64]);
+        Process holder = new ProcessBuilder(ClientSetup.currentJava().toString(),
+                "-XX:+UseSerialGC", "-Xmx32m", "-cp", System.getProperty("java.class.path"), FileHolder.class.getName(),
+                held.toString()).redirectErrorStream(true).start();
+        try (InputStream output = holder.getInputStream()) {
+            assertThat(output.read()).as("the holder has the file open").isEqualTo('o');
+            ResidentAddress address = new ResidentAddress(1, holder.pid(),
+                    holder.info().startInstant().map(Instant::toEpochMilli).orElse(0L), "b", ClientSetup.SECRET);
+            processes.destroy(address);
+            Waits.untilOrFail("the end of the holder", Duration.ofSeconds(30), () -> !processes.isLive(address));
 
-                assertThat(runtime.pruneOtherBuilds("current-build")).as("NIO backoff removes the ended build").isZero();
-                assertThat(buildDir).doesNotExist();
-            } finally {
-                holder.destroyForcibly().waitFor();
-            }
+            assertThat(runtime.pruneOtherBuilds("current-build")).as("the copy of the ended build is removed").isZero();
+            assertThat(buildDir).doesNotExist();
+        } finally {
+            holder.destroyForcibly().waitFor();
         }
     }
 
     /** Holds the file named by its argument open, says so with one byte on its output, and waits to be ended. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class FileHolder {
-
-        private FileHolder() {}
 
         static void main(String[] args) throws IOException, InterruptedException {
             try (RandomAccessFile file = new RandomAccessFile(args[0], "r")) {

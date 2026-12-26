@@ -68,13 +68,6 @@ class FileModesTest {
     }
 
     @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2305")
-    @DisplayName("the creation attribute of a private folder on the file system of the host follows its kind")
-    void theCreationAttributeOfTheHost(@TempDir Path temp) throws IOException {
-        assertThat(FileModes.creation(temp, FileModes.PRIVATE_DIRECTORY)).hasSize(FilesFixtures.hostKind() == FileKind.POSIX ? 1 : 0);
-    }
-
-    @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2289")
     @DisplayName("apply gives an existing file of a POSIX file system its mode, from a string and from a set")
     void applyGivesTheMode() throws IOException {

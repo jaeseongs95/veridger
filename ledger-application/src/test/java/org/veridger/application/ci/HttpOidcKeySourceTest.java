@@ -7,14 +7,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.io.IOException;
 import java.math.BigInteger;
 import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.ECPublicKey;
 import java.security.interfaces.RSAPublicKey;
+import java.security.spec.AlgorithmParameterSpec;
 import java.security.spec.ECGenParameterSpec;
+import java.security.spec.RSAKeyGenParameterSpec;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -36,8 +39,8 @@ import org.veridger.domain.error.TrustException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Deterministic stub tests proving every SSRF, redirect, cross-host, private-IP, size-cap, cache-TTL, and kid-miss
- * cooldown protection of {@link HttpOidcKeySource} without real network traffic.
+ * Deterministic stub tests of the private-address permission, the DNS rebinding protection, the cache lifetime and the kid-miss
+ * cooldown of {@link HttpOidcKeySource} without real network traffic; {@link HttpOidcKeySourceBoundaryTest} holds the refusals.
  */
 @VeridgerKind("UNIT")
 class HttpOidcKeySourceTest {
@@ -46,89 +49,18 @@ class HttpOidcKeySourceTest {
     private static final String DISCOVERY_URI = ISSUER + "/.well-known/openid-configuration";
     private static final String JWKS_URI = ISSUER + "/.well-known/jwks.json";
     private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0920")
-    @Test
-    @DisplayName("unregistered issuer makes zero outbound HTTP requests and is rejected")
-    void unregisteredIssuerMakesZeroOutboundCalls() {
-        OidcTrustRepository trusts = mock(OidcTrustRepository.class);
-        when(trusts.hasActivePolicyForIssuer(ISSUER)).thenReturn(false);
-        AtomicInteger calls = new AtomicInteger();
-        HttpOidcKeySource source = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (_, _, _, _) -> {
-                    calls.incrementAndGet();
-                    return new OidcHttpTransport.Response(200, "{}", "");
-                },
-                _ -> new InetAddress[] {InetAddress.getByAddress(new byte[] {(byte) 93, (byte) 184, (byte) 216, (byte) 34})});
-
-        assertThatThrownBy(() -> source.resolveKeys(ISSUER, "k1", false))
-                .isInstanceOf(TrustException.class)
-                .extracting(e -> ((TrustException) e).code())
-                .isEqualTo(TrustCode.CI_OIDC_REJECTED);
-        assertThat(calls.get()).isZero();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0918")
-    @Test
-    @DisplayName("blocks non-https issuer, 3xx redirects, cross-host jwks_uri, and IO/size failures")
-    void blocksHttpsViolationsRedirectsCrossHostAndIoErrors() {
-        OidcTrustRepository trusts = mock(OidcTrustRepository.class);
-        when(trusts.hasActivePolicyForIssuer("http://idp.example.test")).thenReturn(true);
-        when(trusts.hasActivePolicyForIssuer(ISSUER)).thenReturn(true);
-        OidcHttpTransport.HostResolver publicDns = _ -> new InetAddress[] {
-                InetAddress.getByAddress(new byte[] {(byte) 93, (byte) 184, (byte) 216, (byte) 34})};
-
-        // 1. Plain http issuer
-        HttpOidcKeySource httpSource = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (_, _, _, _) -> new OidcHttpTransport.Response(200, "{}", ""), publicDns);
-        assertRejected(() -> httpSource.resolveKeys("http://idp.example.test", "k1", false));
-
-        // 2. Redirect (302) rejected
-        HttpOidcKeySource redirectSource = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (_, _, _, _) -> new OidcHttpTransport.Response(302, "", ""), publicDns);
-        assertRejected(() -> redirectSource.resolveKeys(ISSUER, "k1", false));
-
-        // 3. Cross-host jwks_uri rejected
-        HttpOidcKeySource crossHost = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (_, _, _, _) -> new OidcHttpTransport.Response(200,
-                        "{\"issuer\":\"" + ISSUER + "\",\"jwks_uri\":\"https://other.example.test/jwks.json\"}", ""),
-                publicDns);
-        assertRejected(() -> crossHost.resolveKeys(ISSUER, "k1", false));
-
-        // 4. Oversized / IO exception rejected
-        HttpOidcKeySource ioError = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (_, _, _, _) -> {
-                    throw new IOException("response exceeded cap");
-                }, publicDns);
-        assertRejected(() -> ioError.resolveKeys(ISSUER, "k1", false));
-    }
+    private static final KeyPair RSA = pair("RSA", new RSAKeyGenParameterSpec(2048, RSAKeyGenParameterSpec.F4));
+    private static final KeyPair EC = pair("EC", new ECGenParameterSpec("secp256r1"));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0921")
     @Test
-    @DisplayName("blocks loopback, link-local, RFC1918, CGNAT, ULA, and IPv4-mapped loopback unless policy explicitly allows private JWKS")
-    void blocksPrivateAddressesUnlessExplicitlyAllowed() throws Exception {
+    @DisplayName("a policy that allows private JWKS reads the keys from a private address, and a policy that does not is refused "
+            + "instead of getting the keys cached for the first")
+    void keysFromAPrivateAddressServeOnlyAPolicyThatAllowsIt() throws UnknownHostException {
         OidcTrustRepository trusts = mock(OidcTrustRepository.class);
         when(trusts.hasActivePolicyForIssuer(ISSUER)).thenReturn(true);
         String jwksJson = rsaAndEcJwks("k-rsa", "k-ec");
         OidcHttpTransport okTransport = stubTransport(jwksJson, "max-age=600");
-
-        List<byte[]> blockedAddresses = List.of(
-                new byte[] {127, 0, 0, 1},
-                new byte[] {10, 0, 0, 5},
-                new byte[] {(byte) 172, 16, 0, 1},
-                new byte[] {(byte) 192, (byte) 168, 1, 10},
-                new byte[] {(byte) 169, (byte) 254, (byte) 169, (byte) 254},
-                new byte[] {100, 64, 0, 1},
-                new byte[] {0, 0, 0, 0},
-                new byte[] {(byte) 0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
-                new byte[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, (byte) 0xff, (byte) 0xff, 127, 0, 0, 1});
-        for (byte[] addr : blockedAddresses) {
-            InetAddress resolved = InetAddress.getByAddress(addr);
-            assertThat(HttpOidcKeySource.isNonPublicAddress(resolved)).isTrue();
-            HttpOidcKeySource source = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(), okTransport,
-                    _ -> new InetAddress[] {resolved});
-            assertRejected(() -> source.resolveKeys(ISSUER, "k-rsa", false));
-        }
 
         // Explicitly allowed on policy -> succeeds even for loopback
         InetAddress loopback = InetAddress.getByAddress(new byte[] {127, 0, 0, 1});
@@ -144,7 +76,7 @@ class HttpOidcKeySourceTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0919")
     @Test
     @DisplayName("caches keys up to 1 hour and rate-limits kid-miss refreshes by cooldown")
-    void cachesKeysAndRateLimitsKidMissRefresh() throws Exception {
+    void cachesKeysAndRateLimitsKidMissRefresh() {
         OidcTrustRepository trusts = mock(OidcTrustRepository.class);
         when(trusts.hasActivePolicyForIssuer(ISSUER)).thenReturn(true);
         TestClock clock = new TestClock(Instant.parse("2026-12-13T00:00:00Z"));
@@ -191,10 +123,11 @@ class HttpOidcKeySourceTest {
         assertThat(jwksFetches.get()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7640")
     @Test
     @DisplayName("the host is looked up once per refresh and both requests go to the checked addresses: a DNS that answers a "
             + "public address first and a private one after (rebinding) never steers a request to the private one")
-    void bothRequestsGoToTheCheckedAddressesOnly() throws Exception {
+    void bothRequestsGoToTheCheckedAddressesOnly() throws UnknownHostException {
         OidcTrustRepository trusts = mock(OidcTrustRepository.class);
         when(trusts.hasActivePolicyForIssuer(ISSUER)).thenReturn(true);
         InetAddress publicAddress = InetAddress.getByAddress(new byte[] {(byte) 93, (byte) 184, (byte) 216, (byte) 34});
@@ -228,16 +161,19 @@ class HttpOidcKeySourceTest {
         };
     }
 
-    private static String rsaAndEcJwks(String rsaKid, String ecKid) throws Exception {
-        KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
-        rsaGen.initialize(2048);
-        KeyPair rsaPair = rsaGen.generateKeyPair();
-        RSAPublicKey rsaPub = (RSAPublicKey) rsaPair.getPublic();
+    private static KeyPair pair(String algorithm, AlgorithmParameterSpec parameters) {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance(algorithm);
+            generator.initialize(parameters);
+            return generator.generateKeyPair();
+        } catch (GeneralSecurityException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
 
-        KeyPairGenerator ecGen = KeyPairGenerator.getInstance("EC");
-        ecGen.initialize(new ECGenParameterSpec("secp256r1"));
-        KeyPair ecPair = ecGen.generateKeyPair();
-        ECPublicKey ecPub = (ECPublicKey) ecPair.getPublic();
+    private static String rsaAndEcJwks(String rsaKid, String ecKid) {
+        RSAPublicKey rsaPub = (RSAPublicKey) RSA.getPublic();
+        ECPublicKey ecPub = (ECPublicKey) EC.getPublic();
 
         Map<String, Object> doc = Map.of("keys", List.of(
                 Map.of("kty", "RSA", "kid", rsaKid, "use", "sig", "alg", "RS256",

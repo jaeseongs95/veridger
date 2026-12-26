@@ -9,6 +9,7 @@ import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -17,8 +18,9 @@ import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
-import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.LinkedSetOrder;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
@@ -60,7 +62,7 @@ import org.veridger.testing.TestOwners;
  * and delegated rule write operations.
  */
 @VeridgerKind("INT")
-@LedgerServiceTest
+@WorkRuleContext
 class WorkRuleDraftAndSetBoundaryTest {
 
     private static final String PUBLISH_REASON = "publish rules for draft and set boundary test";
@@ -123,7 +125,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                 "- " + longItem);
 
         // Pre-seed one draft so nextSortOrder iterates existing drafts as well
-        drafts.saveDraftAsOwner(s.code(), addInput("Pre-existing draft", "Body", 50), TestOwners.OWNER);
+        s.stageDraft(s.code(), addInput("Pre-existing draft", "Body", 50));
 
         List<DraftItemView> dryRun = drafts.importMarkdownAsOwner(s.code(), markdown, true, TestOwners.OWNER);
         assertThat(dryRun).hasSize(7);
@@ -175,99 +177,97 @@ class WorkRuleDraftAndSetBoundaryTest {
         GrantService grants = s.bean(GrantService.class);
 
         // Null input / null action / unknown set / retired set
-        assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(), null, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(), null, 0L, TestOwners.OWNER))
                 .satisfies(refusal("action", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
-                new DraftInput(null, null, "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 1, "T", "B"),
+                new DraftInput(null, null, "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 1, "T", "B"), read.findSet(s.code()).draftRev(),
                 TestOwners.OWNER))
                 .satisfies(refusal("action", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> drafts.saveDraftAsOwner("NOSUCHSET", addInput("T", "B", 1), TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.saveDraftAsOwner("NOSUCHSET", addInput("T", "B", 1), 0L, TestOwners.OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         String retiredSet = "DRS" + s.code();
         sets.addSharedSet(retiredSet, "Retired", TestOwners.OWNER);
         sets.retireSharedSet(retiredSet, TestOwners.OWNER);
-        assertThatThrownBy(() -> drafts.saveDraftAsOwner(retiredSet, addInput("T", "B", 1), TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.saveDraftAsOwner(retiredSet, addInput("T", "B", 1),
+                s.shownDraftRev(retiredSet), TestOwners.OWNER))
                 .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, retiredSet));
 
         // ADD draft creation (with blank ruleId and blank overridesRuleId) -> update existing ADD draft -> delete
-        DraftItemView added = drafts.saveDraftAsOwner(s.code(),
+        DraftItemView added = s.stageDraft(s.code(),
                 new DraftInput("   ", WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, "   ", 15, "Draft 1", "Body 1"), TestOwners.OWNER);
-        DraftItemView updatedExplicit = drafts.saveDraftAsOwner(s.code(),
+                        null, null, "   ", 15, "Draft 1", "Body 1"));
+        DraftItemView updatedExplicit = s.stageDraft(s.code(),
                 new DraftInput(added.ruleId(), WorkRuleDraftAction.ADD, "SHOULD", List.of("GENERAL"), "ALL", "QUALITY",
-                        null, null, null, 25, "Draft 1 edited", "Body 1 edited"),
-                TestOwners.OWNER);
+                        null, null, null, 25, "Draft 1 edited", "Body 1 edited"));
         assertThat(updatedExplicit.sortOrder()).isEqualTo(25);
-        DraftItemView updatedKeepSort = drafts.saveDraftAsOwner(s.code(),
+        DraftItemView updatedKeepSort = s.stageDraft(s.code(),
                 new DraftInput(added.ruleId(), WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "QUALITY",
-                        null, null, null, null, "Draft 1 edited 2", "Body 1 edited 2"),
-                TestOwners.OWNER);
+                        null, null, null, null, "Draft 1 edited 2", "Body 1 edited 2"));
         assertThat(updatedKeepSort.sortOrder()).isEqualTo(25);
 
         // Updating non-existent ADD draft or an ADD draft belonging to another set -> NOT_FOUND
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 new DraftInput(s.code() + "-R-9999", WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL",
-                        "PROCESS", null, null, null, 1, "T", "B"),
+                        "PROCESS", null, null, null, 1, "T", "B"), read.findSet(s.code()).draftRev(),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
         String foreignDraftSet = "FDS" + s.code();
         sets.addSharedSet(foreignDraftSet, "Foreign Draft Set", TestOwners.OWNER);
-        DraftItemView foreignDraft = drafts.saveDraftAsOwner(foreignDraftSet, addInput("Foreign", "Body", 10),
-                TestOwners.OWNER);
+        DraftItemView foreignDraft = s.stageDraft(foreignDraftSet, addInput("Foreign", "Body", 10));
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 new DraftInput(foreignDraft.ruleId(), WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL",
-                        "PROCESS", null, null, null, 1, "T", "B"),
+                        "PROCESS", null, null, null, 1, "T", "B"), read.findSet(s.code()).draftRev(),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         // deleteDraftAsOwner boundaries: unknown set, unknown draft, existing draft
-        assertThatThrownBy(() -> drafts.deleteDraftAsOwner("NOSUCHSET", added.ruleId(), TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.deleteDraftAsOwner("NOSUCHSET", added.ruleId(), 0L, TestOwners.OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
-        assertThatThrownBy(() -> drafts.deleteDraftAsOwner(s.code(), s.code() + "-R-9999", TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.deleteDraftAsOwner(s.code(), s.code() + "-R-9999",
+                s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
-        drafts.deleteDraftAsOwner(s.code(), added.ruleId(), TestOwners.OWNER);
+        s.discardDraft(s.code(), added.ruleId());
         assertThat(read.draftsOfSet(s.code())).isEmpty();
 
         // Publish two rules (r1, r2) and create a shared set with s1 for cross-set & ADR checks
-        DraftItemView r1 = drafts.saveDraftAsOwner(s.code(), addInput("Rule 1", "Body 1", 10), TestOwners.OWNER);
-        DraftItemView r2 = drafts.saveDraftAsOwner(s.code(), addInput("Rule 2", "Body 2", 20), TestOwners.OWNER);
+        DraftItemView r1 = s.stageDraft(s.code(), addInput("Rule 1", "Body 1", 10));
+        DraftItemView r2 = s.stageDraft(s.code(), addInput("Rule 2", "Body 2", 20));
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
         String otherSet = "OTH" + s.code();
         sets.addSharedSet(otherSet, "Other Shared", TestOwners.OWNER);
-        DraftItemView s1 = drafts.saveDraftAsOwner(otherSet, addInput("Shared 1", "Shared body", 10), TestOwners.OWNER);
+        DraftItemView s1 = s.stageDraft(otherSet, addInput("Shared 1", "Shared body", 10));
         publish.publishAsOwner(otherSet, PUBLISH_REASON, null, TestOwners.OWNER);
 
         // CHANGE draft with null sortOrder preserves latest.sortOrder(); trying to overwrite CHANGE draft via ADD -> NOT_FOUND
-        DraftItemView changedKeepSort = drafts.saveDraftAsOwner(s.code(),
+        DraftItemView changedKeepSort = s.stageDraft(s.code(),
                 new DraftInput(r1.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, null, null, "Rule 1 keep sort", "Body 1"),
-                TestOwners.OWNER);
+                        null, null, null, null, "Rule 1 keep sort", "Body 1"));
         assertThat(changedKeepSort.sortOrder()).isEqualTo(10);
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 new DraftInput(r1.ruleId(), WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, null, 10, "Wrong action", "Body"),
+                        null, null, null, 10, "Wrong action", "Body"), read.findSet(s.code()).draftRev(),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
-        drafts.deleteDraftAsOwner(s.code(), r1.ruleId(), TestOwners.OWNER);
+        s.discardDraft(s.code(), r1.ruleId());
 
         // CHANGE / RETIRE wrong set -> WORK_RULE_WRONG_SET; self-override -> WORK_RULE_OVERRIDE_INVALID
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 new DraftInput(s1.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, null, 10, "Cross set", "Body"),
+                        null, null, null, 10, "Cross set", "Body"), read.findSet(s.code()).draftRev(),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULE_WRONG_SET));
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 new DraftInput(s1.ruleId(), WorkRuleDraftAction.RETIRE, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, null, null, null, null),
+                        null, null, null, null, null, null), read.findSet(s.code()).draftRev(),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULE_WRONG_SET));
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
                 new DraftInput(r1.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, r1.ruleId(), 10, "Self override", "Body"),
+                        null, null, r1.ruleId(), 10, "Self override", "Body"), read.findSet(s.code()).draftRev(),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULE_OVERRIDE_INVALID));
@@ -290,16 +290,18 @@ class WorkRuleDraftAndSetBoundaryTest {
         assertThat(drafts.validateAdrRef(otherSet, otherAdr.id())).isEqualTo(otherAdr.id());
 
         // revertDraftsToRevAsOwner boundaries: rev < 1, unknown set, unknown rev, valid revert
-        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 0L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 0L, 0L, TestOwners.OWNER))
                 .satisfies(refusal("rev_no", ValidationReason.OUT_OF_RANGE, "1", "MAX"));
-        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner("NOSUCHSET", 1L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner("NOSUCHSET", 1L, 0L, TestOwners.OWNER))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "work_rule_set", "NOSUCHSET"));
-        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 99L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.revertDraftsToRevAsOwner(s.code(), 99L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "work_rule_rev", s.code() + "@99"));
-        RevertResult rev1 = drafts.revertDraftsToRevAsOwner(s.code(), 1L, TestOwners.OWNER);
+        RevertResult rev1 = drafts.revertDraftsToRevAsOwner(s.code(), 1L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER);
         assertThat(rev1.createdDrafts()).isEqualTo(2);
-        drafts.deleteDraftAsOwner(s.code(), r1.ruleId(), TestOwners.OWNER);
-        drafts.deleteDraftAsOwner(s.code(), r2.ruleId(), TestOwners.OWNER);
+        s.discardDraft(s.code(), r1.ruleId());
+        s.discardDraft(s.code(), r2.ruleId());
 
         // decideProposalAsOwner: accept CHANGE with blank reason (uses default), accept RETIRE with explicit reason,
         // reject with blank reason -> REASON_INVALID, stale version -> VERSION_CONFLICT
@@ -312,21 +314,24 @@ class WorkRuleDraftAndSetBoundaryTest {
                 s.projectId(), s.code(), "RETIRE", r2.ruleId(), null, null, null, null, null, null, null, null, null,
                 Scenario.REASON));
 
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), false, "   ", 0L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(s.code(), propChange.proposalId(), false, "   ", 0L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.REASON_INVALID));
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), true, null, 99L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(s.code(), propChange.proposalId(), true, null, 99L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
-        long revAfterChange = drafts.decideProposalAsOwner(propChange.proposalId(), true, "   ", 0L, TestOwners.OWNER);
+        long revAfterChange = drafts.decideProposalAsOwner(s.code(), propChange.proposalId(), true, "   ", 0L,
+                s.shownDraftRev(s.code()), TestOwners.OWNER);
         assertThat(revAfterChange).isGreaterThan(0L);
-        long revAfterRetire = drafts.decideProposalAsOwner(propRetire.proposalId(), true,
-                "Owner explicitly accepts retire proposal", 0L, TestOwners.OWNER);
+        long revAfterRetire = drafts.decideProposalAsOwner(s.code(), propRetire.proposalId(), true,
+                "Owner explicitly accepts retire proposal", 0L, s.shownDraftRev(s.code()), TestOwners.OWNER);
         assertThat(revAfterRetire).isGreaterThan(revAfterChange);
         // Re-deciding already accepted proposal -> VERSION_CONFLICT
-        assertThatThrownBy(() -> drafts.decideProposalAsOwner(propChange.proposalId(), false,
-                "Cannot reject after accept", 1L, TestOwners.OWNER))
+        assertThatThrownBy(() -> drafts.decideProposalAsOwner(s.code(), propChange.proposalId(), false,
+                "Cannot reject after accept", 1L, s.shownDraftRev(s.code()), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
     }
@@ -336,7 +341,6 @@ class WorkRuleDraftAndSetBoundaryTest {
     @DisplayName("WorkRuleSetService, WorkRulePublishService, and WorkRulePlanner enforce set constraints, reorder, cycles, and 64 KiB limits")
     void setServicePublishAndPlannerBoundaries(Scenario s) {
         WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
         WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
 
         // renameSharedSet: unknown, PROJECT set, valid
@@ -386,19 +390,20 @@ class WorkRuleDraftAndSetBoundaryTest {
 
         // reorderLinkedSets boundaries: unknown project, null list, duplicate, unknown set, mismatched set, unpublished no-bump
         sets.linkSharedSet(s.projectId(), setB, 20, TestOwners.OWNER);
-        assertThatThrownBy(() -> sets.reorderLinkedSets("no-such-proj", List.of(setA, setB), TestOwners.OWNER))
+        String shown = LinkedSetOrder.shown(s.bean(WorkRuleReadService.class), s.projectId());
+        assertThatThrownBy(() -> sets.reorderLinkedSets("no-such-proj", List.of(setA, setB), "not compared", TestOwners.OWNER))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "project", "no-such-proj"));
-        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), null, TestOwners.OWNER))
+        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), null, shown, TestOwners.OWNER))
                 .satisfies(refusal("set_codes", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA, setA), TestOwners.OWNER))
+        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA, setA), shown, TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE));
-        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of("NOSUCHSET"), TestOwners.OWNER))
+        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of("NOSUCHSET"), shown, TestOwners.OWNER))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "work_rule_set", "NOSUCHSET"));
-        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA), TestOwners.OWNER))
+        assertThatThrownBy(() -> sets.reorderLinkedSets(s.projectId(), List.of(setA), shown, TestOwners.OWNER))
                 .satisfies(refusal("set_codes", ValidationReason.UNKNOWN_VALUE, setA));
         // Reordering unpublished sets produces no head bump
-        assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setB, setA), TestOwners.OWNER)).isEmpty();
+        assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setB, setA), shown, TestOwners.OWNER)).isEmpty();
 
         // publishAsOwner boundaries: retired set, unknown set (both null and non-null expectedDraftRev)
         assertThatThrownBy(() -> publish.publishAsOwner(setRet, PUBLISH_REASON, null, TestOwners.OWNER))
@@ -409,30 +414,28 @@ class WorkRuleDraftAndSetBoundaryTest {
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "work_rule_set", "NOSUCHSET"));
 
         // Cross-set override cycle detection: ruleA in setA, ruleB in setB overrides ruleA, then ruleA tries to override ruleB
-        DraftItemView ruleA = drafts.saveDraftAsOwner(setA, addInput("Rule A", "Body A", 10), TestOwners.OWNER);
+        DraftItemView ruleA = s.stageDraft(setA, addInput("Rule A", "Body A", 10));
         publish.publishAsOwner(setA, PUBLISH_REASON, null, TestOwners.OWNER);
-        DraftItemView ruleB = drafts.saveDraftAsOwner(setB,
+        DraftItemView ruleB = s.stageDraft(setB,
                 new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, ruleA.ruleId(), 10, "Rule B", "Body B"),
-                TestOwners.OWNER);
+                        null, null, ruleA.ruleId(), 10, "Rule B", "Body B"));
         publish.publishAsOwner(setB, PUBLISH_REASON, null, TestOwners.OWNER);
         // Reordering published sets bumps head
-        assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setA, setB), TestOwners.OWNER)).isPresent();
+        assertThat(sets.reorderLinkedSets(s.projectId(), List.of(setA, setB),
+                LinkedSetOrder.shown(s.bean(WorkRuleReadService.class), s.projectId()), TestOwners.OWNER)).isPresent();
 
-        drafts.saveDraftAsOwner(setA,
+        s.stageDraft(setA,
                 new DraftInput(ruleA.ruleId(), WorkRuleDraftAction.CHANGE, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, ruleB.ruleId(), 10, "Rule A cycle", "Body A"),
-                TestOwners.OWNER);
+                        null, null, ruleB.ruleId(), 10, "Rule A cycle", "Body A"));
         assertThatThrownBy(() -> publish.publishAsOwner(setA, "attempt override cycle", null, TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.WORK_RULE_OVERRIDE_INVALID));
-        drafts.deleteDraftAsOwner(setA, ruleA.ruleId(), TestOwners.OWNER);
+        s.discardDraft(setA, ruleA.ruleId());
 
         // sameCanonicalContent field-by-field change detection: change level, role, kindCode, sortOrder, phases, body
-        DraftItemView base = drafts.saveDraftAsOwner(s.code(),
+        DraftItemView base = s.stageDraft(s.code(),
                 new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                        null, null, null, 10, "Base Title", "Base Body"),
-                TestOwners.OWNER);
+                        null, null, null, 10, "Base Title", "Base Body"));
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
         List<DraftInput> singleFieldMutations = List.of(
                 new DraftInput(base.ruleId(), WorkRuleDraftAction.CHANGE, "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
@@ -449,7 +452,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                         "AUTHOR", "QUALITY", null, null, null, 20, "Base Title", "Updated Body"));
         long expectedVer = 1L;
         for (DraftInput mutation : singleFieldMutations) {
-            drafts.saveDraftAsOwner(s.code(), mutation, TestOwners.OWNER);
+            s.stageDraft(s.code(), mutation);
             PublishResult pub = publish.publishAsOwner(s.code(), "verify single field version bump", null,
                     TestOwners.OWNER);
             expectedVer++;
@@ -480,8 +483,8 @@ class WorkRuleDraftAndSetBoundaryTest {
         sets.addSharedSet(big2, "Big Global 2", TestOwners.OWNER);
         String chunk = "z".repeat(3800);
         for (int i = 0; i < 10; i++) {
-            drafts.saveDraftAsOwner(big1, addInput("Big1-" + i, chunk, i * 10), TestOwners.OWNER);
-            drafts.saveDraftAsOwner(big2, addInput("Big2-" + i, chunk, i * 10), TestOwners.OWNER);
+            s.stageDraft(big1, addInput("Big1-" + i, chunk, i * 10));
+            s.stageDraft(big2, addInput("Big2-" + i, chunk, i * 10));
         }
         publish.publishAsOwner(big1, PUBLISH_REASON, null, TestOwners.OWNER);
         publish.publishAsOwner(big2, PUBLISH_REASON, null, TestOwners.OWNER);
@@ -491,7 +494,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         try {
             // Staging >64 KiB directly inside global set big1 triggers globalLimitExceeded during planPublish / publishAsOwner
             for (int i = 10; i < 20; i++) {
-                drafts.saveDraftAsOwner(big1, addInput("Big1Extra-" + i, chunk, i * 10), TestOwners.OWNER);
+                s.stageDraft(big1, addInput("Big1Extra-" + i, chunk, i * 10));
             }
             assertThat(publish.previewPublish(big1).limitExceeded()).isTrue();
             assertThat(publish.previewPublish(big1).exceededProjects()).contains("ALL_PROJECTS");
@@ -499,15 +502,18 @@ class WorkRuleDraftAndSetBoundaryTest {
                     TestOwners.OWNER))
                     .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
             for (DraftItemView d : s.bean(WorkRuleReadService.class).draftsOfSet(big1)) {
-                drafts.deleteDraftAsOwner(big1, d.ruleId(), TestOwners.OWNER);
+                s.discardDraft(big1, d.ruleId());
             }
 
             // Preview making big2 global too (~78 KiB > 65,536) -> limitExceeded with ALL_PROJECTS
             TogglePreview overPreview = sets.previewAllProjectsToggle(big2, true);
             assertThat(overPreview.limitExceeded()).isTrue();
             assertThat(overPreview.exceededProjects()).contains("ALL_PROJECTS");
-            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", TestOwners.OWNER))
+            AtomicInteger spent = new AtomicInteger();
+            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", TestOwners.OWNER,
+                    spent::incrementAndGet))
                     .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
+            assertThat(spent).as("a refused change keeps the re-authentication").hasValue(0);
 
             // Linking big2 directly to project (while big1 is already global) exceeds 64 KiB composition limit -> RULES_LIMIT
             assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), big2, 50, TestOwners.OWNER))
@@ -582,8 +588,7 @@ class WorkRuleDraftAndSetBoundaryTest {
         // Publish a shared global set + project rules + ADR to test CHANGE proposal field set/clear/keep and global set proposal
         String globalSet = "GLB" + s.code();
         sets.addSharedSet(globalSet, "Global Set", TestOwners.OWNER);
-        DraftItemView globalRule = drafts.saveDraftAsOwner(globalSet, addInput("Global Rule", "Global Body", 10),
-                TestOwners.OWNER);
+        DraftItemView globalRule = s.stageDraft(globalSet, addInput("Global Rule", "Global Body", 10));
         publish.publishAsOwner(globalSet, PUBLISH_REASON, null, TestOwners.OWNER);
         sets.setAllProjects(globalSet, true, "enable global set for proposal test", TestOwners.OWNER);
         try {
@@ -595,12 +600,10 @@ class WorkRuleDraftAndSetBoundaryTest {
 
             AdrResult adr = adrs.save(PROPOSER, new AdrSaveCommand(Scenario.uuid(), null, 0L, s.projectId(),
                     "Project ADR", "ctx", "dec", null, null, null, null, null, List.of(), null, List.of(), Scenario.REASON));
-            DraftItemView projRule = drafts.saveDraftAsOwner(s.code(),
+            DraftItemView projRule = s.stageDraft(s.code(),
                     new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "PROCESS",
-                            adr.id(), "Initial quote", globalRule.ruleId(), 10, "Proj Rule", "Proj Body"),
-                    TestOwners.OWNER);
-            DraftItemView plainRule = drafts.saveDraftAsOwner(s.code(), addInput("Plain Rule", "Plain Body", 20),
-                    TestOwners.OWNER);
+                            adr.id(), "Initial quote", globalRule.ruleId(), 10, "Proj Rule", "Proj Body"));
+            DraftItemView plainRule = s.stageDraft(s.code(), addInput("Plain Rule", "Plain Body", 20));
             publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
             // CHANGE targeting rule in wrong set -> WORK_RULE_WRONG_SET
@@ -673,7 +676,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                     .isInstanceOfSatisfying(ConflictException.class,
                             e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
-            // Delegated REJECT on CHANGE proposal + ACCEPT replacing another agent's existing draft (originAuthor != null)
+            // Delegated REJECT on CHANGE proposal + ACCEPT refused while another agent's draft (originAuthor != null) is staged
             RuleProposeResult plainChange1 = writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                     s.code(), "CHANGE", plainRule.ruleId(), "Plain v2a", "Body v2a", null, null, null, null, null,
                     null, null, Scenario.REASON));
@@ -689,10 +692,15 @@ class WorkRuleDraftAndSetBoundaryTest {
             assertThat(writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
                     plainChange2.proposalId(), "ACCEPT", "Accept second change proposal", 0L)).state())
                     .isEqualTo("ACCEPTED");
+            assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
+                    plainChange3.proposalId(), "ACCEPT", "Accept over an agent-origin draft", 0L)))
+                    .satisfies(failedWith(ConflictCode.DRAFT_EXISTS, plainRule.ruleId()));
+            assertThat(read.draftsOfSet(s.code())).extracting(DraftItemView::title).containsExactly("Plain v2b");
+            s.discardDraft(s.code(), plainRule.ruleId());
             assertThat(writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
-                    plainChange3.proposalId(), "ACCEPT", "Overwrite agent-origin draft cleanly", 0L)).state())
+                    plainChange3.proposalId(), "ACCEPT", "Accept once the draft is discarded", 0L)).state())
                     .isEqualTo("ACCEPTED");
-            drafts.deleteDraftAsOwner(s.code(), plainRule.ruleId(), TestOwners.OWNER);
+            s.discardDraft(s.code(), plainRule.ruleId());
 
             // ADD proposal with same-set overridesRuleId passes RuleDecideOperation external-override check (rejected cleanly)
             RuleProposeResult sameSetOvr = writes.propose(PROPOSER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
@@ -706,7 +714,8 @@ class WorkRuleDraftAndSetBoundaryTest {
             RuleProposeResult pubOwnProp = writes.propose(PUBLISHER, new RuleProposeCommand(Scenario.uuid(), s.projectId(),
                     s.code(), "ADD", null, "Publisher own draft", "Body", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                     null, null, null, Scenario.REASON));
-            long draftRevWithSelf = drafts.decideProposalAsOwner(pubOwnProp.proposalId(), true, null, 0L, TestOwners.OWNER);
+            long draftRevWithSelf = drafts.decideProposalAsOwner(s.code(), pubOwnProp.proposalId(), true, null, 0L,
+                    s.shownDraftRev(s.code()), TestOwners.OWNER);
             assertThatThrownBy(() -> writes.publish(PUBLISHER, new RulesPublishCommand(Scenario.uuid(), s.projectId(),
                     draftRevWithSelf, "publisher trying to publish own draft")))
                     .isInstanceOfSatisfying(TransitionException.class,
@@ -726,7 +735,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                     .isInstanceOfSatisfying(TrustException.class,
                             e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
             // Delete self-authored draft -> no drafts left -> NO_CHANGE
-            drafts.deleteDraftAsOwner(s.code(), read.draftsOfSet(s.code()).getFirst().ruleId(), TestOwners.OWNER);
+            s.discardDraft(s.code(), read.draftsOfSet(s.code()).getFirst().ruleId());
             long cleanDraftRev = read.findProjectSet(s.projectId()).draftRev();
             assertThatThrownBy(() -> publish.publishDelegatedProjectSet(s.projectId(), s.code(), cleanDraftRev,
                     PUBLISH_REASON, PUBLISHER, (_, _) -> {

@@ -3,28 +3,24 @@
 package org.veridger.application.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.application.support.LockRow.lockedWhileWaitingFor;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.admin.ProjectService;
-import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.support.Expect;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Parallel.Outcome;
+import org.veridger.application.support.LinkedSetOrder;
+import org.veridger.application.support.LockRow;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.database.repository.VerificationRepository;
-import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.workrule.RulesEnforce;
@@ -32,140 +28,75 @@ import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.TestOwners;
 
 /**
- * Concurrency & lock-order tests verifying zero deadlocks, monotonic revision numbers, no lost draft edits,
- * unified namespace mutual exclusion, and CHECK <-> verification_required race safety.
+ * The order of the locks of the changes of the rules, and CHECK against verification_required, made deterministic by the lock of
+ * the database: a second connection holds a row and the change under test is waited for ({@link LockRow}, {@link HeldTransaction}).
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class WorkRuleConcurrencyTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8873")
-    @Test
-    @DisplayName("Concurrent project creation and shared-set creation with the same code: exactly one succeeds, one DUPLICATE_KEY")
-    void concurrentNamespaceRace(Scenario s) {
-        ProjectService projects = s.bean(ProjectService.class);
-        WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-
-        String raceCode = "RACE" + s.code();
-        List<Outcome<String>> outcomes = Parallel.all(List.of(
-                () -> {
-                    projects.add(new ProjectCommand("p-race-" + s.code(), raceCode, "Race Project"), TestOwners.OWNER);
-                    return "PROJECT";
-                },
-                () -> {
-                    sets.addSharedSet(raceCode, "Race Set", TestOwners.OWNER);
-                    return "SHARED";
-                }));
-
-        long successes = outcomes.stream().filter(Outcome::succeeded).count();
-        long dupKeys = outcomes.stream()
-                .filter(o -> !o.succeeded() && o.failure() instanceof ConflictException ce
-                        && ce.code() == ConflictCode.DUPLICATE_KEY)
-                .count();
-        assertThat(successes).isEqualTo(1);
-        assertThat(dupKeys).isEqualTo(1);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8874")
     @Test
-    @DisplayName("Concurrent shared-set publishes, draft edits, project creation, and rules_enforce toggles have zero deadlocks and monotonic head revs")
-    void concurrentPublishDraftsAndProjectCreationNoDeadlock(Scenario s) {
+    @DisplayName("A reorder of the linked sets and a publish lock their rows in the one order: the structure row, the sets by their code whatever order the caller names, then the head of the project")
+    void changesOfTheRulesLockInTheOneOrder(Scenario s) throws Exception {
         WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
-        WorkRuleDraftService drafts = s.bean(WorkRuleDraftService.class);
         WorkRulePublishService publish = s.bean(WorkRulePublishService.class);
-        ProjectService projects = s.bean(ProjectService.class);
-        ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
-        WorkRuleReadRepository readRepo = s.bean(WorkRuleReadRepository.class);
+        String a = "CONA" + s.code();
+        String b = "CONB" + s.code();
+        sets.addSharedSet(a, "Concurrent A", TestOwners.OWNER);
+        sets.addSharedSet(b, "Concurrent B", TestOwners.OWNER);
+        sets.linkSharedSet(s.projectId(), a, 10, TestOwners.OWNER);
+        sets.linkSharedSet(s.projectId(), b, 20, TestOwners.OWNER);
+        LockRow structure = new LockRow("work_rule_lock", "lock_id", 1);
+        LockRow setA = new LockRow("work_rule_set", "set_code", a);
+        LockRow setB = new LockRow("work_rule_set", "set_code", b);
+        List<LockRow> rows = List.of(structure, setA, setB, new LockRow("project_rules_head", "project_id", s.projectId()));
 
-        String sh1 = "CONA" + s.code();
-        String sh2 = "CONB" + s.code();
-        sets.addSharedSet(sh1, "Concurrent A", TestOwners.OWNER);
-        sets.addSharedSet(sh2, "Concurrent B", TestOwners.OWNER);
-        sets.linkSharedSet(s.projectId(), sh1, 10, TestOwners.OWNER);
-        sets.linkSharedSet(s.projectId(), sh2, 20, TestOwners.OWNER);
+        assertThat(lockedWhileWaitingFor(s, rows, rows.indexOf(setB),
+                () -> sets.reorderLinkedSets(s.projectId(), List.of(b, a), LinkedSetOrder.shown(s.bean(WorkRuleReadService.class), s.projectId()), TestOwners.OWNER)))
+                .as("a reorder that names the later set first").containsExactly(structure, setA, setB);
 
-        List<Callable<String>> tasks = new ArrayList<>();
-        for (int i = 1; i <= 4; i++) {
-            final int n = i;
-            tasks.add(() -> {
-                drafts.saveDraftAsOwner(sh1, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                        List.of("GENERAL"), "ALL", "PROCESS", null, null, null, n * 10, "A-" + n, "Body A-" + n),
-                        TestOwners.OWNER);
-                publish.publishAsOwner(sh1, "concurrent publish A " + n, null, TestOwners.OWNER);
-                return "pubA-" + n;
-            });
-            tasks.add(() -> {
-                drafts.saveDraftAsOwner(sh2, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
-                        List.of("GENERAL"), "ALL", "PROCESS", null, null, null, n * 10, "B-" + n, "Body B-" + n),
-                        TestOwners.OWNER);
-                publish.publishAsOwner(sh2, "concurrent publish B " + n, null, TestOwners.OWNER);
-                return "pubB-" + n;
-            });
-        }
-        tasks.add(() -> {
-            projects.add(new ProjectCommand("con-p-" + s.code(), "CONP" + s.code(), "Concurrent Proj"),
-                    TestOwners.OWNER);
-            return "newProj";
-        });
-        tasks.add(() -> {
-            attrs.set(s.projectId(),
-                    List.of(ProjectAttrInput.single(ProjectAttrDef.RULES_ENFORCE, "ACK")),
-                    null, TestOwners.OWNER);
-            return "enforce";
-        });
+        s.stageDraft(a, new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "A-1", "Body A-1"));
+        assertThat(lockedWhileWaitingFor(s, rows, rows.indexOf(setA),
+                () -> publish.publishAsOwner(a, Scenario.REASON, null, TestOwners.OWNER)))
+                .as("a publish").containsExactly(structure, setA);
+    }
 
-        List<Outcome<String>> outcomes = Parallel.all(tasks, 6);
-        for (Outcome<String> o : outcomes) {
-            if (!o.succeeded()) {
-                // Only expected domain TransitionException(NO_CHANGE) if another thread already published our draft
-                assertThat(o.failure()).isInstanceOfSatisfying(TransitionException.class,
-                        e -> assertThat(e.code()).isEqualTo(TransitionCode.NO_CHANGE));
-            }
-        }
-        // Verify that project_rules_rev runs from 1 to the head without a gap
-        long headRev = readRepo.findHead(s.projectId()).orElseThrow().revNo();
-        assertThat(headRev).isGreaterThanOrEqualTo(2L);
-        for (long r = 1; r <= headRev; r++) {
-            assertThat(readRepo.compositionOf(s.projectId(), r)).isNotEmpty();
-        }
+    private static boolean enforce(Scenario s, RulesEnforce mode) {
+        return s.bean(ProjectAttributeService.class).set(s.projectId(),
+                List.of(ProjectAttrInput.single(ProjectAttrDef.RULES_ENFORCE, mode.name())), null, TestOwners.OWNER);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8875")
     @Test
-    @DisplayName("Concurrent rules_enforce=CHECK vs verification_required=false never leaves invalid (CHECK, false) state")
-    void concurrentCheckAndVerificationRequiredSerialized(Scenario s) {
+    @DisplayName("Of rules_enforce=CHECK and verification_required=false at the same time, the one that comes second waits for the first and is refused: the end of the verification with RULES_CHECK_NEEDS_VERIFICATION, CHECK because the project changed and, sent again, with that reason too, so the two are never in effect together")
+    void checkAndVerificationOffExcludeEachOther(Scenario s) throws Exception {
         s.requireVerification();
-        ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
-        ProjectService projects = s.bean(ProjectService.class);
         WorkRuleEnforcementPolicy policy = s.bean(WorkRuleEnforcementPolicy.class);
         VerificationRepository verRepo = s.bean(VerificationRepository.class);
 
-        for (int round = 0; round < 5; round++) {
-            // Reset to (NONE, verify_required=true)
-            attrs.set(s.projectId(),
-                    List.of(ProjectAttrInput.single(ProjectAttrDef.RULES_ENFORCE, "NONE")),
-                    null, TestOwners.OWNER);
-            projects.setVerificationRequired(s.projectId(), true, TestOwners.OWNER);
+        HeldTransaction<Boolean> checking = HeldTransaction.start(s.ctx(), () -> enforce(s, RulesEnforce.CHECK));
+        checking.commitBefore(() -> {
+            Expect.refused(() -> s.setVerificationRequired(s.projectId(), false),
+                    "verification_required", ValidationReason.RULES_CHECK_NEEDS_VERIFICATION);
+            return Boolean.TRUE;
+        });
+        assertThat(policy.currentForGate(s.projectId())).isEqualTo(RulesEnforce.CHECK);
+        assertThat(verRepo.verifyRequired(s.projectId())).isTrue();
 
-            List<Outcome<String>> outcomes = Parallel.all(List.of(
-                    () -> {
-                        attrs.set(s.projectId(),
-                                List.of(ProjectAttrInput.single(ProjectAttrDef.RULES_ENFORCE, "CHECK")),
-                                null, TestOwners.OWNER);
-                        return "CHECK";
-                    },
-                    () -> {
-                        projects.setVerificationRequired(s.projectId(), false, TestOwners.OWNER);
-                        return "DISABLE_VER";
-                    }));
-
-            long ok = outcomes.stream().filter(Outcome::succeeded).count();
-            assertThat(ok).isEqualTo(1);
-            RulesEnforce enforce = policy.currentForGate(s.projectId());
-            boolean verifyReq = verRepo.verifyRequired(s.projectId());
-            assertThat(enforce == RulesEnforce.CHECK && !verifyReq)
-                    .as("invalid (CHECK, verify_required=false) combination must never commit")
-                    .isFalse();
-        }
+        enforce(s, RulesEnforce.NONE);
+        HeldTransaction<Boolean> disabling = HeldTransaction.start(s.ctx(), () -> {
+            s.setVerificationRequired(s.projectId(), false);
+            return Boolean.TRUE;
+        });
+        disabling.commitBefore(() -> {
+            Expect.fails(() -> enforce(s, RulesEnforce.CHECK), ConflictCode.CONCURRENT_MODIFICATION);
+            return Boolean.TRUE;
+        });
+        Expect.refused(() -> enforce(s, RulesEnforce.CHECK), "attributes." + ProjectAttrDef.RULES_ENFORCE,
+                ValidationReason.RULES_CHECK_NEEDS_VERIFICATION);
+        assertThat(policy.currentForGate(s.projectId())).isEqualTo(RulesEnforce.NONE);
+        assertThat(verRepo.verifyRequired(s.projectId())).isFalse();
     }
 }

@@ -2,18 +2,18 @@
 
 package org.veridger.mcp.support;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 
 /** The common-code changes the catalog cases make, as the admin web or the command line would make them. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CodeChanges {
 
     public static final String CATEGORY = "ISSUE_CATEGORY";
     public static final String SEVERITY = "ISSUE_SEVERITY";
     public static final String RELATION = "RELATION_KIND";
     public static final String DELIVERABLE = "DELIVERABLE_KIND";
-
-    private CodeChanges() {
-    }
 
     /** A code of a group with Korean and English texts derived from the code. */
     public static CodeCommand of(String group, String code, String state) {

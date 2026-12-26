@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
@@ -53,7 +52,7 @@ class CiTokenRepositoryTest {
 
     private String milestone() {
         String id = project.id().value() + "|1.0";
-        ctx.bean(JdbcClient.class).sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '1.0', "
+        ctx.jdbc().sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '1.0', "
                 + "1, 'ACTIVE')").param("id", id).param("project", project.id().value()).update();
         return id;
     }
@@ -88,17 +87,6 @@ class CiTokenRepositoryTest {
         assertThat(read.revokedBy()).isEqualTo("token:owner");
         assertThat(read.milestoneId()).isNull();
         assertThat(ctx.tx(() -> tokens.touchLastUsed(stored.id(), T0.plusSeconds(10)))).as("an ended token is not used").isFalse();
-    }
-
-    @Test
-    @DisplayName("a token that is revoked after the clock was set back is revoked, at the time it was made")
-    void aTokenIsRevokedAlthoughTheClockWentBack() {
-        CiToken stored = token(project.id().value(), null, "set back", T0);
-        insert(stored);
-
-        assertThat(ctx.tx(() -> tokens.revoke(stored.id(), T0.minusSeconds(1), "token:owner"))).isTrue();
-
-        assertThat(tokens.findById(stored.id()).orElseThrow().revokedAt()).isEqualTo(T0);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7426")

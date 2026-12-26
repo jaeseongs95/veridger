@@ -31,6 +31,7 @@ import java.util.Properties;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import javax.sql.DataSource;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,7 +47,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 
 /**
- * Unit tests for {@link ApplicationAccountDataSource}, {@link ApplicationAccountConfiguration},
+ * Unit tests for {@link RegisteredDriverDataSource}, {@link ApplicationAccountConfiguration},
  * {@link DriverDataSources}, {@link DriverLoader}, and {@link RegisteredDriver} covering schema folding,
  * connection cleanup on failure, pool refusal paths, and isolated class-loader instantiation failures.
  */
@@ -63,14 +64,13 @@ class ApplicationAccountDriverBoundaryTest {
     }
 
     /** Abstract fake driver, exercising InstantiationException in DriverLoader. */
+    @NoArgsConstructor
     public abstract static class AbstractFakeDriver extends BaseFakeDriver {
-        public AbstractFakeDriver() {
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0129")
     @Test
-    @DisplayName("application account data source applies folded schema, skips null schema, and closes on failure")
+    @DisplayName("application account data source sets the schema in the case of the database, refuses a missing schema, and closes on failure")
     void applicationAccountDataSourceFoldsSchemaAndClosesOnFailure() throws SQLException {
         Driver driver = mock(Driver.class);
         Connection lowerConn = mock(Connection.class);
@@ -80,27 +80,14 @@ class ApplicationAccountDriverBoundaryTest {
         when(lowerMeta.storesLowerCaseIdentifiers()).thenReturn(true);
         when(driver.connect(eq("jdbc:postgresql://localhost/ledger"), any(Properties.class))).thenReturn(lowerConn);
 
-        ApplicationAccountDataSource lowerDs = new ApplicationAccountDataSource(driver,
+        RegisteredDriverDataSource lowerDs = new RegisteredDriverDataSource(driver,
                 "jdbc:postgresql://localhost/ledger", "app_user", "secret", "Ledger_Schema");
         Connection obtainedLower = lowerDs.getConnection();
         assertThat(obtainedLower).isSameAs(lowerConn);
         verify(lowerConn).setSchema("ledger_schema");
         verify(lowerConn, never()).close();
 
-        Connection upperConn = mock(Connection.class);
-        DatabaseMetaData upperMeta = mock(DatabaseMetaData.class);
-        when(upperConn.getMetaData()).thenReturn(upperMeta);
-        when(upperMeta.storesUpperCaseIdentifiers()).thenReturn(true);
-        when(driver.connect(eq("jdbc:oracle:thin:@localhost:1521/ledger"), any(Properties.class)))
-                .thenReturn(upperConn);
-
-        ApplicationAccountDataSource upperDs = new ApplicationAccountDataSource(driver,
-                "jdbc:oracle:thin:@localhost:1521/ledger", "app_user", "secret", "ledger_schema");
-        assertThat(upperDs.getConnection()).isSameAs(upperConn);
-        verify(upperConn).setSchema("LEDGER_SCHEMA");
-        verify(upperConn, never()).close();
-
-        assertThatThrownBy(() -> new ApplicationAccountDataSource(driver,
+        assertThatThrownBy(() -> new RegisteredDriverDataSource(driver,
                 "jdbc:postgresql://localhost/default", "app_user", "secret", null))
                 .isInstanceOf(NullPointerException.class);
 
@@ -113,7 +100,7 @@ class ApplicationAccountDriverBoundaryTest {
         when(driver.connect(eq("jdbc:postgresql://localhost/failing"), any(Properties.class)))
                 .thenReturn(failingConn);
 
-        ApplicationAccountDataSource failingDs = new ApplicationAccountDataSource(driver,
+        RegisteredDriverDataSource failingDs = new RegisteredDriverDataSource(driver,
                 "jdbc:postgresql://localhost/failing", "app_user", "secret", "bad_schema");
         assertThatThrownBy(failingDs::getConnection)
                 .isInstanceOf(SQLException.class)
@@ -211,7 +198,7 @@ class ApplicationAccountDriverBoundaryTest {
             LedgerJdbcProperties okAppProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5432/ledger",
                     "app", "pw", 1, new DriverRegistration(null, null, null, null));
             DataSource appDs = DriverDataSources.applicationAccountDataSource(registered, okAppProps, "AppSchema");
-            assertThat(appDs).isInstanceOf(ApplicationAccountDataSource.class);
+            assertThat(appDs).isInstanceOf(RegisteredDriverDataSource.class);
             assertThat(appDs.getConnection()).isSameAs(validConn);
             verify(validConn).setSchema("appschema");
 

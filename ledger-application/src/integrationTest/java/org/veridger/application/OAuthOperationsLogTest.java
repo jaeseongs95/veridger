@@ -44,8 +44,8 @@ import org.veridger.application.oauth.OAuthTokenService.RevokeRequest;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.application.oauth.OAuthTokenService.TokenRequest;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -70,7 +70,7 @@ class OAuthOperationsLogTest {
     @DisplayName("OAW-19: registration, issue, refresh, refresh-token reuse, code replay, RFC 7009, owner and client revocation "
             + "are logged with their client and family IDs at INFO, DEBUG and WARN; no line carries a token, a code, a "
             + "handoff or a client secret")
-    void oaw19_operationsAreLoggedWithoutSecrets(Scenario s, @TempDir Path temp) throws Exception {
+    void oaw19_operationsAreLoggedWithoutSecrets(LedgerAppContext ctx, @TempDir Path temp) throws Exception {
         Logger logger = (Logger) LoggerFactory.getLogger("org.veridger.application.oauth.OAuthOperationsLog");
         Level previous = logger.getLevel();
         ListAppender<ILoggingEvent> events = new ListAppender<>();
@@ -79,11 +79,11 @@ class OAuthOperationsLogTest {
         logger.setLevel(Level.DEBUG);
         List<String> secrets = new ArrayList<>();
         try {
-            OAuthKeyStore keys = s.bean(OAuthKeyStore.class);
-            keys.selectActiveKey(s.bean(OAuthKeyBootstrapService.class)
+            OAuthKeyStore keys = ctx.bean(OAuthKeyStore.class);
+            keys.selectActiveKey(ctx.bean(OAuthKeyBootstrapService.class)
                     .reconcileDatabase(keys.prepareOnDisk(temp.resolve("keys"))).keyId());
-            OAuthAdminService admin = s.bean(OAuthAdminService.class);
-            OAuthTokenService tokens = s.bean(OAuthTokenService.class);
+            OAuthAdminService admin = ctx.bean(OAuthAdminService.class);
+            OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
 
             String clientId = ((DcrOutcome.Registered) admin.registerDynamicClient(new DcrRequest("Log Client",
                     List.of(CALLBACK), List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE))
@@ -92,10 +92,10 @@ class OAuthOperationsLogTest {
                     List.of("https://studio.example.test/cb"), OAuthClientAuthMethod.CLIENT_SECRET_POST), OWNER);
             secrets.add(Objects.requireNonNull(confidential.clientSecret()));
             admin.updateManualClient(new UpdateManualClientCommand(confidential.client().clientId(), "Renamed Studio",
-                    List.of("https://studio.example.test/r/*")), OWNER);
+                    List.of("https://studio.example.test/r/*")), OAuthAdminService.shown(confidential.client()), OWNER);
 
             // issue, refresh, reuse of the first refresh token
-            String code = code(s, clientId, "oauth:log-a", secrets);
+            String code = code(ctx, clientId, "oauth:log-a", secrets);
             TokenOutcome.Issued first = (TokenOutcome.Issued) tokens.exchange(exchange(clientId, code));
             String familyA = tokens.authenticateAccessToken(first.accessToken(), ISSUER, RESOURCE).orElseThrow().familyId();
             String firstRefresh = Objects.requireNonNull(first.refreshToken());
@@ -108,13 +108,13 @@ class OAuthOperationsLogTest {
             assertThat(tokens.exchange(exchange(clientId, code))).isInstanceOf(TokenOutcome.Rejected.class);
 
             // RFC 7009 revocation, owner revocation, client revocation
-            String codeB = code(s, clientId, "oauth:log-b", secrets);
+            String codeB = code(ctx, clientId, "oauth:log-b", secrets);
             TokenOutcome.Issued third = (TokenOutcome.Issued) tokens.exchange(exchange(clientId, codeB));
             String familyB = tokens.authenticateAccessToken(third.accessToken(), ISSUER, RESOURCE).orElseThrow().familyId();
             secrets.addAll(List.of(codeB, third.accessToken(), Objects.requireNonNull(third.refreshToken())));
             tokens.revoke(new RevokeRequest(third.refreshToken(), "refresh_token",
                     new ClientCredentials(null, clientId, null), POLICY));
-            String codeC = code(s, clientId, "oauth:log-c", secrets);
+            String codeC = code(ctx, clientId, "oauth:log-c", secrets);
             TokenOutcome.Issued fourth = (TokenOutcome.Issued) tokens.exchange(exchange(clientId, codeC));
             String familyC = tokens.authenticateAccessToken(fourth.accessToken(), ISSUER, RESOURCE).orElseThrow().familyId();
             secrets.addAll(List.of(codeC, fourth.accessToken(), Objects.requireNonNull(fourth.refreshToken())));
@@ -160,8 +160,8 @@ class OAuthOperationsLogTest {
     }
 
     /** Approves a consent and redeems its handoff; the handoff is a secret of the flow as well. */
-    private static String code(Scenario s, String clientId, String author, List<String> secrets) throws Exception {
-        OAuthConsentService consent = s.bean(OAuthConsentService.class);
+    private static String code(LedgerAppContext ctx, String clientId, String author, List<String> secrets) throws Exception {
+        OAuthConsentService consent = ctx.bean(OAuthConsentService.class);
         AuthorizeQuery query = new AuthorizeQuery(clientId, CALLBACK, "code", "st", challenge(), "S256", null,
                 "mcp:tools offline_access", RESOURCE);
         ApprovalHandoff handoff = consent.approve(new ApproveCommand(query, author, List.of(), null),

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.reauth.ReauthService;
@@ -17,7 +18,9 @@ import org.veridger.application.admin.StepUpState;
 import org.veridger.application.admin.WorkRuleScreens;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
+import org.veridger.application.admin.WorkRuleScreens.RenameSetForm;
 import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
+import org.veridger.application.admin.WorkRuleScreens.SetOrderForm;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
@@ -30,6 +33,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * sensitive action, while {@link WorkRulesController} handlers remain single-call and branchless ({@code ARC-021}).
  */
 @Service
+@RequiredArgsConstructor
 public class WorkRuleConsoleService {
 
     /** The path of the list of the shared rule sets; the page of a set is below it. */
@@ -38,12 +42,6 @@ public class WorkRuleConsoleService {
     private final WorkRuleScreens screens;
     private final StepUpReauthResolver stepUps;
     private final ReauthService reauth;
-
-    public WorkRuleConsoleService(WorkRuleScreens screens, StepUpReauthResolver stepUps, ReauthService reauth) {
-        this.screens = screens;
-        this.stepUps = stepUps;
-        this.reauth = reauth;
-    }
 
     public PageModel projectRulesPage(String projectId, @Nullable String tab, RuleFilter filter, @Nullable Long fromRev,
             @Nullable Long toRev) {
@@ -65,30 +63,30 @@ public class WorkRuleConsoleService {
         screens.saveProjectDraft(projectId, form, actor, failure);
     }
 
-    public void deleteProjectDraft(String projectId, String ruleId, OwnerIdentity actor,
+    public void deleteProjectDraft(String projectId, String ruleId, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        screens.deleteProjectDraft(projectId, ruleId, actor, failure);
+        screens.deleteProjectDraft(projectId, ruleId, expectedDraftRev, actor, failure);
     }
 
-    public PublishResult publishProjectSet(String projectId, @Nullable Long expectedDraftRev, @Nullable String reason,
+    public PublishResult publishProjectSet(String projectId, long expectedDraftRev, @Nullable String reason,
             OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         return screens.publishProjectSet(projectId, expectedDraftRev, reason, actor, failure);
     }
 
-    public RevertResult revertProjectDrafts(String projectId, long revNo, OwnerIdentity actor,
+    public RevertResult revertProjectDrafts(String projectId, long revNo, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        return screens.revertProjectDrafts(projectId, revNo, actor, failure);
+        return screens.revertProjectDrafts(projectId, revNo, expectedDraftRev, actor, failure);
     }
 
     public void decideProjectProposal(String projectId, String proposalId, String decision, @Nullable String reason,
-            long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, actor, failure);
+            long expectedVersion, long expectedDraftRev, OwnerIdentity actor, FailurePage<PageModel> failure) {
+        screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, failure);
     }
 
-    public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, OwnerIdentity actor,
-            FailurePage<PageModel> failure) {
-        screens.linkSetToProject(projectId, setCode, sortOrder, actor, failure);
+    public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, @Nullable String operationKey,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
+        screens.linkSetToProject(projectId, setCode, sortOrder, operationKey, actor, failure);
     }
 
     public void unlinkSetFromProject(String projectId, String setCode, OwnerIdentity actor,
@@ -96,9 +94,9 @@ public class WorkRuleConsoleService {
         screens.unlinkSetFromProject(projectId, setCode, actor, failure);
     }
 
-    public void reorderProjectSets(String projectId, String orderedCsv, OwnerIdentity actor,
+    public void reorderProjectSets(String projectId, SetOrderForm form, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
-        screens.reorderProjectSets(projectId, orderedCsv, actor, failure);
+        screens.reorderProjectSets(projectId, form, actor, failure);
     }
 
     public void createSharedSet(CreateSetForm form, OwnerIdentity actor, HttpServletRequest request,
@@ -107,10 +105,10 @@ public class WorkRuleConsoleService {
         screens.createSharedSet(form, actor, wrapped);
     }
 
-    public void renameSharedSet(String setCode, String name, OwnerIdentity actor, HttpServletRequest request,
+    public void renameSharedSet(String setCode, RenameSetForm form, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.renameSharedSet(setCode, name, actor, wrapped);
+        screens.renameSharedSet(setCode, form, actor, wrapped);
     }
 
     public void retireSharedSet(String setCode, OwnerIdentity actor, HttpServletRequest request,
@@ -124,8 +122,8 @@ public class WorkRuleConsoleService {
             @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null));
-        requireReauth(reauthToken, actor, request);
-        return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped);
+        StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
+        return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped, stepUp::requireAndConsume);
     }
 
     public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, HttpServletRequest request,
@@ -134,17 +132,17 @@ public class WorkRuleConsoleService {
         screens.saveSharedDraft(setCode, form, actor, wrapped);
     }
 
-    public void deleteSharedDraft(String setCode, String ruleId, OwnerIdentity actor, HttpServletRequest request,
-            FailurePage<PageModel> failure) {
+    public void deleteSharedDraft(String setCode, String ruleId, long expectedDraftRev, OwnerIdentity actor,
+            HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.deleteSharedDraft(setCode, ruleId, actor, wrapped);
+        screens.deleteSharedDraft(setCode, ruleId, expectedDraftRev, actor, wrapped);
     }
 
     /**
      * Publishes a shared rule set; verifies any non-blank inline admin token before locking, and spends the session
      * step-up proof under the work-rule lock when the locked set has {@code all_projects} enabled.
      */
-    public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
+    public PublishResult publishSharedSet(String setCode, long expectedDraftRev, @Nullable String reason,
             @Nullable String reauthToken,
             OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
@@ -153,31 +151,24 @@ public class WorkRuleConsoleService {
         return screens.publishSharedSet(setCode, expectedDraftRev, reason, actor, wrapped, stepUp::requireAndConsume);
     }
 
-    public RevertResult revertSharedDrafts(String setCode, long revNo, OwnerIdentity actor, HttpServletRequest request,
-            FailurePage<PageModel> failure) {
+    public RevertResult revertSharedDrafts(String setCode, long revNo, long expectedDraftRev, OwnerIdentity actor,
+            HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        return screens.revertSharedDrafts(setCode, revNo, actor, wrapped);
+        return screens.revertSharedDrafts(setCode, revNo, expectedDraftRev, actor, wrapped);
     }
 
     public void decideSharedProposal(String setCode, String proposalId, String decision, @Nullable String reason,
-            long expectedVersion, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+            long expectedVersion, long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapDetail(failure, request, setCode);
-        screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, actor, wrapped);
+        screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, wrapped);
     }
 
     /**
-     * Spends the session's step-up proof ({@link StepUpState#requireAndConsume()}). A token-signed-in owner may type the
-     * admin token into the form instead of re-authenticating first: it is checked by {@link ReauthService#verifyToken}
-     * (the check of {@code /reauth/token}), which stores the proof that is spent right after.
+     * The step-up proof of the session, which the change itself spends as its last check ({@link StepUpState#requireAndConsume()}).
+     * A token-signed-in owner may type the admin token into the form instead of re-authenticating first: it is checked by
+     * {@link ReauthService#verifyToken} (the check of {@code /reauth/token}), which stores the proof.
      */
-    private void requireReauth(@Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request) {
-        StepUpState stepUp = stepUps.resolve(request);
-        if (reauthToken != null && Objects.equals(StepUpState.METHOD_TOKEN, stepUp.signInMethod())) {
-            reauth.verifyToken(reauthToken, null, actor, request);
-        }
-        stepUp.requireAndConsume();
-    }
-
     private StepUpState prepareStepUp(@Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request) {
         StepUpState stepUp = stepUps.resolve(request);
         if (reauthToken != null && !reauthToken.isBlank()

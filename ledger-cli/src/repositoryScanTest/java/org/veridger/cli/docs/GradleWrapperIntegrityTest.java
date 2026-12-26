@@ -118,25 +118,12 @@ class GradleWrapperIntegrityTest {
                 assertThat(checkout).as(name + " checks the repository out").isNotNegative().isLessThan(validation);
             }
         }
-        // the jobs: four of repository-checks (Ubuntu, Windows, the licenses, SonarQube), one of release-candidate-verification
+        // the jobs: five of repository-checks (the build, Ubuntu, Windows, the licenses, SonarQube), one of release-candidate-verification
         // (SonarQube) and one of release-publish (the build)
-        assertThat(checked).isEqualTo(6);
+        assertThat(checked).isEqualTo(7);
     }
 
     private static int positive(int index) {
         return index < 0 ? Integer.MAX_VALUE : index;
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6144")
-    @Test
-    @DisplayName("the validation action is pinned by commit SHA with the version as a comment in all three workflows (pinned the two checks like the signing workflow)")
-    void theValidationActionIsPinnedLikeItsNeighbours() {
-        assertThat(Repository.read(".github/workflows/release-publish.yml").lines().filter(line -> line.contains(VALIDATION)).toList())
-                .hasSize(1).allSatisfy(line -> assertThat(line).matches(".*uses: gradle/actions/wrapper-validation@[0-9a-f]{40} # v[0-9.]+"));
-        for (String workflow : List.of(".github/workflows/repository-checks.yml",
-                ".github/workflows/release-candidate-verification.yml")) {
-            assertThat(Repository.read(workflow).lines().filter(line -> line.contains(VALIDATION)).toList())
-                    .isNotEmpty().allSatisfy(line -> assertThat(line).matches(".*uses: gradle/actions/wrapper-validation@[0-9a-f]{40} # v[0-9.]+"));
-        }
     }
 }

@@ -73,9 +73,8 @@ class TestCodeRulesTest {
      */
     private static final Map<String, Integer> PAUSES = Map.of(
             WAITS, 2,
-            HOOK_CLIENT_PROCESS + "HookClientCallBudgetTest.java", 1,
             HOOK_CLIENT_PROCESS + "HookClientStartDeadlineTest.java", 2,
-            HOOK_CLIENT_PROCESS + "ResidentLauncherLifecycleTest.java", 2,
+            HOOK_CLIENT_PROCESS + "ResidentLauncherLifecycleTest.java", 1,
             "ledger-admin-web/src/test/java/org/veridger/admin/support/HeadlessBrowser.java", 1);
 
     /**
@@ -221,6 +220,7 @@ class TestCodeRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7252")
     @Test
     @DisplayName("ARC-043 no test source of the database layer, in any suite, changes the default time zone or locale, a system property or the drivers of DriverManager")
     void databaseTestsLeaveTheJvmAlone() {
@@ -242,6 +242,7 @@ class TestCodeRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7253")
     @Test
     @DisplayName("ARC-043 the rule finds a change of the default zone or locale, of a system property and of DriverManager, and not a read of them, a text literal or a comment")
     void theDatabaseGlobalsRuleFindsEveryForm() {

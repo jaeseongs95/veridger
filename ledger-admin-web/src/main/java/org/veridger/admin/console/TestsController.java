@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.stereotype.Controller;
@@ -19,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.TestScreens;
-import org.veridger.application.admin.TestScreens.BulkLinkView;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
 import org.veridger.application.admin.TestScreens.EditCaseForm;
@@ -27,49 +27,42 @@ import org.veridger.application.admin.TestScreens.NewCaseForm;
 import org.veridger.application.admin.TestScreens.NewTagForm;
 import org.veridger.application.admin.TestScreens.RenameTagForm;
 import org.veridger.application.admin.TestScreens.RunDetailRequest;
-import org.veridger.application.admin.TestScreens.RunListRequest;
-import org.veridger.application.admin.TestScreens.TagListRequest;
 import org.veridger.application.admin.TestScreens.TagStateForm;
-import org.veridger.application.admin.TestScreens.WaiverDecisionForm;
-import org.veridger.application.admin.TestScreens.WaiverDecisionOutcome;
-import org.veridger.application.admin.TestScreens.WaiversListRequest;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * The test tabs of the "Tests & Verifications" area: project-owned test cases ({@code /tests}, {@code /tests/{id}},
- * {@code /tests/new}) and their tags ({@code /tests/tags}), test runs ({@code /tests/runs}, {@code /tests/runs/{id}}),
- * and milestone coverage &amp; waivers ({@code /tests/waivers}).
+ * The tabs of the "Tests" area: project-owned test cases ({@code /tests}, {@code /tests/{id}},
+ * {@code /tests/new}), their tags (a dialog of the list), and one test run ({@code /tests/runs/{id}}).
  */
 @Controller
+@RequiredArgsConstructor
 public class TestsController {
 
-    /** Filter and cursor parameters for {@code GET /tests}. */
+    /** Filter and cursor parameters for {@code GET /tests}; {@code manageTags} opens the dialog of the tags. */
     public record CasesFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String state, @Nullable String priority,
-            @Nullable Boolean withoutTest, @Nullable String q, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
+            @Nullable String tag, @Nullable Boolean withoutTest, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
+            @Nullable String back, @Nullable Boolean manageTags) {
+
+        private static final Set<String> PARAMETERS = Set.of("project", "milestoneId", "kind", "state", "priority", "tag",
+                "withoutTest", "q", "limit", "cursor", "back");
+
+        /**
+         * The list of {@code project} that a form of the tags goes back to, with their dialog open: the address the form
+         * carried when it is a page of that list ({@link ReturnTo#parse}), else its first page.
+         */
+        static CasesFilter returnedTo(@Nullable String returnTo, @Nullable String project) {
+            return ReturnTo.parse(returnTo, TestPages.CASES_PATH, PARAMETERS)
+                    .filter(page -> Objects.equals(page.first("project"), project))
+                    .map(page -> new CasesFilter(project, page.first("milestoneId"), page.first("kind"), page.first("state"),
+                            page.first("priority"), page.first("tag"), "true".equals(page.first("withoutTest")), page.first("q"),
+                            page.limit(), page.first("cursor"), page.first("back"), true))
+                    .orElse(new CasesFilter(project, null, null, null, null, null, null, null, null, null, null, true));
+        }
+
         CaseListRequest request() {
-            return new CaseListRequest(project, milestoneId, kind, state, priority, Boolean.TRUE.equals(withoutTest), q,
+            return new CaseListRequest(project, milestoneId, kind, state, priority, tag, Boolean.TRUE.equals(withoutTest), q,
                     Paging.limitOf(limit), cursor);
-        }
-    }
-
-    /** Filter and cursor parameters for {@code GET /tests/waivers}. */
-    public record WaiversFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String waiverState, @Nullable Integer limit,
-            @Nullable String waiverCursor, @Nullable String waiverBack) {
-        WaiversListRequest request() {
-            return new WaiversListRequest(project, milestoneId, waiverState, Paging.limitOf(limit), waiverCursor);
-        }
-
-        static WaiversFilter forReturn(@Nullable String project, @Nullable String milestoneId) {
-            return new WaiversFilter(project, milestoneId, null, null, null, null);
-        }
-    }
-
-    /** Filter and cursor parameters for {@code GET /tests/runs}. */
-    public record RunsFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String state, @Nullable String source, @Nullable Integer limit,
-            @Nullable String cursor, @Nullable String back) {
-        RunListRequest request() {
-            return new RunListRequest(project, milestoneId, state, source, Paging.limitOf(limit), cursor);
         }
     }
 
@@ -81,32 +74,11 @@ public class TestsController {
         }
     }
 
-    /** Cursor parameters for {@code GET /tests/tags}. */
-    public record TagsFilter(@Nullable String project, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
-
-        private static final Set<String> PARAMETERS = Set.of("project", "limit", "cursor", "back");
-
-        /**
-         * The page of the tags of {@code project} that a form goes back to: the address the form carried when it is a page of
-         * them ({@link ReturnTo#parse}), else their first page.
-         */
-        static TagsFilter returnedTo(@Nullable String returnTo, @Nullable String project) {
-            return ReturnTo.parse(returnTo, TestPages.TAGS_PATH, PARAMETERS)
-                    .filter(page -> Objects.equals(page.first("project"), project))
-                    .map(page -> new TagsFilter(project, page.limit(), page.first("cursor"), page.first("back")))
-                    .orElse(new TagsFilter(project, null, null, null));
-        }
-
-        TagListRequest request() {
-            return new TagListRequest(project, Paging.limitOf(limit), cursor);
-        }
-    }
-
-    /** Form binding for the forms of {@code /tests/tags}: {@code state} is only in the forms that retire a tag or bring it back. */
+    /** Form binding for the forms of the tags: {@code state} is only in the forms that retire a tag or bring it back. */
     public record TagInput(@Nullable String project, @Nullable String code, @Nullable String name, @Nullable String state,
             @Nullable Long expectedVersion, @Nullable String operationKey, @Nullable String returnTo) {
-        TagsFilter shown() {
-            return TagsFilter.returnedTo(returnTo, project);
+        CasesFilter shown() {
+            return CasesFilter.returnedTo(returnTo, project);
         }
     }
 
@@ -154,12 +126,6 @@ public class TestsController {
     private final TestScreens screens;
     private final TestPages testPages;
     private final Pages pages;
-
-    public TestsController(TestScreens screens, TestPages testPages, Pages pages) {
-        this.screens = screens;
-        this.testPages = testPages;
-        this.pages = pages;
-    }
 
     /**
      * The service takes null as "keep the value", so a title or a purpose that the owner emptied must not become null here as it
@@ -228,96 +194,39 @@ public class TestsController {
         return FlashKeys.redirect(flash, testPages.caseSpecFlashKey(remove), "/tests/{id}");
     }
 
-    @GetMapping("/tests/tags")
-    ModelAndView tags(@ModelAttribute("filter") TagsFilter filter) {
-        return pages.page("tests-tags", testPages.tags(filter, screens.tags(filter.request())));
-    }
-
     @PostMapping("/tests/tags")
     String createTag(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        TagsFilter shown = input.shown();
+        CasesFilter shown = input.shown();
         String code = screens.createTag(owner,
                 new NewTagForm(input.project(), input.code(), input.name(), input.operationKey()), shown.request(),
-                pages.failureFrom(request, "tests-tags", TAG_INPUTS, view -> testPages.tags(shown, view)));
+                pages.failureFrom(request, "tests-cases", TAG_INPUTS, view -> testPages.refusedTags(shown, view)));
         return FlashKeys.redirect(flash, new FlashKeys.FlashMessage("tests.tags.created", List.of(code)),
-                testPages.tagsHref(new TagsFilter(input.project(), shown.limit(), null, null)));
+                testPages.casesHref(shown));
     }
 
     @PostMapping("/tests/tags/rename")
     String renameTag(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        TagsFilter shown = input.shown();
+        CasesFilter shown = input.shown();
         String code = screens.renameTag(owner,
                 new RenameTagForm(input.project(), input.code(), input.name(), input.expectedVersion(), input.operationKey()),
                 shown.request(),
-                pages.failureFrom(request, "tests-tags", TAG_INPUTS, view -> testPages.tags(shown, view)));
+                pages.failureFrom(request, "tests-cases", TAG_INPUTS, view -> testPages.refusedTags(shown, view)));
         return FlashKeys.redirect(flash, new FlashKeys.FlashMessage("tests.tags.renamed", List.of(code)),
-                testPages.tagsHref(shown));
+                testPages.casesHref(shown));
     }
 
     @PostMapping("/tests/tags/state")
     String changeTagState(@ModelAttribute TagInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        TagsFilter shown = input.shown();
+        CasesFilter shown = input.shown();
         TestTagState state = screens.changeTagState(owner,
                 new TagStateForm(input.project(), input.code(), input.state(), input.expectedVersion(), input.operationKey()),
-                shown.request(), pages.failureFrom(request, "tests-tags", view -> testPages.tags(shown, view)));
+                shown.request(), pages.failureFrom(request, "tests-cases", view -> testPages.refusedTags(shown, view)));
         return FlashKeys.redirect(flash,
                 new FlashKeys.FlashMessage(testPages.tagStateFlashKey(state), List.of(String.valueOf(input.code()))),
-                testPages.tagsHref(shown));
-    }
-
-    @GetMapping("/tests/waivers")
-    ModelAndView waivers(@ModelAttribute("filter") WaiversFilter filter) {
-        return pages.page("tests-waivers", testPages.waivers(filter, screens.waivers(filter.request())));
-    }
-
-    @PostMapping("/tests/waivers/{id}/decision")
-    String decideWaiver(@PathVariable("id") String id, @RequestParam(required = false) String decision,
-            @RequestParam(required = false) Long expectedVersion, @RequestParam(required = false) String reason,
-            @RequestParam(required = false) String operationKey, @RequestParam(required = false) String returnProject,
-            @RequestParam(required = false) String returnMilestoneId, OwnerIdentity owner, HttpServletRequest request,
-            RedirectAttributes flash) {
-        WaiverDecisionOutcome outcome = screens.decideWaiver(owner,
-                new WaiverDecisionForm(id, decision, expectedVersion, reason, operationKey, returnProject,
-                        returnMilestoneId),
-                Paging.limitOf(null),
-                pages.failureFrom(request, "tests-waivers", Pages.REASON_INPUTS,
-                        view -> testPages.waivers(WaiversFilter.forReturn(returnProject, returnMilestoneId), view)));
-        flash.addFlashAttribute("flashKey", testPages.waiverDecisionFlashKey(outcome.decision()));
-        return testPages.waiversRedirect(outcome.projectId(), outcome.milestoneId(), true);
-    }
-
-    @PostMapping("/tests/waivers/bulk-link")
-    String bulkLinkActiveCases(@RequestParam String project, @RequestParam String milestoneId,
-            @RequestParam(required = false) String operationKey, OwnerIdentity owner,
-            HttpServletRequest request, RedirectAttributes flash) {
-        BulkLinkView result = screens.bulkLinkActiveCases(owner, project, milestoneId, operationKey,
-                Paging.limitOf(null),
-                pages.failureFrom(request, "tests-waivers",
-                        view -> testPages.waivers(WaiversFilter.forReturn(project, milestoneId), view)));
-        flash.addFlashAttribute("flashKey", "tests.waivers.bulkLinked");
-        flash.addFlashAttribute("flashArgs", new Object[] {result.linkedCount(), result.skippedCount()});
-        return testPages.waiversRedirect(result.projectId(), result.milestoneId(), false);
-    }
-
-    @PostMapping("/tests/waivers/carry-over")
-    String carryOverCases(@RequestParam String project, @RequestParam String fromMilestoneId,
-            @RequestParam String toMilestoneId, @RequestParam(required = false) String operationKey,
-            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        BulkLinkView result = screens.carryOverCases(owner, project, fromMilestoneId, toMilestoneId,
-                operationKey, Paging.limitOf(null),
-                pages.failureFrom(request, "tests-waivers",
-                        view -> testPages.waivers(WaiversFilter.forReturn(project, toMilestoneId), view)));
-        flash.addFlashAttribute("flashKey", "tests.waivers.carriedOver");
-        flash.addFlashAttribute("flashArgs", new Object[] {result.linkedCount(), result.skippedCount()});
-        return testPages.waiversRedirect(result.projectId(), result.milestoneId(), false);
-    }
-
-    @GetMapping("/tests/runs")
-    ModelAndView runs(@ModelAttribute("filter") RunsFilter filter) {
-        return pages.page("tests-runs", testPages.runs(filter, screens.runs(filter.request())));
+                testPages.casesHref(shown));
     }
 
     @GetMapping("/tests/runs/{id}")

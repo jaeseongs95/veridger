@@ -3,21 +3,19 @@
 package org.veridger.testing.database;
 
 import java.time.Clock;
-import java.time.Instant;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.HistoryMilestoneFillRepository;
 import org.veridger.database.repository.HistoryMilestoneRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
-import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestTagFillRepository;
 import org.veridger.database.schema.GrantApplier;
-import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaPlacement;
@@ -32,6 +30,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The schema services of the product over a data source a test hands in, for the tests that run the migration by hand and do not
@@ -44,28 +43,11 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
  *
  * <p>A test of the wiring itself uses a context ({@code SchemaWiringTest}); this class is for the tests of what the services do.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestSchemaServices {
-
-    private TestSchemaServices() {
-    }
 
     public static SchemaHistoryRepository history(DataSource dataSource) {
         return new SchemaHistoryRepository(JdbcClient.create(dataSource), dataSource);
-    }
-
-    /**
-     * Adds the mark that a completed {@code migrate} of 14.2.2 leaves on a database at V35, as that release writes it: one row of
-     * {@code schema_history} with version 35, the attempt after the highest one of V35, the script {@code release-line:14.2.2},
-     * the digest of the shipped V35 file and the outcome SUCCEEDED. A database made by the shipped files up to V35 and this mark
-     * is the database that 14.2.2 leaves; this release only reads the mark ({@code UpgradePath}).
-     */
-    public static void markAs1422(DataSource dataSource, Instant at) {
-        SchemaHistoryRepository history = history(dataSource);
-        int attempt = history.rows().stream().filter(row -> row.version() == 35).mapToInt(Row::attempt).max().orElse(0) + 1;
-        MigrationFile v35 = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)
-                .stream().filter(file -> file.version() == 35).findFirst().orElseThrow();
-        // the script as the contract of 14.2.2 fixes it, written out here and not taken from the code that reads it
-        history.append(new Row(35, attempt, "release-line:14.2.2", v35.digest(), at, Outcome.SUCCEEDED));
     }
 
     /** The encoding probes of the dialect that the {@code sqlBuilder} reports, over the data source. */
@@ -118,7 +100,8 @@ public final class TestSchemaServices {
     /** The step after the schema file that made the table of the milestones of the history rows. */
     public static HistoryMilestoneFillRepository historyMilestoneFill(DataSource dataSource) {
         JdbcClient jdbc = JdbcClient.create(dataSource);
-        return new HistoryMilestoneFillRepository(jdbc, new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)));
+        return new HistoryMilestoneFillRepository(jdbc, new HistoryMilestoneRepository(jdbc, new JdbcTemplate(dataSource)),
+                JsonMapper.builder().build());
     }
 
     /** The step of the schema file that made the tables of the tags of the test cases. */

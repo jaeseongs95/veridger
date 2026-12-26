@@ -11,7 +11,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.ci.CiOidcExchangeSteps.Commit;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
@@ -21,6 +23,7 @@ import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.OidcTrustPolicy;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Exchanges verified vendor-neutral OIDC JWTs for short-lived database-verified CI credentials ({@code vdc_}).
@@ -52,39 +55,36 @@ public class CiOidcExchangeService {
     private final CiOidcExchangeSteps steps;
     private final OidcJwtVerifier verifier;
     private final Clock clock;
-    private final SecureRandom random = new SecureRandom();
+    private final SecureRandom random;
     private final ExchangeRateLimiter limiter;
 
-    CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock) {
+    CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock,
+            @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
         this.steps = steps;
         this.verifier = verifier;
         this.clock = clock;
+        this.random = random;
         this.limiter = new ExchangeRateLimiter(clock, RATE_LIMIT_PER_MINUTE, MAX_TRACKED_POLICIES);
-    }
-
-    /** Returns an exchange service sharing the same transactional database steps and clock with {@code customVerifier}. */
-    public CiOidcExchangeService withVerifier(OidcJwtVerifier customVerifier) {
-        return new CiOidcExchangeService(steps, customVerifier, clock);
     }
 
     /**
      * Verifies {@code rawOidcJwt} against active OIDC trust policies of {@code projectId}, consumes its {@code jti}
-     * digest, and issues a short-lived {@code vdc_} credential persisted in {@code test_ci_exchange}. A policy that is no
-     * longer active when the exchange is stored is passed over like one that does not verify the token.
+     * digest, and issues a short-lived {@code vdc_} credential persisted in {@code test_ci_exchange}. A policy that was
+     * changed or is no longer active when the exchange is stored is passed over like one that does not verify the token.
      */
     public ExchangeResult exchange(@Nullable String projectId, @Nullable String rawOidcJwt,
             @Nullable Integer requestedTtlSeconds) {
-        if (projectId == null || projectId.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(projectId)) {
             throw rejected();
         }
-        String normalizedProject = ProjectId.of(projectId.strip()).value();
+        String normalizedProject = ProjectId.of(VisibleText.token(projectId)).value();
         Optional<ParsedJwt> parsedOpt = verifier.parseStructure(rawOidcJwt);
         if (parsedOpt.isEmpty()) {
             throw rejected();
         }
         ParsedJwt parsed = parsedOpt.orElseThrow();
         String issuer = parsed.issuer();
-        if (issuer == null || issuer.isBlank()) {
+        if (issuer == null || !VisibleText.hasVisibleGlyph(issuer)) {
             throw rejected();
         }
         List<OidcTrustPolicy> candidates = steps.activePolicies(normalizedProject, issuer);
@@ -96,8 +96,7 @@ public class CiOidcExchangeService {
             if (verifiedOpt.isEmpty()) {
                 continue;
             }
-            Optional<ExchangeResult> issued = issue(normalizedProject, policy.id(), verifiedOpt.orElseThrow(),
-                    clampTtl(requestedTtlSeconds));
+            Optional<ExchangeResult> issued = issue(policy, verifiedOpt.orElseThrow(), clampTtl(requestedTtlSeconds));
             if (issued.isPresent()) {
                 return issued.orElseThrow();
             }
@@ -106,25 +105,27 @@ public class CiOidcExchangeService {
     }
 
     /**
-     * Stores the exchange of a verified token under the policy; empty when the policy is no longer active. A place in the limit
-     * is taken only here, once the policy verified the token, and is given back unless the exchange was stored: neither a
-     * forged token, nor the replay of a leaked one, nor a failure of the database uses up the limit of the policy.
+     * Stores the exchange of a verified token under the policy; empty when the policy is not the active one any more that
+     * verified it. A place in the limit is taken only here, once the policy verified the token, and is given back unless the
+     * exchange was stored: neither a forged token, nor the replay of a leaked one, nor a failure of the database uses up the
+     * limit of the policy.
      */
-    private Optional<ExchangeResult> issue(String projectId, String policyId, VerifiedToken verified, int ttlSeconds) {
-        try (ExchangeRateLimiter.Place place = limiter.enter(policyId, verified.jtiHash())
+    private Optional<ExchangeResult> issue(OidcTrustPolicy policy, VerifiedToken verified, int ttlSeconds) {
+        try (ExchangeRateLimiter.Place place = limiter.enter(policy.id(), verified.jtiHash())
                 .orElseThrow(CiOidcExchangeService::rejected)) {
             Instant issuedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
             Instant jtiExpiry = verified.expiresAt().plus(OidcJwtVerifier.CLOCK_SKEW).truncatedTo(ChronoUnit.MICROS);
             Instant expiresAt = issuedAt.plusSeconds(ttlSeconds);
             String rawToken = CiExchangeToken.PREFIX + randomUrlSecret();
-            Commit commit = steps.commitExchange(policyId, projectId, randomExchangeId(), Sha256.ofText(rawToken).hex(),
-                    verified, jtiExpiry, issuedAt, expiresAt);
+            Commit commit = steps.commitExchange(policy, randomExchangeId(), Sha256.ofText(rawToken).hex(), verified,
+                    jtiExpiry, issuedAt, expiresAt);
             return switch (commit) {
                 case Commit.Issued(List<String> scopes) -> {
                     place.issued();
-                    yield Optional.of(new ExchangeResult(rawToken, expiresAt, ttlSeconds, projectId, policyId, scopes));
+                    yield Optional.of(new ExchangeResult(rawToken, expiresAt, ttlSeconds, policy.projectId(), policy.id(),
+                            scopes));
                 }
-                case Commit.PolicyInactive() -> Optional.empty();
+                case Commit.PolicyChanged() -> Optional.empty();
                 // a used token is refused outright: the next policy would exchange it a second time
                 case Commit.TokenUsed() -> throw rejected();
             };

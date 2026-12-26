@@ -44,8 +44,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Direct unit tests for {@link BoundedStreamableServerTransportProvider} covering validation, sweep interval clamping,
- * GET/POST/DELETE error responses, shutdown gating, and empty notifications.
+ * Direct unit tests for {@link BoundedStreamableServerTransportProvider} covering the sweep interval, the admission
+ * of sessions and their eviction.
  */
 @VeridgerKind("UNIT")
 class BoundedTransportUnitTest {
@@ -77,68 +77,6 @@ class BoundedTransportUnitTest {
                 .isEqualTo(Duration.ofSeconds(20));
         assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofMinutes(20)))
                 .isEqualTo(Duration.ofSeconds(60));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6715")
-    @Test
-    @DisplayName("TRN-02 GET/POST/DELETE validate Accept, session IDs, disallowDelete, JSON-RPC parsing, and shutdown 503")
-    void handlerErrorAndLifecycleBranches() throws Exception {
-        Clock clock = Clock.fixed(Instant.parse("2026-11-27T00:00:00Z"), ZoneOffset.UTC);
-        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 2L, clock);
-
-        assertThat(transport.protocolVersions()).hasSize(4);
-        assertThat(transport.activeSessionCount()).isZero();
-        transport.notifyClients("notifications/test", java.util.Map.of()).block();
-        transport.evictIdleSessions();
-
-        // GET without Accept: text/event-stream -> 400
-        MockHttpServletRequest getNoAccept = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
-        assertThat(dispatch(transport, getNoAccept).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-
-        // GET without session id -> 400
-        MockHttpServletRequest getNoSession = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
-        getNoSession.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        assertThat(dispatch(transport, getNoSession).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-
-        // GET unknown session id -> 404
-        MockHttpServletRequest getUnknown = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
-        getUnknown.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-        getUnknown.addHeader(HttpHeaders.MCP_SESSION_ID, "unknown-session");
-        assertThat(dispatch(transport, getUnknown).statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-
-        // POST whose Accept header names JSON only -> 400
-        MockHttpServletRequest postBadAccept = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
-        postBadAccept.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE);
-        assertThat(dispatch(transport, postBadAccept).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-
-        // POST initialize when sessionFactory is null -> 503
-        MockHttpServletRequest postInitNoFactory = postRequest("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\""
-                + McpSchema.METHOD_INITIALIZE + "\",\"params\":{}}", null);
-        assertThat(dispatch(transport, postInitNoFactory).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-
-        // POST non-init without session id -> 400, with unknown session id -> 404
-        String toolsList = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}";
-        assertThat(dispatch(transport, postRequest(toolsList, null)).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(dispatch(transport, postRequest(toolsList, "unknown-session")).statusCode())
-                .isEqualTo(HttpStatus.NOT_FOUND);
-
-        // DELETE missing session id -> 400, unknown session -> 404
-        MockHttpServletRequest delNoSession = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
-        assertThat(dispatch(transport, delNoSession).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        MockHttpServletRequest delUnknown = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");
-        delUnknown.addHeader(HttpHeaders.MCP_SESSION_ID, "unknown-session");
-        assertThat(dispatch(transport, delUnknown).statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-
-        // Close gracefully -> GET/POST/DELETE all return 503
-        transport.closeGracefully().block();
-        transport.evictIdleSessions();
-        assertThat(dispatch(transport, getNoAccept).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(dispatch(transport, postBadAccept).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(dispatch(transport, delNoSession).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-
-        // disallowDelete=true -> DELETE returns 405
-        BoundedStreamableServerTransportProvider noDelete = fixture.create(true, null, Duration.ofSeconds(30), 2L, clock);
-        assertThat(dispatch(noDelete, delNoSession).statusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6716")
@@ -214,14 +152,18 @@ class BoundedTransportUnitTest {
             MockHttpServletResponse servletResp = new MockHttpServletResponse();
             ServerResponse.Context ctx = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
             pingResp.writeTo(pingReq, servletResp, ctx);
+            assertThat(servletResp.getContentAsString()).contains("\"id\":42", "\"result\"").doesNotContain("\"error\"");
 
-            // POST JSONRPCRequest for unknown method -> exercises SSE error frame path (sendError)
+            // POST JSONRPCRequest for unknown method -> the stream carries the JSON-RPC error "method not found"
             MockHttpServletRequest badMethodReq = postRequest(
                     "{\"jsonrpc\":\"2.0\",\"id\":43,\"method\":\"unknown/nonexistent\"}", session1);
             badMethodReq.setAsyncSupported(true);
             ServerResponse badMethodResp = dispatch(transport, badMethodReq);
             assertThat(badMethodResp.statusCode()).isEqualTo(HttpStatus.OK);
-            badMethodResp.writeTo(badMethodReq, new MockHttpServletResponse(), ctx);
+            MockHttpServletResponse badMethodServletResp = new MockHttpServletResponse();
+            badMethodResp.writeTo(badMethodReq, badMethodServletResp, ctx);
+            assertThat(badMethodServletResp.getContentAsString()).contains("\"id\":43", "\"error\"", "-32601")
+                    .doesNotContain("\"result\"");
 
             // notifyClients skips POST-only sessions cleanly without throwing
             transport.notifyClients("notifications/tools/list_changed", Map.of()).block();

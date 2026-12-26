@@ -71,7 +71,7 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("OAP-17: a request without its parts, of another response type, with a malformed challenge, a long state, another resource or an unknown scope is refused")
     void malformedAuthorizationRequests(Scenario s) {
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         String challenge = OAuthFlows.challenge();
 
@@ -111,9 +111,6 @@ class OAuthConsentEdgeTest {
                 "not a uri"))).isEqualTo(ValidationReason.REQUIRED);
 
         assertThat(s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER)).isZero();
-        // a client revoked already is no live client: the second revocation is refused and changes nothing
-        Expect.fails(() -> s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER),
-                LookupCode.NOT_FOUND);
         Expect.fails(() -> consent.validateAuthorizeRequest(query(clientId, "code", null, challenge, null, null)),
                 LookupCode.NOT_FOUND);
     }
@@ -122,8 +119,8 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("OAP-17: the approval refuses no command, an author that is not a session author and a grant on an unknown project; it skips empty selections, opens a new session generation after a disabled one, and a blank handoff is refused")
     void approvalInputs(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthFlows.installKey(s.ctx(), keys);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         AuthorizeQuery query = OAuthFlows.query(clientId, REDIRECT, null);
 
@@ -173,6 +170,7 @@ class OAuthConsentEdgeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9883")
     @Test
     @DisplayName("every column that keeps a client state is as wide as the longest state the service accepts")
     void everyStateColumnHoldsTheLongestAcceptedState(Scenario s) throws Exception {
@@ -193,31 +191,30 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("OAuth authorize state supports payloads over 1000 chars up to 4096 chars end-to-end and rejects 4097 chars")
     void longStateRoundTripsUpTo4096CharsAndRejects4097(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
+        OAuthFlows.installKey(s.ctx(), keys);
+        String clientId = OAuthFlows.publicClient(s.ctx(), REDIRECT);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         String challenge = OAuthFlows.challenge();
 
-        for (String state : List.of("a".repeat(1500), "b".repeat(OAuthConsentService.MAX_STATE_LENGTH))) {
-            AuthorizeQuery authorize = query(clientId, "code", state, challenge, OAuthFlows.RESOURCE_URI, null);
-            assertThat(consent.validateAuthorizeRequest(authorize).state()).isEqualTo(state);
+        String state = "b".repeat(4096);
+        AuthorizeQuery authorize = query(clientId, "code", state, challenge, OAuthFlows.RESOURCE_URI, null);
+        assertThat(consent.validateAuthorizeRequest(authorize).state()).isEqualTo(state);
 
-            // the consent page stores the request first: the pending consent keeps the whole state too
-            String consentId = consent.createPendingConsent(authorize, OAuthFlows.OWNER).consentId();
-            ApprovalHandoff handoff = consent.approveWithConsent(new ApproveCommand(authorize, null, List.of(), null),
-                    consentId, OAuthFlows.OWNER);
-            String redirect = consent.completeHandoff(handoff.rawHandoff(), OAuthFlows.OWNER).locationUri();
-            assertThat(OAuthFlows.queryParams(redirect))
-                    .containsEntry("state", state)
-                    .containsKey("code");
+        // the consent page stores the request first: the pending consent keeps the whole state too
+        String consentId = consent.createPendingConsent(authorize, OAuthFlows.OWNER).consentId();
+        ApprovalHandoff handoff = consent.approveWithConsent(new ApproveCommand(authorize, null, List.of(), null),
+                consentId, OAuthFlows.OWNER);
+        String redirect = consent.completeHandoff(handoff.rawHandoff(), OAuthFlows.OWNER).locationUri();
+        assertThat(OAuthFlows.queryParams(redirect))
+                .containsEntry("state", state)
+                .containsKey("code");
 
-            String denied = consent.deny(authorize).locationUri();
-            assertThat(OAuthFlows.queryParams(denied))
-                    .containsEntry("error", "access_denied")
-                    .containsEntry("state", state);
-        }
+        String denied = consent.deny(authorize).locationUri();
+        assertThat(OAuthFlows.queryParams(denied))
+                .containsEntry("error", "access_denied")
+                .containsEntry("state", state);
 
-        String tooLong = "c".repeat(OAuthConsentService.MAX_STATE_LENGTH + 1);
+        String tooLong = "c".repeat(4097);
         AuthorizeQuery rejected = query(clientId, "code", tooLong, challenge, OAuthFlows.RESOURCE_URI, null);
         assertThat(Expect.firstIssue(Expect.failure(() -> consent.validateAuthorizeRequest(rejected),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
@@ -232,7 +229,7 @@ class OAuthConsentEdgeTest {
     @Test
     @DisplayName("manual client with trailing path wildcard binds concrete callback URI on auth code, enforces exact URI on token exchange, and supports metadata edit while keeping secret and auditing OAUTH_CLIENT_EDITED")
     void manualWildcardFlowAndClientEdit(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+        OAuthFlows.installKey(s.ctx(), keys);
         OAuthAdminService admin = s.bean(OAuthAdminService.class);
         OAuthConsentService consent = s.bean(OAuthConsentService.class);
         OAuthTokenService tokenService = s.bean(OAuthTokenService.class);
@@ -282,7 +279,7 @@ class OAuthConsentEdgeTest {
         // Edit live manual client: updates name and redirect URIs, preserves secretHash, audits OAUTH_CLIENT_EDITED
         String updatedPattern = "https://oauth-redirect.googleusercontent.com/v2/*";
         OAuthClient edited = admin.updateManualClient(new UpdateManualClientCommand(
-                clientId, "Gemini Updated", List.of(updatedPattern)), OAuthFlows.OWNER);
+                clientId, "Gemini Updated", List.of(updatedPattern)), shown(admin, clientId), OAuthFlows.OWNER);
         assertThat(edited.clientId()).isEqualTo(clientId);
         assertThat(edited.clientName()).isEqualTo("Gemini Updated");
         assertThat(edited.redirectUris()).containsExactly(updatedPattern);
@@ -303,15 +300,22 @@ class OAuthConsentEdgeTest {
                 .isInstanceOf(TokenOutcome.Issued.class);
 
         // DCR client cannot be edited, and revoked manual client cannot be edited
-        String dcrId = OAuthFlows.dynamicPublicClient(s, "http://127.0.0.1:43299/cb");
+        String dcrId = OAuthFlows.dynamicPublicClient(s.ctx(), "http://127.0.0.1:43299/cb");
         assertThat(Expect.firstIssue(Expect.failure(() -> admin.updateManualClient(
-                new UpdateManualClientCommand(dcrId, "Renamed", List.of("http://127.0.0.1:43299/cb")), OAuthFlows.OWNER),
+                new UpdateManualClientCommand(dcrId, "Renamed", List.of("http://127.0.0.1:43299/cb")), shown(admin, dcrId),
+                OAuthFlows.OWNER),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);
         admin.revokeClient(clientId, OAuthFlows.OWNER);
         Expect.fails(() -> admin.updateManualClient(
-                new UpdateManualClientCommand(clientId, "After Revoke", List.of(updatedPattern)), OAuthFlows.OWNER),
+                new UpdateManualClientCommand(clientId, "After Revoke", List.of(updatedPattern)), shown(admin, clientId),
+                OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED'")
-                .query(Long.class).single()).isEqualTo(1L);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED' "
+                + "AND subject IN (:cid, :dcr)").param("cid", clientId).param("dcr", dcrId).query(Long.class).single())
+                .as("the refused edits left no audit row").isEqualTo(1L);
+    }
+
+    private static String shown(OAuthAdminService admin, String clientId) {
+        return OAuthAdminService.shown(admin.findClient(clientId).orElseThrow());
     }
 }

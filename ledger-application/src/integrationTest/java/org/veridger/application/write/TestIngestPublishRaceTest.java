@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Scenario;
@@ -77,6 +78,7 @@ class TestIngestPublishRaceTest {
                 + "\",\"outcome\":\"PASS\"}\n";
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10038")
     @ParameterizedTest
     @EnumSource(Change.class)
     @DisplayName("a file whose case is switched off, retired or unlinked after the file was read and before the run is published is refused, and nothing of it is published")

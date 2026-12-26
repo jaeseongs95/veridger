@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
@@ -19,6 +20,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The tasks and the milestone criteria of a project (filtered, paged) and the detail of a task. */
 @Controller
+@RequiredArgsConstructor
 public class TasksController {
 
     /** The filters and the paging position of the task list. */
@@ -51,13 +53,6 @@ public class TasksController {
     private final ListPages listPages;
     private final Pages pages;
 
-    public TasksController(ListScreens lists, DetailScreens details, ListPages listPages, Pages pages) {
-        this.lists = lists;
-        this.details = details;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
-
     @GetMapping("/tasks")
     ModelAndView tasks(@ModelAttribute("filter") TaskFilter filter, @ModelAttribute("dates") ListDateFilter dates) {
         return pages.page("tasks", listPages.tasks(filter, dates, lists.tasks(filter.request(), dates.query(false))));
@@ -79,12 +74,13 @@ public class TasksController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey,
             @RequestParam(required = false) String verificationWaivedReason,
-            @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String testsWaivedReason,
+            @RequestParam(required = false) String rulesWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         flash.addAttribute("id", id);
         return FlashKeys.afterOwnerStatusChange(flash, details.changeTaskStatus(owner,
                 new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey, verificationWaivedReason,
-                        testsWaivedReason),
+                        testsWaivedReason, rulesWaivedReason),
                 pages.failure(request, "task", Pages.REASON_INPUTS)), "/tasks/detail");
     }
 

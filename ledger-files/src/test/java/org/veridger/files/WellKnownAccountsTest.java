@@ -12,6 +12,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -34,8 +35,6 @@ import org.veridger.testing.files.InMemoryFileSystem.Account;
 @VeridgerKind("UNIT")
 class WellKnownAccountsTest {
 
-    private static final String REF = "org.veridger.files.WellKnownAccountsTest.";
-
     /** A Windows in German, as far as the names go: none of them is the English name. */
     private static final WellKnownAccounts GERMAN = account -> switch (account) {
         case SERVICE -> "NT-AUTORITÄT\\LOKALER DIENST";
@@ -44,6 +43,7 @@ class WellKnownAccountsTest {
         case EVERYONE -> "Jeder";
         case AUTHENTICATED_USERS -> "NT-AUTORITÄT\\Authentifizierte Benutzer";
         case USERS -> "VORDEFINIERT\\Benutzer";
+        default -> throw new IllegalArgumentException("no name in the table: " + account);
     };
 
     private static void assumeWindows() {
@@ -52,15 +52,17 @@ class WellKnownAccountsTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2328")
-    @DisplayName("the SIDs are the well-known ones: LocalService, SYSTEM, Administrators, Everyone, Authenticated Users, Users")
+    @DisplayName("the SIDs are the well-known ones: LocalService, NetworkService, SYSTEM, Administrators, Everyone, "
+            + "Authenticated Users, Users")
     void theSidsAreTheWellKnownOnes() {
-        Map<WellKnownAccount, String> expected = new EnumMap<>(Map.of(WellKnownAccount.SERVICE, "S-1-5-19", WellKnownAccount.SYSTEM,
-                "S-1-5-18", WellKnownAccount.ADMINISTRATORS, "S-1-5-32-544", WellKnownAccount.EVERYONE, "S-1-1-0",
-                WellKnownAccount.AUTHENTICATED_USERS, "S-1-5-11", WellKnownAccount.USERS, "S-1-5-32-545"));
-
+        Map<String, String> sids = new HashMap<>();
         for (WellKnownAccount account : WellKnownAccount.values()) {
-            assertThat(account.sid()).as("%s", account).isEqualTo(expected.get(account));
+            sids.put(account.name(), account.sid());
         }
+
+        assertThat(sids).containsExactlyInAnyOrderEntriesOf(Map.of("SERVICE", "S-1-5-19", "NETWORK_SERVICE", "S-1-5-20",
+                "SYSTEM", "S-1-5-18", "ADMINISTRATORS", "S-1-5-32-544", "EVERYONE", "S-1-1-0",
+                "AUTHENTICATED_USERS", "S-1-5-11", "USERS", "S-1-5-32-545"));
     }
 
     @Test

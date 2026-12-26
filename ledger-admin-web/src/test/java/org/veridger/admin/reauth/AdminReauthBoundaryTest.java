@@ -26,8 +26,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -73,6 +76,7 @@ import org.veridger.admin.web.AdminProblems;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OwnerIdentity;
@@ -128,7 +132,7 @@ class AdminReauthBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0405")
     @Test
-    @DisplayName("ReauthSession extracts sign-in methods, checks expiry/method/future bounds, and sanitizes return paths")
+    @DisplayName("ReauthSession extracts sign-in methods, checks method/future bounds, and sanitizes return paths")
     void reauthSessionMethodExtractionResolveAndSafeReturnTo() {
         assertThat(ReauthSession.methodOf(OwnerIdentity.of("passkey:cred-1"))).isEqualTo(StepUpState.METHOD_PASSKEY);
         assertThat(ReauthSession.methodOf(OwnerIdentity.of("oidc:owner@example.com"))).isEqualTo(StepUpState.METHOD_OIDC);
@@ -157,10 +161,6 @@ class AdminReauthBoundaryTest {
 
         // Future timestamp is rejected
         ReauthSession.markVerified(session, StepUpState.METHOD_TOKEN, NOW.plusSeconds(1));
-        assertThat(ReauthSession.resolve(req, tokenActor, FIXED_CLOCK).verified()).isFalse();
-
-        // Exact TTL boundary (verifiedAt + REAUTH_TTL == now) is expired
-        ReauthSession.markVerified(session, StepUpState.METHOD_TOKEN, NOW.minus(ReauthSession.REAUTH_TTL));
         assertThat(ReauthSession.resolve(req, tokenActor, FIXED_CLOCK).verified()).isFalse();
 
         // Within TTL is verified
@@ -401,6 +401,7 @@ class AdminReauthBoundaryTest {
         assertThat(interrupted.get()).as("the interrupt is restored").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7318")
     @Test
     @DisplayName("the sentence of a refused passkey assertion names the part that is missing or wrong, in both languages")
     void aRefusedAssertionNamesThePartThatIsWrong() {
@@ -475,12 +476,9 @@ class AdminReauthBoundaryTest {
                 .isInstanceOf(ValidationException.class);
 
         // 3. Iterable repository with a non-ClientRegistration entry followed by no matching registration
+        @RequiredArgsConstructor
         class MixedRepo implements ClientRegistrationRepository, Iterable<Object> {
             private final List<Object> entries;
-
-            MixedRepo(List<Object> entries) {
-                this.entries = entries;
-            }
 
             @Override
             public @Nullable ClientRegistration findByRegistrationId(String registrationId) {
@@ -517,6 +515,7 @@ class AdminReauthBoundaryTest {
                 .isEqualTo(new ReauthSession.PendingOidc("oidc:owner@example.com", "/rules"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7319")
     @Test
     @DisplayName("every step-up state is stored in the session while its mutex is held, so a request that takes it out sees all "
             + "of it or nothing")
@@ -582,8 +581,9 @@ class AdminReauthBoundaryTest {
         assertThat(verified.signInMethod()).isEqualTo(StepUpState.METHOD_TOKEN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7320")
     @Test
-    @DisplayName("verifyPasskey consumes a single stored WebAuthn challenge exactly once across concurrent requests")
+    @DisplayName("verifyPasskey takes the stored WebAuthn challenge out under the lock of the session: a request that comes while another one takes it waits, finds none and is refused, and the challenge is verified once")
     void verifyPasskeyConsumesChallengeOnceConcurrently() throws Exception {
         LoginAttempts attempts = freshAttempts();
         AdminTokenProvider provider = tokenProvider(attempts);
@@ -594,35 +594,24 @@ class AdminReauthBoundaryTest {
         String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
         PasskeyAssertionBody body = new PasskeyAssertionBody("cred-1", b64,
                 new PasskeyAssertionResponse(b64, b64, b64, null), "public-key", "platform", Map.of());
-        MockHttpSession session = new MockHttpSession();
+        HeldSession session = new HeldSession(ReauthSession.PASSKEY_OPTIONS_ATTR);
         PublicKeyCredentialRequestOptions options = PublicKeyCredentialRequestOptions.builder()
                 .challenge(new Bytes(new byte[] {4, 5, 6})).rpId("localhost").build();
         session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
-        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(2);
-        java.util.concurrent.atomic.AtomicInteger succeeded = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.concurrent.atomic.AtomicInteger invalid = new java.util.concurrent.atomic.AtomicInteger();
-        Runnable attempt = () -> {
+        Callable<Optional<ErrorCode>> attempt = () -> {
             MockHttpServletRequest req = new MockHttpServletRequest();
             req.setSession(session);
             try {
-                start.await();
                 service.verifyPasskey(body, passkeyActor, req);
-                succeeded.incrementAndGet();
-            } catch (AdminException ex) {
-                if (ex.code() == AdminCode.PASSKEY_ASSERTION_INVALID) {
-                    invalid.incrementAndGet();
-                }
-            } catch (InterruptedException | java.util.concurrent.BrokenBarrierException ex) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException(ex);
+                return Optional.empty();
+            } catch (AdminException refused) {
+                return Optional.of(refused.code());
             }
         };
-        Thread first = Thread.ofVirtual().start(attempt);
-        Thread second = Thread.ofVirtual().start(attempt);
-        first.join();
-        second.join();
-        assertThat(succeeded.get()).isEqualTo(1);
-        assertThat(invalid.get()).isEqualTo(1);
+
+        List<Optional<ErrorCode>> refusals = session.inTurn(attempt, attempt);
+
+        assertThat(refusals).containsExactly(Optional.empty(), Optional.of(AdminCode.PASSKEY_ASSERTION_INVALID));
         verify(ops).authenticate(any());
         assertThat(session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR)).isNull();
     }

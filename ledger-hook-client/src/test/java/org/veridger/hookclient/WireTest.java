@@ -94,6 +94,7 @@ class WireTest {
         assertThat(Wire.MAX_ANSWER_STREAM_BYTES).isGreaterThanOrEqualTo(Wire.MAX_STDIN_BYTES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7292")
     @Test
     @DisplayName("the limit of the answer body is what an answer whose standard output and standard error are both at their limit encodes to: the size of an encoded answer is the exit code, two lengths and the two outputs")
     void answerBodyLimitIsTheLargestAnswer() throws IOException {
@@ -106,6 +107,7 @@ class WireTest {
                         + Wire.MAX_ANSWER_STREAM_BYTES);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7293")
     @Test
     @DisplayName("a call or an answer beyond a limit is refused when it is encoded, before a byte is sent: too many words, a word, the standard input, the standard output or the standard error over its limit")
     void refusesToSendWhatIsOutsideTheLimits() throws IOException {
@@ -143,6 +145,7 @@ class WireTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7294")
     @Test
     @DisplayName("an answer body declared at the limit is read, one byte over it is refused as too large before a byte is read; a body of unknown length is read")
     void answerBodyAtAndOverTheLimit() throws IOException {
@@ -156,6 +159,7 @@ class WireTest {
                 .hasMessageContaining(String.valueOf(Wire.MAX_ANSWER_BODY_BYTES));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7295")
     @Test
     @DisplayName("a standard output one byte over its limit, in a body whose declared length holds it, is refused as too large before its content is read; an output longer than the rest of the declared body is a malformed answer, not a large one")
     void answerOutputOverTheLimit() {
@@ -175,24 +179,12 @@ class WireTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2443")
     @Test
-    @DisplayName("HookCall, HookAnswer, and ResidentAddress enforce content-based equality, hashCode, and secret redaction")
-    void recordEqualityAndResidentSecret() {
-        HookCall c1 = new HookCall(List.of("codex"), new byte[] {1, 2, 3});
-        HookCall c2 = new HookCall(List.of("codex"), new byte[] {1, 2, 3});
-        HookCall c3 = new HookCall(List.of("codex"), new byte[] {1, 2, 4});
-        assertThat(c1).isEqualTo(c2).hasSameHashCodeAs(c2).isNotEqualTo(c3);
-        assertThat(c1.toString()).contains("codex", "[1, 2, 3]");
-
+    @DisplayName("two answers with the same exit code and the same bytes are equal and have one hash code, others are not; the text names the bytes")
+    void anAnswerIsAValue() {
         HookAnswer a1 = new HookAnswer(0, new byte[] {4, 5}, new byte[] {6});
         HookAnswer a2 = new HookAnswer(0, new byte[] {4, 5}, new byte[] {6});
         HookAnswer a3 = new HookAnswer(2, new byte[] {4, 5}, new byte[] {7});
         assertThat(a1).isEqualTo(a2).hasSameHashCodeAs(a2).isNotEqualTo(a3);
         assertThat(a1.toString()).contains("[4, 5]", "[6]");
-
-        String s1 = ResidentAddress.newSecret();
-        String s2 = ResidentAddress.newSecret();
-        assertThat(s1).isNotBlank().isNotEqualTo(s2);
-        ResidentAddress addr = new ResidentAddress(12345, 99L, 0L, "build-1", s1);
-        assertThat(addr.toString()).doesNotContain(s1).contains("12345");
     }
 }

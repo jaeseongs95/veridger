@@ -7,6 +7,8 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -16,6 +18,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
  * pages is a tree of modules ({@link #MODULES}, entry {@code admin/main.js}) that a page loads with
  * {@code <script type="module">}; the browser of the tests may load them from files ({@link HeadlessBrowser}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class StaticAssets {
 
     /** The folder of the module scripts of the pages, under {@code static/js}. */
@@ -27,9 +30,6 @@ public final class StaticAssets {
     /** The six style sheets of the pages in their layer order, under {@code static/css}. */
     public static final List<String> STYLES = List.of("tokens.css", "base.css", "layout.css", "components.css", "pages.css",
             "utilities.css");
-
-    private StaticAssets() {
-    }
 
     /**
      * Copies {@code scripts} (files of {@code static/js}, or folders when they end with "/") into {@code js} and

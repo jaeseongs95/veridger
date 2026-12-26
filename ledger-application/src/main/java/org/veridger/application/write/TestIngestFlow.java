@@ -4,6 +4,8 @@ package org.veridger.application.write;
 
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.ConditionalOnAttachments;
@@ -27,15 +29,11 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestIngestFlow {
 
     private final TestIngestSteps steps;
     private final TestIngestStore store;
-
-    TestIngestFlow(TestIngestSteps steps, TestIngestStore store) {
-        this.steps = steps;
-        this.store = store;
-    }
 
     /** Where the transfer of a staged file stands: its declared size and SHA-256, the bytes and chunks received. */
     public record Progress(String ingestId, String state, long size, String sha256, long received, int chunks) {

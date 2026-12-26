@@ -3,11 +3,14 @@
 package org.veridger.domain.rule;
 
 import java.util.List;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Token;
 
 /** What a session grant allows on a project. */
+@RequiredArgsConstructor
 public enum Scope implements Token {
     /** Reading a project and its issues, specs, tasks, criteria, ADRs, verifications, tests, work rules, and attachments. */
     READ("read"),
@@ -34,8 +37,6 @@ public enum Scope implements Token {
     TEST_UPLOAD("test_upload"),
     /** Setting the selectors that pick the test cases of an issue or a task. */
     TEST_SCOPE("test_scope"),
-    /** Deciding a held revision of a plan of test cases and the waivers of single cases. */
-    TEST_REVIEW("test_review"),
     /** Proposing additions, changes or retirements of work rules. */
     RULE_PROPOSE("rule_propose"),
     /** Delegated review and publication of a project's own PROJECT work rule set. */
@@ -43,11 +44,8 @@ public enum Scope implements Token {
 
     private static final List<Scope> ASSIGNABLE = List.of(values());
 
+    @Getter
     private final String token;
-
-    Scope(String token) {
-        this.token = token;
-    }
 
     /** Every scope, in the order the choices show them: each is granted by itself. */
     public static List<Scope> assignable() {
@@ -57,11 +55,6 @@ public enum Scope implements Token {
     /** True for scopes that authorize writes/reviews rather than read-only inspection. */
     public boolean isWriteScope() {
         return this != READ;
-    }
-
-    @Override
-    public String token() {
-        return token;
     }
 
     /**

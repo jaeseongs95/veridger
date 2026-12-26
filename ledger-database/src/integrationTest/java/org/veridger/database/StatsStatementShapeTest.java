@@ -4,9 +4,9 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -19,16 +19,14 @@ import org.veridger.domain.model.Project;
 /** The statement of the issue statistics; the counts themselves are in {@code StatsBreakdownSqlTuningTest}. */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class StatsStatementShapeTest {
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private StatsQueryRepository stats;
+    private final StatsQueryRepository stats;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0082")
     @Test

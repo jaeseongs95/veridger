@@ -9,6 +9,7 @@ import java.net.http.HttpResponse;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.mcp.support.McpServerTest;
@@ -48,6 +49,7 @@ class TransferClientVersionHttpTest {
         assertThat(problem.path("detail").asString()).contains(client, SERVER.major() + ".x");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9934")
     @Test
     @DisplayName("CMP-10 an upload progress or chunk without the version header or of another major version is 400 CLIENT_VERSION_UNSUPPORTED with the server major, and nothing is stored; the same major with another minor or patch is served")
     void onlyTheSameMajorIsServed(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
@@ -76,6 +78,7 @@ class TransferClientVersionHttpTest {
         assertThat(stored.statusCode()).as(stored.body()).isEqualTo(200);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9935")
     @Test
     @DisplayName("CMP-10 a request without a valid ticket is 403 whatever its version header, and names nothing of the server")
     void theTicketComesFirst(TransferHttp http) throws Exception {

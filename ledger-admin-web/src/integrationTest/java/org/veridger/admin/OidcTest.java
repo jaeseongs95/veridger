@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
@@ -39,7 +40,6 @@ import org.veridger.admin.support.MutableClock;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -51,6 +51,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ADM-030, 031, 032: the OpenID Connect sign-in, end to end against a provider inside the test JVM: the authorization
@@ -62,6 +63,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class OidcTest {
 
     private static final String REDIRECT = "https://admin.example/login/oauth2/code/mock";
@@ -80,17 +82,13 @@ class OidcTest {
         PROVIDER.close();
     }
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private org.springframework.jdbc.core.simple.JdbcClient jdbc;
+    private final TestSql jdbc;
 
-    @Autowired
-    private org.veridger.application.admin.AdminSessionService sessions;
+    private final org.veridger.application.admin.AdminSessionService sessions;
 
-    @Autowired
-    private MutableClock clock;
+    private final MutableClock clock;
 
     /**
      * The authorization request of the browser: where it goes, with what, and the correlation cookie that the browser sends
@@ -132,6 +130,7 @@ class OidcTest {
                 .cookie(authorization.correlation()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9759")
     @Test
     @DisplayName("the start of a sign-in by nobody signed in makes no session, and the cross-site callback, which brings the "
             + "correlation cookie but no session cookie, signs the owner in")
@@ -245,6 +244,7 @@ class OidcTest {
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9760")
     @Test
     @DisplayName("a failed sign-in of a client that is not a browser is a 403 problem with the code of the cause, and the login page shows the sentence of each cause")
     void aFailedSignInNamesItsCause() throws Exception {
@@ -262,6 +262,7 @@ class OidcTest {
                 .getContentAsString()).contains("was started in another browser");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9761")
     @Test
     @DisplayName("a step-up started in the session survives the cross-site callback that brings no session: the provider's repeated auth_time of the sign-in is not a re-authentication, a later one is")
     void theStepUpCrossesTheCallbackAndNeedsANewAuthentication() throws Exception {
@@ -288,6 +289,7 @@ class OidcTest {
         assertThat(revocationOf(familyOf(fresh))).as("the family of the callback").isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9762")
     @Test
     @DisplayName("a step-up that the provider answers with another account leaves the owner signed in as before, and the page "
             + "shows the reason, with a fresh auth_time and with a stale one")

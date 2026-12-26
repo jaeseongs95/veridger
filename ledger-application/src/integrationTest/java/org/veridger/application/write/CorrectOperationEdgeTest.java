@@ -49,7 +49,7 @@ class CorrectOperationEdgeTest {
     /** A history row as an older write stored it; {@code ownerKey} null is a row written before owner_key existed. */
     private static long insertHistory(Scenario s, String entity, String entityId, @Nullable String ownerKey, String op,
             @Nullable String toState, String changesJson, @Nullable String beforeJson) {
-        long nextId = s.bean(IdAllocator.class).next(Counter.HISTORY);
+        long nextId = s.ctx().tx(() -> s.bean(IdAllocator.class).next(Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, owner_key, op,
                                      to_state, changes, before_data, reason, corrects_id, operation_key)
@@ -109,23 +109,23 @@ class CorrectOperationEdgeTest {
         deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
                 Scenario.uuid(), "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
                 "repo/e2e", "issue sum", "chk-1", "failed", null, false)));
-        RecordDeliverableResult issueEdit = deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(
+        RecordDeliverableResult issueEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
                 Scenario.uuid(), "issue", issue.id(), "code_change", Scenario.ref('a'), Scenario.REASON,
-                "repo/e2e", "issue sum", "chk-1", "passed", null, false));
+                "repo/e2e", "issue sum", "chk-1", "passed", null, false)));
 
         deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
                 Scenario.uuid(), "spec", spec.id(), "document", Scenario.ref('b'), Scenario.REASON,
                 "repo/e2e", "spec sum", "chk-2", "failed", null, false)));
-        RecordDeliverableResult specEdit = deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(
+        RecordDeliverableResult specEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
                 Scenario.uuid(), "spec", spec.id(), "document", Scenario.ref('b'), Scenario.REASON,
-                "repo/e2e", "spec sum", "chk-2", "passed", null, false));
+                "repo/e2e", "spec sum", "chk-2", "passed", null, false)));
 
         deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
                 Scenario.uuid(), "task", task.id(), "code_change", Scenario.ref('c'), Scenario.REASON,
                 "repo/e2e", "task sum", "chk-3", "failed", null, false)));
-        RecordDeliverableResult taskEdit = deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(
+        RecordDeliverableResult taskEdit = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
                 Scenario.uuid(), "task", task.id(), "code_change", Scenario.ref('c'), Scenario.REASON,
-                "repo/e2e", "task sum", "chk-3", "passed", null, false));
+                "repo/e2e", "task sum", "chk-3", "passed", null, false)));
 
         for (long editId : List.of(issueEdit.historyId(), specEdit.historyId(), taskEdit.historyId())) {
             assertThat(correct.correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), editId, Scenario.REASON))
@@ -203,7 +203,7 @@ class CorrectOperationEdgeTest {
         }
 
         // Self-referencing CORRECT row (cycle guard in originRow, satisfies fk_history_corrects)
-        long selfId = s.bean(IdAllocator.class).next(Counter.HISTORY);
+        long selfId = s.ctx().tx(() -> s.bean(IdAllocator.class).next(Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op,
                                      changes, reason, corrects_id, operation_key)
@@ -249,6 +249,7 @@ class CorrectOperationEdgeTest {
                 ValidationReason.ISSUE_ID_FORMAT);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10035")
     @Test
     @DisplayName("SPEC_TASK and CRITERION_LINK keys are read from owner_key or a single |, refused otherwise, never probed")
     void specTaskAndCriterionLinkKeysAreReadOrRefused(Scenario s) {

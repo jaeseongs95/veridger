@@ -5,6 +5,7 @@ package org.veridger.admin.session;
 import java.io.Serial;
 import java.util.Collection;
 import java.util.List;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
@@ -26,6 +27,7 @@ public final class RestoredOwnerAuthentication implements Authentication {
 
     private final String ownerIdentityValue;
     private final String principalName;
+    @Getter
     private final ApiController.SignIn signIn;
 
     public RestoredOwnerAuthentication(OwnerIdentity ownerIdentity, @Nullable String principalName,
@@ -37,10 +39,6 @@ public final class RestoredOwnerAuthentication implements Authentication {
 
     public OwnerIdentity ownerIdentity() {
         return OwnerIdentity.of(ownerIdentityValue);
-    }
-
-    public ApiController.SignIn signIn() {
-        return signIn;
     }
 
     @Override

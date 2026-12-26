@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -22,6 +23,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class TestCompletionWaiverRepository {
 
     /**
@@ -44,10 +46,6 @@ public class TestCompletionWaiverRepository {
             + "waived_by, waived_at";
 
     private final JdbcClient jdbc;
-
-    public TestCompletionWaiverRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Writes the waiver of a completion. */
     public void insert(@Valid Waiver w) {

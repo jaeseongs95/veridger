@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -35,6 +36,7 @@ class CommonCodeServiceTest {
         return new CommonCodeService.CodeCommand(group, code, "이름", "Name", null, null, null, state);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7597")
     @Test
     @DisplayName("a relation kind of any other name is created; a state of invisible characters is none given")
     void otherRelationKindsAreCreated() {
@@ -44,6 +46,7 @@ class CommonCodeServiceTest {
         verify(codes).insert(created.code());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7598")
     @Test
     @DisplayName("a kind of test cases is stored as it was checked, without its invisible edges; a control or format character is refused")
     void aTestCaseKindIsStoredAsChecked() {
@@ -57,6 +60,7 @@ class CommonCodeServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7599")
     @Test
     @DisplayName("a state or a direction of a control character is refused for that character, not taken for one that was left out")
     void aControlCharacterIsNoMissingChoice() {

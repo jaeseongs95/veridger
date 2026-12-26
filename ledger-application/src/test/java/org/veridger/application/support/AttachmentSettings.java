@@ -4,15 +4,15 @@ package org.veridger.application.support;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.springframework.util.unit.DataSize;
 
 /** The settings record of the attachments as the tests build it by hand: the defaults of the design, section 3.1, for what is not named. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AttachmentSettings {
-
-    private AttachmentSettings() {
-    }
 
     /** The defaults with these folders and this active key. */
     public static AttachmentProperties properties(Path directory, Path keyDirectory, @Nullable String activeKeyId) {

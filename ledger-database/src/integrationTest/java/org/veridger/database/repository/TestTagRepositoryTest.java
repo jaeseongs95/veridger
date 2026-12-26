@@ -13,7 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestTagRepository.CaseTag;
 import org.veridger.database.repository.TestTagRepository.Tag;
@@ -42,7 +42,7 @@ class TestTagRepositoryTest {
         Project created = new Seed(context).project();
         project = created.id().value();
         other = new Seed(context).project().id().value();
-        cases = new TestCaseRows(context.bean(JdbcClient.class), created, T0).cases(3);
+        cases = new TestCaseRows(context.jdbc(), created, T0).cases(3);
     }
 
     private Tag tag(String code, String name, TestTagState state) {
@@ -51,6 +51,7 @@ class TestTagRepositoryTest {
         return tag;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9993")
     @Test
     @DisplayName("a tag is found by its code and by its name in its own project only; the tags are listed by code and the active ones by themselves")
     void tagsAreFound() {
@@ -70,6 +71,7 @@ class TestTagRepositoryTest {
         assertThat(tags.active(other)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9994")
     @Test
     @DisplayName("the name and the state of a tag change under its version, once, and two tags of a project never have the same name")
     void aTagIsChangedUnderItsVersion() {
@@ -83,6 +85,7 @@ class TestTagRepositoryTest {
         assertThatThrownBy(() -> tag("OTHER", "sign-in", TestTagState.ACTIVE)).isInstanceOf(DuplicateKeyException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9995")
     @Test
     @DisplayName("the tags of a case are listed by name and the cases of a tag by its code, and a tag that is taken away is gone from both")
     void tagsOfCases() {

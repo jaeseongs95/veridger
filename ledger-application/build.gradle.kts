@@ -5,6 +5,8 @@ plugins {
 
 dependencies {
     api(project(":ledger-database"))
+    // The readers of the files of tests, whose records are part of the services that take an uploaded file.
+    api(project(":ledger-test-format"))
     // The signed author attestation (token format and Ed25519 primitives, JDK only), shared with the client hook.
     implementation(project(":ledger-attestation"))
     // Shared owner-only POSIX/ACL file protection.
@@ -55,11 +57,6 @@ dependencies {
 
     // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml
     repositoryScanTestImplementation(libs.archunit)
-}
-
-// The shared contract vectors of the test manifest (adapters/contract), which every producer and this reader are held to.
-sourceSets.named("test") {
-    resources.srcDir(rootProject.layout.projectDirectory.dir("adapters/contract"))
 }
 
 // The DB-free helpers of the small tests (the store fixture, the upload bodies, the key ring) are used by the integration tests too.

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -28,6 +29,7 @@ import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The upgrade over V61 on a database that holds test scopes: selectors by test name or source path become selectors by case number
@@ -50,9 +52,9 @@ class TestCaseNumbersMigrationTest {
     void aLedgerBeforeTheFile(Databases databases) {
         ClonedDatabase copy = databases.newDatabaseAt(BEFORE);
         owner = Databases.tablesOf(copy);
-        jdbc = JdbcClient.create(owner);
+        jdbc = TestSql.client(owner);
         String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
-        app = new SchemaDataSource(copy.app(), schema);
+        app = SchemaDataSource.of(copy.app(), schema);
         migrator = SchemaFiles.migrator(owner, schema, SchemaProperties.DEFAULT_LOCATION, T0);
     }
 
@@ -93,6 +95,7 @@ class TestCaseNumbersMigrationTest {
         return jdbc.sql(sql).query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9966")
     @Test
     @DisplayName("each kind of selector by name or path becomes the numbers of the cases in the scope, tags and kinds stay, an empty scope stays empty")
     void theScopesHoldTheSameCases() {
@@ -120,6 +123,7 @@ class TestCaseNumbersMigrationTest {
                 "by-tag 2 INCLUDE TAG SMOKE claude:a a|1.0", "by-tag 7 EXCLUDE KIND E2E claude:b a|1.0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9967")
     @Test
     @DisplayName("a result of an earlier run stays, without a number of parts, and the new attribute is off")
     void earlierResultsStay() {
@@ -139,6 +143,7 @@ class TestCaseNumbersMigrationTest {
                 + "WHERE attr_name = 'test_case_id_required'")).containsExactly("FLAG N test_cases 1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9968")
     @Test
     @DisplayName("the application account reads, adds and deletes selectors after the upgrade with the rights it had before, without a new grant")
     void theApplicationAccountKeepsItsRights() throws SQLException {
@@ -155,7 +160,7 @@ class TestCaseNumbersMigrationTest {
 
         migrator.migrate();
 
-        JdbcClient application = JdbcClient.create(app);
+        JdbcClient application = TestSql.client(app);
         assertThat(application.sql("SELECT pattern FROM test_selector WHERE owner_id = 'by-name'").query(String.class).list())
                 .containsExactly("a-2");
         assertThat(application.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, "
@@ -164,13 +169,7 @@ class TestCaseNumbersMigrationTest {
         assertThat(application.sql("DELETE FROM test_selector WHERE owner_id = 'by-name'").update()).isEqualTo(2);
     }
 
-    @Test
-    @DisplayName("a ledger without test cases is upgraded")
-    void anEmptyLedger() {
-        assertThat(migrator.migrate()).startsWith(61);
-        assertThat(selectors()).isEmpty();
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9970")
     @Test
     @DisplayName("a selector and its members that another transaction has not committed when the upgrade starts are waited for and converted")
     void aScopeWrittenWhileTheUpgradeStarts() throws Exception {

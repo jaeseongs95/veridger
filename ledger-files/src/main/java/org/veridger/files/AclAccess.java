@@ -10,6 +10,8 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.util.List;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.jspecify.annotations.NullUnmarked;
 
@@ -19,10 +21,8 @@ import org.jspecify.annotations.NullUnmarked;
  * it is the path itself that is read and changed, never what a symbolic link points at ({@link LinkOption#NOFOLLOW_LINKS}). The
  * owner is never changed.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AclAccess {
-
-    private AclAccess() {
-    }
 
     /** Replaces the whole ACL of {@code path} with {@code acl}, refusing symbolic links and reparse points. */
     public static void set(Path path, List<AclEntry> acl) throws IOException {

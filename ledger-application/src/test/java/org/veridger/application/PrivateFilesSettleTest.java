@@ -22,6 +22,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.PrivateFiles;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.files.FaultFileSystem;
@@ -38,7 +39,7 @@ class PrivateFilesSettleTest {
     private static final Set<PosixFilePermission> LOOSE = PosixFilePermissions.fromString("rw-rw-rw-");
 
     private static PrivateFiles creatingWithLooseFiles() {
-        return new PrivateFiles() {
+        return new PrivateFiles(ServiceAccounts.DEFAULT) {
             @Override
             public FileAttribute<?>[] attributesFor(Path near, boolean directory) {
                 if (directory) {
@@ -68,10 +69,11 @@ class PrivateFilesSettleTest {
                 });
 
         Path normal = temp.resolve("normal.bin");
-        new PrivateFiles().createFile(normal);
+        new PrivateFiles(ServiceAccounts.DEFAULT).createFile(normal);
         assertThat(Files.getPosixFilePermissions(normal)).isEqualTo(PosixFilePermissions.fromString("rw-------"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7099")
     @Test
     @DisplayName("a new file or folder that stays readable by another account is deleted again, so the next request cannot take it for "
             + "one that was there; a file that was there is opened as it is")
@@ -80,7 +82,7 @@ class PrivateFilesSettleTest {
         Path folder = temp.resolve("exposed");
         FaultFileSystem exposing = new FaultFileSystem(FileSystems.getDefault())
                 .exposed(path -> path.equals(file) || path.equals(folder));
-        PrivateFiles files = new PrivateFiles();
+        PrivateFiles files = new PrivateFiles(ServiceAccounts.DEFAULT);
         for (ThrowingCallable refused : new ThrowingCallable[] {() -> files.createFile(exposing.wrap(file)),
                 () -> files.openReadWrite(exposing.wrap(file)).close(), () -> files.openReadWrite(exposing.wrap(file)).close(),
                 () -> files.ensureDirectory(exposing.wrap(folder))}) {
@@ -120,7 +122,7 @@ class PrivateFilesSettleTest {
                 failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
 
         Path normal = temp.resolve("opened-private.bin");
-        try (var channel = new PrivateFiles().openReadWrite(normal)) {
+        try (var channel = new PrivateFiles(ServiceAccounts.DEFAULT).openReadWrite(normal)) {
             assertThat(channel.isOpen()).isTrue();
         }
         assertThat(Files.getPosixFilePermissions(normal)).isEqualTo(PosixFilePermissions.fromString("rw-------"));

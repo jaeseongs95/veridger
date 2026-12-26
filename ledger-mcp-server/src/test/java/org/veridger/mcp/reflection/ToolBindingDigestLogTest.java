@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.event.Level;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.mcp.support.CapturedLog;
 import tools.jackson.databind.json.JsonMapper;
@@ -42,6 +43,7 @@ class ToolBindingDigestLogTest {
         return bindings.getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6901")
     @Test
     @DisplayName("arguments that are no JSON: the call goes on and exactly one debug event names the tool and carries the IllegalArgumentException as its cause")
     void aFailedDigestIsLoggedAtDebug(CapturedLog log) {
@@ -55,6 +57,7 @@ class ToolBindingDigestLogTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6902")
     @Test
     @DisplayName("arguments that are JSON, and a call without attestation: no event")
     void nothingIsLoggedWhenThereIsNothingToSay(CapturedLog log) {

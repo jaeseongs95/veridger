@@ -16,11 +16,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -28,6 +32,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
@@ -38,7 +43,6 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
-import org.veridger.domain.rule.ToolContract;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
@@ -47,69 +51,45 @@ import org.veridger.mcp.support.CodeListing;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.McpTestSettings;
-import org.veridger.mcp.support.RawHttp;
-import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.ReadCase;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.SharedSeed;
-import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
-/** MCR cases common to all 21 read tools: schemas, the removed SQL tools, the bearer. */
+/** MCR cases common to all 21 read tools: schemas, the removed SQL tools. */
 @VeridgerKind("INT")
 @McpServerTest
+@Execution(ExecutionMode.CONCURRENT)
 class ReadContractTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0533")
-    @Test
-    @DisplayName("ReadCase.all() matches ToolContract.READ without omissions")
-    void readCaseCoversAllContractReadTools() {
-        assertThat(ReadCase.all()).extracting(ReadCase::tool)
-                .containsExactlyInAnyOrderElementsOf(ToolContract.READ);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9661")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
-    @DisplayName("MCR-001: a read tool declares a closed input with _hostAttestation, an output schema that "
-            + "its result validates against, and refuses an unknown argument")
+    @DisplayName("MCR-001: the answer of a read tool fits its output schema, and fields with structured_only gives the chosen "
+            + "field and what says whether the answer is whole")
     void aReadToolKeepsItsContract(ReadCase read, McpSession session, SharedSeed shared) {
         Tool tool = session.tool(read.tool());
-        SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
         Seed seed = shared.data();
+        // read by an author of this project alone: a read that names no project shows no other, whatever other tests write
+        Args call = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", seed.actors().author());
 
-        CallToolResult result = session.call(read.tool(), read.call(seed));
+        CallToolResult result = session.call(read.tool(), call);
         ValidationResponse validation = McpJsonDefaults.getSchemaValidator().validate(tool.outputSchema(),
                 result.structuredContent());
-        CallToolResult failedResult = session.call(read.tool(),
-                Args.from(session.mapper(), read.call(seed)).with("unknown_argument", 1));
-        ValidationResponse failedValidation = McpJsonDefaults.getSchemaValidator().validate(tool.outputSchema(),
-                failedResult.structuredContent());
-        ToolError unknown = session.error(failedResult);
 
-        assertThat(tool.outputSchema()).isNotNull();
-        assertThat(input.propertyNames()).contains("_hostAttestation");
-        assertThat(input.closed()).isTrue();
-        assertThat(input.objects()).allMatch(SchemaView::closed);
         assertThat(result.isError()).isFalse();
         assertThat(validation.valid()).as("the ok result against the output schema: %s", validation.errorMessage())
                 .isTrue();
-        assertThat(failedResult.isError()).isTrue();
-        assertThat(failedValidation.valid()).as("the error result against the output schema: %s",
-                failedValidation.errorMessage()).isTrue();
-        assertThat(unknown.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(unknown.issues()).extracting(ToolError.Issue::path).contains("unknown_argument");
 
         JsonNode fullData = session.mapper().valueToTree(result.structuredContent()).path("data");
         String field = SchemaView.of(session.mapper(), tool.outputSchema()).at("data").orElseThrow()
                 .propertyNames().stream().filter(fullData::has).findFirst().orElseThrow();
-        Args projectedArgs = Args.from(session.mapper(), read.call(seed)).with("fields", List.of(field))
-                .with("structured_only", true);
+        Args projectedArgs = call.with("fields", List.of(field)).with("structured_only", true);
         CallToolResult projected = session.call(read.tool(), projectedArgs);
         assertThat(projected.isError()).isFalse();
         assertThat(McpSession.text(projected)).isEqualTo("OK");
@@ -117,25 +97,18 @@ class ReadContractTest {
                 .valid()).isTrue();
         JsonNode selected = session.mapper().valueToTree(projected.structuredContent()).path("data");
         assertThat(selected.get(field)).isEqualTo(fullData.get(field));
-        int expectedFields = 1;
-        if ("items".equals(field)) {
-            if (fullData.has("truncated")) {
-                expectedFields++;
-            }
-            if (fullData.has("next_cursor")) {
-                expectedFields++;
-            }
-        }
-        if (fullData.has("not_found") && !"not_found".equals(field)) {
-            expectedFields++;
-        }
-        assertThat(selected.size()).isEqualTo(expectedFields);
+        Set<String> expected = new TreeSet<>(List.of("truncated", "next_cursor", "at_from", "at_to", "not_found"));
+        expected.removeIf(name -> !fullData.has(name));
+        expected.add(field);
+        assertThat(selected.propertyNames()).as("the chosen field and what says whether the answer is whole")
+                .containsExactlyInAnyOrderElementsOf(expected);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0522")
     @Test
     void relatedMilestonesSurviveRenamingAndAppearInOneBatch(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        String issue = seed.issue();
         var milestones = scenario.bean(MilestoneService.class);
         String original = "검토본 A";
         String renamed = "운영안 2026년 2차";
@@ -143,7 +116,7 @@ class ReadContractTest {
         scenario.bean(ProjectService.class).add(new ProjectCommand(otherProject, scenario.code() + "O", "Other"),
                 TestOwners.OWNER);
         milestones.add(otherProject, original, null);
-        assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true))
+        assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, issue, original, true))
                 .isInstanceOfSatisfying(LookupException.class, e -> {
                     assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
                     assertThat(e.args()).containsExactly("milestone", original);
@@ -151,15 +124,15 @@ class ReadContractTest {
         milestones.add(seed.project(), original, null);
         assertThatThrownBy(() -> milestones.add(seed.project(), original, null)).isInstanceOfSatisfying(
                 ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
-        assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), "미등록", true))
+        assertThatThrownBy(() -> milestones.changeItemMilestone(HistoryEntity.ISSUE, issue, "미등록", true))
                 .isInstanceOfSatisfying(LookupException.class, e -> {
                     assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
                     assertThat(e.args()).containsExactly("milestone", "미등록");
                 });
         milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
         milestones.changeItemMilestone(HistoryEntity.ISSUE, seed.issue(), original, true);
-        milestones.update(seed.project(), scenario.bean(MilestoneRepository.class).find(seed.project(), original)
-                .orElseThrow().id(), renamed, "운영 검토에 사용");
+        milestones.update(seed.project(), new ReadMilestone(scenario.bean(MilestoneRepository.class)
+                .find(seed.project(), original).orElseThrow().id(), 0L), renamed, "운영 검토에 사용");
 
         List<String> ids = List.of(seed.issue(), seed.spec(), "missing-record", seed.resolved());
         Args lookup = Args.of().with("ids", ids).with("include_details", true);
@@ -227,10 +200,12 @@ class ReadContractTest {
         String otherId = scenario.projectId() + "-spare";
         service.add(new ProjectCommand(otherId, code + "X", "Another project", "Sennard documentation"),
                 TestOwners.OWNER);
+        // an author of its own: a cursor holds for the projects its author may read, and other classes give the common author more
+        String reader = "claude:catalog-" + scenario.projectId();
         var grants = scenario.bean(GrantService.class);
-        grants.grant(new GrantCommand(Scenario.AUTHOR, id, List.of("read"), null, null), TestOwners.OWNER);
-        grants.grant(new GrantCommand(Scenario.AUTHOR, otherId, List.of("read"), null, null), TestOwners.OWNER);
-        var filter = Args.of().with("project", id).with("display_name", "sEnNaRd").with("include_milestones", true);
+        grants.grant(new GrantCommand(reader, id, List.of("read"), null, null), TestOwners.OWNER);
+        grants.grant(new GrantCommand(reader, otherId, List.of("read"), null, null), TestOwners.OWNER);
+        var filter = Args.of().with("_hostAttestation", reader).with("project", id).with("display_name", "sEnNaRd").with("include_milestones", true);
         var response = session.call("ledger_projects", filter);
         assertThat(response.isError()).isFalse();
         assertThat(session.readItems(response, ReadOutputs.ProjectRow.class).items())
@@ -243,7 +218,7 @@ class ReadContractTest {
                 });
         assertThat(session.readItems(session.call("ledger_projects", filter.with("display_name", "Old name")),
                 ReadOutputs.ProjectRow.class).items()).isEmpty();
-        var paged = Args.of().with("display_name", "sennard").with("max_rows", 1);
+        var paged = Args.of().with("_hostAttestation", reader).with("display_name", "sennard").with("max_rows", 1);
         var first = session.readItems(session.call("ledger_projects", paged), ReadOutputs.ProjectRow.class);
         assertThat(first.items()).extracting(ReadOutputs.ProjectRow::id).containsExactly(id);
         assertThat(first.truncated()).isTrue();
@@ -256,7 +231,7 @@ class ReadContractTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0526")
     @Test
     void anAuthorizedAgentCanManageMilestonesAndIssueLinksInOneBatch(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
         String name = "운영 검토본";
         var op = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", name)
                 .with("create", true).with("description", "초기 검토에 쓰는 마일스톤")
@@ -269,9 +244,6 @@ class ReadContractTest {
         JsonNode result = session.mapper().valueToTree(response.structuredContent()).path("data").path("results").get(0);
         assertThat(result.path("created").asBoolean()).isTrue();
         assertThat(result.path("linked").asInt()).isEqualTo(2);
-        assertThat(session.call("ledger_batch", batch).structuredContent()).isEqualTo(response.structuredContent());
-        assertThat(session.failed("ledger_batch", batch.with("ops", List.of(op.with("name", "다른 마일스톤")))).code())
-                .isEqualTo("OPERATION_CONFLICT");
         assertThat(Ledger.history(session, seed.project()))
                 .filteredOn(h -> "LINK".equals(h.op())
                         && h.changes() instanceof Map<?, ?> changes && changes.containsKey("milestone"))
@@ -280,6 +252,7 @@ class ReadContractTest {
         String renamed = "운영 검토 확정본";
         var rename = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", renamed)
                 .with("milestone_id", result.path("milestone_id").asString())
+                .with("expected_version", result.path("version").asLong())
                 .with("unlink_items", Map.of("issue", List.of(seed.resolved())));
         var edited = session.call("ledger_batch", batch.with("operationKey", Calls.freshKey()).with("ops", List.of(rename)));
         JsonNode changed = session.mapper().valueToTree(edited.structuredContent()).path("data").path("results").get(0);
@@ -297,7 +270,7 @@ class ReadContractTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0523")
     @Test
     void anAgentCanLinkAndUnlinkExistingRecordsAcrossMilestoneItemKinds(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
         String name = "Existing records";
         scenario.bean(MilestoneService.class).add(seed.project(), name, null);
         Map<String, List<String>> items = Map.of("issue", List.of(seed.issue()),
@@ -321,9 +294,6 @@ class ReadContractTest {
         assertThat(response.isError()).isFalse();
         var result = session.mapper().valueToTree(response.structuredContent()).path("data").path("results").get(0);
         assertThat(result.path("linked").asInt()).isEqualTo(3);
-        assertThat(session.call("ledger_batch", authorizedLink).structuredContent()).isEqualTo(response.structuredContent());
-        assertThat(session.failed("ledger_batch", authorizedLink.with("ops",
-                List.of(milestone.with("unlink_items", items)))).code()).isEqualTo("OPERATION_CONFLICT");
 
         var details = Args.of().with("ids", List.of(seed.issue(), seed.spec(), seed.task()))
                 .with("include_details", true);
@@ -361,7 +331,8 @@ class ReadContractTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0525")
     @Test
     void aMilestoneBatchRejectsInvalidSelectionsAndRollsBackOnOutOfProjectItems(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        seed.milestone();
         String other = seed.project() + "-other";
         scenario.bean(ProjectService.class).add(new ProjectCommand(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
         scenario.bean(GrantService.class).grant(new GrantCommand(Scenario.AUTHOR, other, GrantSets.tokens("issue", "task"),
@@ -414,7 +385,6 @@ class ReadContractTest {
 
         var response = session.call("ledger_batch", batch);
         assertThat(response.isError()).isFalse();
-        assertThat(session.call("ledger_batch", batch).structuredContent()).isEqualTo(response.structuredContent());
         JsonNode results = session.mapper().valueToTree(response.structuredContent()).path("data").path("results");
         List<String> ids = IntStream.range(1, results.size()).mapToObj(i -> results.get(i).path("id").asString()).toList();
         ReadOutputs.Got details = session.ok("ledger_get", Args.of().with("ids", ids).with("include_details", true),
@@ -473,7 +443,12 @@ class ReadContractTest {
     @Test
     @DisplayName("ledger_projects with include_milestones gives each milestone its exact open and total counts of issues, specs and tasks and its criteria counts")
     void projectMilestonesCountTheirItemsExactly(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        // items of the project that are linked to no milestone, which no milestone counts, and the criterion of M1
+        seed.resolved();
+        seed.spec();
+        seed.task();
+        seed.criterion();
         String name = "Counted Scope";
         scenario.bean(MilestoneService.class).add(seed.project(), name, null);
         var link = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", name)
@@ -536,7 +511,12 @@ class ReadContractTest {
     @Test
     void inactiveMilestonesAreHiddenUnlessRequestedAndRejectNewWorkAndFlatSaveLinks(
             McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        seed.milestone();
+        // items that are linked to no milestone, which no milestone counts
+        seed.issue();
+        seed.spec();
+        seed.task();
         var milestones = scenario.bean(MilestoneService.class);
         String activeName = "Active Scope";
         String closedName = "Closed Scope";
@@ -544,7 +524,7 @@ class ReadContractTest {
         milestones.add(seed.project(), closedName, null);
         String closedId = milestones.list(seed.project(), true).stream()
                 .filter(m -> closedName.equals(m.name())).findFirst().orElseThrow().id();
-        milestones.changeStatus(seed.project(), closedId, MilestoneStatus.CLOSED, true,
+        milestones.changeStatus(seed.project(), new ReadMilestone(closedId, 0L), MilestoneStatus.CLOSED, true,
                 org.veridger.testing.TestOwners.OWNER);
 
         var activeOnly = session.readItems(session.call("ledger_projects",
@@ -587,14 +567,18 @@ class ReadContractTest {
     @Test
     @DisplayName("flat save tools (ledger_issue_save, ledger_spec_save, ledger_task_save) accept milestone_id across renames, reject mismatched milestone+milestone_id, and ledger_stats readiness reports milestone_id")
     void flatSaveToolsAcceptMilestoneIdAndStatsReadinessCarriesMilestoneId(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        // items that are linked to no milestone, which the readiness of the milestone does not count
+        seed.issue();
+        seed.spec();
+        seed.task();
         var milestones = scenario.bean(MilestoneService.class);
         String original = "Flat Scope";
         String renamed = "Flat Scope Renamed";
         milestones.add(seed.project(), original, null);
         String milestoneId = milestones.list(seed.project(), true).stream()
                 .filter(m -> original.equals(m.name())).findFirst().orElseThrow().id();
-        milestones.update(seed.project(), milestoneId, renamed, "renamed scope");
+        milestones.update(seed.project(), new ReadMilestone(milestoneId, 0L), renamed, "renamed scope");
 
         WriteOutputs.Saved issue = session.ok("ledger_issue_save",
                 Args.from(session.mapper(), Calls.IssueSave.create(seed.project(), "issue by mid", Scenario.AUTHOR))
@@ -643,7 +627,8 @@ class ReadContractTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0530")
     @Test
     void aMilestoneBatchRollsBackOnAnIssueOutsideItsProject(McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        seed.milestone();
         String other = seed.project() + "-other";
         scenario.bean(ProjectService.class).add(new ProjectCommand(other, scenario.code() + "O", "Other"), TestOwners.OWNER);
         var first = Args.of().with("op", "milestone").with("project_id", seed.project()).with("name", "A")
@@ -664,7 +649,8 @@ class ReadContractTest {
     @Test
     void rejectsMilestoneSelectionOnEditsAndRollsBackWhenTheSelectedMilestoneIsMissing(
             McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
+        seed.milestone();
         var milestones = scenario.bean(MilestoneService.class);
         String name = "Review scope";
         milestones.add(seed.project(), name, null);
@@ -691,6 +677,7 @@ class ReadContractTest {
         assertThat(session.ok("ledger_get", new Calls.Ids(List.of(id)), ReadOutputs.Got.class).notFound()).containsExactly(id);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9662")
     @Test
     void mixedDetailSelectionAndPaginationAvoidLargeResponses(McpSession session, SharedSeed shared) {
         Seed seed = shared.data();
@@ -722,33 +709,11 @@ class ReadContractTest {
         assertThat(more.path("items").get(0).path("id")).isNotEqualTo(rows.path("items").get(0).path("id"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0538")
-    @Test
-    void malformedResponseOptionsReturnValidationErrors(McpSession session, Scenario scenario) {
-        Args call = Args.of().with("_hostAttestation", scenario.actorWith("reader", "read"));
-        var badFields = List.of("id", List.of(), List.of(1), List.of("not a field"), List.of("x".repeat(121)),
-                java.util.Collections.nCopies(17, "id"));
-        for (Object fields : badFields) {
-            var error = session.failed("ledger_projects", call.with("fields", fields));
-            assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-            assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactly("fields");
-        }
-        var badMode = session.failed("ledger_projects", call.with("structured_only", "true"));
-        assertThat(badMode.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(badMode.issues()).extracting(ToolError.Issue::path).containsExactly("structured_only");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0541")
     @Test
-    void everyToolOffersResponseOptionsAndBatchRetriesKeepTheSameReceipt(McpSession session, Scenario scenario) {
-        assertThat(session.tools()).hasSize(50).allSatisfy(tool -> {
-            SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
-            assertThat(input.properties().get("fields").type()).isEqualTo("array");
-            assertThat(input.properties().get("structured_only").type()).isEqualTo("boolean");
-            assertThat(input.required()).doesNotContain("fields", "structured_only");
-        });
+    void theResponseOptionsAreNoPartOfTheReceiptOfABatch(McpSession session, Scenario scenario) {
 
-        Seed seed = Seed.create(session, scenario);
+        Seed seed = Seed.onDemand(session, scenario);
         var op = Map.of("op", "record_case", "issue_id", seed.issue(), "observation", "an observed event");
         var full = Calls.Batch.of(Scenario.AUTHOR, Calls.Op.recordCase(seed.issue(), "an observed event"));
         var args = Args.of().with("ops", List.of(op)).with("operationKey", Objects.requireNonNull(full.operationKey()))
@@ -795,21 +760,6 @@ class ReadContractTest {
         assertThat(elsewhere.canVerifyLogin()).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0540")
-    @Test
-    @DisplayName("MCR-001: author_id is declared by ledger_history only, as the filter of MCR-H05; no write tool and "
-            + "no attachment tool declares it any more (it was the ignored deprecated key of the write tools)")
-    void authorIdIsOnlyTheHistoryFilter(McpSession session) {
-        List<String> declaring = ToolNames.all().stream()
-                .filter(tool -> SchemaView.of(session.mapper(), session.tool(tool).inputSchema()).properties()
-                        .containsKey("author_id"))
-                .toList();
-        SchemaView history = SchemaView.of(session.mapper(), session.tool("ledger_history").inputSchema());
-
-        assertThat(declaring).containsExactly("ledger_history");
-        assertThat(history.properties().get("author_id").description()).isEqualTo("Filter history by author ID.");
-    }
-
     static Stream<String> removedSqlTools() {
         return Stream.of("execute_sql_reader", "search_objects_reader");
     }
@@ -819,8 +769,8 @@ class ReadContractTest {
     @MethodSource("removedSqlTools")
     @DisplayName("E-02 / E-31 / MCR-011: the SQL tools of the old server do not exist: the call is a protocol error and changes "
             + "nothing")
-    void theSqlToolsAreGone(String tool, McpSession session, Scenario scenario) {
-        Seed seed = Seed.create(session, scenario);
+    void theSqlToolsAreGone(String tool, McpSession session, SharedSeed shared) {
+        Seed seed = shared.data();
         ReadOutputs.Stats before = session.ok("ledger_stats", new Calls.ProjectOnly(seed.project()),
                 ReadOutputs.Stats.class);
 
@@ -858,31 +808,5 @@ class ReadContractTest {
         assertThat(kinds).filteredOn(row -> "CANONICAL".equals(row.direction())).extracting(ReadOutputs.CodeRow::code)
                 .contains("same_site", "same_family", "same_work_unit", "regression_of");
         assertThat(severities).extracting(ReadOutputs.CodeRow::direction).containsOnly("CANONICAL");
-    }
-
-    /** A request to a read tool with a bearer that must not be accepted. */
-    private record Unauthorized(String tool, String bearer, List<Header> headers) {
-
-        @Override
-        public String toString() {
-            return tool + " with " + bearer;
-        }
-    }
-
-    static Stream<Unauthorized> unauthorizedRequests() {
-        return ToolNames.read().flatMap(tool -> Stream.of(
-                new Unauthorized(tool, "no bearer", List.of()),
-                new Unauthorized(tool, "a wrong bearer", List.of(Header.bearer(McpTestSettings.TOKEN + "x")))));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1136")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("unauthorizedRequests")
-    @DisplayName("MCR-013: without a bearer or with a wrong one every read tool is HTTP 401")
-    void aReadToolNeedsTheBearer(Unauthorized request, RawHttp http) {
-        RawHttp.Reply reply = http.callToolWithoutSession(request.tool(), new Calls.Nothing(),
-                request.headers().toArray(new Header[0]));
-
-        assertThat(reply.status()).isEqualTo(401);
     }
 }

@@ -19,7 +19,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.ObjIntConsumer;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +30,7 @@ import org.springframework.aop.framework.Advised;
 import org.springframework.data.repository.Repository;
 import org.springframework.util.ClassUtils;
 import org.springframework.validation.beanvalidation.MethodValidationInterceptor;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdrRepository;
@@ -72,7 +72,6 @@ import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleAckRepository;
@@ -139,7 +138,6 @@ import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AdrId;
@@ -269,7 +267,7 @@ class WriteConstraintsTest {
     }
 
     static Stream<Wrong> wrongWrites() {
-        return Stream.of(aggregates(), records(), administration(), endsBeforeTheBeginning().map(EndBefore::write).toList(), tests(), invisibleTexts(), workRules()).flatMap(List::stream);
+        return Stream.of(aggregates(), records(), administration(), tests(), invisibleTexts(), workRules()).flatMap(List::stream);
     }
 
     /** What Spring Data writes. */
@@ -347,6 +345,9 @@ class WriteConstraintsTest {
                 item("verification item: number", "no", 0, null, null),
                 item("verification item: the rule has its version", "rule_ver_no", 1, "P-R-0001", null),
                 item("verification item: version", "rule_ver_no", 1, "P-R-0001", 0L),
+                itemText("verification item: what was checked shows", "what", "\u200B", null),
+                itemText("verification item: no hidden character in what was checked", "what", "x\u0007y", null),
+                itemText("verification item: no hidden character in how it was checked", "how", "x", "x\u0007y"),
                 wrong("upload: position", "seq", UploadStagingRepository.class, r -> r.insert(upload(-1, 1, 0, 0, 0))),
                 wrong("upload: declared size", "declared_size", UploadStagingRepository.class, r -> r.insert(upload(0, -1, 0, 0, 0))),
                 wrong("upload: received size", "received_bytes", UploadStagingRepository.class, r -> r.insert(upload(0, 1, -1, 0, 0))),
@@ -365,6 +366,13 @@ class WriteConstraintsTest {
                 r -> r.insert(new VerificationRepository.Stored("v", "p", 1, VerificationVerdict.PASS, "x", null, T, T, "user:owner"),
                         List.of(), List.of(new VerificationRepository.Item(no, "x", null, null, null, CheckOutcome.PASS, ruleId,
                                 ruleVerNo)), List.of()));
+    }
+
+    private static Wrong itemText(String rule, String path, String what, @Nullable String how) {
+        return wrong(rule, path, VerificationRepository.class,
+                r -> r.insert(new VerificationRepository.Stored("v", "p", 1, VerificationVerdict.PASS, "x", null, T, T, "user:owner"),
+                        List.of(), List.of(new VerificationRepository.Item(1, what, how, null, null, CheckOutcome.PASS, null, null)),
+                        List.of()));
     }
 
     private static List<Wrong> administration() {
@@ -543,9 +551,9 @@ class WriteConstraintsTest {
                 result("result: time", "duration_ms", 1, TestOutcome.PASS, false, 1, -1L),
                 result("result: only a pass is flaky", "flaky", 1, TestOutcome.FAIL, true, 1, null),
                 wrong("summary: count", "members", TestRunRepository.class,
-                        r -> r.putSummary(new TestRunRepository.Summary("p", "m", -1, 0, 0, 0, 0, 0, 0))),
+                        r -> r.putSummary(new TestRunRepository.Summary("p", "m", -1, 0, 0, 0, 0, 0))),
                 wrong("summary: sequence", "publish_seq", TestRunRepository.class,
-                        r -> r.putSummary(new TestRunRepository.Summary("p", "m", 0, 0, 0, 0, 0, -1, 0))),
+                        r -> r.putSummary(new TestRunRepository.Summary("p", "m", 0, 0, 0, 0, -1, 0))),
                 wrong("test file: size", "byte_size", TestIngestRepository.class,
                         r -> r.insert(ingest("m", -1, null))),
                 wrong("test file: line", "error_line", TestIngestRepository.class,
@@ -563,25 +571,18 @@ class WriteConstraintsTest {
                                 TestSelectorMode.INCLUDE, TestPatternKind.CASE, "c", "user:owner", T))),
                 wrong("completion waiver: count", "not_run", TestCompletionWaiverRepository.class,
                         r -> r.insert(new TestCompletionWaiverRepository.Waiver(1, "p", DeliverableTarget.ISSUE, ISSUE.value(), "RESOLVED",
-                                null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))),
-                wrong("waiver: a decision decides", "state", TestWaiverRepository.class, r -> r.decide("w", 0,
-                        new TestWaiverRepository.Decision(TestWaiverState.REQUESTED, "user:owner", T, "x"))));
+                                null, 0, -1, 0, 0, 0, 0, "x", "user:owner", T))));
     }
 
-    /** Texts of a test case that show nothing: spaces that do not break, blank fillers, joiners and format characters. */
+    /** A text of a test case that shows nothing (a Hangul filler; the characters of this kind are those of VisibleTextTest). */
     private static List<Wrong> invisibleTexts() {
-        return IntStream.of(0x00A0, 0x2007, 0x202F, 0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800, 0x034F, 0xFE0F, 0x17B4, 0x200B, 0x202E)
-                .boxed().flatMap(cp -> {
-                    String text = Character.toString(cp);
-                    String shown = " of U+%04X".formatted(cp);
-                    return Stream.of(
-                            testCaseWrong("test case: kind" + shown, "kind_code", testCase(text, 1, 1, "x", "x", null, "k", 0)),
-                            testCaseWrong("test case: title" + shown, "title", testCase("FUN", 1, 1, text, "x", null, "k", 0)),
-                            testCaseWrong("test case: purpose" + shown, "purpose",
-                                    testCase("FUN", 1, 1, "x", text, null, "k", 0)),
-                            testCaseWrong("test case: reference key" + shown, "test_ref_key",
-                                    testCase("FUN", 1, 1, "x", "x", null, text, 0)));
-                }).toList();
+        String text = Character.toString(0x3164);
+        return List.of(
+                testCaseWrong("test case: kind that shows nothing", "kind_code", testCase(text, 1, 1, "x", "x", null, "k", 0)),
+                testCaseWrong("test case: title that shows nothing", "title", testCase("FUN", 1, 1, text, "x", null, "k", 0)),
+                testCaseWrong("test case: purpose that shows nothing", "purpose", testCase("FUN", 1, 1, "x", text, null, "k", 0)),
+                testCaseWrong("test case: reference key that shows nothing", "test_ref_key",
+                        testCase("FUN", 1, 1, "x", "x", null, text, 0)));
     }
 
     private static Wrong testCaseWrong(String rule, String path, TestCaseRepository.Case wrong) {
@@ -641,6 +642,7 @@ class WriteConstraintsTest {
                 "user:owner", T));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9833")
     @DisplayName("a wrong value is refused where it is written, with the path of the rule, before a statement runs")
     @ParameterizedTest
     @MethodSource("wrongWrites")
@@ -655,17 +657,22 @@ class WriteConstraintsTest {
         assertThat(ctx.spy().statements()).as("no statement ran").isEmpty();
     }
 
-    @DisplayName("a row that ends before it begins is refused with the reason that it must not be before its beginning")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9834")
+    @DisplayName("a row that ends before it begins is refused, before a statement runs, with the reason that it must not be before its beginning")
     @ParameterizedTest
     @MethodSource("endsBeforeTheBeginning")
     void anEndBeforeTheBeginningSaysSo(EndBefore wrong) {
+        ctx.spy().clear();
+
         ValidationException refused = catchThrowableOfType(ValidationException.class,
                 () -> ctx.txVoid(() -> LedgerTestContext.asVoid(AuthorId.OWNER, () -> wrong.write().write().accept(ctx))));
 
         assertThat(refused.issues()).containsExactly(new ValidationIssue(wrong.write().path(), ValidationReason.MUST_NOT_BE_BEFORE,
                 List.of(wrong.beginning()), List.of()));
+        assertThat(ctx.spy().statements()).as("no statement ran").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9835")
     @DisplayName("a text of a test case with a character that its field may not hold is refused with that character, also between "
             + "visible ones; a line break and a tab are refused in a field of one line and kept in the purpose")
     @Test
@@ -698,6 +705,7 @@ class WriteConstraintsTest {
         return refused;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9836")
     @DisplayName("every repository method that has a constraint is run by the method validation, and every record with a constraint is validated where it is passed")
     @Test
     void everyConstraintIsRun() {

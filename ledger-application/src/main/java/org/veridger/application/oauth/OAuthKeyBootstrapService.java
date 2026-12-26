@@ -5,11 +5,13 @@ package org.veridger.application.oauth;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,20 +33,13 @@ import org.veridger.domain.rule.OAuthKeyState;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthKeyBootstrapService {
 
     private final OAuthSigningKeyRepository signingKeys;
     private final OAuthKeyRequestRepository keyRequests;
     private final IdAllocator ids;
     private final Clock clock;
-
-    public OAuthKeyBootstrapService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
-            IdAllocator ids, Clock clock) {
-        this.signingKeys = signingKeys;
-        this.keyRequests = keyRequests;
-        this.ids = ids;
-        this.clock = clock;
-    }
 
     /** Whether at least one unfulfilled owner key-rotation request is queued. */
     @Transactional(readOnly = true)
@@ -55,7 +50,7 @@ public class OAuthKeyBootstrapService {
     /**
      * Serializes startup key reconciliation on {@link Counter#OAUTH_SIGNING_KEY}, registers any newly generated disk
      * keys, demotes stale {@code ACTIVE} rows missing from disk to {@code VERIFY_ONLY}, and returns the active key. A
-     * {@code RETIRED} row keeps its state: when no key on disk is live the reconciliation fails.
+     * key that stopped signing keeps its state: when only such keys are on disk the reconciliation fails.
      */
     public OAuthSigningKey reconcileDatabase(@Nullable List<LoadedKey> diskKeys) {
         return reconcileDatabase(diskKeys, null);
@@ -79,11 +74,11 @@ public class OAuthKeyBootstrapService {
 
         boolean forcingRotation = forcedActiveKeyId != null && onDisk.containsKey(forcedActiveKeyId);
         List<OAuthSigningKey> existing = signingKeys.findAllOrdered();
-        Map<String, OAuthSigningKey> byId = new LinkedHashMap<>();
+        Set<String> known = new HashSet<>();
         OAuthSigningKey chosenActive = null;
 
         for (OAuthSigningKey row : existing) {
-            byId.put(row.keyId(), row);
+            known.add(row.keyId());
             if (row.state() == OAuthKeyState.ACTIVE) {
                 boolean keepActive = !forcingRotation && onDisk.containsKey(row.keyId()) && chosenActive == null;
                 boolean alreadyForced = forcingRotation && Objects.equals(row.keyId(), forcedActiveKeyId);
@@ -95,25 +90,15 @@ public class OAuthKeyBootstrapService {
             }
         }
 
-        if (forcingRotation && chosenActive == null) {
+        if (forcingRotation && !known.contains(forcedActiveKeyId)) {
             LoadedKey forced = onDisk.get(forcedActiveKeyId);
-            OAuthSigningKey existingForced = byId.get(forcedActiveKeyId);
-            if (existingForced == null) {
-                chosenActive = new OAuthSigningKey(forced.keyId(), forced.publicKey(), OAuthKeyState.ACTIVE, now, null);
-                signingKeys.insert(chosenActive);
-                byId.put(chosenActive.keyId(), chosenActive);
-            } else if (existingForced.state() == OAuthKeyState.VERIFY_ONLY) {
-                signingKeys.transitionState(existingForced.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.ACTIVE,
-                        null);
-                chosenActive = new OAuthSigningKey(existingForced.keyId(), existingForced.publicKey(),
-                        OAuthKeyState.ACTIVE, existingForced.createdAt(), null);
-                byId.put(chosenActive.keyId(), chosenActive);
-            }
+            chosenActive = new OAuthSigningKey(forced.keyId(), forced.publicKey(), OAuthKeyState.ACTIVE, now, null);
+            signingKeys.insert(chosenActive);
+            known.add(chosenActive.keyId());
         }
 
         for (LoadedKey diskKey : diskKeys) {
-            OAuthSigningKey existingRow = byId.get(diskKey.keyId());
-            if (existingRow == null) {
+            if (!known.contains(diskKey.keyId())) {
                 OAuthKeyState initialState = chosenActive == null ? OAuthKeyState.ACTIVE : OAuthKeyState.VERIFY_ONLY;
                 OAuthSigningKey inserted = new OAuthSigningKey(diskKey.keyId(), diskKey.publicKey(), initialState, now,
                         null);
@@ -121,18 +106,14 @@ public class OAuthKeyBootstrapService {
                 if (chosenActive == null) {
                     chosenActive = inserted;
                 }
-            } else if (chosenActive == null && existingRow.state() == OAuthKeyState.VERIFY_ONLY) {
-                signingKeys.transitionState(existingRow.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.ACTIVE, null);
-                chosenActive = new OAuthSigningKey(existingRow.keyId(), existingRow.publicKey(), OAuthKeyState.ACTIVE,
-                        existingRow.createdAt(), null);
             }
         }
 
         if (chosenActive == null) {
-            // every key on disk is RETIRED: a retired key never signs or verifies again, so the startup refuses it
-            // rather than bring it back (the startup leaves retired keys out of the keys it loads and makes a new one)
+            // no key on disk may sign: a key that stopped signing never signs again, so the startup refuses it rather
+            // than bring it back (the startup leaves such keys out of the keys it loads and makes a new one)
             throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE,
-                    List.of("oauth signing keys on disk are all retired"));
+                    List.of("no oauth signing key on disk may sign"));
         }
         if (forcingRotation) {
             keyRequests.fulfillAllPending(now, chosenActive.keyId());
@@ -155,9 +136,12 @@ public class OAuthKeyBootstrapService {
         return signingKeys.findPublishedOrdered(clock.instant().minus(tokenLifetime));
     }
 
-    /** The ids of the retired keys, which the startup leaves out of the keys it loads from disk. */
+    /**
+     * The ids of the keys that stopped signing ({@code VERIFY_ONLY} and {@code RETIRED}), which the startup leaves out of
+     * the keys it loads from disk. The tokens they signed are verified with the public keys of the database.
+     */
     @Transactional(readOnly = true)
     public Set<String> retiredKeyIds() {
-        return Set.copyOf(signingKeys.findRetiredKeyIds());
+        return Set.copyOf(signingKeys.findKeyIdsThatStoppedSigning());
     }
 }

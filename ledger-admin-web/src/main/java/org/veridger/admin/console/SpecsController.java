@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
@@ -19,6 +20,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The specifications of a project (filtered, paged) and the detail of one with its deliverables and recent history. */
 @Controller
+@RequiredArgsConstructor
 public class SpecsController {
 
     /** The filters and the paging position of the specification list. */
@@ -36,13 +38,6 @@ public class SpecsController {
     private final DetailScreens details;
     private final ListPages listPages;
     private final Pages pages;
-
-    public SpecsController(ListScreens lists, DetailScreens details, ListPages listPages, Pages pages) {
-        this.lists = lists;
-        this.details = details;
-        this.listPages = listPages;
-        this.pages = pages;
-    }
 
     @GetMapping("/specs")
     ModelAndView list(@ModelAttribute("filter") SpecFilter filter, @ModelAttribute("dates") ListDateFilter dates) {

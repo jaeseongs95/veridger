@@ -40,8 +40,8 @@ import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -61,7 +61,7 @@ import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Integration tests for OAuth runtime settings ceiling narrowing, signing-key rotation requests, DCR redirect-host
- * allowlist, pending consent binding and capacity caps, 24h unused DCR pruning, bulk family revocation, and audit
+ * allowlist, pending consent binding, unused DCR pruning, bulk family revocation, and audit
  * paging.
  */
 @VeridgerKind("INT")
@@ -73,61 +73,55 @@ class OAuthAdminAndDcrHardeningTest {
     private static final YamlCeiling FULL_CEILING = new YamlCeiling(true, true, 50, Duration.ofDays(7));
     private static final YamlCeiling DISABLED_CEILING = new YamlCeiling(false, false, 100, Duration.ofDays(7));
 
-    /** The audit rows that name the client, as their subject or in their detail. */
-    private static long auditRowsNaming(Scenario s, String clientId) {
-        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = :client OR detail LIKE '%' || :client || '%'")
-                .param("client", clientId).query(Long.class).single();
-    }
-
     private static void resetSettings(OAuthSettingService settings) {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
-                FULL_CEILING, OWNER);
+                OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8391")
     @Test
     @DisplayName("OAuthSettingService enforces YAML ceiling narrowing and CLI local recovery narrowing")
-    void oauthSettingCeilingAndNarrowing(Scenario s) {
-        OAuthSettingService settings = s.bean(OAuthSettingService.class);
+    void oauthSettingCeilingAndNarrowing(LedgerAppContext ctx) {
+        OAuthSettingService settings = ctx.bean(OAuthSettingService.class);
         try {
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
-                    DISABLED_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), DISABLED_CEILING, OWNER, () -> { }))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, null, null, List.of()),
-                    new YamlCeiling(true, false, 50, Duration.ofDays(7)), OWNER))
+                    OAuthSettingService.shown(settings.readStored()), new YamlCeiling(true, false, 50, Duration.ofDays(7)), OWNER, () -> { }))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, 51, null, List.of()),
-                    FULL_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { }))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, 10, "8d", List.of()),
-                    FULL_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { }))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_SETTING_ABOVE_CONFIG));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, 10, "10m", List.of()),
-                    FULL_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { }))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OUT_OF_RANGE));
 
             assertThatThrownBy(() -> settings.update(
                     new UpdateSettingCommand(OAuthOperationalState.ON, true, 10, "1d", List.of("*.example.com")),
-                    FULL_CEILING, OWNER))
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { }))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_REDIRECT_HOST_INVALID));
 
             settings.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, false, 20, "2d",
-                    List.of("App.Example.Test")), FULL_CEILING, OWNER);
+                    List.of("App.Example.Test")), OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
             EffectiveSetting effective = settings.resolveEffective(FULL_CEILING);
             assertThat(effective.opState()).isEqualTo(OAuthOperationalState.PAUSED);
             assertThat(effective.dcrEnabled()).isFalse();
@@ -154,10 +148,10 @@ class OAuthAdminAndDcrHardeningTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8392")
     @Test
     @DisplayName("DCR redirect-host allowlist is enforced at register and authorize; removing host blocks existing DCR client but not manual client")
-    void dcrRedirectHostAllowlistRegisterAndAuthorize(Scenario s) {
-        OAuthSettingService settings = s.bean(OAuthSettingService.class);
-        OAuthAdminService admin = s.bean(OAuthAdminService.class);
-        OAuthConsentService consent = s.bean(OAuthConsentService.class);
+    void dcrRedirectHostAllowlistRegisterAndAuthorize(LedgerAppContext ctx) {
+        OAuthSettingService settings = ctx.bean(OAuthSettingService.class);
+        OAuthAdminService admin = ctx.bean(OAuthAdminService.class);
+        OAuthConsentService consent = ctx.bean(OAuthConsentService.class);
         try {
             resetSettings(settings);
             String remoteCallback = "https://remote-app.example.test/oauth/cb";
@@ -173,7 +167,7 @@ class OAuthAdminAndDcrHardeningTest {
 
             // Allow remote-app.example.test -> DCR registration and authorize succeed
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 50, "7d",
-                    List.of("remote-app.example.test")), FULL_CEILING, OWNER);
+                    List.of("remote-app.example.test")), OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
             DcrOutcome allowedRegister = admin.registerDynamicClient(
                     new DcrRequest("Remote App", List.of(remoteCallback), null, null, null), 100);
             assertThat(allowedRegister).isInstanceOf(DcrOutcome.Registered.class);
@@ -183,7 +177,7 @@ class OAuthAdminAndDcrHardeningTest {
 
             // Removing the host immediately blocks /oauth/authorize for the existing DCR client
             settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, true, 50, "7d", List.of()),
-                    FULL_CEILING, OWNER);
+                    OAuthSettingService.shown(settings.readStored()), FULL_CEILING, OWNER, () -> { });
             assertThatThrownBy(() -> consent.validateAuthorizeRequest(OAuthFlows.query(dcrId, remoteCallback, null)))
                     .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                             .isEqualTo(ValidationReason.OAUTH_DCR_HOST_NOT_ALLOWED));
@@ -204,15 +198,15 @@ class OAuthAdminAndDcrHardeningTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8393")
     @Test
-    @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, per-client cap without audit flood, and clear")
-    void pendingConsentBindingAndCaps(Scenario s) {
-        OAuthConsentService consent = s.bean(OAuthConsentService.class);
-        OAuthSettingService settings = s.bean(OAuthSettingService.class);
+    @DisplayName("Pending consent binding enforces consentId match, 409 OAUTH_CONSENT_CHANGED without consumption, any number of waiting consents, and clear")
+    void pendingConsentBindingAndClear(LedgerAppContext ctx) {
+        OAuthConsentService consent = ctx.bean(OAuthConsentService.class);
+        OAuthSettingService settings = ctx.bean(OAuthSettingService.class);
         try {
             resetSettings(settings);
             String callback = "http://127.0.0.1:44111/cb";
-            String clientA = OAuthFlows.dynamicPublicClient(s, callback);
-            String clientB = OAuthFlows.dynamicPublicClient(s, callback);
+            String clientA = OAuthFlows.dynamicPublicClient(ctx, callback);
+            String clientB = OAuthFlows.dynamicPublicClient(ctx, callback);
             AuthorizeQuery queryA = OAuthFlows.query(clientA, callback, null);
             AuthorizeQuery queryB = OAuthFlows.query(clientB, callback, null);
 
@@ -249,21 +243,15 @@ class OAuthAdminAndDcrHardeningTest {
                     .isInstanceOfSatisfying(ConflictException.class,
                             e -> assertThat(e.code()).isEqualTo(ConflictCode.OAUTH_CONSENT_CHANGED));
 
-            // Per-client cap of 16 refuses the 17th without writing an owner_audit row
-            String cappedClient = OAuthFlows.dynamicPublicClient(s, callback);
-            AuthorizeQuery cappedQuery = OAuthFlows.query(cappedClient, callback, null);
-            for (int i = 0; i < OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT; i++) {
-                consent.createPendingConsent(cappedQuery, OWNER);
+            // the owner may open the consent page of a client again and again: the number of waiting consents has no limit
+            int opened = 17;
+            for (int i = 0; i < opened; i++) {
+                consent.createPendingConsent(queryB, OWNER);
             }
-            long auditBefore = auditRowsNaming(s, cappedClient);
-            assertThatThrownBy(() -> consent.createPendingConsent(cappedQuery, OWNER))
-                    .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
-                            .isEqualTo(ValidationReason.OAUTH_PAUSED));
-            assertThat(auditRowsNaming(s, cappedClient)).isEqualTo(auditBefore);
 
             // Clearing pending consents removes them and writes OAUTH_CONSENT_CLEAR audit
             assertThat(consent.clearPendingConsents(OWNER))
-                    .isGreaterThanOrEqualTo(OAuthConsentService.MAX_PENDING_CONSENTS_PER_CLIENT);
+                    .isGreaterThanOrEqualTo(opened);
             assertThat(consent.countLivePendingConsents()).isZero();
         } finally {
             resetSettings(settings);
@@ -273,16 +261,16 @@ class OAuthAdminAndDcrHardeningTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8394")
     @Test
     @DisplayName("Signing-key rotation request is rate-limited and fulfilled on next startup while prior key keeps verifying")
-    void signingKeyRotationRequestAndStartupFulfillment(Scenario s, @TempDir Path keyDir) {
-        OAuthKeyStore keyStore = s.bean(OAuthKeyStore.class);
-        OAuthKeyBootstrapService bootstrap = s.bean(OAuthKeyBootstrapService.class);
-        OAuthKeyAdminService keyAdmin = s.bean(OAuthKeyAdminService.class);
-        OAuthTokenService tokens = s.bean(OAuthTokenService.class);
-        TestClock clock = s.bean(TestClock.class);
+    void signingKeyRotationRequestAndStartupFulfillment(LedgerAppContext ctx, @TempDir Path keyDir) {
+        OAuthKeyStore keyStore = ctx.bean(OAuthKeyStore.class);
+        OAuthKeyBootstrapService bootstrap = ctx.bean(OAuthKeyBootstrapService.class);
+        OAuthKeyAdminService keyAdmin = ctx.bean(OAuthKeyAdminService.class);
+        OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
+        TestClock clock = ctx.bean(TestClock.class);
 
         // Initial startup key
-        OAuthSigningKey key1 = OAuthFlows.installKey(s, keyDir);
-        TokenOutcome.Issued tokenFromKey1 = OAuthFlows.issued(s, "https://client.example.test/rot", null);
+        OAuthSigningKey key1 = OAuthFlows.installKey(ctx, keyDir);
+        TokenOutcome.Issued tokenFromKey1 = OAuthFlows.issued(ctx, "https://client.example.test/rot", null);
         assertThat(tokens.authenticateAccessToken(tokenFromKey1.accessToken(), OAuthFlows.POLICY)).isPresent();
 
         // Request rotation; duplicate pending request refused with OAUTH_KEY_ROTATE_LIMIT
@@ -313,7 +301,7 @@ class OAuthAdminAndDcrHardeningTest {
                 });
         // Token minted by key1 still verifies, and new tokens mint with key2
         assertThat(tokens.authenticateAccessToken(tokenFromKey1.accessToken(), OAuthFlows.POLICY)).isPresent();
-        TokenOutcome.Issued tokenFromKey2 = OAuthFlows.issued(s, "https://client.example.test/rot", null);
+        TokenOutcome.Issued tokenFromKey2 = OAuthFlows.issued(ctx, "https://client.example.test/rot", null);
         assertThat(tokens.authenticateAccessToken(tokenFromKey2.accessToken(), OAuthFlows.POLICY)).isPresent();
 
         // Cooldown prevents immediate second rotation even after fulfillment
@@ -331,32 +319,34 @@ class OAuthAdminAndDcrHardeningTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8395")
     @Test
-    @DisplayName("Unused DCR clients are pruned after 24h even with 7d retention, immediate prune works, and revoke-all/filters/audit work")
-    void unusedDcrPruneBulkRevokeAndAudit(Scenario s, @TempDir Path keyDir) {
-        OAuthAdminService admin = s.bean(OAuthAdminService.class);
-        OAuthPruner pruner = s.bean(OAuthPruner.class);
-        OAuthTokenService tokens = s.bean(OAuthTokenService.class);
-        TestClock clock = s.bean(TestClock.class);
+    @DisplayName("Unused DCR clients are pruned when the retention has passed and not before, immediate prune works, and revoke-all/filters/audit work")
+    void unusedDcrPruneBulkRevokeAndAudit(LedgerAppContext ctx, @TempDir Path keyDir) {
+        OAuthAdminService admin = ctx.bean(OAuthAdminService.class);
+        OAuthPruner pruner = ctx.bean(OAuthPruner.class);
+        OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
+        TestClock clock = ctx.bean(TestClock.class);
 
-        OAuthFlows.installKey(s, keyDir);
-        String unusedClient = OAuthFlows.dynamicPublicClient(s, "http://127.0.0.1:44222/cb");
+        OAuthFlows.installKey(ctx, keyDir);
+        String unusedClient = OAuthFlows.dynamicPublicClient(ctx, "http://127.0.0.1:44222/cb");
         clock.set(clock.instant().plus(Duration.ofHours(25)));
-        // General retention is 7 days, yet never-used DCR client > 24h is pruned!
+        pruner.prune(Duration.ofDays(7), 200, 10);
+        assertThat(admin.findClient(unusedClient)).as("younger than the retention").isPresent();
+        clock.set(clock.instant().plus(Duration.ofDays(6)));
         pruner.prune(Duration.ofDays(7), 200, 10);
         assertThat(admin.findClient(unusedClient)).isEmpty();
 
         // Immediate unused DCR prune removes freshly registered unused DCR client
-        String freshUnused = OAuthFlows.dynamicPublicClient(s, "http://127.0.0.1:44223/cb");
+        String freshUnused = OAuthFlows.dynamicPublicClient(ctx, "http://127.0.0.1:44223/cb");
         assertThat(admin.pruneUnusedDcrNow(OWNER)).isGreaterThanOrEqualTo(1);
         assertThat(admin.findClient(freshUnused)).isEmpty();
 
         // Issue two connections, filter by client, revoke selected, then revoke all with mandatory reason
-        String clientOne = OAuthFlows.publicClient(s, "https://client.example.test/one");
-        String code1 = OAuthFlows.approvedCode(s, OAuthFlows.query(clientOne, "https://client.example.test/one", null));
-        TokenOutcome.Issued t1 = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientOne, code1,
+        String clientOne = OAuthFlows.publicClient(ctx, "https://client.example.test/one");
+        String code1 = OAuthFlows.approvedCode(ctx, OAuthFlows.query(clientOne, "https://client.example.test/one", null));
+        TokenOutcome.Issued t1 = (TokenOutcome.Issued) OAuthFlows.exchange(ctx, clientOne, code1,
                 "https://client.example.test/one", OAuthFlows.VERIFIER, null);
-        String code2 = OAuthFlows.approvedCode(s, OAuthFlows.query(clientOne, "https://client.example.test/one", null));
-        TokenOutcome.Issued t2 = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientOne, code2,
+        String code2 = OAuthFlows.approvedCode(ctx, OAuthFlows.query(clientOne, "https://client.example.test/one", null));
+        TokenOutcome.Issued t2 = (TokenOutcome.Issued) OAuthFlows.exchange(ctx, clientOne, code2,
                 "https://client.example.test/one", OAuthFlows.VERIFIER, null);
         String fam1 = tokens.authenticateAccessToken(t1.accessToken(), OAuthFlows.POLICY).orElseThrow().familyId();
 

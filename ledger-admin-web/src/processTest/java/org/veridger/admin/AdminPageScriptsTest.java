@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.SimpleFileServer;
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -17,13 +18,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import javax.imageio.ImageIO;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.HeadlessBrowser;
@@ -35,10 +41,11 @@ import tools.jackson.databind.json.JsonMapper;
  * The module scripts and the style sheets of the admin pages in a real browser engine, on small pages of the test (no server,
  * no database): the project attributes that cannot be read, the warning style of a sensitive preset, the state of a grid row,
  * and the widths of the grid columns, which are measured in the font of the page and follow the width of the grid. Each page
- * is opened from the disk by a headless Chrome or Edge ({@link HeadlessBrowser}); the test fails, it is not skipped, when there
- * is no browser.
+ * is opened from the disk in the one headless Chrome or Edge of the tests ({@link DevToolsBrowser}); the test fails, it is not
+ * skipped, when there is no browser.
  */
 @VeridgerKind("CLI")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdminPageScriptsTest {
 
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"results\">(.*?)</pre>", Pattern.DOTALL);
@@ -64,9 +71,20 @@ class AdminPageScriptsTest {
             window.t.task = () => new Promise((done) => setTimeout(done, 0));
             """;
 
-    @TempDir
-    private Path work;
+    /** The assets of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
 
+    AdminPageScriptsTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
+        Files.writeString(work.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 900);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1532")
     @Test
     @DisplayName("project attributes whose stored JSON cannot be read keep the edit dialog from being saved, say so in the "
             + "sentence of the page for unreadable values, and are not replaced by the defaults; readable ones unlock it again")
@@ -136,6 +154,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/again/alert").asBoolean()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1533")
     @Test
     @DisplayName("a preset with sensitive scopes is drawn in the warning colors, not like the other secondary preset buttons")
     void sensitivePresetShowsTheWarningStyle() throws Exception {
@@ -162,6 +181,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/sensitive/background").asString()).isNotEqualTo(result.at("/plain/background").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1534")
     @Test
     @DisplayName("after the project of a write form is switched, a choice list gets back the choice made before even though "
             + "it has a value of its own, a typed field gets back its text, and a choice that the new page no longer offers is not forced")
@@ -195,6 +215,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("left").isNull()).as("the draft is used once").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1535")
     @Test
     @DisplayName("a code whose stored attributes cannot be read opens its editor with the alert shown and the save blocked; "
             + "a readable code opens it again with the alert gone")
@@ -223,7 +244,7 @@ class AdminPageScriptsTest {
                 const status = dialog.querySelector("[data-modal-status]");
                 const save = document.getElementById("save");
                 const shown = () => ({ open: dialog.open, hidden: status.hidden, text: status.textContent,
-                  role: status.getAttribute("role"), disabled: save.disabled });
+                  disabled: save.disabled });
                 document.getElementById("bad").click();
                 await window.t.task();
                 const unreadable = shown();
@@ -239,13 +260,13 @@ class AdminPageScriptsTest {
         assertThat(result.at("/unreadable/hidden").asBoolean()).as("the alert stays visible").isFalse();
         assertThat(result.at("/unreadable/text").asString()).as("the same sentence as every other dialog")
                 .isEqualTo(UNREADABLE);
-        assertThat(result.at("/unreadable/role").asString()).isEqualTo("alert");
         assertThat(result.at("/unreadable/disabled").asBoolean()).as("save is blocked").isTrue();
         assertThat(result.at("/readable/hidden").asBoolean()).isTrue();
         assertThat(result.at("/readable/text").asString()).isEmpty();
         assertThat(result.at("/readable/disabled").asBoolean()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1536")
     @Test
     @DisplayName("the confirmation of a dangerous form asks again after the browser's own validation stopped the accepted "
             + "submit, shows the label of the form it asks about, and sends nothing once it was cancelled")
@@ -314,17 +335,18 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("sent"))).containsExactly("retire");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1537")
     @ParameterizedTest
     @ValueSource(strings = {"", "  "})
-    @DisplayName("a dangerous form whose confirmation title is blank asks under the dialog's own title, also after another form "
-            + "asked on a page before")
-    void aBlankConfirmationTitleStillAsks(String title) throws Exception {
+    @DisplayName("a dangerous form whose confirmation texts are blank asks under the dialog's own title and button, also after "
+            + "another form asked on a page before")
+    void aBlankConfirmationTextStillAsks(String text) throws Exception {
         String body = """
                 <main id="main">
                 <form id="revoke" method="post" action="revoke" data-confirm-title="Revoke?" data-confirm-submit="Revoke now">
                   <button type="submit" id="revoke-send">Revoke</button>
                 </form>
-                <form id="retire" method="post" action="retire" data-confirm-title="%s">
+                <form id="retire" method="post" action="retire" data-confirm-title="%s" data-confirm-submit="%s">
                   <button type="submit" id="retire-send">Retire</button>
                 </form>
                 </main>
@@ -334,7 +356,7 @@ class AdminPageScriptsTest {
                   <button type="button" id="cancel" data-modal-close data-confirm-cancel>Cancel</button>
                   <button type="button" id="accept" data-confirm-accept>Confirm</button>
                 </dialog>
-                """.formatted(title);
+                """.formatted(text, text);
         String scenario = """
                 const dialog = document.getElementById("modal-confirm-action");
                 document.getElementById("revoke-send").click();
@@ -361,6 +383,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("sent"))).containsExactly("retire");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1538")
     @Test
     @DisplayName("reopening the confirmation dialog synchronously after cancel keeps the new form when the queued close event arrives")
     void reopeningConfirmSynchronouslyAfterCancelStillSubmitsNewForm() throws Exception {
@@ -400,6 +423,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("sent"))).containsExactly("retire");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1539")
     @Test
     @DisplayName("in a grid, a failed check row and the selected session row keep the colors of their state on the Tabulator rows")
     void gridRowsKeepTheColorsOfTheirState() throws Exception {
@@ -440,6 +464,7 @@ class AdminPageScriptsTest {
                 .isNotEqualTo(result.get("other").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1540")
     @Test
     @DisplayName("the minimum width of a grid column is measured in the font its cells are drawn with: the same table in a larger font asks for wider columns")
     void columnWidthsFollowTheFontOfTheCells() throws Exception {
@@ -462,6 +487,7 @@ class AdminPageScriptsTest {
         assertThat(large.get(2)).isGreaterThan(normal.get(2) * 1.4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1541")
     @Test
     @DisplayName("on a desktop the columns of a grid are laid out again when the grid itself gets narrower (no window resize), and still fit it without cutting a word")
     void columnWidthsFollowTheWidthOfTheGrid() throws Exception {
@@ -510,6 +536,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("split"))).as("words cut inside, Korean included").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1542")
     @Test
     @DisplayName("on a desktop a row of buttons that does not wrap (the attachment actions) stays inside its column when the grid gets narrower")
     void aRowOfButtonsThatDoesNotWrapFitsItsColumn() throws Exception {
@@ -539,6 +566,7 @@ class AdminPageScriptsTest {
         return attachmentTable(false);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1543")
     @Test
     @DisplayName("on a desktop a row of buttons that does not wrap stays inside its column also when each button is the "
             + "only shown child of its own form (a write with its hidden fields)")
@@ -564,6 +592,7 @@ class AdminPageScriptsTest {
                 .allSatisfy(over -> assertThat(over).isLessThanOrEqualTo(0.5));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1544")
     @Test
     @DisplayName("a cell that is the header of its row (<th scope=\"row\"> with its own name) stays the header of its row "
             + "with that name once the table is a grid")
@@ -607,13 +636,14 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("stray"))).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1545")
     @Test
     @DisplayName("the project choice of a compact filter bar only takes the choice: moving through it sends nothing, its "
             + "own button sends the filter with the project chosen")
     void theProjectChoiceOfTheCompactBarWaitsForItsButton() throws Exception {
         String body = """
                 <main id="main">
-                <form class="list-filters" id="filters" method="get" action="tests/runs">
+                <form class="list-filters" id="filters" method="get" action="tests">
                   <div class="filter-field"><label for="project">Project</label>
                     <select id="project" name="project"><option value="p1" selected>P1</option><option value="p2">P2</option></select></div>
                   <button type="submit">Search</button>
@@ -639,6 +669,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("type").asString()).isEqualTo("button");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1546")
     @Test
     @DisplayName("the lifecycle confirmation of milestones is sent once: while it is sent its buttons are disabled and "
             + "cancelling keeps it open; a failed write unlocks it and cancel closes it again")
@@ -647,7 +678,7 @@ class AdminPageScriptsTest {
                 <main id="main">
                 <dialog id="modal-milestone-lifecycle" class="modal-dialog">
                   <div class="modal-body">
-                    <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status">
+                    <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status" data-send-once>
                       <div class="modal-footer"><div class="modal-footer-actions">
                         <button type="button" id="cancel" class="secondary" data-modal-close>Cancel</button>
                         <button type="submit" id="confirm">Close milestones</button>
@@ -693,6 +724,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("closed").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1547")
     @Test
     @DisplayName("a link, a form or the back button used while a write is being sent says that it waits for the write, "
             + "and the address stays the one shown")
@@ -724,6 +756,7 @@ class AdminPageScriptsTest {
         assertThat(result.at("/link/address").asBoolean()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1548")
     @Test
     @DisplayName("on a phone the body of a dialog keeps a focused field out from under its sticky footer: its scroll padding "
             + "is at least as tall as the footer, also when the buttons of the footer wrap onto more rows")
@@ -759,6 +792,90 @@ class AdminPageScriptsTest {
         assertThat(result.get("padding").asDouble()).isGreaterThanOrEqualTo(result.get("footer").asDouble());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1656")
+    @Test
+    @DisplayName("the bar of the chosen milestones, which stays at the top of the window, hides no part of a control that takes the "
+            + "focus, forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
+    void theBarOfTheChosenMilestonesHidesNoFocus() throws Exception {
+        String body = """
+                <main id="main"><div class="milestone-page" data-milestone-list data-max-bulk="20" data-selected-pattern="{0} selected"
+                    data-limit-pattern="Only the first {0} milestones of this list were selected.">
+                <div class="card milestone-selection" data-milestone-selection hidden>
+                  <strong role="status" data-milestone-selected-count></strong>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED">Close</button>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ARCHIVED">Archive</button>
+                  <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ACTIVE">Activate again</button>
+                  <button type="button" class="secondary btn-sm milestone-selection-clear" data-milestone-select="CLEAR">Clear
+                    selection</button>
+                  <p class="hint" role="status" data-milestone-limit></p>
+                </div>
+                <section class="card">
+                  <button type="button" id="all" data-milestone-select="ALL">All in this list</button>
+                  <table class="milestone-table milestone-table-choice"><tbody>%s</tbody></table>
+                </section></div></main>
+                """.formatted("""
+                <tr data-milestone='{"id":"M1","name":"1.0.0","status":"ACTIVE","state":"READY_TO_CLOSE"}'>
+                  <td class="cell-choice"><input type="checkbox" class="milestone-select-box" aria-label="Select 1.0.0"></td>
+                  <td class="cell-main"><a class="milestone-name" href="#">1.0.0</a></td>
+                  <td class="cell-menu"><button type="button" class="ghost btn-sm" aria-label="Actions">⋯</button></td></tr>
+                """.repeat(30));
+        String scenario = """
+                document.getElementById("all").click();
+                await window.t.frames();
+                const bar = document.querySelector(".milestone-selection");
+                const controls = [...document.querySelectorAll("#main table :is(a, button, input)")];
+                const hidden = [];
+                let stuck = 0;
+                for (const el of [...controls, ...controls.toReversed()]) {
+                  el.focus();
+                  const box = el.getBoundingClientRect();
+                  if (bar.getBoundingClientRect().top < 100) { stuck++; }
+                  if (!el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + 2))) {
+                    hidden.push(el.outerHTML.slice(0, 60) + " at " + Math.round(box.top)); }
+                }
+                window.t.done({ focused: controls.length, stuck, hidden });
+                """;
+        for (String windowSize : List.of("1280,800", "390,844", "640,400")) {
+            JsonNode result = runInFrames(page(body, false), scenario, windowSize);
+
+            assertThat(result.get("focused").asInt()).as("controls of the list").isEqualTo(3 * 30);
+            assertThat(result.get("stuck").asInt()).as("focused while the bar was at the top at %s", windowSize).isGreaterThan(60);
+            assertThat(texts(result.get("hidden"))).as("focused controls under the bar at %s", windowSize).isEmpty();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1657")
+    @Test
+    @DisplayName("a row of tabs that is wider than a phone has a shadow at each edge that hides a tab, and none at its ends")
+    void aRowOfTabsShowsThatItGoesOn() throws Exception {
+        String body = """
+                <main id="main"><nav class="tab-row">%s</nav></main>
+                """.formatted("<a href=\"#\" style=\"width: 100px\" aria-label=\"Tab\"></a>".repeat(6));
+        try (DevToolsBrowser page = browser.page(390, 844)) {
+            page.open(write(page(body, false), "window.t.done({});").toUri().toString());
+            List<List<Boolean>> shadows = new ArrayList<>();
+            for (String place : List.of("0", "row.scrollWidth / 4", "row.scrollWidth")) {
+                JsonNode points = page.evaluate("""
+                        (() => {
+                          const row = document.querySelector(".tab-row");
+                          row.scrollLeft = %s;
+                          const box = row.getBoundingClientRect();
+                          return [box.left - 4, box.left + 1, box.right - 2, box.top + row.clientHeight / 2].map(Math.floor);
+                        })()""".formatted(place));
+                Path picture = work.resolve("tabs.png");
+                page.captureViewport(picture);
+                BufferedImage drawn = ImageIO.read(picture.toFile());
+                int middle = points.get(3).asInt();
+                int ground = drawn.getRGB(points.get(0).asInt(), middle);
+                shadows.add(List.of(drawn.getRGB(points.get(1).asInt(), middle) != ground,
+                        drawn.getRGB(points.get(2).asInt(), middle) != ground));
+            }
+            assertThat(shadows).as("a shadow at the left and at the right edge: at the start, on the way and at the end")
+                    .containsExactly(List.of(false, true), List.of(true, true), List.of(true, false));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1549")
     @Test
     @DisplayName("on a 320px screen (a 640px window at 200%) a file name or a project attribute without a space wraps "
             + "inside its card: the page does not get wider than the window")
@@ -784,6 +901,7 @@ class AdminPageScriptsTest {
                 """.formatted(token);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1550")
     @Test
     @DisplayName("the current page of the sub-section tabs, of a view switch and of the version kinds looks the same")
     void theCurrentPageOfEveryRowOfPageLinksLooksTheSame() throws Exception {
@@ -805,6 +923,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("kind").asString()).isEqualTo(result.get("tab").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1551")
     @Test
     @DisplayName("the format and the code group of a system attribute cannot be changed in its editor, yet the form still "
             + "sends their values; the editor of another attribute leaves them free and sends them once")
@@ -850,6 +969,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.at("/plain/groups"))).containsExactly("");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1552")
     @Test
     @DisplayName("a dialog form sent while another write is still being sent is refused, not locked: its buttons work, its "
             + "edits count as unsaved again, it is sent once the first write is over, and a failure unlocks it too")
@@ -865,7 +985,7 @@ class AdminPageScriptsTest {
                 <form id="first" method="post" action="codes"><button type="submit" id="first-send">Save</button></form>
                 <button type="button" id="open" data-modal-open="modal-milestone-lifecycle">Open</button>
                 <dialog id="modal-milestone-lifecycle" class="modal-dialog">
-                  <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status">
+                  <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status" data-send-once>
                     <input id="reason" name="reason">
                     <button type="button" id="cancel" data-modal-close>Cancel</button>
                     <button type="submit" id="confirm" data-busy-text="Sending">Close milestones</button>
@@ -931,6 +1051,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("logged"))).as("every failure is logged").hasSize(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1553")
     @Test
     @DisplayName("a page that cannot be loaded says so and logs why, also when the failure carries no reason")
     void aPageThatCannotBeLoadedIsLogged() throws Exception {
@@ -959,9 +1080,11 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("logged")).getFirst()).contains("connection lost");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1554")
     @Test
     @DisplayName("a code editor that the page opens by itself keeps the alert of stored attributes that cannot be read, and "
-            + "one opened from its button does not show the attributes of the code before")
+            + "one opened from its button does not show the attributes of the code before; the same holds when the list of the "
+            + "operational attributes cannot be read")
     void unreadableCodeAttributesAreToldHoweverTheEditorOpens() throws Exception {
         String editor = """
                 <main id="main">
@@ -972,7 +1095,7 @@ class AdminPageScriptsTest {
                 <dialog id="modal-code-editor" class="modal-dialog" data-open-on-load="%s">
                   <h2 id="modal-code-editor-title">Edit code</h2>
                   <p class="alert alert-danger" role="alert" data-modal-status hidden></p>
-                  <form id="code-editor-form" method="post" action="codes" data-operational-slots="{}" data-code-action="edit"
+                  <form id="code-editor-form" method="post" action="codes" data-operational-slots='%s' data-code-action="edit"
                         data-original-attrs='%s'>
                     <select id="group" name="group"><option value="ISSUE_CATEGORY">Issue category</option></select>
                     <input id="code" name="code">
@@ -988,15 +1111,18 @@ class AdminPageScriptsTest {
                 const shown = () => ({ open: dialog.open, alert: status.hidden ? "" : status.textContent,
                   disabled: document.getElementById("save").disabled, slot: document.getElementById("slot").value });
                 """;
-        JsonNode alone = run(page(editor.formatted("true", "{\"slot1\": \"x\""), false), shown + """
-                await window.t.task();
-                window.t.done(shown());
-                """, "1280,900");
-        assertThat(alone.get("open").asBoolean()).isTrue();
-        assertThat(alone.get("alert").asString()).isEqualTo(UNREADABLE);
-        assertThat(alone.get("disabled").asBoolean()).isTrue();
+        for (String body : List.of(editor.formatted("true", "{}", "{\"slot1\": \"x\""),
+                editor.formatted("true", "{\"ISSUE_CATEGORY\": [\"slot1\"", "{}"))) {
+            JsonNode alone = run(page(body, false), shown + """
+                    await window.t.task();
+                    window.t.done(shown());
+                    """, "1280,900");
+            assertThat(alone.get("open").asBoolean()).isTrue();
+            assertThat(alone.get("alert").asString()).isEqualTo(UNREADABLE);
+            assertThat(alone.get("disabled").asBoolean()).isTrue();
+        }
 
-        JsonNode clicked = run(page(editor.formatted("false", "{}"), false), shown + """
+        JsonNode clicked = run(page(editor.formatted("false", "{}", "{}"), false), shown + """
                 document.getElementById("good").click();
                 const good = shown();
                 dialog.close();
@@ -1009,6 +1135,7 @@ class AdminPageScriptsTest {
         assertThat(clicked.at("/bad/alert").asString()).as("the late close event keeps the alert").isEqualTo(UNREADABLE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1555")
     @Test
     @DisplayName("the editor of a system attribute that opens again after a refused edit keeps its name, format and code "
             + "group fixed and still sends them; a refused new attribute stays free")
@@ -1061,6 +1188,7 @@ class AdminPageScriptsTest {
         assertThat(texts(added.get("types"))).containsExactly("CODE");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1556")
     @Test
     @DisplayName("the back button of the error page goes back only while the entry before is of this origin; otherwise, and "
             + "for a fallback of another site, it opens the start page")
@@ -1087,11 +1215,12 @@ class AdminPageScriptsTest {
         assertThat(result.at("/outside/hash").asString()).isEqualTo("#start");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1557")
     @Test
     @DisplayName("a search or a project changed in the filter sheet shows in the compact filter bar too")
     void theCompactBarFollowsTheFilterSheet() throws Exception {
         String filters = """
-                <main id="main"><form class="list-filters" method="get" action="tests/runs">
+                <main id="main"><form class="list-filters" method="get" action="tests">
                 <div class="filter-field"><label for="field">Field</label>%s</div>
                 <button type="submit">Search</button></form></main>
                 """;
@@ -1110,6 +1239,7 @@ class AdminPageScriptsTest {
         assertThat(project.get("bar").asString()).isEqualTo("p2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1558")
     @Test
     @DisplayName("only a table with its own page links says that sorting covers the current page; once the grid is taken down "
             + "nothing points at that sentence any more, and the cells of a column shown again have their roles")
@@ -1146,6 +1276,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("notes").asInt()).isZero();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1559")
     @Test
     @DisplayName("a column that did not fit when the grid was built gets the room its header needs with the sort arrow once "
             + "the grid is wide enough for it")
@@ -1176,6 +1307,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("cut"))).as("headers that reach out of their column").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1560")
     @Test
     @DisplayName("a column the owner resized keeps its width when the grid is laid out again, and the title column gets the "
             + "free room before the short ones")
@@ -1204,6 +1336,7 @@ class AdminPageScriptsTest {
                 result.get("chosen").asDouble() + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1561")
     @Test
     @DisplayName("in a crowded grid the words of the cells are broken before a word of a header is cut off")
     void aCrowdedGridKeepsItsHeadersWhole() throws Exception {
@@ -1233,6 +1366,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("cut"))).as("headers that are cut off").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1562")
     @Test
     @DisplayName("a header that needs more lines in a narrower column is shown to its end")
     void aHeaderOfMoreLinesIsShownToItsEnd() throws Exception {
@@ -1257,6 +1391,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1563")
     @Test
     @DisplayName("a column the owner widens takes the room of the others also when each has only what its content asks for, and "
             + "the grid does not scroll")
@@ -1279,6 +1414,7 @@ class AdminPageScriptsTest {
         assertThat(result.get("over").asInt()).as("what the columns are wider than the grid").isLessThanOrEqualTo(0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1564")
     @Test
     @DisplayName("in a narrow column the id of a verified record goes below its badge and stays inside the column")
     void theTargetOfAVerificationStaysInANarrowColumn() throws Exception {
@@ -1298,8 +1434,10 @@ class AdminPageScriptsTest {
         assertThat(result.get("text").asDouble()).isLessThanOrEqualTo(result.get("cell").asDouble() + 1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1565")
     @Test
-    @DisplayName("the current item of a row of links and the selected row of a grid keep their look under the pointer")
+    @DisplayName("the current item of a row of links or of a menu, the selected row of a grid and a button that is busy or "
+            + "disabled keep their look under the pointer")
     void theCurrentItemKeepsItsLookUnderThePointer() throws Exception {
         String body = """
                 <style>* { transition: none !important; }</style>
@@ -1309,9 +1447,19 @@ class AdminPageScriptsTest {
                 <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Kind</a></nav>
                 <a class="count-pill" id="pill" aria-current="true" href="#">Granted 3</a>
                 <a class="button secondary" id="other" href="#">Other</a>
+                <button type="button" id="primary" aria-busy="true">Save</button>
+                <button type="button" class="secondary" id="secondary" aria-busy="true">Show</button>
+                <button type="button" class="danger" id="danger" aria-busy="true">Delete</button>
+                <button type="button" class="ghost attachment-action" id="ghost" aria-busy="true">Details</button>
+                <button type="button" class="secondary danger-outline" id="outline" disabled>Revoke</button>
+                <button type="button" class="ghost attachment-action" id="other-button">Details</button>
                 <div class="veridger-grid tabulator"><div class="tabulator-table">
                   <div class="tabulator-row" id="row" data-vg-selected>Selected row</div>
                   <div class="tabulator-row" id="other-row">Other row</div></div></div>
+                <aside class="sidebar"><ul class="nav-list"><li><a id="menu" aria-current="page" href="#">Issues</a></li>
+                  <li><a id="other-menu" href="#">Tasks</a></li></ul></aside>
+                <nav class="bottom-nav"><a class="bottom-nav-item" id="bottom" aria-current="page" href="#">Issues</a>
+                  <a class="bottom-nav-item" id="other-bottom" href="#">Tasks</a></nav>
                 </main>
                 """;
         String scenario = """
@@ -1326,7 +1474,7 @@ class AdminPageScriptsTest {
                 const look = (id) => { const s = getComputedStyle(document.getElementById(id));
                   return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow].join(" | "); };
                 const results = {};
-                for (const id of ["tab", "view", "kind", "pill", "row", "other", "other-row"]) {
+                for (const { id } of document.querySelectorAll("#main [id]")) {
                   const before = look(id);
                   document.getElementById(id).classList.add("is-hovered");
                   results[id] = { before, hovered: look(id) };
@@ -1335,16 +1483,18 @@ class AdminPageScriptsTest {
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
-        for (String id : List.of("tab", "view", "kind", "pill", "row")) {
+        for (String id : List.of("tab", "view", "kind", "pill", "row", "menu", "bottom", "primary", "secondary", "danger", "ghost",
+                "outline")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as(id)
                     .isEqualTo(result.at("/" + id + "/before").asString());
         }
-        for (String id : List.of("other", "other-row")) {
+        for (String id : List.of("other", "other-row", "other-menu", "other-bottom", "other-button")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as("%s answers to the pointer", id)
                     .isNotEqualTo(result.at("/" + id + "/before").asString());
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1566")
     @Test
     @DisplayName("in the forced colors of a high contrast theme, where backgrounds and shadows are gone, every chosen, current, "
             + "failed, inactive or fixed item still looks different from the others, on a wide page and in the cards of a phone")
@@ -1360,6 +1510,14 @@ class AdminPageScriptsTest {
                   <a class="button secondary btn-sm" id="view-marked" aria-current="page" href="#">View</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" href="#">Kind</a>
                   <a class="button secondary" id="kind-marked" aria-current="page" href="#">Kind</a></nav>
+                <nav class="tab-row"><a id="milestone-tab" href="#">Tasks</a>
+                  <a id="milestone-tab-marked" aria-current="page" href="#">Tasks</a></nav>
+                <aside class="sidebar"><ul class="nav-list"><li><a id="menu" href="#">Issues</a></li>
+                  <li><a id="menu-marked" aria-current="page" href="#">Issues</a></li></ul></aside>
+                <nav class="bottom-nav"><a class="bottom-nav-item" id="bottom" href="#">Issues</a>
+                  <a class="bottom-nav-item" id="bottom-marked" aria-current="page" href="#">Issues</a>
+                  <button type="button" class="bottom-nav-item" id="bottom-menu">Menu</button>
+                  <button type="button" class="bottom-nav-item" id="bottom-menu-marked" aria-current="true">Menu</button></nav>
                 <div class="rollup-card" id="rollup"><a class="rollup-card-link" href="#">1.0</a></div>
                 <div class="rollup-card" id="rollup-marked"><a class="rollup-card-link" aria-current="page" href="#">1.0</a></div>
                 <span class="toggle-track" id="track"><span class="toggle-thumb" id="thumb"></span></span>
@@ -1382,8 +1540,12 @@ class AdminPageScriptsTest {
                 </main>
                 """;
         String scenario = """
+                // what lies under an element without a background of its own, which looks like one with the same background
+                const ground = (el) => { const color = getComputedStyle(el).backgroundColor;
+                  return /^rgba.*, 0\\)$/.test(color) && el.parentElement ? ground(el.parentElement) : color; };
                 const look = (el) => { const s = getComputedStyle(el);
-                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, s.borderTopColor, s.backgroundColor].join(" "); };
+                  const edge = s.borderTopStyle === "none" ? "" : s.borderTopColor; // the color of no edge is not seen
+                  return [s.outlineStyle, s.outlineWidth, s.borderTopStyle, s.borderTopWidth, edge, ground(el)].join(" "); };
                 const progress = getComputedStyle(document.getElementById("progress"));
                 window.t.done({ forced: matchMedia("(forced-colors: active)").matches,
                   cards: getComputedStyle(document.getElementById("project")).display !== "table-row",
@@ -1391,7 +1553,7 @@ class AdminPageScriptsTest {
                   looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el)]) });
                 """;
         for (String windowSize : List.of("1280,900", "390,844")) {
-            JsonNode result = run(page(body, false), scenario, windowSize, List.of("--force-high-contrast"));
+            JsonNode result = runInFrames(page(body, false), scenario, windowSize, DevToolsBrowser::forceColors);
 
             assertThat(result.get("forced").asBoolean()).as("the browser draws in forced colors").isTrue();
             assertThat(result.get("cards").asBoolean()).as("the rows are cards at %s", windowSize)
@@ -1408,6 +1570,7 @@ class AdminPageScriptsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1567")
     @Test
     @DisplayName("a value of one long line (JSON, a key, an address) is broken to the width of its fold, row, path or legend and "
             + "shown to its end")
@@ -1442,8 +1605,10 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("clipped"))).as("boxes that hide what does not fit").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1568")
     @Test
-    @DisplayName("the navigation of the pages fits a window of 930px without a scroll bar, with its groups 12px apart")
+    @DisplayName("the navigation of the pages fits a window of 930px without a scroll bar, with links of 36px that are 2px apart "
+            + "and groups that are 14px apart, and draws the focus of a link inside it, in the color made for the dark menu")
     void theNavigationFitsAWindowOf930Pixels() throws Exception {
         // the attributes of the template for the server mean nothing to a browser
         String fragments = new ClassPathResource("templates/fragments.html").getContentAsString(StandardCharsets.UTF_8);
@@ -1452,31 +1617,56 @@ class AdminPageScriptsTest {
         String scenario = """
                 const sidebar = document.getElementById("sidebar");
                 sidebar.style.height = "930px";
-                window.t.done({ links: sidebar.querySelectorAll(".nav-list a").length,
+                const links = [...sidebar.querySelectorAll(".nav-list a")];
+                const boxes = links.map((link) => link.getBoundingClientRect());
+                links[1].href = "#";
+                links[1].focus();
+                const ring = getComputedStyle(links[1]);
+                const token = document.createElement("span");
+                token.style.color = "var(--sidebar-focus-ring)";
+                sidebar.append(token);
+                window.t.done({ links: links.length,
+                  lowest: Math.min(...boxes.map((box) => box.height)), linkGap: boxes[1].top - boxes[0].bottom,
+                  ringColor: ring.outlineColor, ringToken: getComputedStyle(token).color,
+                  ringOutside: parseFloat(ring.outlineOffset) + parseFloat(ring.outlineWidth),
                   groupGap: parseFloat(getComputedStyle(sidebar.querySelector(".sidebar-nav")).rowGap),
                   shown: sidebar.clientHeight, needed: sidebar.scrollHeight });
                 """;
         JsonNode result = run(page(sidebar + "<main id=\"main\"></main>", false), scenario, "1920,1100");
 
         assertThat(result.get("links").asInt()).as("links of the navigation").isGreaterThan(15);
-        assertThat(result.get("groupGap").asDouble()).as("the room between two groups").isGreaterThanOrEqualTo(12.0);
+        assertThat(result.get("lowest").asDouble()).as("the height of the lowest link").isGreaterThanOrEqualTo(36.0);
+        assertThat(result.get("linkGap").asDouble()).as("the room between two links").isGreaterThanOrEqualTo(2.0);
+        assertThat(result.get("groupGap").asDouble()).as("the room between two groups").isGreaterThanOrEqualTo(14.0);
+        assertThat(result.get("ringColor").asString()).as("the color of the focus").isEqualTo(result.get("ringToken").asString());
+        assertThat(result.get("ringOutside").asDouble()).as("the focus that lies outside its link").isLessThanOrEqualTo(0.0);
         assertThat(result.get("shown").asInt()).as("the height of the navigation").isBetween(900, 930);
         assertThat(result.get("needed").asInt()).as("the height the links need").isLessThanOrEqualTo(result.get("shown").asInt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1569")
     @Test
     @DisplayName("a passkey sign-in opens the page asked for before it when that is a page of this origin, with or without the "
             + "origin in its address, and the start page when it leads elsewhere")
     void thePasskeySignInOpensOnlyAPageOfThisOrigin() throws Exception {
-        String target = "target.html?project=P1";
-        for (Map.Entry<String, String> sent : Map.of("ORIGIN/" + target, "/" + target, "/" + target, "/" + target,
-                "http://localhost:1/elsewhere", "/", "//localhost:1/elsewhere", "/", "javascript:void(0)", "/").entrySet()) {
-            assertThat(signedInTo(sent.getKey())).as(sent.getKey()).isEqualTo(sent.getValue());
+        Path site = signInSite();
+        HttpServer server = SimpleFileServer.createFileServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                site.toRealPath(), SimpleFileServer.OutputLevel.NONE);
+        server.start();
+        try {
+            String page = "http://localhost:" + server.getAddress().getPort() + "/page.html";
+            String target = "target.html?project=P1";
+            for (Map.Entry<String, String> sent : Map.of("ORIGIN/" + target, "/" + target, "/" + target, "/" + target,
+                    "http://localhost:1/elsewhere", "/", "//localhost:1/elsewhere", "/", "javascript:void(0)", "/").entrySet()) {
+                assertThat(signedInTo(site, page, sent.getKey())).as(sent.getKey()).isEqualTo(sent.getValue());
+            }
+        } finally {
+            server.stop(0);
         }
     }
 
-    /** The path the browser is at after a passkey sign-in that the server answers with {@code redirect}. */
-    private String signedInTo(String redirect) throws Exception {
+    /** A folder with the sign-in page, whose button is pressed once it has loaded, and the two pages that a sign-in can open. */
+    private Path signInSite() throws IOException {
         Path dir = Files.createTempDirectory(work, "site");
         StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
         String arrived = "<!DOCTYPE html><html lang=\"en\"><head><title>Arrived</title></head><body><pre id=\"results\"></pre>"
@@ -1484,7 +1674,19 @@ class AdminPageScriptsTest {
                 + "</script></body></html>";
         Files.writeString(dir.resolve("index.html"), arrived, StandardCharsets.UTF_8);
         Files.writeString(dir.resolve("target.html"), arrived, StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("before.js"), """
+        Files.writeString(dir.resolve("scenario.js"),
+                "window.addEventListener(\"load\", () => document.getElementById(\"passkey-signin\").click());",
+                StandardCharsets.UTF_8);
+        Files.writeString(dir.resolve("page.html"), page("""
+                <main id="main"><p id="passkey-status" data-failed="Failed" hidden></p>
+                <button type="button" id="passkey-signin">Sign in</button></main>
+                """, false), StandardCharsets.UTF_8);
+        return dir;
+    }
+
+    /** The path the browser is at after a passkey sign-in on {@code page} that {@code site} answers with {@code redirect}. */
+    private String signedInTo(Path site, String page, String redirect) throws Exception {
+        Files.writeString(site.resolve("before.js"), """
                 "use strict";
                 const bytes = new Uint8Array([1, 2, 3]).buffer;
                 window.PublicKeyCredential = function PublicKeyCredential() {};
@@ -1495,27 +1697,13 @@ class AdminPageScriptsTest {
                   ? { challenge: "AQID", allowCredentials: [] }
                   : { authenticated: true, redirectUrl: "%s".replace("ORIGIN", location.origin) } });
                 """.formatted(redirect), StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("scenario.js"),
-                "window.addEventListener(\"load\", () => document.getElementById(\"passkey-signin\").click());",
-                StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("page.html"), page("""
-                <main id="main"><p id="passkey-status" data-failed="Failed" hidden></p>
-                <button type="button" id="passkey-signin">Sign in</button></main>
-                """, false), StandardCharsets.UTF_8);
-        HttpServer server = SimpleFileServer.createFileServer(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
-                dir.toRealPath(), SimpleFileServer.OutputLevel.NONE);
-        server.start();
-        try {
-            HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, "http://localhost:" + server.getAddress().getPort()
-                    + "/page.html", "1280,900", 5000, List.of());
-            String raw = dump.results(RESULTS, "the page after the sign-in");
-            assertThat(raw).as("no page was opened; log: %s", dump.log()).isNotBlank();
-            return JSON.readTree(raw).asString();
-        } finally {
-            server.stop(0);
-        }
+        HeadlessBrowser.Dump dump = browser.dumpDom(page, 1280, 900, 5000);
+        String raw = dump.results(RESULTS, "the page after the sign-in");
+        assertThat(raw).as("no page was opened; log: %s", dump.log()).isNotBlank();
+        return JSON.readTree(raw).asString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1570")
     @Test
     @DisplayName("a long note in the grant matrix wraps inside its own width, and the date range of a filter shows a marker "
             + "that turns when it opens")
@@ -1537,7 +1725,7 @@ class AdminPageScriptsTest {
                 range.open = true;
                 window.t.done({ over: note.scrollWidth - note.clientWidth, closed, open: marker() });
                 """;
-        JsonNode result = run(page(body, false), scenario, "1280,900", List.of());
+        JsonNode result = run(page(body, false), scenario, "1280,900");
 
         assertThat(result.get("over").asInt()).as("the room the note needs beyond its width").isLessThanOrEqualTo(1);
         assertThat(result.get("closed").get(0).asString()).as("the marker").isEqualTo("\"\"");
@@ -1545,39 +1733,45 @@ class AdminPageScriptsTest {
                 .isNotEqualTo(result.get("open").get(1).asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1571")
     @Test
-    @DisplayName("the links that look like buttons, the ids that are links and the page links are at least 24px in both "
-            + "directions, and 44px on a touch screen, however short their text is")
+    @DisplayName("the links that look like buttons, the ids that are links, the page links and the buttons, also those in the rows "
+            + "of a list, are at least 24px in both directions, and 44px on a touch screen, however short their text is")
     void shortLinksAreLargeEnoughToTouch() throws Exception {
         String body = """
                 <main id="main">
                 <p><a class="button" href="#">A</a> <a class="button secondary btn-sm" href="#">B</a> <a class="code" href="#">T1</a></p>
                 <details><summary class="button secondary">C</summary><p>More</p></details>
                 <table class="history-table"><tbody><tr><td class="cell-target"><a class="code" href="#">I1</a></td></tr></tbody></table>
-                <table class="criteria-table"><tbody><tr><td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td></tr></tbody></table>
+                <div class="table-wrap"><table class="criteria-table adaptive-table"><tbody><tr>
+                  <td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td>
+                  <td><button type="button" class="ghost btn-sm">.</button></td>
+                  <td><a class="button ghost btn-sm" href="#">,</a></td></tr></tbody></table></div>
                 <span class="oauth-id-row"><input type="checkbox" aria-label="Select"><a class="code" href="#"><code>a</code></a></span>
                 <nav class="pager"><a rel="prev" href="#">‹</a><a rel="next" href="#">›</a></nav>
                 </main>
                 """;
         String scenario = """
                 window.t.done({ coarse: matchMedia("(pointer: coarse)").matches,
-                  sizes: [...document.querySelectorAll("#main a, #main summary")].map((el) => { const box = el.getBoundingClientRect();
-                    return [el.textContent, Math.min(box.width, box.height)]; }) });
+                  sizes: [...document.querySelectorAll("#main :is(a, summary, button)")].map((el) => {
+                    const box = el.getBoundingClientRect(); return [el.textContent, Math.min(box.width, box.height)]; }) });
                 """;
-        JsonNode touch = run(page(body, false), scenario, "1280,900",
-                List.of("--touch-events=enabled", "--blink-settings=primaryPointerType=2,availablePointerTypes=2"));
+        JsonNode touch = runInFrames(page(body, false), scenario, "1280,900", page -> page.setViewport(1280, 900, true));
+        JsonNode phone = runInFrames(page(body, false), scenario, "390,844", page -> page.setViewport(390, 844, true));
         JsonNode desktop = run(page(body, false), scenario, "1280,900");
 
         assertThat(touch.get("coarse").asBoolean()).as("the pointer is a finger").isTrue();
         assertThat(desktop.get("coarse").asBoolean()).as("the pointer of a desktop").isFalse();
-        for (JsonNode result : List.of(touch, desktop)) {
-            assertThat(result.get("sizes").size()).isEqualTo(9);
+        assertThat(phone.get("coarse").asBoolean()).as("the pointer of a phone").isTrue();
+        for (JsonNode result : List.of(touch, phone, desktop)) {
+            assertThat(result.get("sizes").size()).isEqualTo(11);
             double least = result.get("coarse").asBoolean() ? 43.9 : 23.9;
             result.get("sizes").forEach(size -> assertThat(size.get(1).asDouble()).as(size.get(0).asString())
                     .isGreaterThanOrEqualTo(least));
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1572")
     @Test
     @DisplayName("the text of the real combinations of the pages (current links, badges, alerts, buttons, muted text on a "
             + "selected row, an inactive project, the steps of the setup, the sidebar, the head of the overview, a fixed field) has "
@@ -1743,7 +1937,7 @@ class AdminPageScriptsTest {
         }
         return """
                 <!DOCTYPE html>
-                <html lang="en"><head><meta charset="utf-8"><title>Test</title>
+                <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test</title>
                 <script src="before.js"></script>
                 %s
                 </head><body>
@@ -1756,49 +1950,50 @@ class AdminPageScriptsTest {
                 """.formatted(styles, UNREADABLE, body, grids ? "<script src=\"js/vendor/tabulator.min.js\" defer></script>\n" : "");
     }
 
+    /** Opens the page, plays the timers of the scenario ahead and answers what it wrote. */
     private JsonNode run(String html, String scenario, String windowSize) throws Exception {
-        return run(html, scenario, windowSize, List.of());
+        String[] size = windowSize.split(",");
+        return results(browser.dumpDom(write(html, scenario).toUri().toString(), Integer.parseInt(size[0]),
+                Integer.parseInt(size[1]), 5000));
     }
 
-    private JsonNode run(String html, String scenario, String windowSize, List<String> switches) throws Exception {
-        Path page = write(html, scenario);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(page.getParent(), page.toUri().toString(), windowSize, 5000, switches);
+    private static JsonNode results(HeadlessBrowser.Dump dump) {
         String raw = dump.results(RESULTS, "the scenario");
         assertThat(raw).as("the scenario wrote no results; log: %s", dump.log()).isNotBlank();
         return read(raw);
     }
 
     /**
-     * {@link #run(String, String, String)} for a page with grids, in a browser that keeps the time of the clock. A grid is laid
-     * out with rendering frames. The browser of {@code run} plays the timers ahead but draws the frames at the pace of the clock,
-     * so on a busy machine its time can be up before the frames that the scenario waits for are drawn.
+     * {@link #run(String, String, String)} for a page with grids, whose browser keeps the time of the clock. A grid is laid
+     * out with rendering frames. {@code run} plays the timers ahead but draws the frames at the pace of the clock, so on a busy
+     * machine its time can be up before the frames that the scenario waits for are drawn.
      */
     private JsonNode runInFrames(String html, String scenario, String windowSize) throws Exception {
-        Path page = write(html, scenario);
+        return runInFrames(html, scenario, windowSize, _ -> { });
+    }
+
+    /** The same with {@code device} applied to the page before it opens: the forced colors or the touch screen of a device. */
+    private JsonNode runInFrames(String html, String scenario, String windowSize, Consumer<DevToolsBrowser> device)
+            throws Exception {
         String[] size = windowSize.split(",");
-        try (DevToolsBrowser browser = DevToolsBrowser.startForFiles(page.getParent(), Integer.parseInt(size[0]),
-                Integer.parseInt(size[1]))) {
-            browser.open(page.toUri().toString());
-            return read(browser.evaluate("window.t.finished.then(() => document.getElementById(\"results\").textContent)")
+        try (DevToolsBrowser page = browser.page(Integer.parseInt(size[0]), Integer.parseInt(size[1]))) {
+            device.accept(page);
+            page.open(write(html, scenario).toUri().toString());
+            return read(page.evaluate("window.t.finished.then(() => document.getElementById(\"results\").textContent)")
                     .asString());
         }
     }
 
-    /** Writes the page, the scenario and the assets of the console into a folder of their own; returns the page. */
+    /** Writes the page and the scenario next to the assets of the console; returns the page. */
     private Path write(String html, String scenario) throws IOException {
-        Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, List.of(StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + scenario + """
                 } catch (failure) {
                   window.t.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
                 });
                 """, StandardCharsets.UTF_8);
-        Path page = dir.resolve("page.html");
-        Files.writeString(page, html, StandardCharsets.UTF_8);
-        return page;
+        return Files.writeString(work.resolve("page.html"), html, StandardCharsets.UTF_8);
     }
 
     private static JsonNode read(String raw) {

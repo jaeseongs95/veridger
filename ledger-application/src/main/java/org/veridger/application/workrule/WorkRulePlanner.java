@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.DraftDiff;
@@ -43,6 +44,7 @@ import org.veridger.domain.workrule.WorkRuleText;
  * sets and projects.
  */
 @Component
+@RequiredArgsConstructor
 class WorkRulePlanner {
 
     static final Comparator<RuleEntry> RULE_ORDER = Comparator.comparingInt(RuleEntry::sortOrder)
@@ -87,10 +89,6 @@ class WorkRulePlanner {
     }
 
     private final WorkRuleReadRepository read;
-
-    WorkRulePlanner(WorkRuleReadRepository read) {
-        this.read = read;
-    }
 
     /** Evaluates a full publish plan for {@code set} given its already-loaded {@code drafts}. */
     PublishPlan planPublish(SetRow set, List<DraftRow> drafts, boolean validateOverrides) {

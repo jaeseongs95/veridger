@@ -72,6 +72,7 @@ class AttachmentStoreMoveTest {
         assertThat(store.listQuarantined()).as("the quarantined file is still there").hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7086")
     @Test
     @DisplayName("a file that takes the name between the look and the move is not replaced")
     void aMoveNeverReplacesAFileThatAppears() {
@@ -87,7 +88,7 @@ class AttachmentStoreMoveTest {
             }
             return false;
         });
-        AttachmentStore raced = new AttachmentStore(
+        AttachmentStore raced = AttachmentStore.create(
                 AttachmentSettings.properties(racing.wrap(fixture.properties().directory()), fixture.properties().keyDirectory(),
                         fixture.keyId()), fixture.files(), fixture.keys(), fixture.cipher());
 
@@ -116,6 +117,7 @@ class AttachmentStoreMoveTest {
         assertThat(Files.readAllBytes(fixture.fileOf(key))).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7087")
     @Test
     @DisplayName("a folder of the storage or the quarantine that is a link or a junction is never listed, emptied or written "
             + "through: the files behind it stay where they are")

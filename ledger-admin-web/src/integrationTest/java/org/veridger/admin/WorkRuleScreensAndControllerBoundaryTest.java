@@ -8,11 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -31,14 +31,12 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class WorkRuleScreensAndControllerBoundaryTest {
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private WorkRuleReadService workRulesRead;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final WorkRuleReadService workRulesRead;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7934")
     @Test
@@ -51,14 +49,17 @@ class WorkRuleScreensAndControllerBoundaryTest {
 
         // Save then delete a project draft
         owner.perform(owner.form(projectUrl + "/drafts", Form.of(
-                "action", "ADD", "title", "Temporary Rule", "level", "SHOULD", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
+                "title", "Temporary Rule", "level", "SHOULD", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Temporary body"), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(projectUrl + "?tab=rules"));
 
         String draftId = workRulesRead.draftsOfSet(p.code()).getFirst().ruleId();
         csrf = owner.csrfOf(projectUrl);
-        owner.perform(owner.form(projectUrl + "/drafts/delete", Form.of("ruleId", draftId), csrf))
+        owner.perform(owner.form(projectUrl + "/drafts/delete", Form.of("ruleId", draftId,
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code()))), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(projectUrl + "?tab=rules"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.draftDeleted"));
@@ -75,14 +76,17 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(status().is3xxRedirection());
 
         csrf = owner.csrfOf(projectUrl);
-        owner.perform(owner.form(projectUrl + "/sets/link", Form.of("setCode", setA, "sortOrder", "10"), csrf))
+        owner.perform(owner.form(projectUrl + "/sets/link", Form.of("setCode", setA, "sortOrder", "10",
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().is3xxRedirection());
         csrf = owner.csrfOf(projectUrl);
-        owner.perform(owner.form(projectUrl + "/sets/link", Form.of("setCode", setB, "sortOrder", "20"), csrf))
+        owner.perform(owner.form(projectUrl + "/sets/link", Form.of("setCode", setB, "sortOrder", "20",
+                "operationKey", UUID.randomUUID().toString()), csrf))
                 .andExpect(status().is3xxRedirection());
 
         csrf = owner.csrfOf(projectUrl);
-        owner.perform(owner.form(projectUrl + "/sets/reorder", Form.of("orderedCodes", setB + "," + setA), csrf))
+        owner.perform(owner.form(projectUrl + "/sets/reorder", Form.of("orderedCodes", setB + "," + setA,
+                        "shown", owner.shown(projectUrl, projectUrl + "/sets/reorder")), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl(projectUrl + "?tab=rules"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.setsReordered"));
@@ -117,7 +121,8 @@ class WorkRuleScreensAndControllerBoundaryTest {
 
         // Rename shared set
         csrf = owner.csrfOf("/rule-sets/" + code);
-        owner.perform(owner.form("/rule-sets/" + code + "/rename", Form.of("name", "Shared Renamed"), csrf))
+        owner.perform(owner.form("/rule-sets/" + code + "/rename", Form.of("name", "Shared Renamed",
+                        "shown", owner.shown("/rule-sets/" + code, "/rule-sets/" + code + "/rename")), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code))
                 .andExpect(flash().attribute("flashKey", "rules.flash.setRenamed"));
@@ -126,14 +131,17 @@ class WorkRuleScreensAndControllerBoundaryTest {
         // Save then delete a shared draft
         csrf = owner.csrfOf("/rule-sets/" + code);
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "title", "Shared Draft 1", "level", "MUST", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
+                "title", "Shared Draft 1", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Shared body 1"), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"));
 
         String draftId = workRulesRead.draftsOfSet(code).getFirst().ruleId();
         csrf = owner.csrfOf("/rule-sets/" + code);
-        owner.perform(owner.form("/rule-sets/" + code + "/drafts/delete", Form.of("ruleId", draftId), csrf))
+        owner.perform(owner.form("/rule-sets/" + code + "/drafts/delete", Form.of("ruleId", draftId,
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code))), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=rules"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.draftDeleted"));
@@ -142,17 +150,21 @@ class WorkRuleScreensAndControllerBoundaryTest {
         // Save, publish rev 1, then revert to rev 1 via POST /rule-sets/{code}/revert
         csrf = owner.csrfOf("/rule-sets/" + code);
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "title", "Published Shared Rule", "level", "MUST", "phases", "GENERAL",
+                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
+                "title", "Published Shared Rule", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Published body"), csrf))
                 .andExpect(status().is3xxRedirection());
         csrf = owner.csrfOf("/rule-sets/" + code + "?tab=publish");
         owner.perform(owner.form("/rule-sets/" + code + "/publish", Form.of(
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "reason", "Publish shared set revision 1"), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=revisions"));
 
         csrf = owner.csrfOf("/rule-sets/" + code + "?tab=revisions");
-        owner.perform(owner.form("/rule-sets/" + code + "/revert", Form.of("revNo", "1"), csrf))
+        owner.perform(owner.form("/rule-sets/" + code + "/revert", Form.of("revNo", "1", "expectedDraftRev",
+                Long.toString(workRulesRead.findSet(code).draftRev())), csrf))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=publish"));
         assertThat(workRulesRead.draftsOfSet(code)).hasSize(1);
@@ -164,6 +176,5 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(redirectedUrl("/rule-sets"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.setRetired"));
         assertThat(workRulesRead.findSet(code).state()).isEqualTo(WorkRuleSetState.RETIRED);
-        assertThat(List.of(WorkRuleSetState.RETIRED)).contains(workRulesRead.findSet(code).state());
     }
 }

@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -57,6 +58,7 @@ import org.springframework.stereotype.Component;
  * of a database {@code ORDER BY}.
  */
 @Component
+@RequiredArgsConstructor
 public class WriteGate {
 
     private static final Comparator<Target> TARGET_LOCK_ORDER = LockOrder.grant(Target::project, Target::scope);
@@ -66,15 +68,6 @@ public class WriteGate {
     private final CiAuthService ciAuth;
     private final WorkRuleAckGate workRuleAckGate;
     private final Clock clock;
-
-    public WriteGate(McpCallerResolver callerResolver, GrantStateRepository grants, CiAuthService ciAuth,
-            WorkRuleAckGate workRuleAckGate, Clock clock) {
-        this.callerResolver = callerResolver;
-        this.grants = grants;
-        this.ciAuth = ciAuth;
-        this.workRuleAckGate = workRuleAckGate;
-        this.clock = clock;
-    }
 
     /**
      * Runs the gate checks (read-only grant pre-check) and returns the trusted session.
@@ -279,12 +272,11 @@ public class WriteGate {
         authorizeAll(author, List.of(target));
     }
 
-    /** Re-verifies a CI credential against the database for every requested {@code (project, scope)} target. */
+    /** Re-verifies a CI credential for every requested {@code (project, scope)} target and locks its row until the write ends. */
     public void authorizeCi(CiCaller caller, Collection<Target> targets) {
         for (Target target : targets) {
             caller.requireAccess(target.project().value(), target.scope());
-            ciAuth.requireLive(caller.authorId(), caller.credentialId(), target.project().value(),
-                    caller.milestoneId(), target.scope());
+            ciAuth.authorizeWrite(caller, target.project().value(), target.scope());
         }
     }
 

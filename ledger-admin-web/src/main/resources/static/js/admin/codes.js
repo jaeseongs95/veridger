@@ -127,6 +127,8 @@ onModalOpen("modal-code-editor", (trigger) => {
       codeEditorForm.dataset.originalAttrs = "{}";
       codeEditorForm.dataset.affectedProjects = "0";
     }
+    lockCode(false);
+    setField("code-version", "");
     setField("state", "ACTIVE");
     setField("direction", "");
     fillCodeAttributes("");
@@ -138,8 +140,10 @@ onModalOpen("modal-code-editor", (trigger) => {
       codeEditorForm.dataset.originalAttrs = trigger.dataset.attrs || "{}";
       codeEditorForm.dataset.affectedProjects = trigger.dataset.affectedProjects || "0";
     }
+    setField("code-version", trigger.dataset.version || "");
     setField("group", trigger.dataset.group || "");
     setField("code", trigger.dataset.code || "");
+    lockCode(true);
     setField("nameKo", trigger.dataset.nameKo || "");
     setField("nameEn", trigger.dataset.nameEn || "");
     setField("descriptionKo", trigger.dataset.descriptionKo || "");
@@ -179,6 +183,13 @@ onModalOpen("modal-attr-def", (trigger) => {
   setField("attr-def-state", value(d.state, "ACTIVE"));
   lockDefinition(editing, d.system === "true");
 });
+
+// The version that an edit carries is the one of the code it was opened for, so the edit cannot be turned to another code.
+function lockCode(stored) {
+  const codeInput = byId("code");
+  if (codeInput) { codeInput.readOnly = stored; }
+  lockChoice(byId("group"), stored);
+}
 
 // A stored attribute keeps its name; a system attribute keeps its format and code group too.
 function lockDefinition(stored, system) {
@@ -226,6 +237,7 @@ onModalOpen("modal-code-state", (trigger, dialog) => {
     submitEl.textContent = pick(submitEl, submitEl.dataset.labelDeactivate, submitEl.dataset.labelReactivate);
     submitEl.classList.toggle("danger", isDeactivate);
   }
+  setField("code-state-version", trigger.dataset.version || "");
   setField("code-state-group", trigger.dataset.group || "");
   setField("code-state-code", trigger.dataset.code || "");
   setField("code-state-nameKo", trigger.dataset.nameKo || "");
@@ -273,6 +285,7 @@ export function connectRefusedEdits() {
   const codeForm = byId("code-editor-form");
   if (codeForm?.dataset.codeAction === "edit") {
     setDialogTitle("modal-code-editor-title", true);
+    lockCode(true);
     codeForm.dataset.originalState = codeForm.querySelector("[data-stored-state]")?.textContent ?? "";
     syncCodeFormState();
   }

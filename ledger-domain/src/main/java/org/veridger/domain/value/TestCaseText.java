@@ -7,6 +7,8 @@ import java.util.Objects;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -22,6 +24,7 @@ import org.veridger.domain.rule.TestCasePriority;
  * and follows the one policy of human-entered text ({@link VisibleText#text}): control and bidirectional formatting characters
  * are refused with {@link ValidationReason#CONTAINS_CONTROL_CHAR} before the edges are stripped.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestCaseText {
 
     public static final int MAX_TITLE = 300;
@@ -45,9 +48,6 @@ public final class TestCaseText {
 
     /** Uppercase-only code pattern of {@code TEST_CASE_KIND}, so IDs stay strictly canonical, and of the tags of test cases. */
     public static final Pattern KIND_CODE_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{0,31}$");
-
-    private TestCaseText() {
-    }
 
     /**
      * Validates a required uppercase {@code TEST_CASE_KIND} code under the one policy of human-entered text
@@ -101,15 +101,9 @@ public final class TestCaseText {
         return requiredKindCode(raw, field);
     }
 
-    /**
-     * The name of a tag: one line without a comma, as the history of a case joins the names of its tags with commas.
-     */
+    /** The name of a tag: one line of at most {@value #MAX_TAG_NAME} characters. */
     public static String requiredTagName(@Nullable String raw, String field) {
-        String name = Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
-        if (name.indexOf(',') >= 0) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, "[^,]+");
-        }
-        return name;
+        return Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
     }
 
     /**

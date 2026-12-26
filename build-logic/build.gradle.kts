@@ -32,6 +32,7 @@ val catalogConstants: Map<String, String> = buildMap {
     library("LOGBACK_CLASSIC", libs.logback.classic)
     library("LOGBACK_CORE", libs.logback.core)
     library("OBJENESIS", libs.objenesis)
+    library("LOMBOK", libs.lombok)
     put("TOMCAT_VERSION", libs.versions.tomcat.get())
     put("LOGBACK_VERSION", libs.versions.logback.get())
     put("OBJENESIS_VERSION", libs.versions.objenesis.get())
@@ -88,6 +89,9 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // PackageMirrorTest runs the init script that this one writes
+    inputs.file("../.github/scripts/configure-nexus-gradle-mirror.sh").withPropertyName("mirrorScript")
+        .withPathSensitivity(PathSensitivity.NONE)
 }
 
 gradlePlugin {

@@ -16,8 +16,8 @@ import org.veridger.application.gate.McpCallerResolver;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.gate.ToolCall;
 import org.veridger.application.support.Expect;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
 import org.veridger.attestation.ProductVersion;
@@ -42,17 +42,17 @@ class ClientVersionGateTest {
     private static final ProductVersion SERVER = ProductVersion.current();
     private static final String SERVER_MAJOR = Integer.toString(SERVER.major());
 
-    private static TestKeyRing host(Scenario s) {
-        s.bean(SigningAttestationVerifier.class).enroll();
-        return s.ctx().keys();
+    private static TestKeyRing host(LedgerAppContext ctx) {
+        ctx.bean(SigningAttestationVerifier.class).enroll();
+        return ctx.keys();
     }
 
-    private static Instant now(Scenario s) {
-        return s.ctx().clock().instant();
+    private static Instant now(LedgerAppContext ctx) {
+        return ctx.clock().instant();
     }
 
-    private static LedgerException refused(Scenario s, String token) {
-        SignedAttestationVerifier verifier = s.bean(SignedAttestationVerifier.class);
+    private static LedgerException refused(LedgerAppContext ctx, String token) {
+        SignedAttestationVerifier verifier = ctx.bean(SignedAttestationVerifier.class);
         LedgerException failure = Expect.failure(() -> verifier.verifyForWrite(token, CALL, KEY),
                 TrustCode.CLIENT_VERSION_UNSUPPORTED);
         // the read and diagnostic path (ledger_whoami) refuses the same way: a version is no malformed author
@@ -64,8 +64,8 @@ class ClientVersionGateTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8135")
     @Test
     @DisplayName("CMP-05 a validly signed token of a hook of the major version before or after the server's is CLIENT_VERSION_UNSUPPORTED naming the hook version and the server major; the message tells to update the hook")
-    void anotherMajorVersionIsRefused(Scenario s) {
-        TestKeyRing keys = host(s);
+    void anotherMajorVersionIsRefused(LedgerAppContext ctx) {
+        TestKeyRing keys = host(ctx);
         List<String> others = List.of(new ProductVersion(SERVER.major() + 1, 0, 0).text(),
                 new ProductVersion(SERVER.major() + 1, SERVER.minor(), SERVER.patch()).text());
         List<String> all = new java.util.ArrayList<>(others);
@@ -74,7 +74,7 @@ class ClientVersionGateTest {
             all.add(new ProductVersion(SERVER.major() - 1, SERVER.minor(), SERVER.patch()).text());
         }
         for (String client : all) {
-            LedgerException failure = refused(s, keys.tokenOfVersion(client, "claude:s-1", TOOL, KEY, now(s)));
+            LedgerException failure = refused(ctx, keys.tokenOfVersion(client, "claude:s-1", TOOL, KEY, now(ctx)));
             assertThat(failure.args()).containsExactly(client, SERVER_MAJOR);
             assertThat(failure.details()).containsEntry("client_version", List.of(client))
                     .containsEntry("server_major", List.of(SERVER_MAJOR));
@@ -85,35 +85,35 @@ class ClientVersionGateTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8136")
     @Test
     @DisplayName("CMP-05 the major version is checked before the signature: a token of another major version that no registered key signed is still CLIENT_VERSION_UNSUPPORTED, and an older format (ala4) names a hook before 15.0.0")
-    void theVersionIsCheckedFirst(Scenario s) {
-        String unsigned = TestKeyRing.token(TestKeyRing.newPair(), "0".repeat(64), "claude:s-1", TOOL, KEY, now(s));
+    void theVersionIsCheckedFirst(LedgerAppContext ctx) {
+        String unsigned = TestKeyRing.token(TestKeyRing.newPair(), "0".repeat(64), "claude:s-1", TOOL, KEY, now(ctx));
         String[] parts = unsigned.split("\\.", -1);
         parts[1] = encode(new ProductVersion(SERVER.major() + 1, 0, 0).text());
-        assertThat(refused(s, String.join(".", parts)).args())
+        assertThat(refused(ctx, String.join(".", parts)).args())
                 .containsExactly(new ProductVersion(SERVER.major() + 1, 0, 0).text(), SERVER_MAJOR);
         String olderFormat = String.join(".", "ala4", parts[2], parts[3], parts[4], parts[5], parts[6], parts[7], parts[8]);
-        assertThat(refused(s, olderFormat).args()).containsExactly("<15.0.0", SERVER_MAJOR);
+        assertThat(refused(ctx, olderFormat).args()).containsExactly("<15.0.0", SERVER_MAJOR);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8137")
     @Test
     @DisplayName("CMP-06 a later token format names its hook version in its second part: CLIENT_VERSION_UNSUPPORTED with that version")
-    void aLaterFormatNamesItsVersion(Scenario s) {
+    void aLaterFormatNamesItsVersion(LedgerAppContext ctx) {
         String later = new ProductVersion(SERVER.major() + 1, 2, 0).text();
-        assertThat(refused(s, "ala6." + encode(later) + ".YQ.YQ").args()).containsExactly(later, SERVER_MAJOR);
+        assertThat(refused(ctx, "ala6." + encode(later) + ".YQ.YQ").args()).containsExactly(later, SERVER_MAJOR);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8138")
     @Test
     @DisplayName("CMP-07 a hook of the same major version and any minor or patch version, older or newer than the server, is accepted on writes and on whoami")
-    void theSameMajorVersionIsAccepted(Scenario s) {
-        TestKeyRing keys = host(s);
-        SignedAttestationVerifier verifier = s.bean(SignedAttestationVerifier.class);
+    void theSameMajorVersionIsAccepted(LedgerAppContext ctx) {
+        TestKeyRing keys = host(ctx);
+        SignedAttestationVerifier verifier = ctx.bean(SignedAttestationVerifier.class);
         for (ProductVersion client : List.of(new ProductVersion(SERVER.major(), 0, 0),
                 new ProductVersion(SERVER.major(), SERVER.minor() + 1, 0),
                 new ProductVersion(SERVER.major(), SERVER.minor(), SERVER.patch() + 7),
                 new ProductVersion(SERVER.major(), 999, 999), SERVER)) {
-            String token = keys.tokenOfVersion(client.text(), "claude:s-1", TOOL, KEY, now(s));
+            String token = keys.tokenOfVersion(client.text(), "claude:s-1", TOOL, KEY, now(ctx));
             assertThat(verifier.verifyForWrite(token, CALL, KEY)).as(client.text()).isEqualTo(AuthorId.of("claude:s-1"));
             assertThat(verifier.prove(token, CALL, KEY))
                     .isEqualTo(new McpCallerResolver.Proof.Proven(AuthorId.of("claude:s-1")));

@@ -51,16 +51,15 @@ class ScopeTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2199")
-    @DisplayName("TCM-DOM-07 the test scopes are assignable, and test rows map to them")
+    @DisplayName("TCM-DOM-07 the rows of the tests map to the test scopes")
     void scopes() {
-        assertThat(Scope.assignable()).contains(Scope.TEST_SYNC, Scope.TEST_UPLOAD, Scope.TEST_SCOPE,
-                Scope.TEST_REVIEW, Scope.VERIFY);
         assertThat(HistoryEntity.TEST_CASE.updateScope()).isEqualTo(Scope.TEST_SYNC);
         assertThat(HistoryEntity.TEST_PLAN.createScope()).isEqualTo(Scope.TEST_SYNC);
         assertThat(HistoryEntity.TEST_RUN.updateScope()).isEqualTo(Scope.TEST_UPLOAD);
         assertThat(HistoryEntity.TEST_SCOPE.updateScope()).isEqualTo(Scope.TEST_SCOPE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7775")
     @Test
     @DisplayName("every scope is one permission that is granted by itself; the names that stood for several are no scopes")
     void everyScopeIsAssignable() {
@@ -72,9 +71,8 @@ class ScopeTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2193")
-    @DisplayName("RULE_PROPOSE and RULE_PUBLISH are assignable scopes")
-    void scopesAreStandalone() {
-        assertThat(Scope.assignable()).contains(Scope.RULE_PROPOSE, Scope.RULE_PUBLISH);
+    @DisplayName("the codes of the rule enforcement are always active, those of the kinds of a work rule are not")
+    void theRuleCodeGroupsSayWhetherTheyAreAlwaysActive() {
         assertThat(CodeGroup.RULES_ENFORCEMENT.alwaysActive()).isTrue();
         assertThat(CodeGroup.WORK_RULE_KIND.alwaysActive()).isFalse();
     }

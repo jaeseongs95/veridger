@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * {@link OAuthScreens} method without branching ({@code ARC-021}).
  */
 @Controller
+@RequiredArgsConstructor
 public class OAuthClientsController {
 
     private static final Map<String, String> CLIENT_INPUTS = Map.of(
@@ -71,11 +73,15 @@ public class OAuthClientsController {
         }
     }
 
-    /** A manual client edit form keeping client ID and secret intact while updating name and allowed redirect URIs. */
-    public record EditClientForm(@Nullable String clientId, @Nullable String clientName, @Nullable String redirectUrisText, @Nullable String returnTo) {
+    /**
+     * A manual client edit form keeping client ID and secret intact while updating name and allowed redirect URIs; {@code shown} is
+     * the fingerprint of the values that the form was filled from.
+     */
+    public record EditClientForm(@Nullable String clientId, @Nullable String clientName, @Nullable String redirectUrisText,
+            @Nullable String shown, @Nullable String returnTo) {
 
         EditManualClientInput input() {
-            return new EditManualClientInput(clientId, clientName, redirectUrisText);
+            return new EditManualClientInput(clientId, clientName, redirectUrisText, shown);
         }
     }
 
@@ -87,24 +93,25 @@ public class OAuthClientsController {
     public record RevokeFamilyForm(@Nullable String familyId, @Nullable String returnTo) {
     }
 
-    /** The owner-configured OAuth access and refresh token lifetimes form. */
-    public record TokenPolicyForm(@Nullable String accessTokenTtl, @Nullable String refreshTokenTtl, @Nullable String returnTo) {
+    /** The owner-configured OAuth access and refresh token lifetimes form; {@code shown} is the fingerprint of those the page showed. */
+    public record TokenPolicyForm(@Nullable String accessTokenTtl, @Nullable String refreshTokenTtl, @Nullable String shown,
+            @Nullable String returnTo) {
 
         TokenPolicyInput input() {
-            return new TokenPolicyInput(accessTokenTtl, refreshTokenTtl);
+            return new TokenPolicyInput(accessTokenTtl, refreshTokenTtl, shown);
         }
     }
 
     /** Clears the database OAuth token lifetime override so the MCP server uses {@code local.yaml} / defaults. */
-    public record ResetTokenPolicyForm(@Nullable String returnTo) {
+    public record ResetTokenPolicyForm(@Nullable String shown, @Nullable String returnTo) {
     }
 
-    /** Updates runtime {@code oauth_setting} within the server YAML ceiling. */
+    /** Updates runtime {@code oauth_setting} within the server YAML ceiling; {@code shown} is the fingerprint of the stored values. */
     public record SettingForm(@Nullable String opState, @Nullable String dcrEnabled, @Nullable String dcrMaxClients, @Nullable String pruneRetention,
-            @Nullable String dcrRedirectHostsText, @Nullable String returnTo) {
+            @Nullable String dcrRedirectHostsText, @Nullable String shown, @Nullable String returnTo) {
 
         SettingInput input() {
-            return new SettingInput(opState, dcrEnabled, dcrMaxClients, pruneRetention, dcrRedirectHostsText);
+            return new SettingInput(opState, dcrEnabled, dcrMaxClients, pruneRetention, dcrRedirectHostsText, shown);
         }
     }
 
@@ -142,16 +149,6 @@ public class OAuthClientsController {
     private final OAuthPages oauthPages;
     private final Pages pages;
     private final StepUpReauthResolver stepUps;
-
-    public OAuthClientsController(OAuthScreens screens, OAuthUiProperties oauthProperties, OAuthCeiling ceiling,
-            OAuthPages oauthPages, Pages pages, StepUpReauthResolver stepUps) {
-        this.screens = screens;
-        this.oauthProperties = oauthProperties;
-        this.ceiling = ceiling;
-        this.oauthPages = oauthPages;
-        this.pages = pages;
-        this.stepUps = stepUps;
-    }
 
     @GetMapping("/oauth")
     ModelAndView page(@ModelAttribute("filter") OAuthConsoleFilter filter, StepUpState stepUp) {
@@ -284,7 +281,7 @@ public class OAuthClientsController {
     String resetTokenPolicy(@ModelAttribute ResetTokenPolicyForm form, OwnerIdentity actor, HttpServletRequest request,
             RedirectAttributes flash) {
         OAuthConsoleFilter shown = OAuthConsoleFilter.returnedTo(form.returnTo());
-        screens.resetTokenPolicy(ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
+        screens.resetTokenPolicy(form.shown(), ceiling.current(), oauthProperties.mcpResourceUrl(), shown.query(), actor,
                 failure(request, shown, null, "resetTokenPolicyForm", form));
         flash.addFlashAttribute("flashKey", "flash.oauthTokenPolicyReset");
         return redirect(shown);

@@ -9,14 +9,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,15 +29,28 @@ import tools.jackson.databind.json.JsonMapper;
  * reload once the host updater leaves {@code STAGING}/{@code PENDING}.
  */
 @VeridgerKind("CLI")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class UpdatePageScriptTest {
 
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"upd-results\">(\\{.*?})</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** The assets of the console and the page of the test that runs, which each test writes anew. */
+    private final Path work;
+    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    @AutoClose
+    private final DevToolsBrowser browser;
+
+    UpdatePageScriptTest(@TempDir Path work) throws Exception {
+        this.work = work;
+        StaticAssets.copy(work, List.of(StaticAssets.MODULES), List.of());
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 900);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1322")
     @Test
     @DisplayName("#modal-apply-update blocks ESC/backdrop/close while submitting and unlocks cleanly when the SPA POST fetch fails")
-    void applyModalUnlocksAfterSpaFetchFailure(@TempDir Path dir) throws Exception {
+    void applyModalUnlocksAfterSpaFetchFailure() throws Exception {
         String html = """
                 <!DOCTYPE html>
                 <html lang="en">
@@ -129,7 +144,7 @@ class UpdatePageScriptTest {
                 });
                 """;
 
-        JsonNode result = runBrowserScenario(dir, html, before, scenario);
+        JsonNode result = runBrowserScenario(html, before, scenario);
         assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
         assertThat(result.get("duringSubmitDisabled").asBoolean()).isTrue();
         assertThat(result.get("duringCancelDisabled").asBoolean()).isTrue();
@@ -148,7 +163,7 @@ class UpdatePageScriptTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1323")
     @Test
     @DisplayName("/updates live polling updates progress text on 5xx and reloads when staging state transitions")
-    void livePollingShowsRestartFeedbackAndReloadsOnStateChange(@TempDir Path dir) throws Exception {
+    void livePollingShowsRestartFeedbackAndReloadsOnStateChange() throws Exception {
         String html = """
                 <!DOCTYPE html>
                 <html lang="en">
@@ -221,7 +236,7 @@ class UpdatePageScriptTest {
                 })();
                 """;
 
-        JsonNode result = runBrowserScenario(dir, html, before, scenario);
+        JsonNode result = runBrowserScenario(html, before, scenario);
         assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
         assertThat(result.get("calls").asInt()).isEqualTo(2);
         assertThat(result.get("textAfter503").asString()).isEqualTo("Server is restarting...");
@@ -232,9 +247,8 @@ class UpdatePageScriptTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1324")
     @Test
     @DisplayName("/updates live polling stops immediately and triggers reload on 401/403 authentication expiry")
-    void livePollingStopsOnUnauthorizedOrForbidden(@TempDir Path dir) throws Exception {
+    void livePollingStopsOnUnauthorizedOrForbidden() throws Exception {
         for (int statusCode : new int[] {401, 403}) {
-            Path sub = Files.createDirectory(dir.resolve("status-" + statusCode));
             String html = """
                     <!DOCTYPE html>
                     <html lang="en">
@@ -289,7 +303,7 @@ class UpdatePageScriptTest {
                     })();
                     """;
 
-            JsonNode result = runBrowserScenario(sub, html, before, scenario);
+            JsonNode result = runBrowserScenario(html, before, scenario);
             assertThat(result.get("errors").size()).as("status %d: %s", statusCode, result.get("errors")).isZero();
             assertThat(result.get("reloaded").asBoolean()).as("status %d triggered reload", statusCode).isTrue();
             assertThat(result.get("state").asString()).isEqualTo("UNAUTHORIZED");
@@ -298,6 +312,7 @@ class UpdatePageScriptTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1573")
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
         "400 | {} | Not read (HTTP 400).",
@@ -310,7 +325,7 @@ class UpdatePageScriptTest {
     })
     @DisplayName("/updates live polling asks less and less often after every refused or unreadable answer and says why, "
             + "without loading the page again, and goes back to its pace and its text with the next good answer")
-    void livePollingBacksOffFromEveryRefusedAnswer(int status, String body, String told, @TempDir Path dir) throws Exception {
+    void livePollingBacksOffFromEveryRefusedAnswer(int status, String body, String told) throws Exception {
         String html = """
                 <!DOCTYPE html>
                 <html lang="en">
@@ -352,7 +367,7 @@ class UpdatePageScriptTest {
                   : new Response('%s', { status: %d });
                 """.formatted(body, status);
 
-        JsonNode result = runBrowserScenario(dir, html, before, "");
+        JsonNode result = runBrowserScenario(html, before, "");
         assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
         assertThat(result.get("reloads").asInt()).isZero();
         assertThat(result.get("delays").valueStream().map(JsonNode::asInt)).as("the pace of the poll")
@@ -361,13 +376,10 @@ class UpdatePageScriptTest {
                 .containsExactly("Downloading and verifying...", told, told, told, told, told, "Downloading and verifying...", told);
     }
 
-    private static JsonNode runBrowserScenario(Path dir, String html, String beforeJs, String scenarioJs) throws Exception {
-        StaticAssets.copy(dir, List.of(StaticAssets.MODULES), List.of());
-        Files.writeString(dir.resolve("js").resolve("before.js"), beforeJs, StandardCharsets.UTF_8);
-        Files.writeString(dir.resolve("js").resolve("scenario.js"), scenarioJs, StandardCharsets.UTF_8);
-        Path page = dir.resolve("updates.html");
-        Files.writeString(page, html, StandardCharsets.UTF_8);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), "1280,800", 5000);
-        return JSON.readTree(dump.results(RESULTS, "the scenario"));
+    private JsonNode runBrowserScenario(String html, String beforeJs, String scenarioJs) throws Exception {
+        Files.writeString(work.resolve("js").resolve("before.js"), beforeJs, StandardCharsets.UTF_8);
+        Files.writeString(work.resolve("js").resolve("scenario.js"), scenarioJs, StandardCharsets.UTF_8);
+        Path page = Files.writeString(work.resolve("updates.html"), html, StandardCharsets.UTF_8);
+        return JSON.readTree(browser.dumpDom(page.toUri().toString(), 1280, 800, 5000).results(RESULTS, "the scenario"));
     }
 }

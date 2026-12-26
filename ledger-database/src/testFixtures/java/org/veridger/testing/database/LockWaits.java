@@ -5,6 +5,8 @@ package org.veridger.testing.database;
 import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -12,13 +14,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * {@code Future.get(timeout)}, polls {@code pg_stat_activity} and {@code pg_blocking_pids(pid)} until the blocked
  * statement waits for the held backend process id.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LockWaits {
 
     private static final Duration DEADLINE = Duration.ofSeconds(30);
     private static final Duration POLL = Duration.ofMillis(10);
-
-    private LockWaits() {
-    }
 
     /** Backend process id ({@code pg_backend_pid()}) of the current transaction's JDBC connection. */
     public static int backendPid(JdbcClient jdbc) {

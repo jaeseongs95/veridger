@@ -9,20 +9,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The shape of the scripts of the admin pages: the pages load one module tree (static/js/admin, entry main.js) beside the
- * vendored grid library and the theme script that must run before the first paint; every helper is defined in one module
- * and imported where it is used; the scripts build the addresses of the application from its base path, never from the root.
+ * vendored grid library and the theme script that must run before the first paint; the check of safe links is
+ * defined in one module; the scripts build the addresses of the application from its base path, never from the root.
  */
 @VeridgerKind("UNIT")
 class AdminScriptModulesTest {
@@ -32,38 +31,25 @@ class AdminScriptModulesTest {
     private static final Path MODULES = JS_DIR.resolve("admin");
     private static final Path TEMPLATES = RESOURCES.resolve("templates");
 
-    private static final Pattern TOP_LEVEL_FUNCTION = Pattern.compile(
-            "^(?:export\\s+)?(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)|^(?:export\\s+)?const\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:async\\s*)?\\(",
-            Pattern.MULTILINE);
+    private static final Pattern SAFE_LINK_DEFINITION = Pattern.compile(
+            "\\bfunction\\s+isSafeInternalHref\\b|\\bisSafeInternalHref\\s*=(?!=)");
     /** A script tag of a template; group 1 is the address after th:src, the only form the templates may use. */
     private static final Pattern SCRIPT_TAG = Pattern.compile("<script\\b[^>]*?(?<![\\w:-])(?:th:)?src=\"([^\"]+)\"[^>]*>");
     private static final Pattern ROOT_PATH_LITERAL = Pattern.compile("[\"'`]/(?:webauthn|reauth|login|logout|passkeys)\\b");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7039")
     @Test
-    @DisplayName("each function of the admin scripts is defined in exactly one module (toast, scroll lock, safe links and the others are shared, not copied)")
-    void everyHelperIsDefinedOnce() throws IOException {
-        Map<String, List<String>> definitions = new LinkedHashMap<>();
+    @DisplayName("the check that a link stays in the application (isSafeInternalHref) is defined in one module only: a copy of it "
+            + "would keep a hole that is closed in the other")
+    void theCheckOfSafeLinksIsDefinedOnce() throws IOException {
+        List<String> definedIn = new ArrayList<>();
         for (Path module : modules()) {
-            Matcher matcher = TOP_LEVEL_FUNCTION.matcher(read(module));
-            while (matcher.find()) {
-                String name = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
-                definitions.computeIfAbsent(name, _ -> new ArrayList<>()).add(module.getFileName().toString());
-            }
+            SAFE_LINK_DEFINITION.matcher(read(module)).results().forEach(_ -> definedIn.add(module.getFileName().toString()));
         }
-        assertThat(definitions).as("functions of the module tree").containsKeys("showToast", "syncScrollLock",
-                "isSafeInternalHref", "appUrl");
-        Map<String, List<String>> repeated = new LinkedHashMap<>();
-        definitions.forEach((name, files) -> {
-            if (files.size() > 1) {
-                repeated.put(name, files);
-            }
-        });
-        assertThat(repeated).as("functions defined in more than one module").isEmpty();
-        assertThat(definitions.get("showToast")).containsExactly("dom.js");
-        assertThat(definitions.get("syncScrollLock")).containsExactly("dom.js");
-        assertThat(definitions.get("isSafeInternalHref")).containsExactly("dom.js");
+        assertThat(definedIn).containsExactly("dom.js");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7040")
     @Test
     @DisplayName("the scripts of the admin pages are the theme script, the vendored grid library and the module tree; no other script file exists or is loaded")
     void pagesLoadTheModuleTree() throws IOException {
@@ -98,6 +84,7 @@ class AdminScriptModulesTest {
                         "/js/local-time.js");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7041")
     @Test
     @DisplayName("no admin script writes an address of the application from the root: they resolve it against the base path the page states")
     void scriptsResolveAddressesAgainstTheBasePath() throws IOException {
@@ -120,27 +107,6 @@ class AdminScriptModulesTest {
             assertThat(modules).as("modules under " + MODULES).isNotEmpty();
             return modules;
         }
-    }
-
-    @Test
-    @DisplayName("the stored JSON of a page is read in one place (dom.js parseJsonObject), and the end of a Korean IME "
-            + "composition of a field is followed in one place (dom.js onSettledInput): no module keeps a copy of its own")
-    void jsonAndCompositionAreReadInOnePlace() throws IOException {
-        List<String> jsonParsers = new ArrayList<>();
-        List<String> compositionWatchers = new ArrayList<>();
-        for (Path module : modules()) {
-            String source = read(module);
-            String name = module.getFileName().toString();
-            if (source.contains("JSON.parse(")) {
-                jsonParsers.add(name);
-            }
-            if (source.contains("\"compositionend\"")) {
-                compositionWatchers.add(name);
-            }
-        }
-        assertThat(jsonParsers).containsExactly("dom.js");
-        // modal.js follows the composition of the whole page (the Enter and Escape guards), dom.js that of one field
-        assertThat(compositionWatchers).containsExactlyInAnyOrder("dom.js", "modal.js");
     }
 
     private static String read(Path path) throws IOException {

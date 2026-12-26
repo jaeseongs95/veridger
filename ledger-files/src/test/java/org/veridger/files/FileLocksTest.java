@@ -24,6 +24,7 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.files.FaultFileSystem;
 
@@ -33,6 +34,7 @@ class FileLocksTest {
     @TempDir
     Path dir;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7198")
     @Test
     @DisplayName("a second thread of the process waits its turn instead of failing at once, and gets the lock when the first lets go")
     void aSecondThreadWaitsForTheFirst() throws Exception {
@@ -53,6 +55,7 @@ class FileLocksTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7199")
     @Test
     @DisplayName("a wait that outlives its limit is Busy; a closed hold can be closed again, lets go of the lock and frees the turn")
     void aWaitPastItsLimitIsBusy() throws Exception {
@@ -73,6 +76,7 @@ class FileLocksTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7200")
     @Test
     @DisplayName("the lock file is the caller's to make: a missing one is not created, and the turn of a failed lock is given back")
     void aMissingLockFileIsNotMade() throws Exception {
@@ -89,6 +93,7 @@ class FileLocksTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7201")
     @Test
     @DisplayName("the turn of a file is kept only while a thread holds or waits for it: a closed, failed or timed out lock leaves none")
     void aTurnIsNotKeptAfterItsLastUser() throws Exception {
@@ -109,6 +114,7 @@ class FileLocksTest {
         assertThat(FileLocks.hasTurn(file)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7202")
     @Test
     @DisplayName("a limit longer than the clock can count waits as long as it can, and a spent (negative) limit does not wait")
     void aLimitBeyondTheClockIsTheLongestWait() throws Exception {
@@ -128,6 +134,7 @@ class FileLocksTest {
                 .hasMessageContaining(Long.MAX_VALUE + " ms");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7203")
     @Test
     @DisplayName("when the operating system refuses the lock at once, the channel that asked for it is closed and the turn is given back")
     void aRefusedLockClosesItsChannel() throws Exception {
@@ -146,6 +153,7 @@ class FileLocksTest {
         assertThat(FileLocks.hasTurn(file)).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7204")
     @Test
     @DisplayName("an Error while the channel is opened or the lock is waited for is thrown as it is, closes the channel, gives the turn "
             + "back and keeps a failure to close as suppressed")

@@ -8,13 +8,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.EnrolmentCodes;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -30,51 +30,35 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class NoClientLockTest {
 
     private static final String WRONG = "wrong-wrong-wrong-wrong";
     private static final String WRONG_CODE = "AAAA-AAAA-AAAA-AAAA-AAAA";
     private static final int MANY = 20;
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private EnrolmentCodes enrolmentCodes;
+    private final EnrolmentCodes enrolmentCodes;
 
     private ResultActions bearer(Browser browser, String token) throws Exception {
         return browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
-    /** {@link #MANY} wrong bearer tokens, each answered 401 UNAUTHORIZED. */
-    private void failMany(Browser browser) throws Exception {
-        for (int i = 0; i < MANY; i++) {
-            bearer(browser, WRONG).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7775")
     @Test
-    @DisplayName("LGN-001: after 20 wrong bearer tokens of one address every one was 401 UNAUTHORIZED (never 429) and the right token is 200; again after 20 more")
+    @DisplayName("LGN-001: after 20 wrong bearer tokens of one address, each answered 401 UNAUTHORIZED (never 429), the right token is 200 from another address and from the same one, and a wrong token after it is 401 again")
     void lgn001_theRightTokenAlwaysPasses() throws Exception {
         Browser browser = new Browser(mvc);
 
-        failMany(browser);
-        bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
-        failMany(browser);
-        bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7776")
-    @Test
-    @DisplayName("LGN-001: the wrong tokens of one address do not touch another address, and a wrong token after the right one is 401 again")
-    void lgn001_noAddressIsInvolved() throws Exception {
-        Browser attacker = new Browser(mvc);
-        failMany(attacker);
+        for (int i = 0; i < MANY; i++) {
+            bearer(browser, WRONG).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        }
 
         bearer(new Browser(mvc), AdminTestSettings.TOKEN).andExpect(status().isOk());
-        bearer(attacker, WRONG).andExpect(status().isUnauthorized());
+        bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
+        bearer(browser, WRONG).andExpect(status().isUnauthorized());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7777")

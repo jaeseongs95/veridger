@@ -3,6 +3,7 @@
 package org.veridger.admin.security;
 
 import java.io.Serial;
+import lombok.Getter;
 import org.veridger.domain.error.AdminCode;
 import org.springframework.security.core.AuthenticationException;
 
@@ -12,6 +13,7 @@ public final class AdminAuthenticationException extends AuthenticationException 
     @Serial
     private static final long serialVersionUID = 1L;
 
+    @Getter
     private final transient AdminCode code;
 
     public AdminAuthenticationException(AdminCode code) {
@@ -22,9 +24,5 @@ public final class AdminAuthenticationException extends AuthenticationException 
     public AdminAuthenticationException(AdminCode code, Throwable cause) {
         super(code.token(), cause);
         this.code = code;
-    }
-
-    public AdminCode code() {
-        return code;
     }
 }

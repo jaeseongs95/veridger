@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.attachment.AttachmentLocations.Change;
@@ -56,6 +57,7 @@ class UnreadableKeysAndLocationsTest {
                 failure -> assertThat(failure.code()).isEqualTo(code));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7615")
     @Test
     @DisplayName("a key file or a key folder that cannot be looked at is a failure of the storage; only a missing file is a missing key")
     void anUnreadableKeyIsNotMissing() {
@@ -76,6 +78,7 @@ class UnreadableKeysAndLocationsTest {
         assertFails(() -> keys.byId("key-that-is-not-there"), InfrastructureCode.ARTIFACT_KEY_MISSING);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7616")
     @Test
     @DisplayName("a place whose folder, or the folder above it, cannot be looked at is unavailable and is not recorded")
     void anUnreadablePlaceIsNotFree() throws IOException {
@@ -91,11 +94,11 @@ class UnreadableKeysAndLocationsTest {
 
         for (Path unreadable : List.of(root, place)) {
             faults.failing(Operation.READ_ATTRIBUTES, unreadable::equals);
-            assertThat(locations.create("archive", OWNER)).as("%s", unreadable).isEqualTo(Change.UNAVAILABLE);
+            assertThat(locations.create("archive", "not compared", OWNER)).as("%s", unreadable).isEqualTo(Change.UNAVAILABLE);
         }
         verifyNoInteractions(repository, uploads, audit);
 
         faults.failing(Operation.READ_ATTRIBUTES, _ -> false);
-        assertThat(locations.create("archive", OWNER)).isEqualTo(Change.NOT_EMPTY);
+        assertThat(locations.create("archive", "not compared", OWNER)).isEqualTo(Change.NOT_EMPTY);
     }
 }

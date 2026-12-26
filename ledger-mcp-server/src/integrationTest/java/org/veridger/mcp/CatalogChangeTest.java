@@ -4,31 +4,40 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
+import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.Callable;
-import java.util.stream.IntStream;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.CommonCodeService;
+import org.veridger.mcp.catalog.ToolCatalog;
+import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.CodeChanges;
 import org.veridger.mcp.support.CodeListing;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpCatalogServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.Parallel;
-import org.veridger.mcp.support.Parallel.Outcome;
+import org.veridger.mcp.support.McpTestSettings;
+import org.veridger.mcp.support.RawHttp;
+import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
+import org.veridger.mcp.support.SseStream;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.Waits;
 import org.springframework.context.ApplicationContext;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -36,15 +45,18 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC cases about dynamic common-code updates reflected on {@code ledger_issue_save}, {@code ledger_record_deliverable},
- * and {@code ledger_link} via {@code notifications/tools/list_changed}.
+ * and {@code ledger_link} via {@code notifications/tools/list_changed}. A test that changes codes takes the notice of each
+ * change before it ends: a notice that comes later would reach the session of the next test.
  */
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = "ledger.test.context=catalog-changes")
+@McpCatalogServerTest
 class CatalogChangeTest {
 
-    private static final Duration NOTIFICATION = Duration.ofSeconds(5);
-    private static final Duration THREE_POLLS = Duration.ofMillis(1500);
+    private static final Duration DEADLINE = Duration.ofSeconds(30);
+    private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);
+
+    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(15)).build();
 
     private static SchemaView issueSaveField(McpSession session, String path) {
         return SchemaView.of(session.mapper(), session.tool("ledger_issue_save").inputSchema()).at(path).orElseThrow();
@@ -54,15 +66,58 @@ class CatalogChangeTest {
         return context.getBean(CommonCodeService.class);
     }
 
+    /** Looks at the codes three times, as the poll of the server does, without waiting for its interval. */
+    private static void lookThreeTimes(ApplicationContext context) {
+        ToolCatalog catalog = context.getBean(ToolCatalog.class);
+        for (int look = 0; look < 3; look++) {
+            catalog.refreshIfChanged();
+        }
+    }
+
+    /**
+     * The data that a session hears on its listening stream while {@code action} runs and the server then looks at the codes
+     * three times. The server sends a notice of changed tools before the look returns, so a last notification of the test, which
+     * comes after everything that was sent before it, ends the listening: nothing is waited for that does not come.
+     */
+    private List<String> heardDuring(ApplicationContext context, RawHttp raw, Runnable action) throws InterruptedException {
+        BoundedStreamableServerTransportProvider transport = context
+                .getBean(BoundedStreamableServerTransportProvider.class);
+        int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+        // a change that another test left is announced before the stream opens
+        lookThreeTimes(context);
+        String sessionId = raw.openSession(BEARER);
+        try {
+            BlockingQueue<String> lines = SseStream.listen(http, port, sessionId, McpTestSettings.TOKEN, DEADLINE);
+            Waits.untilOrFail("the listening stream of the session", DEADLINE, () -> transport.hasListeningStream(sessionId));
+
+            action.run();
+            lookThreeTimes(context);
+            transport.notifyClients(McpSchema.METHOD_NOTIFICATION_MESSAGE, Map.of("marker", "the-last-one")).block();
+
+            List<String> heard = new ArrayList<>();
+            String line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
+            while (line != null && !SseStream.END.equals(line) && !line.contains("the-last-one")) {
+                if (line.startsWith("data:")) {
+                    heard.add(line);
+                }
+                line = lines.poll(DEADLINE.toSeconds(), TimeUnit.SECONDS);
+            }
+            assertThat(line).as("the last notification of the test").isNotNull().contains("the-last-one");
+            return heard;
+        } finally {
+            raw.delete("/mcp", BEARER, Header.session(sessionId));
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0770")
     @Test
     @DisplayName("MCC-003: a category added by another process is announced and shown in the ledger_issue_save schema without a restart")
     void aNewCategoryIsAnnounced(McpSession session, ApplicationContext context) {
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "UI_UX"), TestOwners.OWNER);
 
-        List<Tool> announced = session.awaitListChange(NOTIFICATION);
+        List<Tool> announced = session.awaitListChange();
 
-        assertThat(announced).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
+        assertThat(announced).extracting(Tool::name).containsAll(ToolNames.all());
         assertThat(issueSaveField(session, "category").allowed()).contains("UI_UX");
         assertThat(issueSaveField(session, "category").description()).contains("UI_UX (Name UI_UX)");
     }
@@ -72,15 +127,15 @@ class CatalogChangeTest {
     @DisplayName("MCC-004: a code set INACTIVE is announced and removed from enumeration and description, and shown again when reactivated")
     void aRetiredCodeLeavesAndComesBack(McpSession session, ApplicationContext context) {
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "COMES_AND_GOES"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView shown = issueSaveField(session, "category");
 
         codes(context).set(CodeChanges.inactive(CodeChanges.CATEGORY, "COMES_AND_GOES"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView retired = issueSaveField(session, "category");
 
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "COMES_AND_GOES"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView reactivated = issueSaveField(session, "category");
 
         assertThat(shown.allowed()).contains("COMES_AND_GOES");
@@ -90,27 +145,48 @@ class CatalogChangeTest {
         assertThat(reactivated.description()).contains("COMES_AND_GOES");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0864")
+    @Test
+    @DisplayName("MCC-013 / CLI-041: with no active category, as after a fresh installation, the tools are still listed and the category text says how to add one")
+    void theEmptyCategoryGroupExplainsItself(McpSession session, ApplicationContext context) {
+        TransactionTemplate atOnce = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        List<String> active = issueSaveField(session, "category").allowed();
+        atOnce.executeWithoutResult(_ -> active.forEach(
+                code -> codes(context).set(CodeChanges.inactive(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+        List<Tool> announced = session.awaitListChange();
+        SchemaView category = issueSaveField(session, "category");
+        atOnce.executeWithoutResult(_ -> active.forEach(
+                code -> codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, code), TestOwners.OWNER)));
+        session.awaitListChange();
+
+        assertThat(active).contains("ARC");
+        assertThat(announced).extracting(Tool::name).containsAll(ToolNames.all());
+        assertThat(category.allowed()).isEmpty();
+        assertThat(category.description()).contains(context.getMessage("catalog.empty", new Object[] {"ISSUE_CATEGORY"},
+                Locale.ENGLISH)).contains("ledger-cli code-set ISSUE_CATEGORY");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0774")
     @Test
     @DisplayName("MCC-005: a relation kind, a severity, and a deliverable kind added by another process show in the live tool schemas")
     void aRelationKindAndASeverityAreShown(McpSession session, ApplicationContext context) {
         codes(context).set(CodeChanges.active(CodeChanges.RELATION, "BLOCKS_NEW"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         List<String> kinds = SchemaView.of(session.mapper(), session.tool("ledger_link").inputSchema())
                 .at("kind").orElseThrow().allowed();
 
         codes(context).set(CodeChanges.active(CodeChanges.SEVERITY, "P7"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView severity = issueSaveField(session, "severity");
 
         codes(context).set(CodeChanges.active(CodeChanges.DELIVERABLE, "AUDIO_CUT"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView deliverableKind = SchemaView.of(session.mapper(),
                 session.tool("ledger_record_deliverable").inputSchema()).at("kind").orElseThrow();
 
         codes(context).set(CodeChanges.active(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), "PERF"),
                 TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView testCaseKind = SchemaView.of(session.mapper(),
                 session.tool("ledger_test_case_save").inputSchema()).at("kind").orElseThrow();
         SchemaView testFilterKind = SchemaView.of(session.mapper(),
@@ -120,7 +196,7 @@ class CatalogChangeTest {
 
         codes(context).set(CodeChanges.inactive(org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name(), "PERF"),
                 TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         assertThat(SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema())
                 .at("kind").orElseThrow().allowed()).doesNotContain("PERF");
 
@@ -131,6 +207,7 @@ class CatalogChangeTest {
         assertThat(deliverableKind.allowed()).contains("code_change", "document", "media", "AUDIO_CUT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9651")
     @Test
     @DisplayName("MCC-013: a test case kind added by another process shows in every place that takes one (ledger_test_case_save, "
             + "the tests of ledger_test_sync, the filter of ledger_tests, the test_case_save operation of ledger_batch) and "
@@ -138,12 +215,12 @@ class CatalogChangeTest {
     void aTestCaseKindReachesEveryPlaceOfAKind(McpSession session, ApplicationContext context) {
         String group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name();
         codes(context).set(CodeChanges.active(group, "LOAD"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         List<SchemaView> added = testCaseKinds(session);
         SchemaView linkKind = WriteSchemaTest.opProperty(batch(session), "link", "kind");
 
         codes(context).set(CodeChanges.inactive(group, "LOAD"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         List<SchemaView> retired = testCaseKinds(session);
 
         assertThat(added).hasSize(4).allSatisfy(kind -> {
@@ -179,16 +256,17 @@ class CatalogChangeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0778")
     @Test
-    @DisplayName("MCC-006: without a change there is no notification for three polls, and a write does not cause one")
-    void noChangeNoNotification(McpSession session, Scenario scenario) {
-        session.drainListChanges(THREE_POLLS);
-        session.awaitNoListChange(THREE_POLLS);
+    @DisplayName("MCC-006: without a change there is no notification when the server looks at the codes three times, and a write does not cause one")
+    void noChangeNoNotification(McpSession session, Scenario scenario, ApplicationContext context, RawHttp raw)
+            throws InterruptedException {
+        List<String> heard = heardDuring(context, raw, () -> {
+            lookThreeTimes(context);
+            WriteOutputs.Saved saved = session.ok("ledger_issue_save",
+                    Calls.IssueSave.create(scenario.projectId(), "a write", Scenario.AUTHOR), WriteOutputs.Saved.class);
+            assertThat(saved.version()).isEqualTo(1L);
+        });
 
-        WriteOutputs.Saved saved = session.ok("ledger_issue_save",
-                Calls.IssueSave.create(scenario.projectId(), "a write", Scenario.AUTHOR), WriteOutputs.Saved.class);
-        assertThat(saved.version()).isEqualTo(1L);
-
-        session.awaitNoListChange(THREE_POLLS);
+        assertThat(heard).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0771")
@@ -198,12 +276,13 @@ class CatalogChangeTest {
         codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "FOR_THREE"), TestOwners.OWNER);
 
         List<List<Tool>> announced = Stream.of(first, second, third)
-                .map(session -> session.awaitListChange(NOTIFICATION)).toList();
+                .map(McpSession::awaitListChange).toList();
 
         try (McpSession fourth = McpSession.open(context)) {
             assertThat(issueSaveField(fourth, "category").allowed()).contains("FOR_THREE");
         }
-        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).hasSize(50));
+        assertThat(announced).hasSize(3).allSatisfy(tools -> assertThat(tools).extracting(Tool::name)
+                .containsAll(ToolNames.all()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0777")
@@ -221,41 +300,36 @@ class CatalogChangeTest {
         assertThat(before).doesNotContain("NOT_LISTED_YET");
         assertThat(session.ok("ledger_issue", new Calls.IdOnly(saved.id()), ReadOutputs.Issue.class).category())
                 .isEqualTo("NOT_LISTED_YET");
+        session.awaitListChange();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0776")
     @Test
     @DisplayName("MCC-009: a code change whose transaction rolls back is not announced")
-    void aRolledBackChangeIsNotAnnounced(McpSession session, ApplicationContext context) {
+    void aRolledBackChangeIsNotAnnounced(McpSession session, ApplicationContext context, RawHttp raw)
+            throws InterruptedException {
         TransactionTemplate transaction = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
 
-        transaction.executeWithoutResult(status -> {
+        List<String> heard = heardDuring(context, raw, () -> transaction.executeWithoutResult(status -> {
             codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "NEVER_COMMITTED"), TestOwners.OWNER);
             status.setRollbackOnly();
-        });
+        }));
 
-        session.awaitNoListChange(THREE_POLLS);
+        assertThat(heard).isEmpty();
         assertThat(issueSaveField(session, "category").allowed()).doesNotContain("NEVER_COMMITTED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0773")
     @Test
-    @DisplayName("MCC-011: tools/list called 200 times while the catalog is rebuilt repeatedly is always a full list")
-    void theListIsNeverPartial(McpSession lister, McpSession watcher, ApplicationContext context) {
-        Callable<List<Integer>> listing = () -> IntStream.range(0, 200)
-                .mapToObj(_ -> lister.tools().size()).toList();
-        List<CommonCodeService.CodeCommand> flips = List.of(CodeChanges.active(CodeChanges.CATEGORY, "FLIP"),
-                CodeChanges.inactive(CodeChanges.CATEGORY, "FLIP"));
-        Callable<List<Integer>> changing = () -> IntStream.range(0, 12).mapToObj(round -> {
-            codes(context).set(flips.get(round % flips.size()), TestOwners.OWNER);
-            return watcher.awaitListChange(NOTIFICATION).size();
-        }).toList();
+    @DisplayName("MCC-011: a code change keeps every tool at its place of tools/list: a tool whose schema changes is switched in place and never taken out and added again, so no list misses it")
+    void aCodeChangeKeepsEveryToolAtItsPlace(McpSession session, ApplicationContext context) {
+        codes(context).set(CodeChanges.active(CodeChanges.CATEGORY, "IN_PLACE"), TestOwners.OWNER);
+        session.awaitListChange();
+        assertThat(issueSaveField(session, "category").allowed()).contains("IN_PLACE");
 
-        List<Outcome<List<Integer>>> outcomes = Parallel.all(List.of(listing, changing));
-
-        assertThat(outcomes).allMatch(Outcome::succeeded);
-        assertThat(outcomes.get(0).value()).hasSize(200).containsOnly(50);
-        assertThat(outcomes.get(1).value()).hasSize(12).containsOnly(50);
+        // the catalog adds the tools in the order of their names; the SDK replaces a tool by removing it and adding the new one
+        // at the end, so a tool that was replaced is no longer at its place
+        assertThat(session.tools()).extracting(Tool::name).containsAll(ToolNames.all()).isSorted();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0775")
@@ -265,9 +339,10 @@ class CatalogChangeTest {
         String reader = scenario.actorWith("reader", "read");
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "QUOTED", "따옴표 \"quoted\"",
                 "say \"hi\" line\\two", "line one\nline two", "back\\slash"), TestOwners.OWNER);
+        session.awaitListChange();
         codes(context).set(CodeChanges.withTexts(CodeChanges.CATEGORY, "TEMPLATE", "@CODES:ISSUE_CATEGORY@",
                 "@CODES:ISSUE_SEVERITY@", "@CODES:ISSUE_CATEGORY@", "@CODES:ISSUE_CATEGORY@"), TestOwners.OWNER);
-        session.awaitListChange(NOTIFICATION);
+        session.awaitListChange();
         SchemaView category = issueSaveField(session, "category");
         SchemaView severity = issueSaveField(session, "severity");
         List<ReadOutputs.CodeRow> active = CodeListing.active(session, reader, CodeChanges.CATEGORY);

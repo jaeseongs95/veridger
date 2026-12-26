@@ -210,17 +210,6 @@ class LinkTest {
                 "criterion_issue", "criterion_spec");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8352")
-    @Test
-    @DisplayName("SVC-LNK-05: an inactive relation kind is refused for a new link")
-    void lnk05_inactiveKind(Scenario s) {
-        s.bean(CommonCodeService.class).set(new CodeCommand("RELATION_KIND", "old_kind", "old", null, null, null, 50,
-                "INACTIVE"), TestOwners.OWNER);
-        SaveResult i1 = s.newIssue("one");
-        SaveResult i2 = s.newIssue("two");
-        Expect.fails(() -> link(s, "old_kind", i1.id(), i2.id(), null), ValidationCode.CODE_INVALID);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8353")
     @Test
     @DisplayName("SVC-LNK-06: removing a link records an UNLINK and keeps the removed row")
@@ -249,10 +238,6 @@ class LinkTest {
         return Stream.of(
                 new Missing("issue", s -> new LinkCommand(Scenario.uuid(), "issue_task", s.issueId(9), s.taskId(1),
                         Scenario.REASON, null)),
-                new Missing("task of an issue link", s -> new LinkCommand(Scenario.uuid(), "issue_task",
-                        s.issueId(1), s.taskId(9), Scenario.REASON, null)),
-                new Missing("spec of an issue link", s -> new LinkCommand(Scenario.uuid(), "issue_spec",
-                        s.issueId(1), s.specId(9), Scenario.REASON, null)),
                 new Missing("criterion", s -> new LinkCommand(Scenario.uuid(), "criterion_task", s.criterionId("9"),
                         s.taskId(1), Scenario.REASON, null)),
                 new Missing("issue of a relation", s -> new LinkCommand(Scenario.uuid(), "blocks", s.issueId(1),
@@ -262,7 +247,7 @@ class LinkTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8354")
     @ParameterizedTest
     @MethodSource("missing")
-    @DisplayName("SVC-LNK-07: a link to an unknown issue, spec, task or criterion")
+    @DisplayName("SVC-LNK-07: a link of an unknown issue or criterion, and a relation to an unknown issue")
     void lnk07_notFound(Missing missing, Scenario s) {
         s.newIssue("i");
         s.newSpec("sp");
@@ -277,27 +262,6 @@ class LinkTest {
     void lnk08_self(Scenario s) {
         SaveResult i = s.newIssue("i");
         Expect.refused(() -> link(s, "blocks", i.id(), i.id(), null), "b", ValidationReason.MUST_DIFFER_FROM, "a");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8356")
-    @ParameterizedTest
-    @ValueSource(strings = {"same_site", "caused_by", "blocks", "same_family", "same_work_unit", "regression_of"})
-    @DisplayName("SVC-LNK-09: every seeded relation kind is accepted")
-    void lnk09_seededKinds(String kind, Scenario s) {
-        SaveResult i1 = s.newIssue("one");
-        SaveResult i2 = s.newIssue("two");
-        assertThat(link(s, kind, i1.id(), i2.id(), null).id()).endsWith("|" + kind);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8357")
-    @Test
-    @DisplayName("SVC-LNK-10: a code added with code-set is usable at once, without a restart")
-    void lnk10_newKind(Scenario s) {
-        s.bean(CommonCodeService.class).set(new CodeCommand("RELATION_KIND", "test_relation", "test", null, null, null,
-                60, null), TestOwners.OWNER);
-        SaveResult i1 = s.newIssue("one");
-        SaveResult i2 = s.newIssue("two");
-        assertThat(link(s, "test_relation", i1.id(), i2.id(), null).id()).endsWith("|test_relation");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8358")

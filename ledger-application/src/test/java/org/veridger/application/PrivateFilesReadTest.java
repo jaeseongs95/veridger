@@ -105,6 +105,7 @@ class PrivateFilesReadTest {
         assertThat(Files.size(fixture.fileOf(written.key()))).as("the storage folder is a link").isPositive();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7096")
     @Test
     @DisplayName("a key file that is a link to a valid key file is read and used; the case is skipped where this process cannot make "
             + "a link to a file")
@@ -119,6 +120,7 @@ class PrivateFilesReadTest {
         fixture.keys().requirePresent(List.of(fixture.keyId(), second));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7097")
     @Test
     @DisplayName("a stored file that is replaced by a link to a file outside the storage is opened by no method: each open is "
             + "refused as ARTIFACT_STORAGE_UNSAFE (where the open comes first, by the open itself, which does not follow the link), "
@@ -144,6 +146,7 @@ class PrivateFilesReadTest {
         assertThat(outside).hasContent("outside");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7098")
     @Test
     @DisplayName("a folder of the storage that is replaced by a link to a folder outside it is not used: opening a stored file in it "
             + "and making a new one there are refused as ARTIFACT_STORAGE_UNSAFE, and nothing is made in the outside folder")
@@ -225,7 +228,7 @@ class PrivateFilesReadTest {
 
         Path fileAsStorage = fixture.root().resolve("attachments-is-a-file");
         Files.writeString(fileAsStorage, "not a folder");
-        AttachmentStore onAFile = new AttachmentStore(
+        AttachmentStore onAFile = AttachmentStore.create(
                 AttachmentSettings.properties(fileAsStorage, keyDirectory, fixture.keyId()), fixture.files(), fixture.keys(),
                 fixture.cipher());
         assertThatThrownBy(() -> onAFile.requireDiskSpace(600)).isInstanceOfSatisfying(InfrastructureException.class,
@@ -268,7 +271,7 @@ class PrivateFilesReadTest {
                 root.resolve("open-parent").resolve("keys"), "to-be-created");
         String keyId = new AttachmentKeys(properties, fixture.files(), new SecureRandom()).create();
         AttachmentProperties real = AttachmentSettings.properties(properties.directory(), properties.keyDirectory(), keyId);
-        AttachmentStore store = new AttachmentStore(real, fixture.files(), new AttachmentKeys(real, fixture.files(), new SecureRandom()),
+        AttachmentStore store = AttachmentStore.create(real, fixture.files(), new AttachmentKeys(real, fixture.files(), new SecureRandom()),
                 fixture.cipher());
         store.prepare();
         var storageKey = fixture.storageKeys().next();

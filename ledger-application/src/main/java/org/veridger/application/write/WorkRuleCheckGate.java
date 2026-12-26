@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleAckGate;
@@ -21,6 +22,7 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleAckRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
+import org.veridger.database.repository.WorkRuleReadRepository.WaiverRow;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.rule.CheckOutcome;
@@ -42,6 +44,7 @@ import org.veridger.domain.workrule.WorkRuleRole;
  * {@link WorkRuleAckRepository} — never mutates {@code project_rules_head}.
  */
 @Component
+@RequiredArgsConstructor
 public class WorkRuleCheckGate {
 
     public record WaiverPlan(long rulesRev, String missingRules, String reason) {
@@ -54,17 +57,7 @@ public class WorkRuleCheckGate {
     private final VerificationRepository verifications;
     private final Clock clock;
 
-    public WorkRuleCheckGate(WorkRuleReadRepository read, WorkRuleAckRepository ackRepo, WorkRuleAckGate ackGate,
-            VerificationGate verificationGate, VerificationRepository verifications, Clock clock) {
-        this.read = read;
-        this.ackRepo = ackRepo;
-        this.ackGate = ackGate;
-        this.verificationGate = verificationGate;
-        this.verifications = verifications;
-        this.clock = clock;
-    }
-
-    /** Evaluates current CHECK status for an issue or task (used by both completions and owner console warnings). */
+    /** The current CHECK status of an issue or task, which the console shows before a completion. */
     public RuleCheckStatus status(HistoryEntity entity, String targetId, ProjectId projectId) {
         return evaluate(null, entity, targetId, projectId);
     }
@@ -129,26 +122,21 @@ public class WorkRuleCheckGate {
     }
 
     /**
-     * Checks completion of {@code (entity, targetId)} moving to {@code to}. Returns null when allowed without waiver
-     * (or for owner console transitions, which never block), returns a {@link WaiverPlan} when waived, or throws
-     * {@code RULES_UNCHECKED}.
+     * Checks completion of {@code (entity, targetId)} moving to {@code to}. Returns null when every required rule is
+     * checked, a {@link WaiverPlan} when the owner at the admin console gives a reason for the ones that are not, or
+     * throws {@code RULES_UNCHECKED}: the reason of an agent changes nothing.
      */
-    @Nullable WaiverPlan waiverOf(@Nullable WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
+    @Nullable WaiverPlan waiverOf(WriteContext ctx, HistoryEntity entity, String targetId, ProjectId projectId,
             LifecycleState to, @Nullable String waiverReason) {
         if (VerificationGate.isExempt(entity, to)) {
-            return null;
-        }
-        if (ctx != null && ctx.session().console()) {
             return null;
         }
         RuleCheckStatus status = evaluate(ctx, entity, targetId, projectId);
         if (!status.hasMissing()) {
             return null;
         }
-        List<String> tokens = status.missing().stream()
-                .map(m -> m.ruleId() + "@v" + m.verNo())
-                .toList();
-        if (waiverReason == null) {
+        List<String> tokens = status.missing().stream().map(WorkRuleCheckGate::token).toList();
+        if (waiverReason == null || !ctx.session().console()) {
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("project_id", List.of(projectId.value()));
             details.put("rules_rev", List.of(Long.toString(status.rulesRev())));
@@ -160,19 +148,28 @@ public class WorkRuleCheckGate {
         return new WaiverPlan(status.rulesRev(), String.join(",", tokens), waiverReason);
     }
 
-    /** Records an immutable {@code work_rule_waiver} row bound to {@code historyId} (deferred inside a batch). */
+    /** The waiver that the completion of the history row {@code historyId} was recorded with; empty when it went past no rule. */
+    Optional<WaiverRow> waiver(long historyId) {
+        return read.findWaiver(historyId);
+    }
+
+    /** The rules that a waiver names, with their titles in the revision it was decided on. */
+    List<MissingRule> waivedRules(WaiverRow waiver) {
+        List<String> tokens = List.of(waiver.missingRules().split(","));
+        return read.rulesOfProjectRev(waiver.projectId(), waiver.rulesRev()).stream()
+                .map(rule -> new MissingRule(rule.ruleId(), rule.verNo(), rule.title()))
+                .filter(rule -> tokens.contains(token(rule))).toList();
+    }
+
+    /** A rule in its version, as the refusal and the waiver name it. */
+    private static String token(MissingRule rule) {
+        return rule.ruleId() + "@v" + rule.verNo();
+    }
+
+    /** Records an immutable {@code work_rule_waiver} row bound to {@code historyId}. */
     void recordWaiver(WriteContext ctx, long historyId, HistoryEntity entity, String targetId, ProjectId projectId,
             String toState, WaiverPlan plan) {
-        java.time.Instant now = clock.instant();
-        String by = ctx.author().value();
-        DeliverableTarget kind = DeliverableTarget.of(entity);
-        BatchBuffer batch = ctx.batch();
-        if (batch != null) {
-            batch.afterHistory(historyId, realId -> ackRepo.insertWaiver(realId, projectId.value(), kind,
-                    targetId, toState, plan.rulesRev(), plan.missingRules(), plan.reason(), by, now));
-        } else {
-            ackRepo.insertWaiver(historyId, projectId.value(), kind, targetId, toState, plan.rulesRev(),
-                    plan.missingRules(), plan.reason(), by, now);
-        }
+        ackRepo.insertWaiver(historyId, projectId.value(), DeliverableTarget.of(entity), targetId, toState, plan.rulesRev(),
+                plan.missingRules(), plan.reason(), ctx.author().value(), clock.instant());
     }
 }

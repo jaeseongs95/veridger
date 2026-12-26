@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
@@ -41,6 +42,7 @@ import org.springframework.util.StringUtils;
  * the overview screen of the admin: the handlers of the page and of the JSON make one call of it.
  */
 @Service
+@RequiredArgsConstructor
 public class OverviewService {
 
     public static final int OVERVIEW_MILESTONE_LIMIT = 6;
@@ -127,21 +129,6 @@ public class OverviewService {
     private final Links links;
     private final SessionNames sessionNames;
     private final MessageSource messages;
-
-    public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
-            AttentionService attention, PageSessions pageSessions, Labels labels, Links links,
-            SessionNames sessionNames, MessageSource messages) {
-        this.mcp = mcp;
-        this.choices = choices;
-        this.milestones = milestones;
-        this.stats = stats;
-        this.attention = attention;
-        this.pageSessions = pageSessions;
-        this.labels = labels;
-        this.links = links;
-        this.sessionNames = sessionNames;
-        this.messages = messages;
-    }
 
     /** The overview of a project, or of the whole ledger when {@code project} is blank or {@link #ALL_PROJECTS}. */
     public Overview overview(@Nullable String project) {

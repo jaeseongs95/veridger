@@ -11,12 +11,17 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicLong;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.PrivateFiles;
 
 /** Test double of {@link PrivateFiles} whose read channels count the bytes that are read from the disk. */
 public class CountingFiles extends PrivateFiles {
 
     private final AtomicLong bytesRead = new AtomicLong();
+
+    public CountingFiles() {
+        super(ServiceAccounts.DEFAULT);
+    }
 
     /** The bytes read through the channels this object opened for reading since the last {@link #reset()}. */
     public long bytesRead() {
@@ -32,15 +37,11 @@ public class CountingFiles extends PrivateFiles {
         return new Counting(super.openRead(file), bytesRead);
     }
 
+    @RequiredArgsConstructor
     private static final class Counting extends FileChannel {
 
         private final FileChannel inner;
         private final AtomicLong counter;
-
-        Counting(FileChannel inner, AtomicLong counter) {
-            this.inner = inner;
-            this.counter = counter;
-        }
 
         private int counted(int read) {
             if (read > 0) {

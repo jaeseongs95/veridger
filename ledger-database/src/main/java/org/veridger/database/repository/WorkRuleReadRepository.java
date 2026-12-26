@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -36,6 +37,7 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * Contains zero mutating SQL so write-gate and acknowledgement paths cannot mutate {@code project_rules_head}.
  */
 @Repository
+@RequiredArgsConstructor
 public class WorkRuleReadRepository {
 
     public record HeadRow(String projectId, long revNo, @Nullable String sha256, long version) {
@@ -110,11 +112,6 @@ public class WorkRuleReadRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
-
-    public WorkRuleReadRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     public long sentinelValue() {
         return jdbc.sql("SELECT n FROM work_rule_lock WHERE lock_id = 1").query(Long.class).single();

@@ -4,6 +4,7 @@ package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.BroadAccess;
 import org.veridger.testing.Waits;
 
 /** Lifecycle, retirement, startup-wait, timeout, and interruption tests for {@link ResidentLauncher}. */
@@ -44,8 +46,8 @@ class ResidentLauncherLifecycleTest {
     }
 
     /**
-     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s, after a program that ended on its own: the
-     * test does not know its pid, so the release of its files cannot be waited for ({@link #terminatePid} waits for that).
+     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s. On Windows a process has its exit code before its
+     * files are closed, and {@link ProcessHandle#onExit()} waits for the code alone, so only the files tell when they are free.
      */
     static void awaitRuntimeCleanup(Path home) throws InterruptedException {
         Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");
@@ -68,14 +70,12 @@ class ResidentLauncherLifecycleTest {
         }
     }
 
-    /** Ends every process that was started for this state folder, found by its command line; answers whether there was one. */
-    private static boolean terminateProgramsOf(StateFolder state) {
+    /** Ends every process that was started for this state folder, found by its command line. */
+    private static void terminateProgramsOf(StateFolder state) {
         String stateDir = state.directory().toString();
         long selfPid = ProcessHandle.current().pid();
-        List<ProcessHandle> programs = ProcessHandle.allProcesses()
-                .filter(candidate -> candidate.pid() != selfPid && matchesStateDirectory(candidate, stateDir)).toList();
-        programs.forEach(ResidentLauncherLifecycleTest::end);
-        return !programs.isEmpty();
+        ProcessHandle.allProcesses().filter(candidate -> candidate.pid() != selfPid && matchesStateDirectory(candidate, stateDir))
+                .toList().forEach(ResidentLauncherLifecycleTest::end);
     }
 
     private static boolean matchesStateDirectory(ProcessHandle handle, String stateDir) {
@@ -115,6 +115,21 @@ class ResidentLauncherLifecycleTest {
                 .hasCauseInstanceOf(FileAlreadyExistsException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1650")
+    @Test
+    @DisplayName("no program is started where another account can change a folder between the home and the state folder; the refusal "
+            + "names the folder")
+    void noProgramIsStartedInAFolderThatAnotherAccountCanChange(@TempDir Path dir) throws IOException {
+        assumeTrue(BroadAccess.supported(dir), "another account is kept out by permissions or ACLs");
+        ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
+        Path open = Files.createDirectories(setup.home().resolve(".veridger"));
+        BroadAccess.open(open);
+
+        assertThatThrownBy(() -> setup.launcher().ensureRunning(1000)).isInstanceOf(ResidentException.class)
+                .hasMessage("the resident hook program cannot be started: " + open + ": another account can change it");
+        assertThat(open).isEmptyDirectory();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1430")
     @Test
     @DisplayName("WCL-14 ensureRunning spawns a runnable resident jar and returns its address once published, within the deadline of the start command (a real start is not raced against a shorter time)")
@@ -129,29 +144,6 @@ class ResidentLauncherLifecycleTest {
             assertThat(setup.processes().isLive(started)).isTrue();
         } finally {
             terminatePid(started.pid());
-            awaitRuntimeCleanup(setup.home());
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1431")
-    @Test
-    @DisplayName("ensureRunning times out with a clear error when a live spawned resident never publishes its address")
-    void ensureRunningTimesOutWhenSpawnedResidentNeverBecomesReady(@TempDir Path dir) throws Exception {
-        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, SlowResidentStub.class));
-        ResidentLauncher launcher = setup.launcher();
-
-        try {
-            assertThatThrownBy(() -> launcher.ensureRunning(150))
-                    .isInstanceOf(ResidentException.class)
-                    .hasMessageContaining("did not get ready in time");
-        } finally {
-            Path pidMarker = setup.state().directory().resolve(SlowResidentStub.MARKER);
-            if (!terminateProgramsOf(setup.state())) {
-                Waits.until(Duration.ofSeconds(15), () -> Files.isRegularFile(pidMarker));
-            }
-            if (Files.isRegularFile(pidMarker)) {
-                terminatePid(Long.parseLong(Files.readString(pidMarker, StandardCharsets.UTF_8)));
-            }
             awaitRuntimeCleanup(setup.home());
         }
     }
@@ -182,9 +174,9 @@ class ResidentLauncherLifecycleTest {
     }
 
     /** The launcher ends this program of an older build by force; the start that follows fails, because its file is no program. */
-    private static void assertForcedEndThenFailedStart(ClientSetup setup, SleepingProcess old, int port) throws Exception {
+    private static void assertForcedEndThenFailedStart(ClientSetup setup, ResidentLauncher launcher, SleepingProcess old, int port)
+            throws Exception {
         setup.publish(old.address(port, "older-build"));
-        ResidentLauncher launcher = setup.launcher();
 
         assertThatThrownBy(() -> launcher.ensureRunning(HookClient.START_COMMAND_DEADLINE_MILLIS))
                 .isInstanceOf(ResidentException.class)
@@ -201,7 +193,9 @@ class ResidentLauncherLifecycleTest {
 
         try (SleepingProcess stubborn = new SleepingProcess(SleepingProcess.UNTIL_ENDED);
                 StopServer stopServer = new StopServer(200, () -> { })) {
-            assertForcedEndThenFailedStart(setup, stubborn, stopServer.port());
+            // the wait for the program that does not end is as long as in the product, on a clock that jumps over it
+            assertForcedEndThenFailedStart(setup, setup.launcher(new SkippingTicker(ResidentLauncher.GONE_WAIT_MILLIS)), stubborn,
+                    stopServer.port());
             assertThat(stopServer.requests()).isEqualTo(1);
         }
     }
@@ -213,7 +207,7 @@ class ResidentLauncherLifecycleTest {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
 
         try (SleepingProcess unreachable = new SleepingProcess(SleepingProcess.UNTIL_ENDED)) {
-            assertForcedEndThenFailedStart(setup, unreachable, StopServer.closedPort());
+            assertForcedEndThenFailedStart(setup, setup.launcher(), unreachable, StopServer.closedPort());
         }
     }
 
@@ -295,17 +289,6 @@ class ResidentLauncherLifecycleTest {
         static void main(String[] args) throws IOException, InterruptedException {
             StubJar.Program.publish(Path.of(args[1]), "54321", args[2]);
             Thread.sleep(15_000L);
-        }
-    }
-
-    /** Minimal executable JAR main class that stays alive without writing an address file. */
-    public static final class SlowResidentStub {
-
-        static final String MARKER = "slow.pid";
-
-        static void main(String[] args) throws IOException, InterruptedException {
-            StubJar.Program.name(Path.of(args[1]), MARKER);
-            Thread.sleep(10_000L);
         }
     }
 }

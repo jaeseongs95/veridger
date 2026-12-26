@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.application.admin.PasskeyService;
@@ -39,17 +40,13 @@ import org.springframework.stereotype.Component;
  * entity.
  */
 @Component
+@RequiredArgsConstructor
 public class LedgerUserCredentialRepository implements UserCredentialRepository {
 
     private static final String SEPARATOR = ",";
 
     private final PasskeyService passkeys;
     private final OwnerActorResolver actors;
-
-    public LedgerUserCredentialRepository(PasskeyService passkeys, OwnerActorResolver actors) {
-        this.passkeys = passkeys;
-        this.actors = actors;
-    }
 
     /** Refused: a passkey is closed by {@link PasskeyService#revoke}, which appends a revocation row. */
     @Override

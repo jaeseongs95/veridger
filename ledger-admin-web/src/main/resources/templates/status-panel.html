@@ -23,13 +23,9 @@
     <p th:if="${choices.reopen() != null}" class="hint" th:text="#{status.verified(${@labels.historyState(choices.entity(), choices.reopen())})}">Verified.</p>
     <p th:if="${#lists.isEmpty(choices.targets())}" class="hint" th:text="#{status.none}">No other state.</p>
     <!--/* without a state to move to there is no dialog that could show why the move was refused */-->
-    <div th:if="${#lists.isEmpty(choices.targets()) and statusFormFailed != null and formErrorDetail != null}"
-         class="alert alert-danger" role="alert">
-      <p th:text="${formErrorDetail}">Could not change the state.</p>
-      <div class="form-actions">
-        <a class="button secondary btn-sm" th:href="${reloadHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
-      </div>
-    </div>
+    <th:block th:if="${#lists.isEmpty(choices.targets()) and statusFormFailed != null and formErrorDetail != null}">
+      <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
+    </th:block>
     <div th:unless="${#lists.isEmpty(choices.targets())}" class="status-summary-actions">
       <button type="button" id="status-open-sheet" data-modal-open="modal-status-change" th:text="#{status.openSheet}">Change state</button>
     </div>
@@ -54,9 +50,10 @@
     </div>
     <div class="modal-body">
       <p th:if="${choices.reopen() != null}" class="hint" th:text="#{status.verified(${@labels.historyState(choices.entity(), choices.reopen())})}">Verified.</p>
+      <!--/* what a gate of the completion refuses is told in the words of the page, with the ways to go on below it */-->
       <div th:if="${statusFormFailed != null and formErrorCode == 'VERIFICATION_REQUIRED'}" id="status-verification-refused"
-           class="alert alert-danger" role="alert" tabindex="-1">
-        <strong th:text="#{status.refused.title}">This item cannot be completed without a passing verification</strong>
+           tabindex="-1" th:with="formErrorDetail=#{status.refused.title}">
+        <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
         <ul class="plain-list">
           <li th:if="${verification != null and verification.latest() != null}">
             <a th:href="@{/verifications/{v}(v=${verification.latest().id()})}" th:text="#{status.refused.view}">View the latest verification</a>
@@ -65,20 +62,23 @@
         </ul>
       </div>
       <div th:if="${statusFormFailed != null and formErrorCode == 'TESTS_INCOMPLETE'}" id="status-tests-refused"
-           class="alert alert-danger" role="alert" tabindex="-1">
-        <strong th:text="#{status.tests.refused.title}">This item cannot be completed while test cases are unmet</strong>
+           tabindex="-1" th:with="formErrorDetail=#{status.tests.refused.title}">
+        <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
         <ul class="plain-list">
           <li><a th:href="@{#tests-card}" th:text="#{status.tests.refused.view}">Review the test scope</a></li>
           <li><a href="#status-tests-waiver" th:text="#{status.tests.refused.waive}">Give a test waiver reason and try again</a></li>
         </ul>
       </div>
-      <div th:if="${statusFormFailed != null and formErrorDetail != null and formErrorCode != 'VERIFICATION_REQUIRED' and formErrorCode != 'TESTS_INCOMPLETE'}"
-           class="alert alert-danger" role="alert">
-        <p th:text="${formErrorDetail}">Could not change the state.</p>
-        <div class="form-actions">
-          <a class="button secondary btn-sm" th:href="${reloadHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
-        </div>
+      <div th:if="${statusFormFailed != null and formErrorCode == 'RULES_UNCHECKED'}" id="status-rules-refused"
+           tabindex="-1" th:with="formErrorDetail=#{status.rules.refused.title}">
+        <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
+        <ul class="plain-list">
+          <li><a href="#status-rules-waiver" th:text="#{status.rules.refused.waive}">Give a rule waiver reason and try again</a></li>
+        </ul>
       </div>
+      <th:block th:if="${statusFormFailed != null and formErrorDetail != null and formErrorCode != 'VERIFICATION_REQUIRED' and formErrorCode != 'TESTS_INCOMPLETE' and formErrorCode != 'RULES_UNCHECKED'}">
+        <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
+      </th:block>
       <form id="status-change-form" method="post" th:action="${action}" class="form-wide" data-spa-anchor="status-change">
         <input type="hidden" name="version" th:value="${choices.version()}">
         <input type="hidden" name="operationKey" th:value="${statusOperationKey}">
@@ -103,7 +103,7 @@
         <div th:if="${ruleCheckWarning != null}" id="status-rules-note" class="alert alert-warning"
              aria-live="polite" th:attr="data-completion-state=${ruleCheckCompletion}"
              th:hidden="${statusForm == null or statusForm.to() != ruleCheckCompletion}">
-          <strong th:text="#{status.rulesUncheckedNoteTitle(${ruleCheckWarning.missing().size()})}">Unchecked rules of the level MUST (the owner's transition proceeds and is audited)</strong>
+          <strong th:text="#{status.rulesUncheckedNoteTitle(${ruleCheckWarning.missing().size()})}">Unchecked required work rules</strong>
           <ul class="plain-list">
             <li th:each="m : ${ruleCheckWarning.missing()}">
               <code th:text="${m.ruleId()}">R-1</code>
@@ -141,12 +141,22 @@
           <p id="status-tests-waiver-hint" class="hint" th:text="#{status.tests.waiver.hint}">Shown to the reviewer and recorded with the unmet counts.</p>
           <p th:replace="~{fragments :: inputError('testsWaivedReason', 'status-tests-waiver-error')}">Not valid.</p>
         </div>
+        <div th:if="${ruleCheckWarning != null}" id="status-rules-waiver-field" class="form-field"
+             th:hidden="${statusForm == null or statusForm.to() != ruleCheckCompletion}">
+          <label for="status-rules-waiver" th:text="#{status.rules.waiver}">Rule waiver reason</label>
+          <textarea id="status-rules-waiver" name="rulesWaivedReason" maxlength="1000" rows="3"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('rulesWaivedReason')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('rulesWaivedReason')} ? 'status-rules-waiver-hint status-rules-note status-rules-waiver-error' : 'status-rules-waiver-hint status-rules-note'"
+                    th:text="${statusForm != null ? statusForm.rulesWaivedReason() : ''}"></textarea>
+          <p id="status-rules-waiver-hint" class="hint" th:text="#{status.rules.waiver.hint}">Shown to the reviewer and recorded with the unchecked rules.</p>
+          <p th:replace="~{fragments :: inputError('rulesWaivedReason', 'status-rules-waiver-error')}">Not valid.</p>
+        </div>
         <div class="modal-footer">
           <span class="muted"></span>
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
             <button type="submit" id="status-submit" th:text="#{status.submit}"
-                    th:attr="data-label-default=#{status.submit},data-label-waived=#{status.waiver.submit},data-label-tests-waived=#{status.tests.waiver.submit},data-busy-text=#{status.submitting}">Change state</button>
+                    th:attr="data-label-default=#{status.submit},data-label-waived=#{status.waiver.submit},data-label-tests-waived=#{status.tests.waiver.submit},data-label-rules-waived=#{status.rules.waiver.submit},data-busy-text=#{status.submitting}">Change state</button>
           </div>
         </div>
       </form>

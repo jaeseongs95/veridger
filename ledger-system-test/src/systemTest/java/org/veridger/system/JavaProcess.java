@@ -8,9 +8,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -27,28 +30,42 @@ import org.jspecify.annotations.Nullable;
  * lot). The standard input is a pipe: a secret that a process has to read from its standard input ({@code --stdin}) is never
  * written to a file. A password goes to a process only through {@code environment} or {@code stdin}, never as an argument.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class JavaProcess {
 
     /**
-     * The limits of every child JVM of the system test (the resources of the test PC are shared): two classes run at a time,
-     * each with a server and short command line runs, so each JVM sees two processors. With one, the start of a Spring Boot
-     * program compiles, collects and loads on one thread, and each run of the command line took several times as long.
+     * The limits of every child JVM of the system test (the resources of the test PC are shared): several classes run at a time,
+     * with their servers and short command line runs, so each JVM sees two processors. With one, the start of a Spring Boot
+     * program compiles, collects and loads on one thread, and each run of the command line took several times as long. No program
+     * runs long enough for the second compiler to pay for itself: without it a run of the command line takes two fifths less
+     * processor time.
      */
-    private static final List<String> LIMITS = List.of("-Xmx512m", "-XX:ActiveProcessorCount=2", "-Duser.timezone=UTC",
+    private static final List<String> LIMITS = List.of("-Xmx512m", "-XX:ActiveProcessorCount=2", "-XX:TieredStopAtLevel=1",
+            "-XX:+UseSerialGC", "-Duser.timezone=UTC",
             // the messages the tests read are the English ones, whatever the language of the machine is
             "-Duser.language=en", "-Duser.country=US", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
             "-Dstderr.encoding=UTF-8");
 
-    /** What a finished process wrote and how it ended. */
-    record Result(int exit, String out, String err) {
+    /**
+     * The options that the installed configurations of the hosts and the login services start the hook with (the hooks.json of each
+     * client, the installer): a call of a test costs what the call of a host costs.
+     */
+    private static final List<String> HOOK_OPTIONS = List.of("-XX:+UseSerialGC", "-XX:TieredStopAtLevel=1", "-XX:-UsePerfData",
+            "-Xlog:disable");
+
+    /**
+     * What a finished process wrote and how it ended.
+     *
+     * @param inputNotTaken why its input could not be written to the end, or {@code null}: a command that is refused ends before it
+     *                      reads its input
+     */
+    record Result(int exit, String out, String err, @Nullable IOException inputNotTaken) {
 
         /** The streams as one text for the message of a failed check (a product message never holds a secret). */
         String streams() {
-            return "exit " + exit + "\nstdout:\n" + tail(out) + "\nstderr:\n" + tail(err);
+            return "exit " + exit + "\nstdout:\n" + tail(out) + "\nstderr:\n" + tail(err)
+                    + (inputNotTaken == null ? "" : "\nits input was not taken: " + inputNotTaken);
         }
-    }
-
-    private JavaProcess() {
     }
 
     /** The Java binary that runs this test JVM. */
@@ -63,6 +80,8 @@ final class JavaProcess {
      * @param work        a directory for the two stream files of this run
      * @param environment variables added to the environment of this process (never inherited secrets: see {@link #builder})
      * @param stdin       the text written to the standard input and then closed, or {@code null} for none
+     * @throws IOException if the process could not be started, or if it ended well without taking the input it was given: only a
+     *                     process that fails may leave its input unread, and its {@link Result} then says so
      */
     static Result run(Path work, Map<String, String> environment, @Nullable String stdin, int seconds, Path jar,
             String... arguments) throws IOException {
@@ -82,24 +101,61 @@ final class JavaProcess {
         ProcessBuilder builder = builder(command, environment, work).redirectOutput(out.toFile())
                 .redirectError(err.toFile());
         Process process = builder.start();
-        try (OutputStream input = process.getOutputStream()) {
-            if (stdin != null) {
-                input.write(stdin.getBytes(StandardCharsets.UTF_8));
-            }
-        } catch (IOException closed) {
-            // a process that ended without reading its input (a refused command line) is judged by its exit code
-        }
+        IOException inputNotTaken = writeInput(process, stdin);
         try {
             if (!process.waitFor(seconds, TimeUnit.SECONDS)) {
                 process.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
-                throw new AssertionError("the process of " + jar.getFileName() + " did not end in " + seconds + " seconds");
+                throw new AssertionError("the process of " + jar.getFileName() + " did not end in " + seconds + " seconds",
+                        inputNotTaken);
             }
         } catch (InterruptedException interrupted) {
             process.destroyForcibly();
             Thread.currentThread().interrupt();
             throw new AssertionError("interrupted while waiting for " + jar.getFileName(), interrupted);
         }
-        return new Result(process.exitValue(), text(out), text(err));
+        if (inputNotTaken != null && process.exitValue() == 0) {
+            throw new IOException("the process of " + jar.getFileName() + " ended well without taking its input", inputNotTaken);
+        }
+        return new Result(process.exitValue(), text(out), text(err), inputNotTaken);
+    }
+
+    /** Writes the input and closes it; answers what kept the process from taking it, which only its end can judge. */
+    private static @Nullable IOException writeInput(Process process, @Nullable String stdin) {
+        try (OutputStream input = process.getOutputStream()) {
+            if (stdin != null) {
+                input.write(stdin.getBytes(StandardCharsets.UTF_8));
+            }
+            return null;
+        } catch (IOException notTaken) {
+            return notTaken;
+        }
+    }
+
+    /**
+     * Runs the hook as a host does. {@code home} is the home folder that the process sees, so that the real one is never touched, and
+     * {@code keys} the folder of its keys.
+     */
+    static Result runHook(Path work, Path home, Path keys, String stdin, int seconds, Path jar, String... arguments)
+            throws IOException {
+        return run(work, hookOptions(home), Map.of("LEDGER_HOOK_KEY_DIR", keys.toString()), stdin, seconds, jar, arguments);
+    }
+
+    /** The options of the JVM that a host gives the hook, with the home folder that the process sees. */
+    static List<String> hookOptions(Path home) {
+        List<String> options = new ArrayList<>(HOOK_OPTIONS);
+        options.add("-Duser.home=" + home);
+        return options;
+    }
+
+    /**
+     * Runs {@code ledger-cli} on the PC of the hook: a command of the client side goes to the resident program of this home folder and
+     * these keys, or starts it.
+     */
+    static Result runCli(Path work, Path home, Path keys, Map<String, String> environment, @Nullable String stdin, int seconds, Path jar,
+            String... arguments) throws IOException {
+        Map<String, String> all = new HashMap<>(environment);
+        all.put("LEDGER_HOOK_KEY_DIR", keys.toString());
+        return run(work, List.of("-Duser.home=" + home), all, stdin, seconds, jar, arguments);
     }
 
     /**
@@ -142,8 +198,8 @@ final class JavaProcess {
         ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile());
         builder.environment().keySet().removeIf(name -> {
             String upper = name.toUpperCase(java.util.Locale.ROOT);
-            return upper.equals("CLASSPATH") || upper.equals("JAVA_TOOL_OPTIONS") || upper.equals("_JAVA_OPTIONS")
-                    || upper.equals("JDK_JAVA_OPTIONS") || upper.startsWith("LEDGER_") || upper.startsWith("SPRING_");
+            return "CLASSPATH".equals(upper) || "JAVA_TOOL_OPTIONS".equals(upper) || "_JAVA_OPTIONS".equals(upper)
+                    || "JDK_JAVA_OPTIONS".equals(upper) || upper.startsWith("LEDGER_") || upper.startsWith("SPRING_");
         });
         builder.environment().putAll(environment);
         return builder;

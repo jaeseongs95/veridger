@@ -23,12 +23,16 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
@@ -74,6 +78,7 @@ class StepUpReauthPolicyTest {
     private final OwnerActorResolver owners = mock(OwnerActorResolver.class);
     private final WorkRuleScreens screens = mock(WorkRuleScreens.class);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7331")
     @Test
     @DisplayName("publishing an all-projects rule set spends the re-authentication: a step-up action of another kind (the OAuth and CI argument) in the same five minutes is refused with REAUTH_REQUIRED")
     void ruleSetPublishSpendsTheProofForEveryOtherSensitiveAction() {
@@ -112,8 +117,9 @@ class StepUpReauthPolicyTest {
         assertThat(localStepUps.resolve(request).verified()).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7332")
     @Test
-    @DisplayName("a step-up action (the OAuth and CI argument) spends the re-authentication: toggling all-projects right after it is refused with REAUTH_REQUIRED and never reaches the rule screens")
+    @DisplayName("a step-up action (the OAuth and CI argument) spends the re-authentication: toggling all-projects right after it is refused with REAUTH_REQUIRED")
     void stepUpActionSpendsTheProofForTheRuleSetActions() {
         OwnerIdentity owner = OwnerIdentity.of("passkey:cred-1");
         MockHttpServletRequest request = signedIn(owner);
@@ -124,14 +130,15 @@ class StepUpReauthPolicyTest {
         StepUpState ciArgument = stepUps.resolve(request);
         assertThat(ciArgument.verified()).isTrue();
         ciArgument.requireAndConsume();
+        theChangeSpendsTheProof();
 
         assertRefused(() -> rules.toggleAllProjects(SET, true, "Promote the rules to every project", null, owner,
                 request, NO_RECOVERY));
-        verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7333")
     @Test
-    @DisplayName("one proof is spent once: the same step-up state cannot authorize two actions, and two requests of one session that both saw the proof spend it only once")
+    @DisplayName("one proof is spent once: the same step-up state cannot authorize two actions, and two requests of one session that both saw the proof spend it only once; only the request that spent it says so")
     void oneProofIsSpentOnce() {
         OwnerIdentity owner = OwnerIdentity.of("oidc:https://idp.example#owner");
         MockHttpSession session = new MockHttpSession();
@@ -150,8 +157,11 @@ class StepUpReauthPolicyTest {
         assertRefused(firstState::requireAndConsume);
         assertRefused(secondState::requireAndConsume);
         assertThat(session.getAttribute(ReauthSession.PROOF_ATTR)).isNull();
+        assertThat(ReauthSession.spentIn(first)).isTrue();
+        assertThat(ReauthSession.spentIn(second)).as("the request that found the proof spent").isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7334")
     @Test
     @DisplayName("the proof lasts REAUTH_TTL on the injected clock: one second before the end it is spent, at the end it is refused and kept out of the page")
     void theProofExpiresOnTheInjectedClock() {
@@ -190,6 +200,7 @@ class StepUpReauthPolicyTest {
         assertThat(inlineStepUps.resolve(request).verified()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7335")
     @Test
     @DisplayName("the admin token typed into a rule-set form is checked like /reauth/token and spent at once: a right token authorizes this one action only, a wrong one is UNAUTHORIZED (as on /reauth/token), and a passkey owner cannot use a token")
     void inlineTokenIsOneReauthenticationOfTheSameService() {
@@ -203,12 +214,13 @@ class StepUpReauthPolicyTest {
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code())
                 .isEqualTo(AdminCode.UNAUTHORIZED);
-        verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), any(), any(), any());
+        verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), any(), any(), any(), any());
 
+        theChangeSpendsTheProof();
         rules.toggleAllProjects(SET, true, "Promote the rules to every project", OWNER_TOKEN, owner, request,
                 NO_RECOVERY);
         verify(screens).toggleAllProjects(eq(SET), eq(true), eq("Promote the rules to every project"), eq(owner),
-                any());
+                any(), any());
         assertThat(stepUps.resolve(request).verified()).as("the typed token left no proof behind").isFalse();
         assertRefused(stepUps.resolve(request)::requireAndConsume);
 
@@ -216,6 +228,32 @@ class StepUpReauthPolicyTest {
         MockHttpServletRequest passkeyRequest = signedIn(passkeyOwner);
         assertRefused(() -> rules.toggleAllProjects(SET, true, "Promote the rules to every project", OWNER_TOKEN,
                 passkeyOwner, passkeyRequest, NO_RECOVERY));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7924")
+    @ParameterizedTest
+    @EnumSource(value = SignInMethod.class, names = "TOKEN", mode = EnumSource.Mode.EXCLUDE)
+    @DisplayName("where the owner signs in with a passkey or OpenID Connect, the admin token as a bearer is never the proof of a re-authentication")
+    void theBearerTokenProvesNothingWhereItIsNotTheSignIn(SignInMethod signIn) {
+        LedgerAdminProperties properties = properties(signIn);
+        Authentication bearer = new AdminTokenProvider(properties, new LoginAttempts(properties, () -> 0L), NO_DELAY)
+                .authenticate(new BearerTokenAuthenticationToken(OWNER_TOKEN));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setUserPrincipal(bearer);
+        when(owners.of(bearer)).thenReturn(OwnerIdentity.of("token:owner"));
+
+        StepUpState state = new StepUpReauthResolver(owners, FIXED_CLOCK).resolve(request);
+
+        assertThat(state.verified()).isFalse();
+        assertRefused(state::requireAndConsume);
+    }
+
+    /** As the service does: the change of the set runs the check it is given. */
+    private void theChangeSpendsTheProof() {
+        doAnswer(change -> {
+            change.getArgument(5, Runnable.class).run();
+            return List.of();
+        }).when(screens).toggleAllProjects(eq(SET), eq(true), eq("Promote the rules to every project"), any(), any(), any());
     }
 
     private MockHttpServletRequest signedIn(OwnerIdentity owner) {
@@ -241,13 +279,17 @@ class StepUpReauthPolicyTest {
     }
 
     private static LedgerAdminProperties tokenProperties() {
+        return properties(SignInMethod.TOKEN);
+    }
+
+    private static LedgerAdminProperties properties(SignInMethod signIn) {
         return new LedgerAdminProperties(
                 OWNER_TOKEN, AGENT_TOKEN, List.of("127.0.0.1"), DataSize.ofKilobytes(64),
                 Path.of("/etc/veridger/driver-state/jdbc-driver.yaml"), Path.of("/etc/veridger/drivers"),
                 new LedgerAdminProperties.Lockout(Duration.ofMinutes(1), 5, Duration.ofSeconds(1)),
                 new LedgerAdminProperties.Oidc(null, null),
                 new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
-                SignInMethod.TOKEN,
+                signIn,
                 new LedgerAdminProperties.Passkey("localhost", List.of("http://localhost:8081"), "Veridger"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0", null));

@@ -15,28 +15,27 @@ import java.util.List;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.springframework.util.StreamUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.domain.rule.Scope;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ODX-02 to ODX-05: the layout of the consent page with many projects (a closed group per project, the decision always
@@ -44,8 +43,8 @@ import org.veridger.domain.rule.Scope;
  * kept whole for copying and reading), and the redirect URI rule the console states.
  */
 @VeridgerKind("INT")
-@AdminTest
-@TestPropertySource(properties = "ledger.admin.oauth.enabled=true")
+@FullAdminTest
+@RequiredArgsConstructor
 class OAuthScreenLayoutTest {
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
@@ -57,17 +56,13 @@ class OAuthScreenLayoutTest {
                     + "</legend>\\s*<details class=\"oauth-project-scopes\"( open=\"open\")?>\\s*<summary>(.*?)</summary>",
             Pattern.DOTALL);
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7797")
     @Test

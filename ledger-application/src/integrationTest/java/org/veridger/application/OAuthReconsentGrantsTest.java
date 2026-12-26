@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -37,7 +38,7 @@ class OAuthReconsentGrantsTest {
 
     private static ApprovalHandoff consent(Scenario s, String author, String... scopes) {
         return s.bean(OAuthConsentService.class).approve(new ApproveCommand(
-                OAuthFlows.query(OAuthFlows.publicClient(s, REDIRECT), REDIRECT, null), author,
+                OAuthFlows.query(OAuthFlows.publicClient(s.ctx(), REDIRECT), REDIRECT, null), author,
                 List.of(new ProjectGrantSelection(s.projectId(), List.of(scopes))), null), OAuthFlows.OWNER);
     }
 
@@ -46,10 +47,11 @@ class OAuthReconsentGrantsTest {
                 .collect(Collectors.toMap(grant -> grant.scope().token(), Function.identity()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9886")
     @Test
     @DisplayName("a consent keeps the expiry of a live permission, chosen again or not, and adds only what is missing")
     void theLivePermissionsStay(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+        OAuthFlows.installKey(s.ctx(), keys);
         String author = "oauth:reconsent-keep";
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("read", "issue_create"), EXPIRY,
                 "for the day"), TestOwners.OWNER);
@@ -64,10 +66,11 @@ class OAuthReconsentGrantsTest {
         assertThat(handoff.issuedGrants()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9887")
     @Test
     @DisplayName("an expired permission is missing: a consent gives it again")
     void anExpiredPermissionIsGivenAgain(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+        OAuthFlows.installKey(s.ctx(), keys);
         String author = "oauth:reconsent-expired";
         s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(), List.of("read"), EXPIRY, null),
                 TestOwners.OWNER);
@@ -79,10 +82,11 @@ class OAuthReconsentGrantsTest {
         assertThat(live(s, author).get("read").expiresAt()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9888")
     @Test
     @DisplayName("a consent for a scope that stood for several permissions is refused and gives nothing")
     void aRetiredScopeIsRefused(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
+        OAuthFlows.installKey(s.ctx(), keys);
         for (String retired : List.of("issue", "spec", "task", "deliverable")) {
             Expect.refused(() -> consent(s, "oauth:reconsent-retired", "read", retired), "scopes",
                     ValidationReason.UNKNOWN_VALUE, retired);

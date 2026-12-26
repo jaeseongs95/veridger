@@ -6,15 +6,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
-import org.veridger.application.tests.ingest.IngestFormatException;
-import org.veridger.application.tests.ingest.IngestProblem;
-import org.veridger.application.tests.ingest.TestFileSyntax;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
+import org.veridger.testformat.TestFileSyntax;
 import org.veridger.application.tests.ingest.TestIngestStore;
-import org.veridger.application.tests.ingest.TestNdjsonReader;
-import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.testformat.TestNdjsonReader;
+import org.veridger.testformat.TestRecord;
 import org.veridger.application.write.TestIngestSteps.ManifestStart;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.domain.error.ValidationException;
@@ -35,17 +37,12 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestManifestService {
 
     private final TestIngestSteps steps;
     private final TestIngestStore store;
     private final TestSyncService publisher;
-
-    TestManifestService(TestIngestSteps steps, TestIngestStore store, TestSyncService publisher) {
-        this.steps = steps;
-        this.store = store;
-        this.publisher = publisher;
-    }
 
     /** Reads the file of {@code command.ingestId()} and syncs the suite from the tests it holds. */
     public TestSyncResult sync(@Nullable String actor, TestSyncCommand command) {

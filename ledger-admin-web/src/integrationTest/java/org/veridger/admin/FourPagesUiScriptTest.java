@@ -13,11 +13,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -25,14 +25,15 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
-import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.SessionAliasService;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationCommand.ItemInput;
 import org.veridger.application.write.RecordVerificationCommand.TargetInput;
@@ -41,7 +42,6 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * UIP-01 to UIP-05: real-browser layout, geometry, regression, and pointer-cursor checks for the four console screens
@@ -50,11 +50,11 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class FourPagesUiScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"uip-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final AtomicInteger SEQUENCE = new AtomicInteger();
 
     private static final String BEFORE = """
@@ -92,23 +92,16 @@ class FourPagesUiScriptTest {
             });
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private SessionAliasService aliases;
-    @Autowired
-    private ProjectService projects;
-    @Autowired
-    private RecordVerificationService verifications;
-    @Autowired
-    private SaveService saves;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final SessionAliasService aliases;
+    private final RecordVerificationService verifications;
+    private final SaveService saves;
 
-    @TempDir
-    private Path work;
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7673")
     @Test
@@ -210,7 +203,7 @@ class FourPagesUiScriptTest {
         Seeded required = seeds.project();
         seeds.requireVerification(required);
         Seeded optional = seeds.project();
-        projects.setVerificationRequired(optional.project(), false, TestOwners.OWNER);
+        seeds.setVerificationRequired(optional, false);
         Browser owner = Browser.signedIn(mvc);
 
         for (int[] size : List.of(new int[] {1440, 900}, new int[] {390, 844})) {
@@ -270,7 +263,7 @@ class FourPagesUiScriptTest {
         Seeded project = seeds.project();
         String host = "uip" + SEQUENCE.incrementAndGet();
         aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue_create"), null, null), "Alias One",
-                TestOwners.OWNER);
+                Shown.of((Object) null), TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
         String html = render(owner, "/grants?host=" + host);
 
@@ -356,6 +349,8 @@ class FourPagesUiScriptTest {
                 const enableFold = document.querySelector(".oauth-enable-fold");
                 const sections = [...document.querySelectorAll(".oauth-section-pill")];
                 const clientsHeading = document.getElementById("oauth-clients-heading");
+                const emptyLists = [...document.querySelectorAll(".oauth-list")]
+                  .filter((list) => list.querySelector(".empty-state"));
                 const closedOpen = enableFold.open;
                 const headingBottom = Math.round(clientsHeading.getBoundingClientRect().bottom);
                 enableFold.open = true;
@@ -367,8 +362,8 @@ class FourPagesUiScriptTest {
                   stepsCount,
                   sectionPillCount: sections.length,
                   sectionPillBorder: sections.map((a) => getComputedStyle(a).borderTopStyle),
-                  pagersWhenEmpty: document.querySelectorAll(".pager").length,
-                  hasEmptyClients: Boolean(document.querySelector(".oauth-list .empty-state"))
+                  emptyLists: emptyLists.map((list) => list.getAttribute("aria-labelledby")),
+                  pagersOfEmptyLists: emptyLists.reduce((sum, list) => sum + list.querySelectorAll(".pager").length, 0)
                 });
                 """);
         assertThat(res.get("overflow").asInt()).isLessThanOrEqualTo(0);
@@ -377,9 +372,9 @@ class FourPagesUiScriptTest {
         assertThat(res.get("stepsCount").asInt()).isEqualTo(3);
         assertThat(res.get("sectionPillCount").asInt()).isEqualTo(2);
         assertThat(texts(res.get("sectionPillBorder"))).containsOnly("solid");
-        if (res.get("hasEmptyClients").asBoolean()) {
-            assertThat(res.get("pagersWhenEmpty").asInt()).isLessThanOrEqualTo(1);
-        }
+        // no connection is made while OAuth is off, whatever clients the other tests of the application registered
+        assertThat(texts(res.get("emptyLists"))).as("the lists without rows").contains("oauth-families-heading");
+        assertThat(res.get("pagersOfEmptyLists").asInt()).as("the pagers of the lists without rows").isZero();
 
         JsonNode mobileOauth = run(html, 390, 844, """
                 const enableFold = document.querySelector(".oauth-enable-fold");
@@ -403,7 +398,7 @@ class FourPagesUiScriptTest {
         seeds.requireVerification(project);
         String host = "cur" + SEQUENCE.incrementAndGet();
         aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue_create", "verification_record"), null, null),
-                "Cursor Session", TestOwners.OWNER);
+                "Cursor Session", Shown.of((Object) null), TestOwners.OWNER);
         String task = seeds.task(project, "Cursor task");
         verifications.recordVerification(host + ":s1", new RecordVerificationCommand(UUID.randomUUID().toString(),
                 project.project(), List.of(new TargetInput("task", task)), "Checked.",
@@ -605,10 +600,8 @@ class FourPagesUiScriptTest {
     }
 
     private JsonNode run(String html, int width, int height, String scenario) throws Exception {
-        Path dir = Files.createDirectories(work.resolve("uip" + SEQUENCE.incrementAndGet()));
-        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + "if (document.documentElement.dataset.vgGridsReady === \"false\") {\n"
                 + "  await new Promise((done) => document.addEventListener(\"veridger:grids-ready\", done, { once: true }));\n"
                 + "}\n"
@@ -622,16 +615,11 @@ class FourPagesUiScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(dir.resolve("page.html"), page);
-        Files.writeString(dir.resolve("outer.js"), OUTER_SCRIPT);
-        Path outer = dir.resolve("outer.html");
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Files.writeString(browser.folder().resolve("outer.js"), OUTER_SCRIPT);
+        Path outer = browser.folder().resolve("outer.html");
         Files.writeString(outer, OUTER.formatted(width, height));
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, outer.toUri().toString(), "1500,1000", 5000);
-        JsonNode results = JSON.readTree(dump.results(RESULTS, "the scenario"));
-        assertThat(results.path("scenarioError").isMissingNode()).as("scenario completed: %s",
-                results.path("scenarioError")).isTrue();
-        assertThat(texts(results.get("pageErrors"))).as("page script errors").isEmpty();
-        return results;
+        return ScenarioResults.of(browser.get(), outer, "uip-results", "the scenario", 1500, 1000);
     }
 
 

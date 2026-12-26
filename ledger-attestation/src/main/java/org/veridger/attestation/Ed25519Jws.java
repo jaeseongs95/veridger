@@ -15,6 +15,8 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +26,7 @@ import org.jspecify.annotations.Nullable;
  * {@code ledger-attestation} stays pure JDK ({@code ATT-020}). Callers verify the cryptographic signature via
  * {@link #verify(String, KeyLookup)} before trusting or parsing payload bytes.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Ed25519Jws {
 
     /** Maximum accepted compact JWS string length. */
@@ -36,9 +39,6 @@ public final class Ed25519Jws {
         0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00
     };
     private static final int RAW_PUBLIC_KEY_BYTES = 32;
-
-    private Ed25519Jws() {
-    }
 
     /**
      * Resolves a verifying {@link PublicKey} from the unverified header bytes (for example by {@code kid}). This class

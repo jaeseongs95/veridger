@@ -8,7 +8,9 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.attachment.AttachmentLocations.Change;
@@ -25,6 +27,7 @@ import org.springframework.stereotype.Component;
  * database is read in short reads before it. Nothing it returns holds a storage key or a path.
  */
 @Component
+@RequiredArgsConstructor
 public class AttachmentConsole {
 
     /** Where the download goes: the console opens the answer when it knows the name and the size of the file. */
@@ -44,14 +47,6 @@ public class AttachmentConsole {
     private final ObjectProvider<AttachmentUploadPolicy> uploadPolicy;
     private final PageSessions pageSessions;
 
-    public AttachmentConsole(AttachmentPanels panels, ObjectProvider<AttachmentLocations> locations,
-            ObjectProvider<AttachmentUploadPolicy> uploadPolicy, PageSessions pageSessions) {
-        this.panels = panels;
-        this.locations = locations;
-        this.uploadPolicy = uploadPolicy;
-        this.pageSessions = pageSessions;
-    }
-
     /**
      * The settings page: the place of the new files, the places that may be chosen (the place in use first, then the prepared
      * directories and the places made on the page, each once, as text), the folder a new place is made in (with its separator, as
@@ -66,6 +61,7 @@ public class AttachmentConsole {
         if (storage != null) {
             String active = storage.activePath();
             model.put("storagePath", active);
+            model.put("storageShown", storage.shown());
             model.put("storagePaths", Stream.concat(Stream.of(active), Stream.concat(storage.availablePaths().stream(),
                     storage.createdPaths().stream()).map(Path::toString)).distinct().toList());
             Path folder = storage.locationsFolder();
@@ -73,28 +69,50 @@ public class AttachmentConsole {
         }
         if (policy != null) {
             model.put("manifestLimit", policy.manifestLimitKiB());
+            model.put("limitShown", policy.shown());
             model.put("minManifestLimit", AttachmentUploadPolicy.MIN_MANIFEST_KIB);
             model.put("maxManifestLimit", AttachmentUploadPolicy.MAX_MANIFEST_KIB);
         }
         return PageModel.of(model);
     }
 
-    /** Selects the place of the new files as the owner; {@code UNAVAILABLE} when the attachments are not configured. */
-    public Change selectStorage(String directory, OwnerIdentity owner) {
+    /**
+     * Selects the place of the new files as the owner; {@code UNAVAILABLE} when the attachments are not configured. {@code shown}
+     * is the fingerprint of the place that the page showed; {@code failure} gets the page that keeps it.
+     */
+    public Change selectStorage(String directory, @Nullable String shown, OwnerIdentity owner, FailurePage<PageModel> failure) {
+        failure.show(() -> refused("rejectedStorageShown", shown, "storageRejectedPath", directory));
         AttachmentLocations storage = locations.getIfAvailable();
-        return storage == null ? Change.UNAVAILABLE : storage.select(directory, owner);
+        return storage == null ? Change.UNAVAILABLE : storage.select(directory, shown, owner);
     }
 
-    /** Makes a place for new files by its name as the owner; {@code UNAVAILABLE} when the attachments are not configured. */
-    public Change createStorage(@Nullable String name, OwnerIdentity owner) {
+    /**
+     * Makes a place for new files by its name as the owner; {@code UNAVAILABLE} when the attachments are not configured.
+     * {@code shown} is as for {@link #selectStorage}.
+     */
+    public Change createStorage(@Nullable String name, @Nullable String shown, OwnerIdentity owner, FailurePage<PageModel> failure) {
+        failure.show(() -> refused("rejectedStorageShown", shown, "storageRejectedName", name));
         AttachmentLocations storage = locations.getIfAvailable();
-        return storage == null ? Change.UNAVAILABLE : storage.create(name, owner);
+        return storage == null ? Change.UNAVAILABLE : storage.create(name, shown, owner);
     }
 
-    /** Sets the size limit of the manifest as the owner; true when it was set (or already was). */
-    public boolean setUploadLimit(@Nullable Integer manifestLimit, OwnerIdentity owner) {
+    /**
+     * Sets the size limit of the manifest as the owner; true when it was set (or already was). {@code shown} is the fingerprint of
+     * the limit that the page showed; {@code failure} gets the page that keeps it.
+     */
+    public boolean setUploadLimit(@Nullable Integer manifestLimit, @Nullable String shown, OwnerIdentity owner,
+            FailurePage<PageModel> failure) {
+        failure.show(() -> refused("rejectedLimitShown", shown, "rejectedManifestLimit", manifestLimit));
         AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();
-        return policy != null && policy.setManifestLimitKiB(manifestLimit, owner);
+        return policy != null && policy.setManifestLimitKiB(manifestLimit, shown, owner);
+    }
+
+    /** The settings page after a refusal: with the fingerprint that the form carried and the value as it was typed. */
+    private PageModel refused(String shownKey, @Nullable String shown, String typedKey, @Nullable Object typed) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(settings().attributes());
+        model.put(shownKey, shown);
+        model.put(typedKey, typed);
+        return PageModel.of(model);
     }
 
     /**

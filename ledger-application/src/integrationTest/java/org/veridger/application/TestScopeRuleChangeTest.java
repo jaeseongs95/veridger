@@ -15,8 +15,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -31,9 +31,6 @@ import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationIssue;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 
@@ -120,6 +117,7 @@ class TestScopeRuleChangeTest {
         };
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10016")
     @ParameterizedTest
     @ValueSource(longs = {1, 2, 3, 4})
     @DisplayName("rules of every mode and kind added and removed in any order leave the scope that all the rules give over all the cases")
@@ -143,24 +141,18 @@ class TestScopeRuleChangeTest {
             }
             Set<String> wanted = wholeScope(after, cases);
             String at = "seed %d, step %d, %s %s of %s".formatted(seed, step, removes ? "without" : "with", rule, rules);
-            if (!before.isEmpty() && wanted.isEmpty()) {
-                ValidationIssue refused = Expect.firstIssue(Expect.failure(() -> change(s, op),
-                        ValidationCode.VALIDATION_FAILED));
-                assertThat(refused.reason()).as(at).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-                assertThat(refused.reasonArgs()).as(at).containsExactly("0", Integer.toString(before.size()), "0");
-            } else {
-                TestScopeResult result = change(s, op);
-                Set<String> gone = new HashSet<>(before);
-                gone.removeAll(wanted);
-                assertThat(result.selectorNo()).as(at).isEqualTo(rule.no());
-                assertThat(result.members()).as(at).isEqualTo(wanted.size());
-                assertThat(result.left()).as(at).isEqualTo(gone.size());
-                rules = after;
-            }
+            TestScopeResult result = change(s, op);
+            Set<String> gone = new HashSet<>(before);
+            gone.removeAll(wanted);
+            assertThat(result.selectorNo()).as(at).isEqualTo(rule.no());
+            assertThat(result.members()).as(at).isEqualTo(wanted.size());
+            assertThat(result.left()).as(at).isEqualTo(gone.size());
+            rules = after;
             assertThat(stored(s, task)).as(at).isEqualTo(wholeScope(rules, cases));
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10017")
     @Test
     @DisplayName("a case that two rules include stays until both are gone, and one that two rules exclude stays out until both are gone")
     void aCaseOfSeveralRules(Scenario s) {

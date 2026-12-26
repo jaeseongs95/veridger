@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The reader of fragment calls on small templates written here, so each rule of the contract is seen to fail and to pass. */
@@ -18,7 +19,7 @@ class TemplateFragmentCallsTest {
     private static final String FRAGMENTS = """
             <html xmlns:th="http://www.thymeleaf.org"><body>
             <nav th:fragment="pager" class="pager" th:attr="aria-label=${a > b}">
-              <!--/*@thymesVar id="pages" type="org.example.Paging"*/-->
+              <!--/*@thymesVar id="pages" type="org.example.Paging"*/--> <!--/* read out */--><!-- short -->
               <!--/*@thymesVar id="label" type="java.lang.String"*/-->
               <p th:text="${pages.number()}">1</p>
               <!--/*@thymesVar id="inner" type="java.lang.String"*/-->
@@ -28,6 +29,7 @@ class TemplateFragmentCallsTest {
             </body></html>
             """;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7048")
     @Test
     @DisplayName("a call that passes every declared name, and only those, as named arguments is accepted")
     void correctCallPasses() {
@@ -37,6 +39,7 @@ class TemplateFragmentCallsTest {
         assertThat(result.violations()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7049")
     @Test
     @DisplayName("a call that leaves a declared name out is named with its template, its line and the missing name")
     void missingNameFails() {
@@ -45,6 +48,7 @@ class TemplateFragmentCallsTest {
         assertThat(result.violations()).containsExactly("page.html:2 fragments :: pager - missing [label]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7050")
     @Test
     @DisplayName("a call that passes a name the fragment does not declare fails")
     void undeclaredNameFails() {
@@ -54,6 +58,7 @@ class TemplateFragmentCallsTest {
         assertThat(result.violations()).containsExactly("page.html:1 fragments :: pager - not declared by the fragment [limit]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7051")
     @Test
     @DisplayName("a positional argument to a fragment without a parameter list fails, and a comparison is not read as a name")
     void positionalArgumentFails() {
@@ -66,6 +71,7 @@ class TemplateFragmentCallsTest {
                 "page.html:1 fragments :: pager - positional arguments [pages == null]; missing [pages]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7052")
     @Test
     @DisplayName("commas, parentheses and quotes inside an argument value do not split it")
     void nestedValuesStayWhole() {
@@ -77,6 +83,7 @@ class TemplateFragmentCallsTest {
                 .containsExactly("a=@{/x(id=${p.id()},t='1,2')}", "b='c, (d)'", "${e[1, 2]}");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7053")
     @Test
     @DisplayName("the short form without ~{...}, data-th attributes and a call inside a conditional are read as calls too")
     void otherSyntaxesAreRead() {
@@ -89,8 +96,9 @@ class TemplateFragmentCallsTest {
                 "page.html:2 fragments :: pager - missing [pages]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7054")
     @Test
-    @DisplayName("only the hints that open the fragment are its contract; a fragment with no hints takes no arguments")
+    @DisplayName("only the hints that open the fragment are its contract, also when an ordinary comment stands between them; a fragment with no hints takes no arguments")
     void contractIsTheOpeningHints() {
         assertThat(TemplateFragmentCalls.fragments("fragments", FRAGMENTS))
                 .containsExactly(new TemplateFragmentCalls.Fragment("fragments", "pager", List.of("pages", "label")),
@@ -105,6 +113,7 @@ class TemplateFragmentCallsTest {
                 "page.html:1 fragments :: pager - missing [pages, label]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7055")
     @Test
     @DisplayName("a fragment with a parameter list is left to Thymeleaf, which checks its calls itself")
     void parameterListFragmentsAreNotChecked() {
@@ -114,6 +123,7 @@ class TemplateFragmentCallsTest {
         assertThat(result.violations()).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7056")
     @Test
     @DisplayName("a call of a fragment of the same template (~{::name} or this :: name) is checked against that template")
     void sameTemplateCalls() {
@@ -124,6 +134,7 @@ class TemplateFragmentCallsTest {
                 .containsExactly("page.html:11 page :: pager - missing [label]");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7057")
     @Test
     @DisplayName("an element with the name of a called fragment as its tag is found outside the fragment, also when it is a call "
             + "itself; one inside the fragment, in a comment or of a fragment nobody calls is not")

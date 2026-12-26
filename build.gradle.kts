@@ -29,7 +29,7 @@ plugins {
 }
 
 group = "org.veridger"
-version = "18.0.0"
+version = "18.1.0"
 
 spotless {
     java {
@@ -100,6 +100,41 @@ val jacocoAggregateReport = tasks.register<JacocoReport>("jacocoAggregateReport"
         html.required = false
     }
 }
+
+// The files of all test tasks for the ledger as one list and one file of results (gradle/veridger-tests.gradle). The list is read
+// from the compiled tests, so it is complete whichever tests ran; the results are those that the last run of each task left.
+val testAdapter = configurations.create("testAdapter") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies { testAdapter(project(":ledger-test-adapter")) }
+fun JavaExec.joinVeridgerFiles(mode: String, parts: FileCollection) {
+    group = "verification"
+    val out = layout.buildDirectory.file("veridger/java-$mode.ndjson").get().asFile
+    classpath = testAdapter
+    mainClass = "org.veridger.adapter.junit5.VeridgerNdjsonMerger"
+    inputs.files(parts).withPropertyName("parts")
+    outputs.file(out)
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf("--mode=$mode", "--out=$out", "--tool=veridger-gradle-adapter") + parts.files.filter { it.isFile }.map { it.path }
+    })
+}
+tasks.register<JavaExec>("veridgerTestList") {
+    description = "Writes the list of the Java tests of all modules and their test cases to build/veridger/java-manifest.ndjson."
+    // what the discovery of each test task wrote: a run of the tests does not touch these files
+    joinVeridgerFiles("manifest", files(subprojects.map {
+        it.tasks.matching { task -> task.name.startsWith("veridgerDiscover") && task.name.endsWith("Cases") }
+    }))
+}
+tasks.register<JavaExec>("veridgerTestResults") {
+    description = "Joins the results of the Java tests that ran into build/veridger/java-results.ndjson."
+    mustRunAfter(subprojects.map { it.tasks.withType<Test>() })
+    mustRunAfter(subprojects.map { it.tasks.matching { task -> task.name.startsWith("veridgerJoin") } })
+    joinVeridgerFiles("results", files(subprojects.map {
+        fileTree(it.layout.buildDirectory.dir("veridger")) { include("results.ndjson", "*-results.ndjson") }
+    }))
+}
+apply(from = "gradle/veridger-send.gradle")
 
 tasks.matching { it.name in setOf("generateLicenseReport", "checkLicense", "checkLicensePreparation") }.configureEach {
     notCompatibleWithConfigurationCache("dependency-license-report 3.1.5 tasks retain Project references")

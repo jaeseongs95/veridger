@@ -10,8 +10,9 @@ import { startNavigation } from "./navigation.js";
 import { connectLocalTimes } from "./local-time.js";
 import { connectPasskeys } from "./passkey.js";
 import { connectGrids } from "./grid.js";
-import { connectAutoOpen, connectModals } from "./modal.js";
-import { connectCodePreviews, connectCommon } from "./common.js";
+import { connectMenus } from "./menu.js";
+import { connectAutoOpen, connectModals, sendOnce } from "./modal.js";
+import { connectChoiceTitle, connectCodePreviews, connectCommon } from "./common.js";
 import { connectProjectAttributes } from "./project-attributes.js";
 import { connectScopes } from "./scopes.js";
 import { connectCodeEditor, connectCodeFilters, connectRefusedEdits } from "./codes.js";
@@ -20,13 +21,15 @@ import { connectConfirmAction, connectConfirmName } from "./confirm.js";
 import { connectSearch } from "./list-search.js";
 import { connectTagPicker } from "./tag-picker.js";
 import { connectAttachments, connectCellDialogs, connectHistoryChanges } from "./history.js";
-import { connectMilestoneFilter, connectMilestoneLifecycle, connectProjectReload } from "./milestones.js";
+import {
+  connectMilestoneEdit, connectMilestoneFilter, connectMilestoneLifecycle, connectMilestoneLink, connectMilestoneSelection,
+  connectProjectReload, connectTabRow
+} from "./milestones.js";
 import { connectOAuth } from "./oauth.js";
 import { connectListFilters } from "./list-filters.js";
 import { connectStatusChange } from "./status-change.js";
 import { connectUpdates } from "./updates.js";
 import { connectAttention } from "./attention.js";
-import "./tests-waivers.js";
 
 startShell();
 
@@ -36,7 +39,10 @@ onPage(scrollActiveNavIntoView);
 onPage(connectGrids);
 onPage(connectProjectAttributes);
 onPage(connectCommon);
+onElements("select[data-choice-title]", connectChoiceTitle);
+onPage(connectMenus);
 onPage(connectModals);
+onElements("form[data-send-once]", (form, signal) => sendOnce(form, signal));
 onPage(connectScopes);
 onPage(connectCodeEditor);
 onPage(connectRefusedEdits);
@@ -51,6 +57,10 @@ onPage(connectAttachments);
 onPage(connectHistoryChanges);
 onPage(connectCellDialogs);
 onPage(connectMilestoneLifecycle);
+onPage(connectMilestoneEdit);
+onElements("[data-milestone-list]", connectMilestoneSelection);
+onElements("form[data-link-form]", connectMilestoneLink);
+onElements("[data-tab-row]", connectTabRow);
 onElements("select[data-milestone-source]", connectMilestoneFilter);
 onElements("select[data-project-reload]", connectProjectReload);
 onPage(connectOAuth);

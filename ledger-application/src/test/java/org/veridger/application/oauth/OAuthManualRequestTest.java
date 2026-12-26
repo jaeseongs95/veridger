@@ -2,6 +2,7 @@
 
 package org.veridger.application.oauth;
 
+import java.security.SecureRandom;
 import org.veridger.database.repository.OAuthSettingRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.repository.OwnerAuditQueryRepository;
@@ -53,7 +54,8 @@ class OAuthManualRequestTest {
     private final OAuthClientRepository clients = mock(OAuthClientRepository.class);
     private final LedgerJson json = mock(LedgerJson.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.systemUTC(), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
+    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.systemUTC(), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class),
+                new SecureRandom());
 
     private void refused(@Nullable ManualClientCommand command, String path, ValidationReason reason) {
         assertThatThrownBy(() -> service.registerManualClient(command, OWNER))
@@ -64,7 +66,7 @@ class OAuthManualRequestTest {
     }
 
     private void refusedUpdate(@Nullable UpdateManualClientCommand command, String path, ValidationReason reason) {
-        assertThatThrownBy(() -> service.updateManualClient(command, OWNER))
+        assertThatThrownBy(() -> service.updateManualClient(command, "not compared", OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                     assertThat(invalid.issues().getFirst().path()).isEqualTo(path);
                     assertThat(invalid.issues().getFirst().reason()).isEqualTo(reason);
@@ -92,6 +94,7 @@ class OAuthManualRequestTest {
         verifyNoInteractions(clients);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7648")
     @Test
     @DisplayName("the name of a manual client follows the rule of visible text on registration and edit: blank fillers are no name, a format character is refused")
     void clientNamesAreVisibleText() {
@@ -123,14 +126,14 @@ class OAuthManualRequestTest {
 
         when(clients.findByClientId("oc_missing")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> service.updateManualClient(
-                new UpdateManualClientCommand("oc_missing", "Desk", REDIRECTS), OWNER))
+                new UpdateManualClientCommand("oc_missing", "Desk", REDIRECTS), "not compared", OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         ClientRow revoked = new ClientRow("oc_revoked", null, "Old", JsonDocument.of("[]"),
                 OAuthRegistrationKind.MANUAL, OAuthClientAuthMethod.NONE, NOW, "owner", NOW, "owner");
         when(clients.findByClientId("oc_revoked")).thenReturn(Optional.of(revoked));
         assertThatThrownBy(() -> service.updateManualClient(
-                new UpdateManualClientCommand("oc_revoked", "Desk", REDIRECTS), OWNER))
+                new UpdateManualClientCommand("oc_revoked", "Desk", REDIRECTS), "not compared", OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         ClientRow dcr = new ClientRow("oc_dcr", null, "Dynamic", JsonDocument.of("[]"),
@@ -146,13 +149,15 @@ class OAuthManualRequestTest {
         JsonDocument newJson = JsonDocument.of("[\"https://oauth-redirect.googleusercontent.com/r/*\"]");
         when(clients.findByClientId("oc_manual")).thenReturn(Optional.of(liveManual));
         when(json.write(WILDCARD_REDIRECTS)).thenReturn(newJson);
+        when(json.read(liveManual.redirectUrisJson(), String[].class)).thenReturn(new String[] {"https://old.example/cb"});
         when(clients.lockLive("oc_manual")).thenReturn(true);
         when(clients.updateMetadata("oc_manual", "Gemini", newJson)).thenReturn(true);
         when(audit.recordFirst(eq(OWNER), eq(OwnerAction.OAUTH_CLIENT_EDITED), eq("oc_manual"), any(), any()))
                 .thenAnswer(inv -> inv.getArgument(3, Supplier.class).get());
 
         OAuthClient updated = service.updateManualClient(
-                new UpdateManualClientCommand(" oc_manual ", " Gemini ", WILDCARD_REDIRECTS), OWNER);
+                new UpdateManualClientCommand(" oc_manual ", " Gemini ", WILDCARD_REDIRECTS),
+                OAuthAdminService.shown(service.findClient("oc_manual").orElseThrow()), OWNER);
         assertThat(updated.clientId()).isEqualTo("oc_manual");
         assertThat(updated.secretHash()).isEqualTo("secret-hash");
         assertThat(updated.clientName()).isEqualTo("Gemini");
@@ -164,13 +169,15 @@ class OAuthManualRequestTest {
         // Concurrent revocation between lookup and lock/update fails cleanly with NOT_FOUND
         when(clients.lockLive("oc_manual")).thenReturn(false);
         assertThatThrownBy(() -> service.updateManualClient(
-                new UpdateManualClientCommand("oc_manual", "Gemini", WILDCARD_REDIRECTS), OWNER))
+                new UpdateManualClientCommand("oc_manual", "Gemini", WILDCARD_REDIRECTS),
+                OAuthAdminService.shown(service.findClient("oc_manual").orElseThrow()), OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         when(clients.lockLive("oc_manual")).thenReturn(true);
         when(clients.updateMetadata("oc_manual", "Gemini", newJson)).thenReturn(false);
         assertThatThrownBy(() -> service.updateManualClient(
-                new UpdateManualClientCommand("oc_manual", "Gemini", WILDCARD_REDIRECTS), OWNER))
+                new UpdateManualClientCommand("oc_manual", "Gemini", WILDCARD_REDIRECTS),
+                OAuthAdminService.shown(service.findClient("oc_manual").orElseThrow()), OWNER))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 }

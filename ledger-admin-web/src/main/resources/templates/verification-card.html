@@ -15,6 +15,7 @@
     <p class="verification-latest">
       <strong th:text="|#{verificationCard.latest}: |">Latest:</strong>
       <span class="badge" th:data-state="${state.latest().result()}" th:text="${@labels.verificationResult(state.latest().result())}">Passed</span>
+      <span th:if="${state.latest().retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
       <time th:replace="~{fragments :: time(${state.latest().recordedAt()})}">t</time>
       <span class="hint" th:text="|(#{verifications.checks.summary(${state.latest().passed()}, ${state.latest().items()})})|">(2 of 2 passed)</span>
     </p>

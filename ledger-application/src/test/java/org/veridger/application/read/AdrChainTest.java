@@ -60,15 +60,17 @@ class AdrChainTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1252")
     @Test
-    @DisplayName("ADR-40: a chain of 60 records on each side of the record read shows 50 on each side and is truncated")
+    @DisplayName("ADR-40: a chain of one record more than the limit on each side of the record read shows 50 "
+            + "on each side and is truncated")
     void aLongChainIsCut() {
         AdrRepository adrs = mock(AdrRepository.class);
         int middle = 100;
-        for (int n = middle - 60; n <= middle + 60; n++) {
-            AdrStatus status = n == middle + 60 ? AdrStatus.ACCEPTED : AdrStatus.SUPERSEDED;
-            Adr row = adr(n, status, n == middle + 60 ? null : n + 1);
+        int side = AdrReadService.CHAIN_LIMIT + 1;
+        for (int n = middle - side; n <= middle + side; n++) {
+            AdrStatus status = n == middle + side ? AdrStatus.ACCEPTED : AdrStatus.SUPERSEDED;
+            Adr row = adr(n, status, n == middle + side ? null : n + 1);
             when(adrs.findById(id(n))).thenReturn(Optional.of(row));
-            when(adrs.supersededBy(id(n))).thenReturn(n == middle - 60 ? List.of() : List.of(adr(n - 1,
+            when(adrs.supersededBy(id(n))).thenReturn(n == middle - side ? List.of() : List.of(adr(n - 1,
                     AdrStatus.SUPERSEDED, n)));
         }
         when(adrs.links(any())).thenReturn(List.of());

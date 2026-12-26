@@ -6,6 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.attestation.Sha256Hex;
 
 /**
@@ -14,14 +16,12 @@ import org.veridger.attestation.Sha256Hex;
  * it, so a change of one character, the state or the sort order changes the digest. The hash itself is {@link Sha256Hex}, the
  * one SHA-256 helper of the product.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SeedDigest {
 
     /** Between the fields of a code; no text of a code holds it. */
     private static final char FIELD = '\u001f';
     private static final Comparator<SeedCode> ORDER = Comparator.comparing(SeedCode::group).thenComparing(SeedCode::code);
-
-    private SeedDigest() {
-    }
 
     /** The digest as 64 lower-case hex characters. */
     public static String of(Collection<SeedCode> codes) {

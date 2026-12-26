@@ -2,7 +2,11 @@
 
 package org.veridger.domain.error;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Error tokens of category TRANSITION. */
+@RequiredArgsConstructor
 public enum TransitionCode implements ErrorCode {
     TRANSITION_INVALID("error.TRANSITION_INVALID"),
     DELIVERABLE_REQUIRED("error.DELIVERABLE_REQUIRED"),
@@ -48,25 +52,17 @@ public enum TransitionCode implements ErrorCode {
     /**
      * A completion ({@code RESOLVED} or {@code COMPLETED}) in a {@code CHECK} project did not check every required
      * {@code MUST}/{@code BEFORE_COMPLETE} rule at its current version in the standing passing verification record,
-     * and gave no {@code rules_waived_reason}. Arguments: entity, id, missing rule count, rules revision.
+     * and the owner gave no reason for it at the admin console. Arguments: entity, id, missing rule count, rules revision.
      */
     RULES_UNCHECKED("error.RULES_UNCHECKED"),
     /** Publishing a work rule set produced the exact same canonical ruleset hash as the latest revision. */
     NO_CHANGE("error.NO_CHANGE");
 
+    @Getter
     private final String messageKey;
-
-    TransitionCode(String messageKey) {
-        this.messageKey = messageKey;
-    }
 
     @Override
     public ErrorCategory category() {
         return ErrorCategory.TRANSITION;
-    }
-
-    @Override
-    public String messageKey() {
-        return messageKey;
     }
 }

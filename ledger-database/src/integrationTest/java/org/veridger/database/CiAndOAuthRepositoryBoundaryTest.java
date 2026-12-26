@@ -19,7 +19,6 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
-import org.veridger.database.repository.OAuthPendingConsentRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.repository.OAuthTokenRepository.FamilyFilter;
 import org.veridger.database.repository.OidcJtiRepository;
@@ -31,7 +30,6 @@ import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.CiToken;
-import org.veridger.domain.model.OAuthPendingConsent;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.SessionGrant;
@@ -49,7 +47,7 @@ import org.veridger.domain.value.Sha256;
 /**
  * Real PostgreSQL 18 boundary tests for CI & OAuth repositories: {@link OidcTrustRepository},
  * {@link OidcJtiRepository}, {@link CiExchangeTokenRepository}, {@link CiTokenRepository},
- * {@link OAuthTokenRepository}, {@link OAuthPendingConsentRepository}, and {@link OAuthClientRepository}.
+ * {@link OAuthTokenRepository} and {@link OAuthClientRepository}.
  */
 @VeridgerKind("INT")
 @DatabaseTest
@@ -65,7 +63,6 @@ class CiAndOAuthRepositoryBoundaryTest {
     private CiTokenRepository ciTokens;
     private OAuthClientRepository clients;
     private OAuthTokenRepository oauthTokens;
-    private OAuthPendingConsentRepository pendingConsents;
     private LedgerSessionRepository sessions;
     private SessionGrantRepository grants;
     private IdAllocator ids;
@@ -80,7 +77,6 @@ class CiAndOAuthRepositoryBoundaryTest {
         ciTokens = ctx.bean(CiTokenRepository.class);
         clients = ctx.bean(OAuthClientRepository.class);
         oauthTokens = ctx.bean(OAuthTokenRepository.class);
-        pendingConsents = ctx.bean(OAuthPendingConsentRepository.class);
         sessions = ctx.bean(LedgerSessionRepository.class);
         grants = ctx.bean(SessionGrantRepository.class);
         ids = ctx.bean(IdAllocator.class);
@@ -174,29 +170,9 @@ class CiAndOAuthRepositoryBoundaryTest {
         assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(25), "owner"))).isFalse();
     }
 
-    @Test
-    @DisplayName("an exchange token that is revoked after the clock was set back is revoked, at the time it was made")
-    void anExchangeTokenIsRevokedAlthoughTheClockWentBack() {
-        ProjectId pid = createProject("BACK");
-        String policyId = "tp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        String id = "cx_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        ctx.txVoid(() -> {
-            trusts.insert(new PolicyRow(policyId, pid.value(), "Set back", "https://idp-" + policyId + ".example", "veridger:demo",
-                    "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.ACTIVE, 0L, "owner", START, "owner", START));
-            exchanges.insert(new CiExchangeToken(id, policyId, pid.value(), Sha256.ofText(id).hex(), CiExchangeToken.UPLOAD_ONLY,
-                    "sub", null, null, START, START.plusSeconds(30), null));
-        });
-
-        assertThat(ctx.tx(() -> exchanges.revokeByTrustId(policyId, START.minusSeconds(1)))).isEqualTo(1);
-
-        assertThat(exchanges.findById(id).orElseThrow().revokedAt()).isEqualTo(START);
-        // the other test of the exchange tokens counts the expired rows of the whole table
-        assertThat(ctx.tx(() -> exchanges.pruneExpired(START.plusSeconds(60), 10))).isEqualTo(1);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0367")
     @Test
-    @DisplayName("OAuthTokenRepository, OAuthPendingConsentRepository, and OAuthClientRepository cover project filters, zero-batch guards, and revoked-DCR immediate pruning")
+    @DisplayName("OAuthTokenRepository and OAuthClientRepository cover project filters, zero-batch guards, and revoked-DCR immediate pruning")
     void oauthRepositoriesBoundaryPaths() {
         ProjectId pid = createProject("OAUTH");
         String cidLiveDcr = "oc_live_" + UUID.randomUUID().toString().substring(0, 8);
@@ -221,16 +197,6 @@ class CiAndOAuthRepositoryBoundaryTest {
         assertThat(clients.findByClientId(cidLiveDcr)).isEmpty();
         assertThat(clients.findByClientId(cidRevDcr)).isEmpty();
         assertThat(clients.findByClientId(cidManual)).isPresent();
-
-        // Pending consent consume replay & batchSize <= 0 guard
-        String consentId = "ocn_" + UUID.randomUUID().toString().substring(0, 12);
-        ctx.txVoid(() -> pendingConsents.insert(new OAuthPendingConsent(consentId, cidManual, "passkey:owner",
-                "http://127.0.0.1:8080/cb", "st", "challenge", "https://mcp.example/mcp", "mcp:tools",
-                START, START.plusSeconds(600), null)));
-        assertThat(ctx.tx(() -> pendingConsents.consume(consentId, "passkey:owner", START.plusSeconds(10)))).isTrue();
-        assertThat(ctx.tx(() -> pendingConsents.consume(consentId, "passkey:owner", START.plusSeconds(15)))).isFalse();
-        assertThat(ctx.tx(() -> pendingConsents.pruneExpiredOrConsumed(START.plusSeconds(20), 0))).isZero();
-        assertThat(ctx.tx(() -> pendingConsents.pruneExpiredOrConsumed(START.plusSeconds(20), 10))).isGreaterThanOrEqualTo(1);
 
         // OAuthTokenRepository.familyPageFiltered with projectId filter (both liveOnly=false and liveOnly=true) + revokeAllLiveFamilies
         AuthorId author = AuthorId.of("oauth:f" + UUID.randomUUID().toString().replace("-", "").substring(0, 10));

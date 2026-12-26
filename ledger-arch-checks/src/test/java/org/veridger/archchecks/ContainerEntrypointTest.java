@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
@@ -44,7 +45,7 @@ class ContainerEntrypointTest {
         String script = Files.readString(BuildScriptRulesTest.repoRoot().resolve("deploy/docker/entrypoint.sh"));
         assertThat(script).contains(LIB_DIR);
         Files.writeString(work.resolve("entrypoint.sh"), script.replace(LIB_DIR, "LIB_DIR=\".\""));
-        for (String component : List.of("mcp-server", "admin-web", "cli")) {
+        for (String component : List.of("mcp-server", "admin-web", "server-tool", "cli")) {
             Files.writeString(work.resolve("ledger-" + component + ".jar"), "jar");
         }
         Path java = Files.writeString(work.resolve("java"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
@@ -65,6 +66,7 @@ class ContainerEntrypointTest {
         return output.lines().toList();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7008")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("Each word of JAVA_OPTS is one argument between the defaults and -jar, whatever white space separates the words, and a file name pattern or a quote in it is taken literally")
@@ -74,12 +76,15 @@ class ContainerEntrypointTest {
                         "-Dfiles=*", "-Dquoted='a", "-Da=b$HOME", "-jar", jar("mcp-server"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7009")
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     @DisplayName("Without JAVA_OPTS only the defaults of the component come before -jar, and the arguments of the program stay whole")
     void theArgumentsOfTheProgramStayWhole() throws IOException, InterruptedException {
         assertThat(javaArguments("", "cli", "mcp-check", "--name=two words", "*"))
-                .containsExactly("-Duser.timezone=UTC", "-jar", jar("cli"), "mcp-check", "--name=two words", "*");
+                .containsExactly("-Duser.timezone=UTC", "-Duser.home=/tmp/veridger-cli", "-jar", jar("cli"), "mcp-check", "--name=two words", "*");
+        assertThat(javaArguments("", "server-tool", "migrate", "--stdin"))
+                .containsExactly("-Duser.timezone=UTC", "-jar", jar("server-tool"), "migrate", "--stdin");
         assertThat(javaArguments("   ", "admin-web")).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError",
                 "-XX:TieredStopAtLevel=1", "-jar", jar("admin-web"));
     }

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.ResponseEntity;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -115,6 +116,21 @@ class OAuthRegistrationControllerTest {
                 .isInstanceOfSatisfying(OAuthProtocolException.class,
                         refused -> assertThat(refused.code()).isEqualTo(OAuthErrorCode.TEMPORARILY_UNAVAILABLE));
         verifyNoInteractions(unused);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7899")
+    @Test
+    @DisplayName("OAS-12: the server has a registration endpoint only when dynamic registration is turned on in its settings, so without the setting POST /oauth/register is no path at all, whatever its body")
+    void theEndpointExistsOnlyWhenItIsTurnedOn() {
+        ApplicationContextRunner server = new ApplicationContextRunner()
+                .withBean(OAuthEndpointPolicy.class, () -> mock(OAuthEndpointPolicy.class))
+                .withBean(OAuthAdminService.class, () -> mock(OAuthAdminService.class))
+                .withUserConfiguration(OAuthRegistrationController.class)
+                .withPropertyValues("ledger.mcp.oauth.enabled=true");
+
+        server.run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(OAuthRegistrationController.class));
+        server.withPropertyValues("ledger.mcp.oauth.dcr-enabled=true")
+                .run(context -> assertThat(context).hasSingleBean(OAuthRegistrationController.class));
     }
 
     private static OAuthClient client(OAuthClientAuthMethod method) {

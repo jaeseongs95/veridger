@@ -4,11 +4,18 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Socket;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.web.server.LocalServerPort;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.Ledger;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpConfiguredServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.ProblemBody;
@@ -17,7 +24,6 @@ import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -25,9 +31,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * The request size limit (4 KB in this context).
  */
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = "ledger.mcp.max-request-size=4KB")
+@McpConfiguredServerTest
 class PayloadLimitTest {
+
+    @LocalServerPort
+    private int port;
 
     private static final int OVERSIZE = 10_000;
 
@@ -58,6 +66,7 @@ class PayloadLimitTest {
         assertNothingWrittenAndStillServing(session, scenario);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9660")
     @Test
     @DisplayName("MCW-022: a body above the limit on the CI API is HTTP 413 PAYLOAD_TOO_LARGE before the body is read, in "
             + "plain and chunked form; a body within it reaches the endpoint, which refuses the unknown credential")
@@ -119,5 +128,49 @@ class PayloadLimitTest {
         assertThat(after.status()).isEqualTo(200);
         assertThat(session.read(http.toolResult(after), Whoami.class).author()).isEqualTo(Scenario.AUTHOR);
         assertThat(http.response(after).error()).isNull();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9518")
+    @Test
+    @DisplayName("SEC-MCP-02: /healthz is outside RequestSizeFilter so an unauthenticated oversized request does not return 413")
+    void mcp02_healthzDoesNotBufferChunkedBodies() throws IOException {
+        // a chunk over the limit
+        String raw = sendRawHttp("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                + "\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+                + Integer.toHexString(OVERSIZE) + "\r\n" + "x".repeat(OVERSIZE) + "\r\n0\r\n\r\n");
+        assertThat(raw).startsWith("HTTP/1.1 200 ");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9519")
+    @Test
+    @DisplayName("SEC-MCP-04: oversized or invalid-charset POST /mcp with Accept: text/event-stream returns 413/415 application/problem+json (never 406)")
+    void mcp04_oversizedRequestWithSseAcceptReturns413ProblemJson() throws IOException {
+        String bigBody = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"pad\":\""
+                + "x".repeat(OVERSIZE) + "\"}}";
+        String raw = sendRawHttp("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                + "\r\nAuthorization: Bearer " + McpTestSettings.TOKEN
+                + "\r\nAccept: text/event-stream\r\nContent-Type: application/json\r\nContent-Length: "
+                + bigBody.length() + "\r\nConnection: close\r\n\r\n" + bigBody);
+        assertThat(raw).startsWith("HTTP/1.1 413 ");
+        assertThat(raw).containsIgnoringCase("application/problem+json").contains("PAYLOAD_TOO_LARGE");
+
+        String smallBody = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}";
+        String badCharset = sendRawHttp("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:" + port
+                + "\r\nAuthorization: Bearer " + McpTestSettings.TOKEN
+                + "\r\nAccept: text/event-stream\r\nContent-Type: application/json; charset=no-such-charset-xyz\r\nContent-Length: "
+                + smallBody.length() + "\r\nConnection: close\r\n\r\n" + smallBody);
+        assertThat(badCharset).startsWith("HTTP/1.1 415 ");
+        assertThat(badCharset).containsIgnoringCase("application/problem+json");
+    }
+
+    private String sendRawHttp(String request) throws IOException {
+        try (Socket socket = new Socket("127.0.0.1", port)) {
+            socket.setSoTimeout(5000);
+            OutputStream out = socket.getOutputStream();
+            out.write(request.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            InputStream in = socket.getInputStream();
+            return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readAllBytes())).toString();
+        }
     }
 }

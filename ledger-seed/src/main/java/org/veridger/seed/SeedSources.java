@@ -15,10 +15,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.value.VisibleText;
 
 /**
- * The two text files of the seed (written in {@code ledger-cli/src/seed}, packed as class path resources), checked: a bad line is
+ * The two text files of the seed (class path resources of this module), checked: a bad line is
  * refused with a message that names the file and the line, so no seed is ever taken from a half-valid source. The bytes are
  * read by {@link SeedBundle}; this class decodes them as strict UTF-8 and checks every line. A line of spaces and tabs only is
  * an empty line; a line of any other character that does not show is a bad line, never skipped. The texts are read in Unicode NFC,
@@ -32,6 +34,7 @@ import org.veridger.domain.value.VisibleText;
  * instance name, the ports).</li>
  * </ul>
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SeedSources {
 
     public static final String CATEGORIES = "issue-categories.tsv";
@@ -54,9 +57,6 @@ public final class SeedSources {
     /** The format of a code of the ledger ({@code CodeValue}). */
     private static final Pattern CODE = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,31}");
     private static final Pattern DEFAULT_NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
-
-    private SeedSources() {
-    }
 
     /** The codes of {@value #CATEGORIES}, given as its bytes, in its order. */
     static List<SeedCode> codes(byte[] content) {

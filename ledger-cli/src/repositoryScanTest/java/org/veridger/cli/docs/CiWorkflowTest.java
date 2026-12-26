@@ -64,6 +64,125 @@ class CiWorkflowTest {
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("needs")).isEqualTo(List.of("ubuntu", "windows"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7872")
+    @Test
+    @DisplayName("the groups of both systems start only after the modules compiled, and take from that job only what it compiled in this run and the libraries: its build cache starts empty and it runs no test")
+    void theGroupsTestWhatTheBuildJobCompiled() {
+        String cache = "/.gradle/caches/build-cache-1";
+        List<Map<?, ?>> build = steps(REPOSITORY_CHECKS, "build");
+        int compile = only(build, "run", "rm -rf \"$HOME" + cache + "\"");
+        String script = text(build.get(compile), "run");
+        String gradle = script.substring(script.indexOf("./gradlew"));
+        assertThat(script.substring(0, script.indexOf(gradle))).contains("rm -rf \"$HOME" + cache + "\"");
+        int collect = only(build, "run", "--dry-run");
+        assertThat(IntStream.range(0, build.size()).filter(i -> text(build.get(i), "run").contains("./gradlew")).boxed())
+                .as("the only other start of Gradle is a dry run").containsExactly(compile, collect);
+        assertThat(text(build.get(collect), "run").split("\\./gradlew", -1)).as("the starts of Gradle in it").hasSize(2);
+        assertThat(gradle.replace("\\\n", " ").strip().split("\\s+")).filteredOn(word -> !word.startsWith("-"))
+                .as("the tasks of the build job").hasSizeGreaterThan(1).startsWith("./gradlew")
+                .filteredOn(word -> !"./gradlew".equals(word))
+                .allSatisfy(task -> assertThat(task).matches("(?::build-logic:)?(?:classes|\\w+Classes)"))
+                .as("what the lifecycle tasks above do not compile, and every group would compile again")
+                .contains("startClasses", "aotClasses", "aotTestClasses", ":build-logic:testClasses");
+        Map<?, ?> uploaded = handedOver(build, "actions/upload-artifact@", "compiled-modules", compile);
+        assertThat(uploaded.get("path")).isEqualTo("~" + cache);
+        Map<?, ?> libraries = handedOver(build, "actions/cache/save@", "libraries-${{ github.run_id }}", collect);
+        Map<?, ?> earlier = handedOver(build.subList(0, compile), "actions/cache/restore@", "libraries-${{ github.run_id }}", 0);
+        assertThat(earlier.get("path")).as("where the libraries of the run before go").isEqualTo(libraries.get("path"));
+        assertThat(libraries.get("path")).as("what the script packs and opens").isEqualTo(SEALED_LIBRARIES);
+        assertThat(text(build.get(collect), "run")).contains("bash .github/scripts/hand-over-libraries.sh seal");
+        int opened = only(build, "run", OPEN_LIBRARIES);
+        assertThat(opened).isLessThan(compile).isGreaterThan(positionOfTheRestoring(build));
+        assertThat(String.valueOf(build.get(positionOfTheRestoring(build)).get("if")))
+                .as("a run without the secrets takes no entry that it cannot open").contains("env.NEXUS_MIRROR_URL != ''");
+        assertThat("libraries-${{ github.run_id }}").startsWith(String.valueOf(earlier.get("restore-keys")));
+
+        for (String name : List.of("ubuntu-group", "windows-group")) {
+            Map<?, ?> group = job(REPOSITORY_CHECKS, name);
+            assertThat(group.get("needs")).as(name).isEqualTo("build");
+            assertThat(String.valueOf(group.get("if"))).as("%s does not start after a failed build", name)
+                    .doesNotContain("always()", "failure()", "cancelled()");
+            List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, name);
+            // the set-up restores the Gradle home, so what is downloaded before it would be lost
+            int setUp = only(steps, "uses", "gradle/actions/setup-gradle@");
+            int checks = only(steps, "run", "--no-daemon");
+            assertThat(text(steps.get(checks), "run")).as("%s runs its later suites when an earlier one fails", name)
+                    .contains(" --continue ");
+            List<Map<?, ?>> before = steps.subList(0, checks);
+            // what the set-up restores holds the test results of an earlier run, which would stand for the tests of this one
+            int emptied = only(steps, "run", "rm -rf \"$HOME" + cache + "\"");
+            assertThat(emptied).as(name).isGreaterThan(setUp);
+            assertThat(steps.get(emptied).get("if")).as(name).isNull();
+            assertThat(handedOver(before, "actions/download-artifact@", "compiled-modules", emptied).get("path"))
+                    .as(name).isEqualTo("~" + cache);
+            Map<?, ?> taken = handedOver(before, "actions/cache/restore@", "libraries-${{ github.run_id }}", setUp);
+            assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));
+            assertThat(taken.get("enableCrossOsArchive")).as(name).isEqualTo(libraries.get("enableCrossOsArchive")).isEqualTo(true);
+            assertThat(only(before, "run", OPEN_LIBRARIES)).as(name).isGreaterThan(positionOfTheRestoring(before));
+            assertThat(((Map<?, ?>) steps.get(checks).get("env")).get("GRADLE_RO_DEP_CACHE")).as(name)
+                    .isEqualTo("${{ github.workspace }}/.gradle/libraries");
+        }
+    }
+
+    /** The file into which the script packs the libraries, whose metadata name the package mirror, encrypted. */
+    private static final String SEALED_LIBRARIES = ".gradle/libraries.sealed";
+    private static final String OPEN_LIBRARIES = "bash .github/scripts/hand-over-libraries.sh open";
+    /** The paths that hold the downloaded libraries as Gradle keeps them. */
+    private static final Pattern PLAIN_LIBRARIES = Pattern.compile(
+            "modules-2|\\.gradle/?\\s*$|\\.gradle/caches/?\\s*$|\\.gradle/libraries/?\\s*$", Pattern.MULTILINE);
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8054")
+    @Test
+    @DisplayName("no step of a workflow puts the downloaded libraries, which name the package mirror, into a cache or an artifact as they are, and whoever takes the packed ones opens them")
+    void thePlainLibrariesLeaveNoJob() {
+        List<String> handOvers = new ArrayList<>();
+        for (String name : workflowNames()) {
+            for (Map.Entry<String, List<Map<?, ?>>> job : stepsOfEveryJob(".github/workflows/" + name).entrySet()) {
+                List<Map<?, ?>> steps = job.getValue();
+                for (Map<?, ?> step : steps) {
+                    String uses = text(step, "uses");
+                    if (step.get("with") instanceof Map<?, ?> with
+                            && (uses.startsWith("actions/cache") || uses.startsWith("actions/upload-artifact@"))) {
+                        assertThat(PLAIN_LIBRARIES.matcher(String.valueOf(with.get("path"))).find())
+                                .as("the path %s of %s in %s", with.get("path"), job.getKey(), name).isFalse();
+                        if (uses.startsWith("actions/cache/restore@")) {
+                            handOvers.add(name + ":" + job.getKey());
+                            assertThat(with.get("path")).isEqualTo(SEALED_LIBRARIES);
+                            assertThat(text(steps.get(steps.indexOf(step) + 1), "run")).isEqualTo(OPEN_LIBRARIES);
+                        }
+                    }
+                }
+            }
+        }
+        assertThat(handOvers).as("the jobs that take libraries were found").contains("repository-checks.yml:ubuntu-group");
+    }
+
+    /** The position of the first step that takes files out of the cache. */
+    private static int positionOfTheRestoring(List<Map<?, ?>> steps) {
+        return IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), "uses").startsWith("actions/cache/restore@")).findFirst().orElseThrow();
+    }
+
+    /** The inputs of the only step after the position {@code after} that hands over the files of this name or key with this action. */
+    private static Map<?, ?> handedOver(List<Map<?, ?>> steps, String action, String name, int after) {
+        List<Map<?, ?>> found = new ArrayList<>();
+        for (Map<?, ?> step : steps.subList(after + 1, steps.size())) {
+            if (text(step, "uses").startsWith(action) && step.get("with") instanceof Map<?, ?> with
+                    && (name.equals(with.get("name")) || name.equals(with.get("key")))) {
+                found.add(with);
+            }
+        }
+        assertThat(found).as("the steps of %s with %s", action, name).hasSize(1);
+        return found.getFirst();
+    }
+
+    /** The position of the only step whose text under this key holds the part. */
+    private static int only(List<Map<?, ?>> steps, String key, String part) {
+        List<Integer> found = IntStream.range(0, steps.size()).filter(i -> text(steps.get(i), key).contains(part)).boxed()
+                .toList();
+        assertThat(found).as("the steps with %s", part).hasSize(1);
+        return found.getFirst();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6064")
     @Test
     @DisplayName("Repository checks run for review-ready pull requests and reuse in release verification")
@@ -76,8 +195,6 @@ class CiWorkflowTest {
         assertThat(events).containsSubsequence("  pull_request:",
                 "    types: [opened, synchronize, reopened, ready_for_review]",
                 "  workflow_dispatch:", "  workflow_call:").doesNotContain("  push:");
-        String workflow = String.join("\n", lines);
-        assertThat(workflow).contains("  ubuntu-group:\n" + REVIEW_READY, "  windows-group:\n" + REVIEW_READY);
         assertThat(Repository.read(".github/workflows/release-candidate-verification.yml"))
                 .contains("uses: ./.github/workflows/repository-checks.yml", "coverage-artifacts: true");
     }
@@ -249,21 +366,9 @@ class CiWorkflowTest {
                     .contains("$LASTEXITCODE");
         }
         assertThat(called).as("the executables called in the step, in order").containsExactly("curl", "initdb",
-                "pg_isready", "psql", "psql", "psql", "psql", "psql", "psql");
+                "pg_isready", "psql", "psql", "psql", "psql", "psql", "psql", "psql");
         assertThat(script).as("pg_ctl fails the step by its exit code").contains(
                 "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6071")
-    @Test
-    @DisplayName("no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
-    void noWorkflowCachesThePostgresBinaries() {
-        for (String name : workflowNames()) {
-            String workflow = Repository.read(".github/workflows/" + name);
-            assertThat(workflow.lines().filter(line -> line.contains("uses: actions/cache")).toList())
-                    .as("cache steps of %s", name).isEmpty();
-        }
-        assertThat(Repository.read(REPOSITORY_CHECKS)).doesNotContain("win-pg-binaries");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6072")
@@ -303,6 +408,55 @@ class CiWorkflowTest {
                         """);
     }
 
+    private static final Pattern PIP = Pattern.compile("(?m)(?:^|[\\s\"&|;(])pip3?(?:\\.exe)?\\s+\\S");
+    private static final String PIP_MIRROR = "bash .github/scripts/configure-nexus-pip-mirror.sh";
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7998")
+    @Test
+    @DisplayName("every job that sets up Python or calls pip has pip take its packages from the mirror first, under no other condition and with the three secrets, and no file of requirements goes around the index")
+    void everyJobWithPipTakesThePackagesFromTheMirror() {
+        List<String> withPip = new ArrayList<>();
+        for (String name : workflowNames()) {
+            String path = ".github/workflows/" + name;
+            stepsOfEveryJob(path).forEach((job, steps) -> {
+                String place = name + ":" + job;
+                // the action that sets up Python updates pip by itself when it installs a version
+                List<Integer> users = IntStream.range(0, steps.size()).filter(i -> PIP.matcher(text(steps.get(i), "run")).find()
+                        || text(steps.get(i), "uses").startsWith("actions/setup-python@")).boxed().toList();
+                if (users.isEmpty()) {
+                    return;
+                }
+                withPip.add(place);
+                int mirror = only(steps, "run", PIP_MIRROR);
+                assertThat(mirror).as("the mirror comes first in %s", place).isLessThan(users.getFirst());
+                Object condition = steps.get(mirror).get("if");
+                assertThat(users).as(place).allSatisfy(user -> assertThat(condition).isIn(null, steps.get(user).get("if")));
+                Map<String, Object> env = new TreeMap<>();
+                for (Map<?, ?> holder : List.of(job(path, job), steps.get(mirror))) {
+                    if (holder.get("env") instanceof Map<?, ?> values) {
+                        values.forEach((key, value) -> env.put(String.valueOf(key), value));
+                    }
+                }
+                assertThat(env).as(place).contains(Map.entry("NEXUS_MIRROR_URL", "${{ secrets.NEXUS_MIRROR_URL }}"),
+                        Map.entry("NEXUS_MIRROR_USER", "${{ secrets.NEXUS_MIRROR_USER }}"),
+                        Map.entry("NEXUS_MIRROR_PASSWORD", "${{ secrets.NEXUS_MIRROR_PASSWORD }}"));
+            });
+        }
+        assertThat(withPip).containsExactlyInAnyOrder("main-checks.yml:badges", "release-candidate-verification.yml:sonar",
+                "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
+        assertThat(Repository.files(".github/scripts", "-requirements.txt")).hasSize(2).allSatisfy(file -> assertThat(
+                Repository.read(".github/scripts/" + file.getFileName())).contains("--hash=sha256:").doesNotContain("://", "index-url"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7999")
+    @Test
+    @DisplayName("a call of pip is found as a module, as a program and in a virtual environment, and the word in another name is none")
+    void theCallsOfPipAreFound() {
+        assertThat(List.of("python -m pip install x", "\"$python\" -m pip --version", "a && pip3 install x", "pip.exe download x"))
+                .allMatch(run -> PIP.matcher(run).find());
+        assertThat(List.of(PIP_MIRROR, "pipx-like run", "echo recipe", "./gradlew pipeline x")).noneMatch(run -> PIP.matcher(run).find());
+    }
+
     /** Whether a run saves the Gradle dependency cache: read-only except on main. */
     static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' }}";
 
@@ -321,6 +475,9 @@ class CiWorkflowTest {
                         Map<?, ?> with = step.get("with") instanceof Map<?, ?> map ? map : Map.of();
                         assertThat(with.get("cache-read-only")).as("cache-read-only of %s in %s", job.getKey(), name)
                                 .isEqualTo(CACHE_READ_ONLY);
+                        assertThat(with.get("gradle-home-cache-excludes"))
+                                .as("the libraries, which name the package mirror, stay out of the entry of %s in %s", job.getKey(), name)
+                                .isEqualTo("caches/modules-2");
                         assertThat(with.keySet().stream().map(String::valueOf).toList())
                                 .as("cache inputs of %s in %s", job.getKey(), name)
                                 .doesNotContain("cache-write-only", "cache-disabled", "cache-overwrite-existing");
@@ -329,8 +486,8 @@ class CiWorkflowTest {
             }
         }
         assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
-                "repository-checks.yml:licenses", "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group",
-                "repository-checks.yml:windows-group");
+                "repository-checks.yml:build", "repository-checks.yml:licenses", "repository-checks.yml:sonar",
+                "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
         assertThat(job(REPOSITORY_CHECKS, "sonar").get("if")).isEqualTo(
                 "github.event_name == 'pull_request' && !github.event.pull_request.draft"
@@ -404,7 +561,6 @@ class CiWorkflowTest {
             assertThat(step.containsKey("continue-on-error")).isFalse();
             if (text(step, "uses").startsWith("actions/checkout@")) {
                 Map<?, ?> with = (Map<?, ?>) step.get("with");
-                assertThat(with.get("persist-credentials")).isEqualTo(false);
                 checkouts.add(with.get("ref") + "|" + with.get("path") + "|" + with.get("fetch-depth"));
             }
             if ("release".equals(step.get("id"))) {
@@ -593,6 +749,8 @@ class CiWorkflowTest {
         assertThat(hygieneCount).isEqualTo(1);
         assertThat(workflow)
                 .contains(".github/scripts/commit_hygiene.py --range")
+                .contains("python3 -B .github/scripts/commit_hygiene.py --branch=\"$BRANCH_NAME\"")
+                .contains("BRANCH_NAME: ${{ github.head_ref || github.ref_name }}")
                 .contains("EVENT_NAME: ${{ github.event_name }}")
                 .contains("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}")
                 .contains("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}");

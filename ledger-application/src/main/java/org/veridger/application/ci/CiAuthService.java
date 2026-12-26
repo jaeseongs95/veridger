@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +21,7 @@ import org.veridger.domain.model.CiToken;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Unified CI Bearer authentication and database liveness verification for {@code vdu_} upload tokens and {@code vdc_}
@@ -27,6 +29,7 @@ import org.veridger.domain.value.AuthorId;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class CiAuthService {
 
     private final CiTokenService tokenService;
@@ -36,17 +39,6 @@ public class CiAuthService {
     private final OidcTrustRepository oidcTrusts;
     private final Clock clock;
 
-    public CiAuthService(CiTokenService tokenService, CiOidcExchangeService exchangeService,
-            CiTokenRepository ciTokens, CiExchangeTokenRepository ciExchanges, OidcTrustRepository oidcTrusts,
-            Clock clock) {
-        this.tokenService = tokenService;
-        this.exchangeService = exchangeService;
-        this.ciTokens = ciTokens;
-        this.ciExchanges = ciExchanges;
-        this.oidcTrusts = oidcTrusts;
-        this.clock = clock;
-    }
-
     /** Returns true when {@code rawToken} carries one of the CI credential prefixes ({@code vdu_} or {@code vdc_}). */
     public static boolean looksLikeCiToken(@Nullable String rawToken) {
         return rawToken != null
@@ -55,10 +47,7 @@ public class CiAuthService {
 
     /** Authenticates a Bearer token from {@code /api/ci/**} against the database. */
     public Optional<CiCaller> authenticateBearer(@Nullable String rawToken) {
-        if (rawToken == null || rawToken.isBlank()) {
-            return Optional.empty();
-        }
-        String trimmed = rawToken.strip();
+        String trimmed = VisibleText.stripEdges(rawToken);
         if (trimmed.startsWith(CiToken.PREFIX)) {
             return tokenService.authenticate(trimmed);
         }
@@ -66,6 +55,27 @@ public class CiAuthService {
             return exchangeService.authenticate(trimmed);
         }
         return Optional.empty();
+    }
+
+    /** {@link #authorizeWrite(AuthorId, String, String, String, Scope)} for a caller of this request. */
+    public void authorizeWrite(CiCaller caller, String projectId, Scope requiredScope) {
+        authorizeWrite(caller.authorId(), caller.credentialId(), projectId, caller.milestoneId(), requiredScope);
+    }
+
+    /**
+     * {@link #requireLive} for a write, called in every transaction that writes for a CI caller: the row that a revocation changes
+     * (the upload token, the trust policy of an exchange token) is written first, so a revocation at the same moment waits until
+     * the write has ended, and a write behind a revocation is refused.
+     */
+    public void authorizeWrite(AuthorId author, @Nullable String credentialId, String projectId,
+            @Nullable String milestoneId, Scope requiredScope) {
+        String credential = author.session();
+        boolean live = author.value().startsWith(AuthorId.CI_OIDC_PREFIX) ? oidcTrusts.holdActive(credential)
+                : ciTokens.touchLastUsed(credential, clock.instant());
+        if (!live) {
+            throw new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of());
+        }
+        requireLive(author, credentialId, projectId, milestoneId, requiredScope);
     }
 
     /**
@@ -104,7 +114,7 @@ public class CiAuthService {
                         List.of(requiredScope.token(), projectId));
             }
             boolean allowSync = policy.allowSyncFlag() == 1;
-            if (credentialId != null && !credentialId.isBlank()) {
+            if (credentialId != null && VisibleText.hasVisibleGlyph(credentialId)) {
                 CiExchangeToken exchange = ciExchanges.findById(credentialId)
                         .filter(ex -> Objects.equals(ex.trustId(), trustId) && ex.isLive(now))
                         .orElseThrow(() -> new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of()));

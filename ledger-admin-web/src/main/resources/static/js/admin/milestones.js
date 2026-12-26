@@ -1,223 +1,307 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// Milestones: the bulk selection and the lifecycle confirmation dialog (close, archive, reopen) of one milestone or of the
-// selected ones; the milestone choices of a filter, loaded for the chosen project; and the project switch of a form, which
-// keeps what the owner typed across the reload.
+// Milestones: the selection in the list, the question before milestones are closed, archived or activated, the edit dialog of
+// the list, the search for a record to link; the milestone choices of a filter, loaded for the chosen project; and the project
+// switch of a form, which keeps what the owner typed across the reload.
 
-import { parseJsonObject, showToast } from "./dom.js";
-import { openModal, sendOnce } from "./modal.js";
+import { onSettledInput, parseJsonObject } from "./dom.js";
+import { onModalOpen, openModal } from "./modal.js";
 
-const STATES = ["READY_TO_CLOSE", "EMPTY", "BLOCKED"];
-
-function openLifecycleModal(msModal, targetStatus, items, mode, triggerEl) {
-  if (!items || items.length === 0) { return; }
-  const form = msModal.querySelector("#milestone-lifecycle-modal-form");
-  const statusInput = msModal.querySelector("[data-ms-modal-status]");
-  const forceInput = msModal.querySelector("[data-ms-modal-force]");
-  const inputsBox = msModal.querySelector("[data-ms-modal-inputs]");
-  const titleEl = msModal.querySelector("[data-ms-modal-title]");
-  const subtitleEl = msModal.querySelector("[data-ms-modal-subtitle]");
-  const submitBtn = msModal.querySelector("[data-ms-modal-submit]");
-  const archiveWarn = msModal.querySelector("[data-ms-archive-warning]");
-  const forceNotice = msModal.querySelector("[data-ms-force-notice]");
-  if (!form || !statusInput || !forceInput || !inputsBox) { return; }
-
-  // the texts of the target status: data-title-closed, data-subtitle-archived, data-submit-active, ...
-  const suffix = targetStatus.charAt(0) + targetStatus.slice(1).toLowerCase();
-  const textOf = (kind) => msModal.dataset[kind + suffix];
-  if (titleEl && textOf("title")) { titleEl.textContent = textOf("title"); }
-  if (subtitleEl && textOf("subtitle")) {
-    subtitleEl.textContent = textOf("subtitle").replace("{0}", String(items.length));
-  }
-  if (submitBtn && textOf("submit")) { submitBtn.textContent = textOf("submit"); }
-
-  const groups = { READY_TO_CLOSE: [], EMPTY: [], BLOCKED: [] };
-  let hasNonReady = false;
-  let hidesCriteria = false;
-  let closedUnverified = 0;
-  items.forEach((item) => {
-    const bucket = groups[item.state] ? item.state : "BLOCKED";
-    groups[bucket].push(item);
-    if (bucket !== "READY_TO_CLOSE") { hasNonReady = true; }
-    if (item.hidesCriteria) { hidesCriteria = true; }
-    closedUnverified += item.closedUnverified;
-  });
-
-  const groupLabels = {
-    READY_TO_CLOSE: msModal.dataset.groupReady || "Ready ({0})",
-    EMPTY: msModal.dataset.groupEmpty || "Empty ({0})",
-    BLOCKED: msModal.dataset.groupBlocked || "Blocked ({0})"
-  };
-  STATES.forEach((state) => {
-    const section = msModal.querySelector(`[data-ms-group="${state}"]`);
-    if (!section) { return; }
-    const list = section.querySelector("[data-ms-group-list]");
-    const heading = section.querySelector("[data-ms-group-title]");
-    const entries = groups[state];
-    section.hidden = entries.length === 0;
-    if (heading) { heading.textContent = groupLabels[state].replace("{0}", String(entries.length)); }
-    if (list) {
-      list.replaceChildren(...entries.map((entry) => {
-        const li = document.createElement("li");
-        li.textContent = entry.name;
-        return li;
-      }));
-    }
-  });
-
-  const needsForce = targetStatus !== "ACTIVE" && hasNonReady;
-  if (forceNotice) { forceNotice.hidden = !needsForce; }
-  if (archiveWarn) { archiveWarn.hidden = !(targetStatus === "ARCHIVED" && hidesCriteria); }
-
-  const unverifiedNotice = msModal.querySelector("[data-ms-closed-unverified]");
-  if (unverifiedNotice) {
-    unverifiedNotice.hidden = targetStatus === "ACTIVE" || closedUnverified === 0;
-    unverifiedNotice.textContent = (msModal.dataset.closedUnverified || "{0}").replace("{0}", String(closedUnverified));
-  }
-
-  form.setAttribute("action", mode === "single" ? msModal.dataset.singleAction : msModal.dataset.bulkAction);
-  statusInput.value = targetStatus;
-  forceInput.value = needsForce ? "true" : "false";
-
-  const fieldName = mode === "single" ? "milestoneId" : "milestoneIds";
-  inputsBox.replaceChildren(...items.map((item) => {
-    const hidden = document.createElement("input");
-    hidden.type = "hidden";
-    hidden.name = fieldName;
-    hidden.value = item.id;
-    return hidden;
-  }));
-
-  openModal(msModal, triggerEl);
+/**
+ * What the page says of the milestone that holds {@code element} (data-milestone), or null when it cannot be read.
+ * @returns {{id: string, version: number, name: string, status: string, state: string, remaining: number, unverified: number, hidden: string,
+ *   work: string, criteria: string, tests: string}|null}
+ */
+function milestoneOf(element) {
+  const read = parseJsonObject(element.closest("[data-milestone]")?.dataset.milestone, "a milestone");
+  return read.ok && read.value.id ? read.value : null;
 }
 
-function connectBulkSelection(msModal, msBulkRoot) {
-  const maxBulk = Number(msBulkRoot.dataset.maxBulk) || 50;
-  const countEl = msBulkRoot.querySelector("[data-milestone-selected-count]");
-  const actionButtons = Array.from(msBulkRoot.querySelectorAll("[data-milestone-bulk-action]"));
-  const checkboxes = () => Array.from(msBulkRoot.querySelectorAll("input.milestone-select-box"));
-  const tellLimit = () => {
-    const pattern = msBulkRoot.dataset.limitPattern || "Maximum {0} selected.";
-    showToast(pattern.replace("{0}", String(maxBulk)));
-  };
+const fill = (pattern, ...values) => values.reduce((text, value, i) => text.replace(`{${i}}`, () => String(value)), pattern || "");
 
-  function syncMilestoneSelection() {
-    const selected = checkboxes().filter((box) => box.checked);
-    if (countEl) {
-      const pattern = msBulkRoot.dataset.selectedPattern || "{0} / {1} selected";
-      countEl.textContent = pattern.replace("{0}", String(selected.length)).replace("{1}", String(maxBulk));
-    }
-    actionButtons.forEach((btn) => { btn.disabled = selected.length === 0; });
-  }
-
-  msBulkRoot.addEventListener("change", (event) => {
-    const box = event.target;
-    if (!box.matches("input.milestone-select-box")) { return; }
-    if (box.checked && checkboxes().filter((item) => item.checked).length > maxBulk) {
-      box.checked = false;
-      tellLimit();
-    }
-    syncMilestoneSelection();
-  });
-
-  msBulkRoot.addEventListener("click", (event) => {
-    const selectBtn = event.target.closest("[data-milestone-select]");
-    if (selectBtn) {
-      const mode = selectBtn.dataset.milestoneSelect;
-      let count = 0;
-      let capped = false;
-      checkboxes().forEach((box) => {
-        if (mode === "CLEAR") {
-          box.checked = false;
-          return;
-        }
-        const matches = box.dataset.readinessState === mode;
-        if (matches && count < maxBulk) {
-          box.checked = true;
-          count += 1;
-        } else {
-          box.checked = false;
-          if (matches) { capped = true; }
-        }
-      });
-      if (capped) { tellLimit(); }
-      syncMilestoneSelection();
-      return;
-    }
-
-    const bulkBtn = event.target.closest("[data-milestone-bulk-action]");
-    if (bulkBtn && msModal) {
-      const selected = checkboxes().filter((box) => box.checked).map((box) => ({
-        id: box.value,
-        name: box.dataset.milestoneName || box.value,
-        state: box.dataset.readinessState || "BLOCKED",
-        hidesCriteria: box.dataset.hidesCriteria === "true",
-        closedUnverified: Number(box.dataset.closedUnverified) || 0
-      }));
-      openLifecycleModal(msModal, bulkBtn.dataset.milestoneBulkAction, selected, "bulk", bulkBtn);
-    }
-  });
-
-  syncMilestoneSelection();
+function listItem(text) {
+  const item = document.createElement("li");
+  item.textContent = text;
+  return item;
 }
 
-/** Connects the bulk selection and the lifecycle confirmation of the milestones of the page. */
+function hiddenInput(name, value) {
+  const input = document.createElement("input");
+  input.type = "hidden";
+  input.name = name;
+  input.value = String(value);
+  return input;
+}
+
+/** Shows {@code text} in the part of the dialog that {@code selector} names, or hides the part when there is none. */
+function say(dialog, selector, text) {
+  const part = dialog.querySelector(selector);
+  part.textContent = text;
+  part.hidden = !text;
+}
+
+function sayOne(dialog, milestone, textOf) {
+  say(dialog, "[data-ms-left]", milestone.remaining > 0 ? fill(textOf("left"), milestone.remaining)
+    : milestone.state === "EMPTY" ? dialog.dataset.empty : "");
+  const list = dialog.querySelector("[data-ms-left-list]");
+  list.replaceChildren(...[milestone.work, milestone.criteria, milestone.tests].filter(Boolean).map(listItem));
+  list.hidden = list.children.length === 0;
+}
+
+function sayMany(dialog, milestones, archived) {
+  dialog.querySelectorAll("[data-ms-group]").forEach((group) => {
+    const members = milestones.filter((milestone) => milestone.state === group.dataset.msGroup);
+    const heading = group.querySelector("[data-ms-group-title]");
+    group.hidden = members.length === 0;
+    heading.textContent = fill(heading.dataset.pattern, members.length);
+    group.querySelector("[data-ms-group-list]").replaceChildren(...members.map((milestone) => {
+      const left = milestone.remaining > 0 ? fill(dialog.dataset.stays, milestone.name, milestone.remaining)
+        : milestone.state === "EMPTY" ? fill(dialog.dataset.nothing, milestone.name) : milestone.name;
+      return listItem(archived && milestone.hidden ? `${left}. ${milestone.hidden}` : left);
+    }));
+  });
+}
+
+/**
+ * Asks before {@code milestones} get the status {@code target}, and says what stays open. {@code single} is the action of one
+ * milestone; {@code skipped} selected ones have that status already.
+ */
+function askLifecycle(dialog, target, milestones, { single = false, skipped = 0, trigger }) {
+  const form = dialog.querySelector("#milestone-lifecycle-modal-form");
+  const data = dialog.dataset;
+  // the texts of the target status: data-title-closed, data-note-archived, ...
+  const suffix = target.charAt(0) + target.slice(1).toLowerCase();
+  const textOf = (kind) => data[kind + suffix];
+  const changes = target !== "ACTIVE";
+  const remaining = changes ? milestones.reduce((sum, milestone) => sum + milestone.remaining, 0) : 0;
+  const unverified = changes ? milestones.reduce((sum, milestone) => sum + milestone.unverified, 0) : 0;
+  const count = milestones.length;
+
+  dialog.querySelector("#modal-milestone-lifecycle-title").textContent = single
+    ? fill(textOf("title"), milestones[0].name) : fill(textOf("titles"), count);
+  dialog.querySelector("[data-ms-one]").hidden = !single;
+  dialog.querySelector("[data-ms-many]").hidden = single;
+  if (single) { sayOne(dialog, milestones[0], textOf); } else { sayMany(dialog, milestones, target === "ARCHIVED"); }
+  say(dialog, "[data-ms-hidden]", single && target === "ARCHIVED" ? milestones[0].hidden : "");
+  say(dialog, "[data-ms-unverified]", unverified > 0 ? fill(data.unverified, unverified) : "");
+  say(dialog, "[data-ms-skipped]", skipped > 0 ? fill(data.skipped, skipped) : "");
+  say(dialog, "[data-ms-note]", [single ? "" : data.notes, textOf("note")].filter(Boolean).join(" "));
+  dialog.querySelector("[data-ms-modal-submit]").textContent = single
+    ? fill(textOf(remaining > 0 ? "submitLeft" : "submit"), remaining)
+    : remaining > 0 ? fill(textOf("submitsLeft"), remaining, count) : fill(textOf("submits"), count);
+
+  form.setAttribute("action", single ? data.singleAction : data.bulkAction);
+  dialog.querySelector("[data-ms-modal-status]").value = target;
+  dialog.querySelector("[data-ms-modal-force]").value =
+    String(changes && milestones.some((milestone) => milestone.state !== "READY_TO_CLOSE"));
+  const inputs = dialog.querySelector("[data-ms-modal-inputs]");
+  inputs.replaceChildren();
+  const field = single ? "milestoneId" : "milestoneIds";
+  // the page of one milestone names it in the form already
+  const named = form.querySelector(`input[name="${field}"]`) !== null;
+  // each milestone goes with the version that the question was asked about
+  inputs.replaceChildren(...milestones.flatMap((milestone) => [
+    ...(named ? [] : [hiddenInput(field, milestone.id)]),
+    hiddenInput(single ? "version" : "versions", milestone.version),
+  ]));
+  openModal(dialog, trigger);
+}
+
+/** Connects the question before the milestones of the page are closed, archived or activated. */
 export function connectMilestoneLifecycle(signal) {
-  const msModal = document.getElementById("modal-milestone-lifecycle");
-  const msBulkRoot = document.querySelector("[data-milestone-bulk-root]");
-  if (msBulkRoot) { connectBulkSelection(msModal, msBulkRoot); }
-  if (!msModal) { return; }
-  // the confirmation is sent once: while it is sent the dialog stays open and cannot be canceled
-  const lifecycleForm = msModal.querySelector("#milestone-lifecycle-modal-form");
-  if (lifecycleForm) { sendOnce(lifecycleForm, signal); }
-  // Closing or archiving one milestone that is not ready, or that has items nobody verified, asks first, in the dialog.
+  const dialog = document.getElementById("modal-milestone-lifecycle");
+  if (!dialog) { return; }
+  // One milestone is closed or archived without a question only when that leaves nothing behind.
   document.addEventListener("submit", (event) => {
     const form = event.target;
-    if (!form || !form.matches("form[data-milestone-single-form]")) { return; }
-    const state = form.dataset.readinessState || "BLOCKED";
-    const targetStatus = form.dataset.targetStatus || "CLOSED";
-    const closedUnverified = Number(form.dataset.closedUnverified) || 0;
-    if (targetStatus === "ACTIVE" || (state === "READY_TO_CLOSE" && closedUnverified === 0)) { return; }
+    if (!form.matches("form[data-milestone-single-form]")) { return; }
+    const target = form.dataset.targetStatus;
+    const milestone = milestoneOf(form);
+    if (target === "ACTIVE" || !milestone) { return; }
+    if (milestone.state === "READY_TO_CLOSE" && milestone.unverified === 0 && !(target === "ARCHIVED" && milestone.hidden)) { return; }
     event.preventDefault();
-    openLifecycleModal(msModal, targetStatus, [{
-      id: form.dataset.milestoneId || "",
-      name: form.dataset.milestoneName || "",
-      state,
-      hidesCriteria: form.dataset.hidesCriteria === "true",
-      closedUnverified
-    }], "single", event.submitter || form);
+    askLifecycle(dialog, target, [milestone], { single: true, trigger: event.submitter || form });
   }, { capture: true, signal });
 }
 
+/** Connects the selection of the milestone list ([data-milestone-list]) with the bar of its actions. */
+export function connectMilestoneSelection(root) {
+  const max = Number(root.dataset.maxBulk);
+  const bar = root.querySelector("[data-milestone-selection]");
+  const count = root.querySelector("[data-milestone-selected-count]");
+  const limit = root.querySelector("[data-milestone-limit]");
+  const boxes = Array.from(root.querySelectorAll("input.milestone-select-box"));
+  const actions = Array.from(root.querySelectorAll("[data-milestone-bulk-action]"));
+  const selected = () => boxes.filter((box) => box.checked).map(milestoneOf).filter(Boolean);
+
+  const sync = (capped) => {
+    const milestones = selected();
+    bar.hidden = milestones.length === 0;
+    count.textContent = milestones.length > 0 ? fill(root.dataset.selectedPattern, milestones.length) : "";
+    limit.textContent = capped ? fill(root.dataset.limitPattern, max) : "";
+    actions.forEach((button) => {
+      button.disabled = milestones.every((milestone) => milestone.status === button.dataset.milestoneBulkAction);
+    });
+  };
+
+  root.addEventListener("change", (event) => {
+    if (!event.target.matches("input.milestone-select-box")) { return; }
+    const capped = event.target.checked && selected().length > max;
+    if (capped) { event.target.checked = false; }
+    sync(capped);
+  });
+  root.addEventListener("click", (event) => {
+    const choice = event.target.closest("[data-milestone-select]")?.dataset.milestoneSelect;
+    if (choice) {
+      const matching = boxes.filter((box) => choice === "ALL" || milestoneOf(box)?.state === choice);
+      boxes.forEach((box) => { box.checked = matching.indexOf(box) >= 0 && matching.indexOf(box) < max; });
+      sync(matching.length > max);
+      // the bar goes with the button that was pressed
+      if (choice === "CLEAR") { root.querySelector('[popovertarget="milestone-select-menu"]').focus(); }
+      return;
+    }
+    const button = event.target.closest("[data-milestone-bulk-action]");
+    if (!button) { return; }
+    const target = button.dataset.milestoneBulkAction;
+    const all = selected();
+    const changing = all.filter((milestone) => milestone.status !== target);
+    askLifecycle(document.getElementById("modal-milestone-lifecycle"), target, changing,
+      { skipped: all.length - changing.length, trigger: button });
+  });
+  // the browser keeps the ticks of a page that it shows again
+  sync(false);
+}
+
+/** Fills the edit dialog of a milestone from the row or the page that the pressed button is in. */
+export function connectMilestoneEdit() {
+  onModalOpen("modal-milestone-edit", (trigger, dialog) => {
+    const milestone = milestoneOf(trigger);
+    if (!milestone) { return; }
+    dialog.querySelectorAll("[data-milestone-field]").forEach((field) => { field.value = milestone[field.dataset.milestoneField]; });
+  });
+}
+
+function candidateRow(candidate, linkedText) {
+  const label = document.createElement("label");
+  const choice = document.createElement("input");
+  choice.type = "radio";
+  choice.name = "itemId";
+  choice.value = candidate.id;
+  choice.disabled = candidate.linked;
+  const id = document.createElement("span");
+  id.className = "code";
+  id.textContent = candidate.id;
+  const title = document.createElement("span");
+  title.textContent = candidate.title;
+  const state = document.createElement("span");
+  state.className = "muted";
+  state.textContent = candidate.linked ? linkedText : candidate.state;
+  label.append(choice, id, title, state);
+  return label;
+}
+
+/** The records that a search finds; a failed request rejects. */
+async function linkChoices(address, text, signal) {
+  const url = new URL(address, window.location.href);
+  url.searchParams.set("q", text);
+  const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal });
+  if (!response.ok) { throw new Error(`The search for records to link answered ${response.status}`); }
+  return response.json();
+}
+
+/** Connects the search for a record to link to the milestone (form[data-link-form]): only one that was found can be sent. */
+export function connectMilestoneLink(form, signal) {
+  const input = form.querySelector("[data-link-search]");
+  const status = form.querySelector("[data-link-status]");
+  const results = form.querySelector("[data-link-results]");
+  const submit = form.querySelector("[data-link-submit]");
+  const dialog = form.closest("dialog");
+  let running = null;
+
+  const search = async (chosen) => {
+    running?.abort();
+    const request = running = new AbortController();
+    submit.disabled = true;
+    if (!input.value.trim()) {
+      results.replaceChildren();
+      status.textContent = "";
+      return;
+    }
+    try {
+      const candidates = await linkChoices(form.dataset.candidatesUrl, input.value.trim(), request.signal);
+      if (request.signal.aborted) { return; }
+      results.replaceChildren(...candidates.map((candidate) => candidateRow(candidate, form.dataset.linked)));
+      status.textContent = candidates.length > 0 ? fill(form.dataset.found, candidates.length) : form.dataset.none;
+      const again = Array.from(results.querySelectorAll("input:enabled")).find((choice) => choice.value === chosen);
+      if (again) {
+        again.checked = true;
+        submit.disabled = false;
+      }
+    } catch (err) {
+      if (request.signal.aborted) { return; }
+      console.error("Failed to find records to link", err);
+      results.replaceChildren();
+      status.textContent = form.dataset.failed;
+    }
+  };
+
+  onSettledInput(input, () => { void search(); }, signal);
+  // a search and a choice are no edits that closing the dialog would lose
+  form.addEventListener("input", (event) => event.stopPropagation(), { signal });
+  form.addEventListener("change", (event) => {
+    event.stopPropagation();
+    if (event.target.name === "itemId") { submit.disabled = false; }
+  }, { signal });
+  signal.addEventListener("abort", () => running?.abort(), { once: true });
+  onModalOpen(dialog.id, () => {
+    input.value = "";
+    void search();
+  }, { signal });
+  // the page came back because the server refused the record: it is found and chosen again
+  if (dialog.dataset.openOnLoad === "true") { void search(input.value); }
+}
+
+/** Shows the current tab of a row of tabs that is wider than the page ([data-tab-row]). */
+export function connectTabRow(row) {
+  const current = row.querySelector('[aria-current="page"]');
+  if (!current) { return; }
+  const tab = current.getBoundingClientRect();
+  const visible = row.getBoundingClientRect();
+  if (tab.right > visible.right) { row.scrollLeft += tab.right - visible.right; }
+}
+
 /** The milestone choices of a filter follow its project (select[data-milestone-source]); a failed request says so there. */
-export function connectMilestoneFilter(source) {
+export function connectMilestoneFilter(source, signal) {
   const select = source.form?.querySelector("select[data-options-url]");
   if (!select) { return; }
-  const milestoneNames = async (project) => {
+  const milestoneNames = async (project, request) => {
     const url = new URL(select.dataset.optionsUrl, window.location.href);
     url.searchParams.set("project", project);
-    const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" } });
+    const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal: request });
     if (!response.ok) { throw new Error("Milestone choices request failed"); }
     return response.json();
   };
-  let revision = 0;
+  let running = null;
+  signal.addEventListener("abort", () => running?.abort(), { once: true });
   source.addEventListener("change", async () => {
-    const request = ++revision;
+    running?.abort();
+    const request = running = new AbortController();
     const placeholder = new Option(source.value ? select.dataset.any : select.dataset.unscoped, "");
     select.replaceChildren(placeholder);
     select.disabled = true;
     if (!source.value) { return; }
     try {
-      const names = await milestoneNames(source.value);
-      if (revision !== request) { return; }
+      const names = await milestoneNames(source.value, request.signal);
+      if (request.signal.aborted) { return; }
       select.append(...names.map((name) => new Option(name, name)));
       select.disabled = false;
     } catch (err) {
+      if (request.signal.aborted) { return; }
       console.error("Failed to load milestone options", err);
       // the page states the sentence in its language (data-load-error); without it the failure is still said
-      if (revision === request) { placeholder.text = select.dataset.loadError || "Could not load the milestones."; }
+      placeholder.text = select.dataset.loadError || "Could not load the milestones.";
     }
-  });
+  }, { signal });
 }
 
 const DRAFT_SKIPPED = new Set(["project", "operationKey", "_csrf", "milestoneIds"]);

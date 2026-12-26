@@ -13,8 +13,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -22,17 +24,19 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathFactory;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.veridger.testing.ArchitectureRules;
+import org.veridger.testing.ChildEnvironment;
 import org.w3c.dom.Document;
 
 /**
  * Enforces the Veridger test client adapter invariants across Java, Maven, Gradle, Jest, Vitest, and pytest adapters:
  * zero network API usage, AGPL-3.0-or-later SPDX license headers on every adapter source file, and repository file-tree
- * constraints (no .mjs, .cjs, or package.json).
+ * constraints (no .mjs or .cjs, and no package.json but the one that keeps node reading adapters/js as CommonJS).
  */
 @VeridgerKind("UNIT")
 class AdapterRepositoryContractTest {
@@ -81,14 +85,14 @@ class AdapterRepositoryContractTest {
                 "org.veridger.application..",
                 "org.veridger.mcp..",
                 "org.veridger.admin..",
-                "org.veridger.cli..")
+                "org.veridger.cli..", "org.veridger.commandline..", "org.veridger.client..", "org.veridger.servertool..")
                 .check(adapterClasses);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6783")
     @Test
-    @DisplayName("Every adapter source file carries SPDX-License-Identifier: AGPL-3.0-or-later, makes zero network calls, and obeys tree constraints")
-    void allAdapterFilesHaveAgplHeaderZeroNetworkAndNoForbiddenTreeFiles() throws IOException {
+    @DisplayName("Every adapter source file carries SPDX-License-Identifier: AGPL-3.0-or-later and makes zero network calls")
+    void allAdapterFilesHaveAgplHeaderAndZeroNetwork() throws IOException {
         Path root = repoRoot();
         Path adaptersDir = root.resolve("adapters");
         assertThat(adaptersDir).isDirectory();
@@ -107,14 +111,10 @@ class AdapterRepositoryContractTest {
         assertThat(files).isNotEmpty();
         List<String> missingSpdx = new ArrayList<>();
         List<String> networkViolations = new ArrayList<>();
-        List<String> forbiddenFiles = new ArrayList<>();
 
         for (Path file : files) {
             String rel = root.relativize(file).toString().replace('\\', '/');
             String name = file.getFileName().toString();
-            if (name.endsWith(".mjs") || name.endsWith(".cjs") || "package.json".equals(name)) {
-                forbiddenFiles.add(rel);
-            }
             if (name.endsWith(".pyc") || name.endsWith(".pyo")) {
                 continue;
             }
@@ -136,7 +136,6 @@ class AdapterRepositoryContractTest {
             }
         }
 
-        assertThat(forbiddenFiles).as("no .mjs, .cjs, or package.json under adapters/").isEmpty();
         assertThat(missingSpdx).as("every adapter source file must carry SPDX-License-Identifier: AGPL-3.0-or-later").isEmpty();
         assertThat(networkViolations).as("adapters must make zero network calls").isEmpty();
     }
@@ -251,6 +250,7 @@ class AdapterRepositoryContractTest {
                 .contains("-Dversion=" + expected + " -Dpackaging=jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7254")
     @Test
     @DisplayName("Each Maven profile defines every property of its own that it uses, none adds a JUnit launcher, and only a property of the command line sets a tag filter")
     void mavenProfilesStandAlone() throws Exception {
@@ -281,8 +281,10 @@ class AdapterRepositoryContractTest {
         assertThat(xpath.evaluate("count(/profiles/profile)", document)).isEqualTo("4");
     }
 
+    /** This run and the one of the pytest suite share nothing: each has its own child process and its own files. */
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5952")
     @Test
+    @Execution(ExecutionMode.CONCURRENT)
     @DisplayName("JS adapter regression suite (adapters/js/test_adapters.js) executes under Node.js and passes cleanly")
     void jsAdapterRegressionSuitePassesUnderNode() throws Exception {
         Path root = repoRoot();
@@ -290,42 +292,70 @@ class AdapterRepositoryContractTest {
         assertThat(node)
                 .as("node executable not found on PATH; required to execute adapters/js/test_adapters.js")
                 .isPresent();
-        Path script = root.resolve("adapters/js/test_adapters.js");
-        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), script.toString())
+        Path manifest = ledgerFile("js-manifest.ndjson");
+        Path results = ledgerFile("js-results.ndjson");
+        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), "--test",
+                "--test-reporter=spec", "--test-reporter-destination=stdout",
+                "--test-reporter=./adapters/js/veridger-node-reporter.js", "--test-reporter-destination=stdout",
+                "adapters/js/test_adapters.js")
                 .directory(root.toFile())
                 .redirectErrorStream(true);
+        ChildEnvironment.putAll(pb.environment(), Map.of("VERIDGER_MANIFEST_OUT", manifest.toString(),
+                "VERIDGER_RESULTS_OUT", results.toString(), "VERIDGER_SUITE", "js"));
         ProcessResult result = runToEnd(pb);
-        assertThat(result.exitCode()).as("node adapters/js/test_adapters.js failed:\n%s", result.output()).isZero();
-        assertThat(result.output()).contains("JS ADAPTER TESTS PASSED");
+        assertThat(result.exitCode()).as("node --test adapters/js/test_adapters.js failed:\n%s", result.output()).isZero();
+        assertEveryTestPassed(manifest, results);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7255")
     @Test
+    @Execution(ExecutionMode.CONCURRENT)
     @DisplayName("pytest adapter regression suite (adapters/pytest/tests/test_veridger_pytest.py) executes under pytest and passes cleanly")
     void pytestAdapterRegressionSuitePasses() throws Exception {
         Path root = repoRoot();
         Optional<Path> python = findPythonWithPytest(root);
-        if (python.isEmpty()) {
-            String reason = "python3/python with pytest module not found on PATH";
-            if (Boolean.getBoolean("veridger.require.pytest")
-                    || "true".equalsIgnoreCase(System.getenv("VERIDGER_REQUIRE_PYTEST"))) {
-                throw new AssertionError(reason);
-            }
-            Assumptions.abort(reason);
-            return;
-        }
+        assertThat(python)
+                .as("python3 or python with pytest not found on PATH; required to execute adapters/pytest/tests")
+                .isPresent();
         Path suite = root.resolve("adapters/pytest/tests/test_veridger_pytest.py");
+        Path manifest = ledgerFile("python-manifest.ndjson");
+        Path results = ledgerFile("python-results.ndjson");
         ProcessBuilder pb = new ProcessBuilder(
-                python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", suite.toString())
+                python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "veridger_pytest",
+                "--veridger-manifest=" + manifest, "--veridger-results=" + results, "--veridger-suite=python",
+                "--veridger-project-root=" + root, suite.toString())
                 .directory(root.toFile())
                 .redirectErrorStream(true);
+        ChildEnvironment.put(pb.environment(), "PYTHONPATH", root.resolve("adapters/pytest").toString());
         ProcessResult result = runToEnd(pb);
         assertThat(result.exitCode()).as("pytest adapters/pytest failed:\n%s", result.output()).isZero();
-        assertThat(result.output()).matches("(?s).*\\b[1-9][0-9]* passed\\b.*");
+        assertEveryTestPassed(manifest, results);
     }
 
     private record ProcessResult(int exitCode, String output) {
     }
 
+    /** A file of the build for the ledger, next to the ones of the Java tests; the one of an earlier run is gone. */
+    private static Path ledgerFile(String name) throws IOException {
+        Path file = Path.of(System.getProperty("veridger.ledger.files"), name);
+        Files.createDirectories(file.getParent());
+        Files.deleteIfExists(file);
+        return file;
+    }
+
+    /** The adapter wrote a passing result for every test case that the tests of its own suite name. */
+    private static void assertEveryTestPassed(Path manifest, Path results) throws IOException {
+        assertThat(caseIds(manifest)).isNotEmpty().containsExactlyInAnyOrderElementsOf(caseIds(results));
+        assertThat(Files.readAllLines(results)).filteredOn(line -> line.contains("\"kind\":\"result\""))
+                .allMatch(line -> line.contains("\"outcome\":\"PASS\""));
+    }
+
+    private static List<String> caseIds(Path file) throws IOException {
+        return Pattern.compile("[A-Z_]+-TC-[A-Z0-9]+-[0-9]+").matcher(Files.readString(file)).results()
+                .map(MatchResult::group).toList();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7256")
     @Test
     @DisplayName("A Python is looked for folder by folder of the PATH, so the virtual environment in front wins over a python3 behind it")
     void theFirstFolderOfThePathGivesThePython(@TempDir Path tmp) throws IOException {

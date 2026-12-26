@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
@@ -28,12 +30,10 @@ import org.veridger.application.read.VerifiedDetailService;
  * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the read tools.
  * Paginated lists carry {@code items}, {@code truncated}, and {@code next_cursor}; timestamps are UTC ISO-8601.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ReadOutputs {
 
     private static final String JSON_NULL = "null";
-
-    private ReadOutputs() {
-    }
 
     /** One page of a list. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -119,6 +119,11 @@ public final class ReadOutputs {
             @JsonProperty("reason") String reason) {
     }
 
+    /** A test case that an issue or a task lost before it was met, and who took it out, when and why. */
+    public record DroppedCase(@JsonProperty("case_id") String caseId, @JsonProperty("title") String title,
+            @JsonProperty("by") String by, @JsonProperty("at") Instant at, @JsonProperty("reason") String reason) {
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Issue(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
             @JsonProperty("title") String title, @JsonProperty("category") String category,
@@ -135,7 +140,8 @@ public final class ReadOutputs {
             @JsonProperty("cases") List<Case> cases, @JsonProperty("relations") List<Relation> relations,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
-            @JsonProperty("verification") VerificationOutputs.@Nullable State verification) {
+            @JsonProperty("verification") VerificationOutputs.@Nullable State verification,
+            @JsonProperty("dropped_cases") @Nullable List<DroppedCase> droppedCases) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -167,7 +173,7 @@ public final class ReadOutputs {
             @JsonProperty("without_test") boolean withoutTest, @JsonProperty("standings") List<CaseStanding> standings) {
     }
 
-    /** Where a test case stands in one milestone: MET, WAIVED, or why it does not count yet. */
+    /** Where a test case stands in one milestone: MET, or why it does not count yet. */
     public record CaseStanding(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
             @JsonProperty("standing") String standing) {
     }
@@ -185,7 +191,8 @@ public final class ReadOutputs {
             @JsonProperty("deliverables") List<Deliverable> deliverables, @JsonProperty("issues") List<String> issues,
             @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
-            @JsonProperty("verification") VerificationOutputs.@Nullable State verification) {
+            @JsonProperty("verification") VerificationOutputs.@Nullable State verification,
+            @JsonProperty("dropped_cases") @Nullable List<DroppedCase> droppedCases) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -376,7 +383,8 @@ public final class ReadOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MilestoneSummary(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
-            @JsonProperty("sort_order") long sortOrder, @JsonProperty("description") @Nullable String description,
+            @JsonProperty("version") long version, @JsonProperty("sort_order") long sortOrder,
+            @JsonProperty("description") @Nullable String description,
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
@@ -433,11 +441,12 @@ public final class ReadOutputs {
     }
 
     public static Issue issue(DetailService.IssueDetail d) {
-        return issue(d, null);
+        return issue(d, null, null);
     }
 
-    /** The issue with its verification state ({@code ledger_issue}); {@code ledger_get} details carry none. */
-    public static Issue issue(DetailService.IssueDetail d, VerificationOutputs.@Nullable State verification) {
+    /** The issue with its verification state and dropped cases ({@code ledger_issue}); {@code ledger_get} details carry none. */
+    private static Issue issue(DetailService.IssueDetail d, VerificationOutputs.@Nullable State verification,
+            @Nullable List<DroppedCase> droppedCases) {
         return new Issue(d.id(), d.projectId(), d.title(), d.category(), d.severity(), d.status(), d.mergedInto(),
                 d.symptom(), d.rootCause(), d.ownerActorId(), d.version(), d.updatedAt(), d.createdBy(),
                 d.resolvedBy(), d.resolvedAt(), lastChange(d.lastChange()), deliverables(d.deliverables()),
@@ -446,7 +455,7 @@ public final class ReadOutputs {
                 d.cases().stream().map(c -> new Case(c.source(), c.issue(), c.caseId(), c.observation(),
                         c.evidence(), c.sourceQuote(), c.observedAt(), c.by(), c.at(), c.attachmentId())).toList(),
                 d.relations().stream().map(r -> new Relation(r.kind(), r.other(), r.end().token())).toList(),
-                changes(d.recentChanges()), milestoneRefs(d.milestones()), verification);
+                changes(d.recentChanges()), milestoneRefs(d.milestones()), verification, droppedCases);
     }
 
     public static Spec spec(DetailService.SpecDetail s) {
@@ -466,19 +475,26 @@ public final class ReadOutputs {
     }
 
     public static Task task(DetailService.TaskDetail t) {
-        return task(t, null);
+        return task(t, null, null);
     }
 
-    /** The task with its verification state ({@code ledger_task}). */
-    public static Task task(DetailService.TaskDetail t, VerificationOutputs.@Nullable State verification) {
+    /** The task with its verification state and dropped cases ({@code ledger_task}). */
+    private static Task task(DetailService.TaskDetail t, VerificationOutputs.@Nullable State verification,
+            @Nullable List<DroppedCase> droppedCases) {
         return new Task(t.id(), t.projectId(), t.title(), t.purpose(), t.successCondition(), t.originRef(),
                 t.originQuote(), t.state(), t.ownerActorId(), t.version(), t.createdAt(), t.updatedAt(),
                 t.createdBy(), t.completedBy(), deliverables(t.deliverables()), t.issues(), t.specs(), t.criteria(),
-                milestoneRefs(t.milestones()), verification);
+                milestoneRefs(t.milestones()), verification, droppedCases);
+    }
+
+    /** The dropped cases as the tool answers them; null, so left out, when there are none. */
+    private static @Nullable List<DroppedCase> droppedCases(List<VerifiedDetailService.DroppedCase> list) {
+        return list.isEmpty() ? null
+                : list.stream().map(c -> new DroppedCase(c.caseId(), c.title(), c.by(), c.at(), c.reason())).toList();
     }
 
     public static Issue issue(VerifiedDetailService.Issue v) {
-        return issue(v.detail(), VerificationOutputs.state(v.verification()));
+        return issue(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()));
     }
 
     public static Spec spec(VerifiedDetailService.Spec v) {
@@ -486,7 +502,7 @@ public final class ReadOutputs {
     }
 
     public static Task task(VerifiedDetailService.Task v) {
-        return task(v.detail(), VerificationOutputs.state(v.verification()));
+        return task(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()));
     }
 
     public static Criterion criterion(DetailService.CriterionDetail c) {
@@ -567,7 +583,7 @@ public final class ReadOutputs {
         return new ProjectRow(p.id(), p.code(), p.displayName(), distinctTitle, p.verificationRequired(),
                 p.attributes(), p.testsEnabled(), p.testGate(), p.rulesRev(), p.rulesSha256(), p.rulesEnforce(),
                 milestones == null ? null
-                : milestones.stream().map(m -> new MilestoneSummary(m.milestoneId(), m.name(), m.sortOrder(),
+                : milestones.stream().map(m -> new MilestoneSummary(m.milestoneId(), m.name(), m.version(), m.sortOrder(),
                         m.description(), m.status(),
                         m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),
                         m.totalTasks(), m.criteriaTotal(), m.criteriaMet(), m.criteriaNotMet(),

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
@@ -53,6 +54,7 @@ import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -63,6 +65,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class UploadService {
 
     static final String PURPOSE_EVIDENCE = "evidence";
@@ -118,29 +121,6 @@ public class UploadService {
     private final AttachmentProperties properties;
     private final StorageKeys storageKeys;
     private final Clock clock;
-
-    public UploadService(
-            WriteGate gate,
-            UploadStagingRepository uploads,
-            AttachmentRepository attachments,
-            AttachmentFileRepository files,
-            AttachmentStorageRepository storages,
-            HistoryQueryRepository history,
-            LedgerJson json,
-            AttachmentProperties properties,
-            StorageKeys storageKeys,
-            Clock clock) {
-        this.gate = gate;
-        this.uploads = uploads;
-        this.attachments = attachments;
-        this.files = files;
-        this.storages = storages;
-        this.history = history;
-        this.json = json;
-        this.properties = properties;
-        this.storageKeys = storageKeys;
-        this.clock = clock;
-    }
 
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MILLIS);
@@ -239,7 +219,7 @@ public class UploadService {
             throw ValidationException.invalid("request", ValidationReason.REQUIRED);
         }
         String operationKey = command.operationKey();
-        if (operationKey == null || operationKey.isBlank()) {
+        if (operationKey == null || !VisibleText.hasVisibleGlyph(operationKey)) {
             issues.add(new ValidationIssue("operationKey", ValidationReason.REQUIRED, List.of()));
         } else if (operationKey.length() > MAX_OPERATION_KEY) {
             issues.add(new ValidationIssue("operationKey", ValidationReason.MUST_BE_AT_MOST_CHARS,
@@ -683,7 +663,7 @@ public class UploadService {
 
     private String activeKeyId() {
         String keyId = properties.activeKeyId();
-        if (keyId == null || keyId.isBlank()) {
+        if (keyId == null || !VisibleText.hasVisibleGlyph(keyId)) {
             throw new IllegalStateException("ledger.attachments.active-key-id is not set");
         }
         return keyId;
@@ -706,8 +686,10 @@ public class UploadService {
         }
         List<BegunFile> begunFiles = existing.stream()
                 .map(r -> new BegunFile(r.seq(), r.id(), r.declaredSize(), r.declaredSha256().hex())).toList();
-        return new Begun(existing.getFirst().attachmentId(), begunFiles, AttachmentProperties.CHUNK_BYTES,
-                existing.getFirst().expiresAt(), existing.getFirst().owner().value());
+        UploadStaging first = existing.getFirst();
+        // a finished upload never expires, and the tickets, which are counted from this time, have to be of use
+        Instant expiresAt = first.state() == UploadState.COMPLETED ? now().plus(properties.uploadTtl()) : first.expiresAt();
+        return new Begun(first.attachmentId(), begunFiles, AttachmentProperties.CHUNK_BYTES, expiresAt, first.owner().value());
     }
 
     private long totalDeclaredBytes(List<ValidatedFile> files) {
@@ -740,7 +722,7 @@ public class UploadService {
             issues.add(new ValidationIssue(prefix, ValidationReason.REQUIRED, List.of()));
             return;
         }
-        if (file.fileName() == null || file.fileName().isBlank()) {
+        if (file.fileName() == null || !VisibleText.hasVisibleGlyph(file.fileName())) {
             issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.REQUIRED, List.of()));
         } else if (file.fileName().length() > MAX_FILE_NAME || hasControlOrBackslash(file.fileName())) {
             issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.MUST_BE_AT_MOST_CHARS,

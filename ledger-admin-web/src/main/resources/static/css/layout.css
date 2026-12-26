@@ -48,6 +48,7 @@
 
   /* Sidebar: off-canvas drawer below 75rem (1200px), fixed rail at >= 75rem */
   .sidebar {
+    --focus-ring: var(--sidebar-focus-ring);
     position: fixed;
     inset: 0 auto 0 0;
     width: min(320px, 85%);
@@ -184,6 +185,11 @@
     font-size: var(--text-body-sm);
     text-decoration: none;
     transition: background-color var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+  }
+
+  /* inside the link: the links are too close to each other for a ring around one */
+  .nav-list a:focus-visible {
+    outline-offset: -3px;
   }
 
   .nav-list a[aria-current="page"] {
@@ -380,6 +386,12 @@
 
   html:has(.bottom-nav) {
     scroll-padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom, 0px) + var(--space-4));
+  }
+
+  html:has(.milestone-selection:not([hidden])) {
+    /* the measured height of the sticky bar of the chosen milestones (modal.js); a guess of two rows until it is measured */
+    --sticky-bar-room: calc(2 * var(--control-h-sm) + var(--space-10));
+    scroll-padding-top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px) + var(--sticky-bar-room) + var(--space-3));
   }
 
   html:has(.oauth-consent-actions) {
@@ -594,13 +606,13 @@
       text-decoration: none;
     }
 
-    .nav-list a:hover {
+    .nav-list a:not([aria-current="page"]):hover {
       background: var(--sidebar-hover);
       color: var(--sidebar-text-strong);
       text-decoration: none;
     }
 
-    .bottom-nav-item:hover {
+    .bottom-nav-item:not([aria-current]):hover {
       background: var(--bg-surface-subtle);
       color: var(--accent);
       text-decoration: none;
@@ -699,8 +711,8 @@
     }
 
     :root:not([data-view-mode="mobile"]) .sidebar-brand {
-      min-height: 56px;
-      padding: 10px var(--space-4);
+      min-height: 0;
+      padding: 4px var(--space-4);
     }
 
     :root:not([data-view-mode="mobile"]) .sidebar-backdrop {
@@ -757,13 +769,13 @@
     /* every link fits a window of 930px, the height a maximized browser leaves on a screen of 1080px, and stays on one line
        with the wide default font of a Linux desktop */
     .sidebar-nav {
-      padding: 3px var(--space-2);
+      padding: 3px var(--space-2) 1px;
       gap: 14px;
     }
 
     .nav-group-label {
-      margin-bottom: 4px;
-      line-height: 1.25;
+      margin-bottom: 2px;
+      line-height: 1;
     }
 
     .nav-list {
@@ -788,6 +800,25 @@
     .nav-list a {
       min-height: var(--touch-min);
       padding: var(--space-2) var(--space-3);
+    }
+  }
+
+  /* every link has the color of a link here, and shadows are gone, so the current one is filled */
+  @media (forced-colors: active) {
+    :is(.nav-list a, .bottom-nav-item)[aria-current] {
+      forced-color-adjust: none;
+      background: Highlight;
+      box-shadow: none;
+      color: HighlightText;
+    }
+
+    .nav-list a[aria-current] .icon {
+      color: HighlightText;
+    }
+
+    .nav-list a[aria-current]:focus-visible {
+      outline-color: HighlightText;
+      outline-offset: -6px;
     }
   }
 

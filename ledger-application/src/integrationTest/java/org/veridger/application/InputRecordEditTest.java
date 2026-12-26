@@ -119,6 +119,7 @@ class InputRecordEditTest {
         SaveResult issue = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, issueFields));
         var taskFields = s.taskFields("task");
         taskFields.put("origin_quote", "words of the origin");
+        taskFields.put("origin_ref", "https://origin.example/1");
         SaveResult task = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, taskFields));
         s.ensureMilestone("m1");
         var criterionFields = s.criterionFields("m1", "c1");
@@ -129,17 +130,19 @@ class InputRecordEditTest {
         SaveResult clearedIssue = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", issue.id(), 1, Map.of("owner_actor_id", " ")));
         SaveResult clearedTask = s.bean(SaveService.class).save(Scenario.AUTHOR,
-                s.edit("task", task.id(), 1, Map.of("origin_quote", "")));
+                s.edit("task", task.id(), 1, Map.of("origin_quote", "", "origin_ref", "")));
         SaveResult clearedCriterion = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("criterion", criterion.id(), 1, Map.of("goal_label", "")));
 
         assertThat(s.issue(issue.id()).ownerActorId()).isNull();
         assertThat(s.task(task.id()).originQuote()).isNull();
+        assertThat(s.task(task.id()).originRef()).isNull();
         assertThat(s.criterion(criterion.id()).goalLabel()).isNull();
         assertThat(s.changes(clearedIssue.historyId()).entries())
                 .containsOnly(Map.entry("owner_actor_id", new Change("codex:owner1", null)));
         assertThat(s.changes(clearedTask.historyId()).entries())
-                .containsOnly(Map.entry("origin_quote", new Change("words of the origin", null)));
+                .containsOnly(Map.entry("origin_quote", new Change("words of the origin", null)),
+                        Map.entry("origin_ref", new Change("https://origin.example/1", null)));
         assertThat(s.changes(clearedCriterion.historyId()).entries())
                 .containsOnly(Map.entry("goal_label", new Change("goal one", null)));
     }

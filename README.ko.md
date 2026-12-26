@@ -14,45 +14,22 @@ Veridger는 AI 에이전트와 운영자가 함께 쓰는 작업 장부입니다
 
 ## 관리자 화면
 
-가상 데이터로 구성한 데모 프로젝트입니다.
-
-### 프로젝트 개요
-
-마일스톤별 이슈·명세·작업과 출시 준비 현황을 확인하고, 조치가 필요한 항목으로 바로 이동합니다.
-
-![마일스톤별 진행률과 조치 목록을 보여주는 프로젝트 개요](docs/screenshots/project-overview.png)
-
-### 이슈 상세
-
-증상과 원인, 검증 결과, 산출물, 관찰 사례, 마일스톤과 변경 이력을 한 화면에서 확인합니다.
-
-![검증 결과, 산출물, 관찰 사례와 변경 이력을 보여주는 이슈 상세](docs/screenshots/issue-detail.png)
-
-### 출시 기준
-
-마일스톤마다 Go/No-Go 기준을 살핍니다. 마일스톤의 진행률, 기준별 상태와 연결된 작업을 확인하며, 기준의 충족 여부는 독립 검토자가 판정합니다.
-
-![마일스톤 진행률과 검증 상태를 보여주는 출시 기준](docs/screenshots/release-criteria.png)
-
-### 모바일 화면
-
-관리자 화면은 하단 탭 바·서랍 메뉴·적응형 행 카드·전체 화면 시트를 갖춘 모바일(390px)부터 데스크톱(1440px 이상)까지 뷰포트 크기에 맞춰 동작합니다.
-
-| 프로젝트 개요 (모바일 390px) | 이슈 상세 (모바일 390px) |
-| --- | --- |
-| ![390px 모바일 화면의 프로젝트 개요](docs/screenshots/project-overview-mobile.png) | ![390px 모바일 화면의 이슈 상세](docs/screenshots/issue-detail-mobile.png) |
+- **프로젝트 개요**: 마일스톤별 이슈·명세·작업과 출시 준비 현황을 확인하고, 조치가 필요한 항목으로 바로 이동합니다.
+- **이슈 상세**: 증상과 원인, 검증 결과, 산출물, 관찰 사례, 마일스톤과 변경 이력을 한 화면에서 확인합니다.
+- **출시 기준**: 마일스톤마다 Go/No-Go 기준을 살핍니다. 마일스톤의 진행률, 기준별 상태와 연결된 작업을 확인하며, 기준의 충족 여부는 독립 검토자가 판정합니다.
+- **휴대전화와 데스크톱**: 모바일(390px)부터 데스크톱(1440px 이상)까지 화면 크기에 맞춰 동작합니다.
 
 ## 시작하기
 
 1. [최신 릴리스](https://github.com/jaeseongs95/veridger/releases/latest)를 내려받고 Java 25, PostgreSQL, JDBC 드라이버를 준비합니다. Windows에서는 WinSW 2.12.0도 필요하며, 설치기는 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래)에 설치한 Java를 실행합니다. PostgreSQL은 18 이상이어야 하며, 제품은 그보다 낮은 버전을 거부합니다.
 2. 운영체제에 맞는 설치기를 실행합니다. [Linux 설치](docs/installation.ko.md#linux-서버) · [Windows 설치](docs/installation.ko.md#windows-개인-pc-또는-서버)
 3. 관리자 화면에서 프로젝트를 만들고 에이전트를 `/mcp`에 연결합니다. 클라이언트 훅을 설치하고 `host-key-register`로 PC의 호스트 키를 등록한 뒤 해당 세션에 필요한 권한을 부여합니다. [클라이언트 설정](docs/client-hooks.ko.md)
-4. 17.x에서 올리시나요? 18.x는 17.0.2(스키마 버전 `V56`)에서 바로 업그레이드합니다. 16.x 이하 설치는 먼저 17.0.2를 설치하고 그 `migrate`를 한 번 실행합니다. 이주 전에 데이터베이스를 백업합니다. 클라이언트(훅과 `ledger-cli`)는 서버와 주 버전이 같아야 합니다. 1.x 설치는 업그레이드할 수 없습니다. [호환성과 지원](docs/compatibility.ko.md#업그레이드-경로)을 참조합니다.
+4. 17.x에서 올리시나요? 18.x는 17.0.2(스키마 버전 `V56`)에서 바로 업그레이드합니다. 더 오래된 설치는 먼저 [업그레이드 경로](docs/compatibility.ko.md#업그레이드-경로)에 적힌 릴리스를 차례로 거칩니다. 이주 전에 데이터베이스를 백업합니다. 클라이언트(훅과 `ledger-cli`)는 서버와 주 버전이 같아야 합니다. 1.x 설치는 업그레이드할 수 없습니다. [호환성과 지원](docs/compatibility.ko.md)을 참조합니다.
 
 ## 문서
 
 - [사용자 가이드](docs/user-guide.ko.md) · [관리자 가이드](docs/administration.ko.md) · [에이전트 연동](docs/client-hooks.ko.md)
-- [실전 활용 가이드](docs/workflows.ko.md) · [MCP 레퍼런스](docs/mcp.ko.md) · [아키텍처](docs/architecture.ko.md)
+- [실전 활용 가이드](docs/workflows.ko.md) · [MCP 레퍼런스](docs/mcp.ko.md) · [관리 API](docs/admin-api.ko.md) · [아키텍처](docs/architecture.ko.md)
 - [운영 및 장애 대응](docs/operations.ko.md) · [호환성과 지원](docs/compatibility.ko.md) · [문서 목차](docs/guide.ko.md#목차) · [릴리스 노트](docs/release-notes/)
 
 ## 라이선스

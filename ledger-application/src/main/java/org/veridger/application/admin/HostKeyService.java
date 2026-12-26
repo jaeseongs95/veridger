@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.KeyBlock;
@@ -31,8 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The public keys of the client PCs that sign the author attestation of the MCP writes. Used by the owner's command line
- * tool, never by an MCP tool: only the owner decides which key is accepted (the owner compares the fingerprint with the one
- * that the hook command {@code host-key} printed on the PC). A key is registered under a label that names the PC; it stands
+ * tool and the JSON API of the admin web, never by an MCP tool: only the owner decides which key is accepted (the owner
+ * compares the fingerprint with the one that the hook command {@code host-key} printed on the PC). A key is registered under a label that names the PC; it stands
  * for the host, not for an author, so the grants of a session are not touched by it. The owner closes a key with
  * {@link #revoke}; rows are never deleted, so the keys a label had stay on record. A key is live under one label only, and a
  * label has one live key at a time: the same key under the same label again changes nothing, the same key under another label
@@ -40,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class HostKeyService {
 
     /** The label and the public key (X.509 DER in base64, as the hook prints it) with an optional note. */
@@ -65,20 +67,22 @@ public class HostKeyService {
     public record PresentedKey(String publicKey, String fingerprint, @Nullable String server) {
     }
 
+    /**
+     * A registration as the owner sends it: the label, what the PC printed (the public key alone or the whole block) and the
+     * fingerprint that the owner read on the PC.
+     */
+    public record PresentedCommand(@Nullable String label, @Nullable String publicKey, @Nullable String fingerprint) {
+    }
+
+    /** What {@link #registerPresented} did: {@link Registered} and the server of {@link PresentedKey}. */
+    public record PresentedRegistration(String label, String fingerprint, boolean created, @Nullable String server) {
+    }
+
     private final HostKeyStateRepository state;
     private final HostKeyRepository keys;
     private final IdAllocator ids;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-
-    public HostKeyService(HostKeyStateRepository state, HostKeyRepository keys, IdAllocator ids, OwnerAuditWriter audit,
-            Clock clock) {
-        this.state = state;
-        this.keys = keys;
-        this.ids = ids;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     /**
      * Registers the key under the label and records who did it in the owner's audit trail. The same key live under the
@@ -98,6 +102,27 @@ public class HostKeyService {
         String fingerprint = PublicKeys.fingerprint(key);
         return state.findLiveByFingerprint(fingerprint).map(holder -> sameLabel(holder, label, fingerprint))
                 .orElseGet(() -> registerNew(label, key, fingerprint, command.note(), actor));
+    }
+
+    /**
+     * Registers the key that the owner presents, only when it has the fingerprint that the owner read on the PC (white space
+     * around it and its letter case do not matter). The fingerprint line of a block does not stand for that comparison: it
+     * comes from the same place as the key.
+     *
+     * @throws ValidationException as {@link #present} and {@link #register}, and VALIDATION_FAILED path {@code fingerprint}
+     *         (REQUIRED, KEY_FINGERPRINT_DIFFERS with the fingerprint of the key)
+     * @throws ConflictException   DUPLICATE_KEY
+     */
+    public PresentedRegistration registerPresented(PresentedCommand command, OwnerIdentity actor) {
+        PresentedKey key = present(command.publicKey());
+        if (command.fingerprint() == null) {
+            throw ValidationException.invalid("fingerprint", ValidationReason.REQUIRED);
+        }
+        if (!Objects.equals(key.fingerprint(), command.fingerprint().strip().toLowerCase(Locale.ROOT))) {
+            throw ValidationException.invalid("fingerprint", ValidationReason.KEY_FINGERPRINT_DIFFERS, key.fingerprint());
+        }
+        Registered registered = register(new RegisterCommand(command.label(), key.publicKey(), null), actor);
+        return new PresentedRegistration(registered.label(), registered.fingerprint(), registered.created(), key.server());
     }
 
     /** The key is live for nobody: it is registered under the label, unless the label has another live key. */

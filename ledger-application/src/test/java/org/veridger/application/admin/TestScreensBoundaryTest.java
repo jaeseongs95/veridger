@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -29,25 +27,15 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
 import org.veridger.application.admin.TestScreens.EditCaseForm;
-import org.veridger.application.admin.TestScreens.ListView;
-import org.veridger.application.admin.TestScreens.MilestoneSummaryView;
 import org.veridger.application.admin.TestScreens.NewCaseForm;
 import org.veridger.application.admin.TestScreens.RunDetailRequest;
 import org.veridger.application.admin.TestScreens.RunItemView;
 import org.veridger.application.admin.TestScreens.RunListRequest;
-import org.veridger.application.admin.TestScreens.UnmetCaseView;
-import org.veridger.application.admin.TestScreens.WaiverDecisionForm;
-import org.veridger.application.admin.TestScreens.WaiverItemView;
-import org.veridger.application.admin.TestScreens.WaiversListRequest;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
-import org.veridger.application.tests.TestStandings;
-import org.veridger.application.tests.TestStandings.UnmetCase;
-import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
-import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.LinkedTestRepository;
@@ -59,7 +47,6 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -79,12 +66,8 @@ import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
-import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.domain.value.PageCursor;
 
 @VeridgerKind("UNIT")
 class TestScreensBoundaryTest {
@@ -95,8 +78,8 @@ class TestScreensBoundaryTest {
     private record Harness(TestScreens screens, ChoiceLists choices, MilestoneService milestones,
             MilestoneRepository milestoneRepo, ProjectAttributeService attributes, TestCaseRepository cases,
             LinkedTestRepository linkedTests, TestCaseSpecRepository caseSpecs, SpecRepository specs,
-            TestRunRepository runs, TestScopeRepository scopes, TestWaiverRepository waivers,
-            TestIngestRepository ingests, TestStandings standings, Cursors cursors, PageSessions pageSessions,
+            TestRunRepository runs, TestScopeRepository scopes,
+            TestIngestRepository ingests, Cursors cursors, PageSessions pageSessions,
             ConsoleTestService consoleTests) {
     }
 
@@ -111,9 +94,7 @@ class TestScreensBoundaryTest {
         SpecRepository specs = mock(SpecRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
-        TestWaiverRepository waivers = mock(TestWaiverRepository.class);
         TestIngestRepository ingests = mock(TestIngestRepository.class);
-        TestStandings standings = mock(TestStandings.class);
         Cursors cursors = new Cursors();
         PageSessions pageSessions = mock(PageSessions.class);
         ConsoleTestService consoleTests = mock(ConsoleTestService.class);
@@ -131,10 +112,10 @@ class TestScreensBoundaryTest {
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef, ciGateDef),
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
         TestScreens screens = new TestScreens(choices, milestones, milestoneRepo, attributes, cases, linkedTests,
-                caseSpecs, mock(TestTagRepository.class), specs, runs, scopes, waivers, ingests, standings, cursors,
+                caseSpecs, mock(TestTagRepository.class), specs, runs, scopes, ingests, cursors,
                 pageSessions, consoleTests);
         return new Harness(screens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, caseSpecs, specs,
-                runs, scopes, waivers, ingests, standings, cursors, pageSessions, consoleTests);
+                runs, scopes, ingests, cursors, pageSessions, consoleTests);
     }
 
     private static ProjectView enabledProject() {
@@ -148,7 +129,7 @@ class TestScreensBoundaryTest {
     /** The catalog of the project that the screen chooses with the filters that are given, ten cases a page. */
     private static CaseListRequest list(@Nullable String kind, @Nullable String state, @Nullable String priority,
             @Nullable String q) {
-        return new CaseListRequest(null, null, kind, state, priority, false, q, 10, null);
+        return new CaseListRequest(null, null, kind, state, priority, null, false, q, 10, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5823")
@@ -159,8 +140,6 @@ class TestScreensBoundaryTest {
         // selectProject(null) with no projects -> empty disabled list; with disabled-only -> fallback; with enabled -> picks first enabled.
         when(h.choices.projects()).thenReturn(List.of());
         assertThat(h.screens.cases(list(null, null, null, null)).testsEnabled()).isFalse();
-        assertThat(h.screens.waivers(new WaiversListRequest(null, null, null, 10, null)).testsEnabled()).isFalse();
-        assertThat(h.screens.runs(new RunListRequest(null, null, null, null, 10, null)).testsEnabled()).isFalse();
         assertThat(h.screens.newCaseForm(null).attributes().get("testsEnabled")).isEqualTo(false);
 
         when(h.choices.projects()).thenReturn(List.of(disabledProject()));
@@ -186,10 +165,10 @@ class TestScreensBoundaryTest {
         TestCaseRepository.Case c1 = TestCases.active("ACME-TC-MANUAL-0001", "P1");
         TestCaseRepository.Case c2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
         when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", "UNIT", TestCaseState.RETIRED,
-                TestCasePriority.P2, null, true, "pkg"), 0L, 2)).thenReturn(List.of(c1, c2));
+                TestCasePriority.P2, null, "SMOKE", true, "pkg"), 0L, 2)).thenReturn(List.of(c1, c2));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-MANUAL-0001"))).thenReturn(Map.of(
                 "ACME-TC-MANUAL-0001", List.of(new TestCaseRepository.CaseMilestone("M1", false, 0L, "author", NOW))));
-        var listView = h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", true, " pkg ", 1,
+        var listView = h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", " SMOKE ", true, " pkg ", 1,
                 null));
         assertThat(listView.page().truncated()).isTrue();
         assertThat(listView.page().nextCursor()).isNotNull();
@@ -200,13 +179,13 @@ class TestScreensBoundaryTest {
 
         // Cursor encoded for q="pkg" must be rejected when reused with a different search query q="other"
         String cursorForPkg = listView.page().nextCursor();
-        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", true, "other",
+        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", "SMOKE", true, "other",
                 1, cursorForPkg)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason())
                                 .isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
         // so must the cursor of the cases without a test, when every case is asked for
-        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", false, "pkg",
+        assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", "SMOKE", false, "pkg",
                 1, cursorForPkg)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason())
@@ -254,7 +233,6 @@ class TestScreensBoundaryTest {
                         true)));
         when(h.scopes.ownersOfCase("P1", "ACME-TC-UNIT-0002", 50))
                 .thenReturn(List.of(new TestScopeRepository.Owner("ISSUE", "ACME-I-0001")));
-        when(h.waivers.ofCase("P1", "ACME-TC-UNIT-0002", 50)).thenReturn(List.of());
         TestRunRepository.Run r1 = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk1",
                 "sha", "env", TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 "author", NOW, null, 1L);
@@ -332,145 +310,13 @@ class TestScreensBoundaryTest {
         verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-prior");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5824")
-    @Test
-    void waiversDecideWaiverBulkLinkCarryOverAndCursorInstantValidationCoverAllBranches() {
-        Harness h = harness();
-        when(h.choices.projects()).thenReturn(List.of(enabledProject()));
-        when(h.milestones.list("P1", true)).thenReturn(List.of(
-                new MilestoneService.Milestone("M1", "1.0", null, MilestoneStatus.ACTIVE, 1)));
-
-        // Unknown milestoneId gets added to milestoneNames fallback, waiver page truncated, unmetPreview > 10.
-        List<UnmetCase> tenUnmet = java.util.stream.IntStream.rangeClosed(1, 10)
-                .mapToObj(i -> new UnmetCase(String.format("ACME-TC-UNIT-%04d", i), "UNIT", "Case " + i, TestStanding.FAIL))
-                .toList();
-        // every count differs from every other, so a summary that mixes two of them up is told apart
-        when(h.standings.milestoneCoverage(eq("P1"), anyString(), eq(10))).thenReturn(
-                new TestStandings.MilestoneCoverage(true, 20, 1, 11, 3, 5, 19, tenUnmet, true));
-
-        String wId1 = UUID.randomUUID().toString();
-        String wId2 = UUID.randomUUID().toString();
-        TestWaiverRepository.Waiver w1 = new TestWaiverRepository.Waiver(wId1, "P1", "M_UNKNOWN", "ACME-TC-UNIT-0001",
-                TestWaiverKind.FLAKY, "flaky", TestWaiverState.REQUESTED, "author", NOW,
-                null, null, null, 0L);
-        TestWaiverRepository.Waiver w2 = new TestWaiverRepository.Waiver(wId2, "P1", "M_UNKNOWN", "ACME-TC-UNIT-0002",
-                TestWaiverKind.FLAKY, "flaky", TestWaiverState.APPROVED, "author", NOW,
-                "rev", NOW, "ok", 1L);
-        when(h.waivers.waiverPage("P1", "M_UNKNOWN", TestWaiverState.REQUESTED, null, null, 2))
-                .thenReturn(List.of(w1, w2));
-        when(h.cases.cases(any())).thenReturn(Map.of());
-
-        ListView<WaiverItemView> wv = h.screens.waivers(new WaiversListRequest("P1", "M_UNKNOWN", "REQUESTED", 1, null));
-        assertThat(wv.page().truncated()).isTrue();
-        MilestoneSummaryView summary = (MilestoneSummaryView) Objects.requireNonNull(wv.data().get("milestoneSummary"));
-        assertThat(summary.milestoneId()).isEqualTo("M_UNKNOWN");
-        assertThat(summary.milestoneName()).isEqualTo("M_UNKNOWN");
-        assertThat(summary.hasCases()).isTrue();
-        assertThat(summary.members()).isEqualTo(20);
-        assertThat(summary.met()).isEqualTo(1);
-        assertThat(summary.failed()).isEqualTo(11);
-        assertThat(summary.notRun()).isEqualTo(3);
-        assertThat(summary.waived()).isEqualTo(5);
-        assertThat(summary.unmet()).isEqualTo(19);
-        assertThat(summary.hasMoreUnmet()).isTrue();
-        assertThat(summary.unmetPreview()).hasSize(10);
-        assertThat(summary.unmetPreview().getFirst()).isEqualTo(
-                new UnmetCaseView("ACME-TC-UNIT-0001", "UNIT", "Case 1", "FAIL"));
-
-        // Using the produced waiverCursor exercises parseCursorInstant valid path!
-        when(h.waivers.waiverPage(eq("P1"), eq("M_UNKNOWN"), eq(TestWaiverState.REQUESTED), eq(NOW), eq(wId1), eq(2)))
-                .thenReturn(List.of());
-        ListView<WaiverItemView> wv2 = h.screens.waivers(new WaiversListRequest("P1", "M_UNKNOWN", "REQUESTED", 1,
-                wv.page().nextCursor()));
-        assertThat(wv2.page().items()).isEmpty();
-
-        // Malformed waiver cursor sortKey (empty & non-ISO) throws CURSOR_DAMAGED!
-        PageCursor validCur = PageCursor.decode(wv.page().nextCursor(), PageCursor.Kind.TESTS);
-        String sortKey = Objects.requireNonNull(validCur.sortKey());
-        String prefix = sortKey.substring(0, sortKey.indexOf(':') + 1);
-        String blankInstantCursor = new PageCursor(PageCursor.Kind.TESTS, prefix, wId1).encode();
-        String badInstantCursor = new PageCursor(PageCursor.Kind.TESTS, prefix + "not-an-instant", wId1).encode();
-        assertThatThrownBy(() -> h.screens.waivers(new WaiversListRequest("P1", "M_UNKNOWN", "REQUESTED", 1,
-                blankInstantCursor)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
-        assertThatThrownBy(() -> h.screens.waivers(new WaiversListRequest("P1", "M_UNKNOWN", "REQUESTED", 1,
-                badInstantCursor)))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
-
-        // decideWaiver: the failure callback keeps the key the form sent; a blank key is refused before the decision.
-        when(h.consoleTests.decideWaiver(eq(OWNER), any(), any(), any(), any(), any()))
-                .thenReturn(new TransitionResult(WriteStatus.COMMITTED, "test_waiver", wId1, "REQUESTED", "APPROVED",
-                        1L, 10L, "owner", "owner", null, null));
-        when(h.waivers.find(wId1)).thenReturn(Optional.of(w1));
-        when(h.waivers.waiverPage(eq("P1"), any(), isNull(), isNull(), isNull(), eq(51))).thenReturn(List.of(w1, w2));
-
-        AtomicReference<@Nullable Supplier<ListView<WaiverItemView>>> waiverFail = new AtomicReference<>();
-        // Lowercase/trimmed waiver decision input returns canonical applied state from TransitionResult.to().
-        WaiverDecisionForm wfLowercase = new WaiverDecisionForm(wId1, " approved ", 0L, "ok", "op-123", "P1", "M1");
-        var appliedOutcome = h.screens.decideWaiver(OWNER, wfLowercase, 50, waiverFail::set);
-        assertThat(appliedOutcome.milestoneId()).isEqualTo("M1");
-        assertThat(appliedOutcome.decision()).isEqualTo("APPROVED");
-        ListView<WaiverItemView> reRendered = Objects.requireNonNull(waiverFail.get()).get();
-        assertThat(reRendered.data()).containsEntry("failedWaiverId", wId1);
-        assertThat(reRendered.page().items().getFirst().operationKey()).isEqualTo("op-123");
-
-        WaiverDecisionForm wfBlankKey = new WaiverDecisionForm(wId1, "REJECTED", 0L, "no", "   ", "P1", null);
-        assertThatThrownBy(() -> h.screens.decideWaiver(OWNER, wfBlankKey, 50, waiverFail::set))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("operationKey");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
-                });
-        verify(h.consoleTests, never()).decideWaiver(any(), eq("   "), any(), any(), any(), any());
-        assertThat(Objects.requireNonNull(waiverFail.get()).get().page().items().getFirst().operationKey())
-                .isNotBlank().isNotEqualTo("   ");
-
-        // Cross-project / unknown returnMilestoneId is stripped so decideWaiver never redirects to another project's milestone
-        WaiverDecisionForm wfForeignMs = new WaiverDecisionForm(wId1, "APPROVED", 0L, "ok", "op-foreign", "P1", "M_FOREIGN");
-        assertThat(h.screens.decideWaiver(OWNER, wfForeignMs, 50, waiverFail::set).milestoneId()).isNull();
-
-        // bulkLinkActiveCases & carryOverCases register failure callbacks and delegate to ConsoleTestService.
-        when(h.consoleTests.bulkLinkActiveCases(OWNER, "P1", "M1", "op-bulk-1"))
-                .thenReturn(new BulkLinkResult("P1", "M1", 3, 1));
-        assertThat(h.screens.bulkLinkActiveCases(OWNER, "P1", "M1", "op-bulk-1", 50, waiverFail::set).linkedCount())
-                .isEqualTo(3);
-        assertThat(Objects.requireNonNull(waiverFail.get()).get().testsEnabled()).isTrue();
-        assertThat(Objects.requireNonNull(waiverFail.get()).get().data())
-                .containsEntry("bulkLinkOperationKey", "op-bulk-1");
-        assertThatThrownBy(() -> h.screens.bulkLinkActiveCases(OWNER, "P1", "M1", "   ", 50, waiverFail::set))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("operationKey");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
-                });
-        assertThat(Objects.requireNonNull(Objects.requireNonNull(waiverFail.get()).get().data()
-                .get("bulkLinkOperationKey")).toString())
-                .isNotBlank().isNotEqualTo("   ");
-
-        when(h.consoleTests.carryOverCases(OWNER, "P1", "M0", "M1", "op-carry-1"))
-                .thenReturn(new BulkLinkResult("P1", "M1", 2, 0));
-        assertThat(h.screens.carryOverCases(OWNER, "P1", "M0", "M1", "op-carry-1", 50, waiverFail::set).linkedCount())
-                .isEqualTo(2);
-        assertThat(Objects.requireNonNull(waiverFail.get()).get().testsEnabled()).isTrue();
-        assertThat(Objects.requireNonNull(waiverFail.get()).get().data())
-                .containsEntry("carryOverOperationKey", "op-carry-1");
-        assertThatThrownBy(() -> h.screens.carryOverCases(OWNER, "P1", "M0", "M1", "   ", 50, waiverFail::set))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("operationKey");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
-                });
-        assertThat(Objects.requireNonNull(Objects.requireNonNull(waiverFail.get()).get().data()
-                .get("carryOverOperationKey")).toString())
-                .isNotBlank().isNotEqualTo("   ");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5825")
     @Test
     void runsAndRunDetailCoverPaginationFallbacksAndNullGuards() {
         Harness h = harness();
         when(h.choices.projects()).thenReturn(List.of(enabledProject()));
 
-        // runs: unknown milestone fallback, truncated page, FAILED_IMPORT ingest error + CI gate exclusion.
+        // runs: truncated page, FAILED_IMPORT ingest error + CI gate exclusion.
         TestRunRepository.Run failRun = new TestRunRepository.Run("ACME-TR-0001", "P1", "M_X", 1, "rk1",
                 "sha", "env", TestRunSource.CI, "sub", "ref", "sha", 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0,
                 "ci:1", NOW, null, 0L);
@@ -482,10 +328,10 @@ class TestScreensBoundaryTest {
         TestIngestRepository.Ingest errIngest = new TestIngestRepository.Ingest("ing-1", "P1", "M_X", "ACME-TR-0001",
                 "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.FAILED, 3L, "BAD_XML", "ci:1", NOW, NOW);
         when(h.ingests.latestOfRuns("P1", List.of("ACME-TR-0001"))).thenReturn(Map.of("ACME-TR-0001", errIngest));
-        var runsView = h.screens.runs(new RunListRequest("P1", "M_X", "FAILED_IMPORT", "CI", 1, null));
-        assertThat(runsView.page().truncated()).isTrue();
-        assertThat(runsView.page().items().getFirst().ingestError()).isNotNull();
-        assertThat(runsView.page().items().getFirst().ciGateExcluded()).isTrue();
+        var runsView = h.screens.milestoneRuns(new RunListRequest("P1", "M_X", "FAILED_IMPORT", "CI", 1, null));
+        assertThat(runsView.truncated()).isTrue();
+        assertThat(runsView.items().getFirst().ingestError()).isNotNull();
+        assertThat(runsView.items().getFirst().ciGateExcluded()).isTrue();
 
         // runDetail: null id rejected; valid run with truncated results and missing catalog case fallback.
         assertThatThrownBy(() -> h.screens.runDetail(new RunDetailRequest(null, false, null, null, 10, null)))
@@ -528,7 +374,7 @@ class TestScreensBoundaryTest {
         when(h.cases.casePage("P1", TestCaseRepository.CaseFilter.ALL, 0L, 11)).thenReturn(List.of(nullTagCase));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of());
         var untruncCases = h.screens.cases(
-                new CaseListRequest("  P1  ", "   ", "   ", "   ", "   ", false, "   ", 10, null));
+                new CaseListRequest("  P1  ", "   ", "   ", "   ", "   ", "   ", false, "   ", 10, null));
         assertThat(untruncCases.page().truncated()).isFalse();
         assertThat(untruncCases.page().items().getFirst().tags()).isEmpty();
 
@@ -540,37 +386,12 @@ class TestScreensBoundaryTest {
         when(h.cases.caseMilestones("P_DIS", "ACME-TC-UNIT-0011")).thenReturn(List.of(
                 new TestCaseRepository.CaseMilestone("M1", false, 0L, "author", NOW)));
         when(h.scopes.ownersOfCase("P_DIS", "ACME-TC-UNIT-0011", 50)).thenReturn(List.of());
-        when(h.waivers.ofCase("P_DIS", "ACME-TC-UNIT-0011", 50)).thenReturn(List.of());
         when(h.runs.caseResultsPage("P_DIS", "ACME-TC-UNIT-0011", Long.MAX_VALUE, 11)).thenReturn(List.of());
         when(h.milestoneRepo.names(any())).thenReturn(Map.of("M1", "1.0"));
         PageModel disDetail = Objects.requireNonNull(h.screens.caseDetail("ACME-TC-UNIT-0011", 10, null).page());
-        assertThat(disDetail.attributes().get("testsDisabledNotice")).isEqualTo(true);
+        assertThat(disDetail.attributes().get("testsNavProject")).isEqualTo("P_DIS");
 
-        // waivers() with blank milestoneId/waiverState, empty summary (hasCases=false), and populated summary (hasMoreUnmet=false).
-        when(h.waivers.waiverPage("P1", null, null, null, null, 11)).thenReturn(List.of());
-        ListView<WaiverItemView> allWaivers = h.screens.waivers(new WaiversListRequest("P1", "   ", "   ", 10, null));
-        assertThat(allWaivers.page().truncated()).isFalse();
-        assertThat(allWaivers.data()).doesNotContainKey("milestoneSummary");
-
-        when(h.standings.milestoneCoverage("P1", "M1", 10)).thenReturn(
-                new TestStandings.MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false));
-        when(h.waivers.waiverPage("P1", "M1", null, null, null, 11)).thenReturn(List.of());
-        ListView<WaiverItemView> emptyMsWaivers = h.screens.waivers(new WaiversListRequest("P1", "M1", null, 10, null));
-        assertThat(((MilestoneSummaryView) Objects.requireNonNull(emptyMsWaivers.data().get("milestoneSummary")))
-                .hasCases()).isFalse();
-
-        when(h.standings.milestoneCoverage("P1", "M1", 10)).thenReturn(
-                new TestStandings.MilestoneCoverage(true, 5, 5, 0, 0, 0, 0, List.of(), false));
-        ListView<WaiverItemView> metMsWaivers = h.screens.waivers(new WaiversListRequest("P1", "M1", null, 10, null));
-        MilestoneSummaryView metSummary = (MilestoneSummaryView) Objects.requireNonNull(
-                metMsWaivers.data().get("milestoneSummary"));
-        assertThat(metSummary.hasCases()).isTrue();
-        assertThat(metSummary.members()).isEqualTo(5);
-        assertThat(metSummary.met()).isEqualTo(5);
-        assertThat(metSummary.unmet()).isZero();
-        assertThat(metSummary.hasMoreUnmet()).isFalse();
-
-        // runs() with blank filters, untruncated list with zero FAILED_IMPORT runs, and ciGate=ON (not excluded).
+        // milestoneRuns() with blank filters, untruncated list with zero FAILED_IMPORT runs, and ciGate=ON (not excluded).
         ProjectAttrDef ciGateDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CI_GATE, "CI", "CI", AttributeFormat.FLAG, null,
                 false, false, false, true, 1, "Y", null, 1, CodeState.ACTIVE, 1L, AuthorId.OWNER, NOW);
         when(h.attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(ciGateDef),
@@ -578,10 +399,10 @@ class TestScreensBoundaryTest {
         TestRunRepository.Run ciOkRun = new TestRunRepository.Run("ACME-TR-0010", "P1", "M1", 10, "rk10",
                 "sha", "env", TestRunSource.CI, "s", "r", "c", 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 "ci:1", NOW, NOW, 1L);
-        when(h.runs.runPage("P1", null, null, null, Long.MAX_VALUE, 11)).thenReturn(List.of(ciOkRun));
-        var untruncRuns = h.screens.runs(new RunListRequest("P1", "   ", "   ", "   ", 10, null));
-        assertThat(untruncRuns.page().truncated()).isFalse();
-        assertThat(untruncRuns.page().items().getFirst().ciGateExcluded()).isFalse();
+        when(h.runs.runPage("P1", "M1", null, null, Long.MAX_VALUE, 11)).thenReturn(List.of(ciOkRun));
+        var untruncRuns = h.screens.milestoneRuns(new RunListRequest("P1", "M1", "   ", "   ", 10, null));
+        assertThat(untruncRuns.truncated()).isFalse();
+        assertThat(untruncRuns.items().getFirst().ciGateExcluded()).isFalse();
 
         // runDetail() with blank outcome/q, present ingest (no errorText and with errorText), empty results & populated catalog case.
         when(h.runs.run("ACME-TR-0010")).thenReturn(Optional.of(ciOkRun));

@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.write;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -18,13 +19,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_review}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerReviewTool implements ToolAdapter {
 
     private final ReviewService review;
-
-    public LedgerReviewTool(ReviewService review) {
-        this.review = review;
-    }
 
     @Override
     public String toolName() {
@@ -34,13 +32,11 @@ public class LedgerReviewTool implements ToolAdapter {
     @McpTool(name = "ledger_review", description = "tool.ledger_review", generateOutputSchema = true)
     public WriteOutputs.Transitioned review(
             @McpToolParam(description = "param.review_entity")
-            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"},
-                    fixed = {"test_waiver"}) String entity,
+            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
             @McpToolParam(description = "param.id") String id,
             @McpToolParam(description = "param.expected_version") Long expected_version,
             @McpToolParam(description = "param.review_to")
-            @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class},
-                    fixed = {"APPROVED", "REJECTED"}) String to,
+            @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class}) String to,
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.review_evidence_uri", required = false) String evidence_uri,
             @McpToolParam(description = "param.evidence_sha256", required = false) String evidence_sha256,

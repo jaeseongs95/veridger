@@ -3,12 +3,14 @@
 package org.veridger.application.attachment;
 
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +20,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentRekey {
 
     /**
@@ -34,23 +37,12 @@ public class AttachmentRekey {
     private final StorageKeys storageKeys;
     private final AttachmentProperties properties;
 
-    public AttachmentRekey(
-            AttachmentMaintenanceService maintenance,
-            AttachmentStore store,
-            StorageKeys storageKeys,
-            AttachmentProperties properties) {
-        this.maintenance = maintenance;
-        this.store = store;
-        this.storageKeys = storageKeys;
-        this.properties = properties;
-    }
-
     public Result rekey(OwnerIdentity actor, @Nullable String fromKeyId) {
         String activeKeyId = properties.activeKeyId();
-        if (activeKeyId == null || activeKeyId.isBlank()) {
+        if (activeKeyId == null || !VisibleText.hasVisibleGlyph(activeKeyId)) {
             throw new IllegalStateException("ledger.attachments.active-key-id is not set");
         }
-        if (fromKeyId == null || fromKeyId.isBlank()) {
+        if (fromKeyId == null || !VisibleText.hasVisibleGlyph(fromKeyId)) {
             throw ValidationException.invalid("from", ValidationReason.REQUIRED);
         }
         if (Objects.equals(fromKeyId, activeKeyId)) {

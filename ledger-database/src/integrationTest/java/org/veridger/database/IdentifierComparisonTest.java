@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.schema.IdentifierComparison;
@@ -19,6 +20,7 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.TestSql;
 
 /** A database whose text columns ignore case or accents is refused when it is connected: identifiers must compare exactly. */
 @VeridgerKind("INT")
@@ -31,9 +33,10 @@ class IdentifierComparisonTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         ctx = context;
-        jdbc = JdbcClient.create(ctx.pool());
+        jdbc = TestSql.client(ctx.pool());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9544")
     @Test
     @DisplayName("an exact (deterministic) collation passes; a case- or accent-insensitive collation of the columns is refused by the "
             + "check, by the verifier of the startup guard and by the migrator")

@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.boot.web.server.ConfigurableWebServerFactory;
@@ -23,13 +24,10 @@ import org.springframework.stereotype.Component;
  * server: a port of its own is refused at the start (PCS-014).
  */
 @Component
+@RequiredArgsConstructor
 public final class LoopbackOnly implements WebServerFactoryCustomizer<ConfigurableWebServerFactory>, Ordered {
 
     private final Environment environment;
-
-    public LoopbackOnly(Environment environment) {
-        this.environment = environment;
-    }
 
     @Override
     public void customize(ConfigurableWebServerFactory factory) {

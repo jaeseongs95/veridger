@@ -19,6 +19,7 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -59,12 +60,9 @@ import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
-import org.veridger.domain.rule.TestWaiverKind;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.VerificationGap;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.rule.VerificationVerdict;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -77,6 +75,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class MessagesTest {
 
     private static final Path TEMPLATES = Path.of("src", "main", "resources", "templates");
@@ -88,8 +87,7 @@ class MessagesTest {
     /** A quoted text that ends with a dot: the prefix a key is built from ({@code 'issue.status.' + status}). */
     private static final Pattern PREFIX = Pattern.compile("['\"]([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*\\.)['\"]");
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
     private static Properties bundle(String name) throws IOException {
         Properties bundle = new Properties();
@@ -238,12 +236,6 @@ class MessagesTest {
         for (TestStanding standing : TestStanding.values()) {
             names.add("tests.standing." + standing);
         }
-        for (TestWaiverKind kind : TestWaiverKind.values()) {
-            names.add("tests.waiverKind." + kind);
-        }
-        for (TestWaiverState state : TestWaiverState.values()) {
-            names.add("tests.waiverState." + state);
-        }
         // the selectors of a test scope on the tests card of a record
         for (TestSelectorMode mode : TestSelectorMode.values()) {
             names.add("testsCard.selector.mode." + mode);
@@ -260,6 +252,7 @@ class MessagesTest {
         assertThat(missing).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9756")
     @Test
     @DisplayName("ADM-047: every key of the bundles is used: a template, a script or a class of the console names it, or "
             + "names a prefix that it builds the key from")

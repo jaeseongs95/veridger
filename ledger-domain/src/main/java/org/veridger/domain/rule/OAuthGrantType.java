@@ -6,25 +6,21 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /** Supported OAuth 2.1 grant types ({@code grant_type} / {@code grant_types_supported}). */
+@RequiredArgsConstructor
 public enum OAuthGrantType {
     AUTHORIZATION_CODE("authorization_code"),
     REFRESH_TOKEN("refresh_token");
 
     private static final List<String> WIRE_VALUES = Arrays.stream(values()).map(OAuthGrantType::wireValue).toList();
 
-    private final String wireValue;
-
-    OAuthGrantType(String wireValue) {
-        this.wireValue = wireValue;
-    }
-
     /** OAuth 2.1 wire value. */
-    public String wireValue() {
-        return wireValue;
-    }
+    @Getter
+    private final String wireValue;
 
     /** Immutable wire values of all supported grant types in declaration order. */
     public static List<String> wireValues() {

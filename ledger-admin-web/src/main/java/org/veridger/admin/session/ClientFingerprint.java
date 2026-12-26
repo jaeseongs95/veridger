@@ -4,18 +4,18 @@ package org.veridger.admin.session;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Classifies an HTTP client into a coarse, update-tolerant {@code <Browser> / <OS>} family so stolen persistent
  * tokens cannot silently cross browser/tool or OS boundaries while benign minor browser updates keep working.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ClientFingerprint {
 
     private static final int MAX_UA_LENGTH = 512;
-
-    private ClientFingerprint() {
-    }
 
     public static String classify(HttpServletRequest request) {
         return classifyUserAgent(request.getHeader("User-Agent"));

@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.context.ToolScope;
@@ -20,8 +22,6 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.exc.InvalidTypeIdException;
@@ -71,18 +71,22 @@ import tools.jackson.databind.json.JsonMapper;
  * method parameter, not of the wire key. The checks are derived from the declarations ({@code @McpToolParam}
  * required, {@code @Choice}), not written per argument.
  */
+@Slf4j
 public final class ToolBinding {
-
-    private static final Logger LOG = LoggerFactory.getLogger(ToolBinding.class);
     private static final Object MISSING_PROPERTY = new Object();
 
+    @Getter
     private final String name;
     private final Object bean;
     private final Method method;
     private final List<ToolParameter> parameters;
     private final Set<String> declaredParameters;
     private final JavaType[] parameterTypes;
+    /** The places of the input schema that hold a common code. */
+    @Getter
     private final List<CodeSlot> codeSlots;
+    /** The places of the input schema that hold a value of a closed set. */
+    @Getter
     private final List<ChoiceSlot> choiceSlots;
     private final JsonMapper mapper;
 
@@ -100,20 +104,6 @@ public final class ToolBinding {
         this.codeSlots = List.copyOf(codeSlots);
         this.choiceSlots = List.copyOf(choiceSlots);
         this.mapper = mapper;
-    }
-
-    public String name() {
-        return name;
-    }
-
-    /** The places of the input schema that hold a common code. */
-    public List<CodeSlot> codeSlots() {
-        return codeSlots;
-    }
-
-    /** The places of the input schema that hold a value of a closed set. */
-    public List<ChoiceSlot> choiceSlots() {
-        return choiceSlots;
     }
 
     /** Whether this tool declares a parameter with the given wire name. */
@@ -153,7 +143,9 @@ public final class ToolBinding {
             }
         }
         for (ChoiceSlot slot : choiceSlots) {
-            checkChoice(slot, values, issues);
+            if (!slot.readByTheTool()) {
+                checkChoice(slot, values, issues);
+            }
         }
         if (!issues.isEmpty()) {
             throw new ValidationException(ValidationCode.VALIDATION_FAILED, List.of(issues.getFirst().path()),

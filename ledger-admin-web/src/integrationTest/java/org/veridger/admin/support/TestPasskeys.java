@@ -2,6 +2,8 @@
 
 package org.veridger.admin.support;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.testing.SoftwarePasskey;
 
 /**
@@ -10,6 +12,7 @@ import org.veridger.testing.SoftwarePasskey;
  * the defaults of a loopback admin web (the host {@code localhost} and the origin {@code http://localhost:8865}), which is what the
  * contexts of the tests run with.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestPasskeys {
 
     /** The one passkey that every console test context knows. */
@@ -18,7 +21,4 @@ public final class TestPasskeys {
     public static final String USER_ID = "dGVzdC1vd25lci1oYW5kbGU";
     public static final String RP_ID = "localhost";
     public static final String ORIGIN = "http://localhost:8865";
-
-    private TestPasskeys() {
-    }
 }

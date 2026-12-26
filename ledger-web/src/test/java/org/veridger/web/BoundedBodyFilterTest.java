@@ -22,6 +22,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -52,7 +53,7 @@ class BoundedBodyFilterTest {
         }
 
         @Override
-        protected long limit() {
+        protected long limit(HttpServletRequest request) {
             return raised;
         }
 
@@ -99,6 +100,7 @@ class BoundedBodyFilterTest {
         return request;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7336")
     @Test
     @DisplayName("the parameters of a form sent without a length are the query parameters followed by the pairs of the body, decoded, "
             + "with the length of the body")
@@ -136,6 +138,7 @@ class BoundedBodyFilterTest {
                 .isInstanceOf(UnsupportedOperationException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7337")
     @Test
     @DisplayName("a form without a length may hold as many parameters as the container takes, counted with the query and "
             + "without empty pairs; one more is refused as a whole with 400 before the chain")
@@ -169,6 +172,7 @@ class BoundedBodyFilterTest {
         assertThat(passedRequest().getParameterValues("q")).containsExactly("1", "2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7338")
     @Test
     @DisplayName("a JSON body sent without a length is replayed from memory as a stream and as text, as often as it is read, and is "
             + "not read as parameters")
@@ -198,6 +202,7 @@ class BoundedBodyFilterTest {
         assertThatThrownBy(() -> stream.setReadListener(null)).isInstanceOf(IllegalStateException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7339")
     @Test
     @DisplayName("a body without a length of exactly the limit is handed on whole; one byte more is refused before the chain")
     void anUndeclaredBodyAtTheLimitPassesAndOneByteMoreIsRefused() throws Exception {
@@ -213,6 +218,7 @@ class BoundedBodyFilterTest {
         assertThat(resolved.get()).isInstanceOf(TooLarge.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7340")
     @Test
     @DisplayName("a body that declares exactly the limit is handed on untouched; a declared length of one byte more is refused "
             + "without reading the body")
@@ -233,6 +239,7 @@ class BoundedBodyFilterTest {
         assertThat(over.getInputStream().readAllBytes()).as("the body was not read").hasSize(17);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7341")
     @Test
     @DisplayName("an empty body without a length hands on the request of the container itself")
     void anEmptyUndeclaredBodyPassesTheRequestItself() throws Exception {
@@ -243,6 +250,7 @@ class BoundedBodyFilterTest {
         assertThat(passedRequest()).isSameAs(empty);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7342")
     @ParameterizedTest
     @ValueSource(strings = {"a=%ZZ", "a=%4", "a=%", "%G1=x", "=x", "ok=1&=", "a=%FF"})
     @DisplayName("a form without a length that has a broken escape, an empty name with a value or bytes that are not UTF-8 text is "
@@ -255,6 +263,7 @@ class BoundedBodyFilterTest {
                 refused -> assertThat(refused.getStatusCode().value()).isEqualTo(400));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7343")
     @Test
     @DisplayName("a body with a broken escape that is not a form is handed on as it is: only a form body is decoded")
     void aMalformedEscapeOutsideAFormPasses() throws Exception {
@@ -264,6 +273,7 @@ class BoundedBodyFilterTest {
         assertThat(passedRequest().getReader().readLine()).isEqualTo("a=%ZZ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7446")
     @Test
     @DisplayName("the escapes of a form are decoded with the charset of the request, and with UTF-8 when the request names none")
     void theFormIsDecodedWithTheCharsetOfTheRequest() throws Exception {
@@ -282,6 +292,7 @@ class BoundedBodyFilterTest {
         assertThat(passedRequest().getParameter("name")).as("the character encoding of the request").isEqualTo("café");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7447")
     @Test
     @DisplayName("the text of a body without a length is read with the charset of the request")
     void theTextIsReadWithTheCharsetOfTheRequest() throws Exception {
@@ -292,6 +303,7 @@ class BoundedBodyFilterTest {
         assertThat(passedRequest().getReader().readLine()).isEqualTo("café");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7448")
     @ParameterizedTest
     @ValueSource(strings = {"not a media type", "application/json; charset=bad!name", "application/json; charset=X-UNKNOWN-999"})
     @DisplayName("a Content-Type or a charset that cannot be read is refused with 415 before the chain")
@@ -305,6 +317,7 @@ class BoundedBodyFilterTest {
         assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7449")
     @Test
     @DisplayName("the refusal of a Content-Type that is no media type says so, and the one of a charset that cannot be read "
             + "names the charset")
@@ -329,6 +342,7 @@ class BoundedBodyFilterTest {
                 .hasMessageStartingWith("Unsupported character encoding: ").hasMessageContaining("X-UNKNOWN-999");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7450")
     @Test
     @DisplayName("a server may raise the limit of a request: the raised limit holds for a declared and an undeclared length")
     void aRaisedLimitHolds() throws Exception {
@@ -349,6 +363,7 @@ class BoundedBodyFilterTest {
         assertThat(resolved.get()).isInstanceOf(TooLarge.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7451")
     @ParameterizedTest
     @ValueSource(longs = {4L, RequestBodyLimit.MAX_BYTES + 1})
     @DisplayName("a limit of a request below the configured one or above the largest one is a fault of the server, not a request")
@@ -360,6 +375,7 @@ class BoundedBodyFilterTest {
         assertThat(passed.get()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7452")
     @ParameterizedTest
     @ValueSource(longs = {Long.MIN_VALUE, -1L, 0L, RequestBodyLimit.MAX_BYTES + 1, 2L * 1024 * 1024 * 1024, 3L * 1024 * 1024 * 1024,
             Long.MAX_VALUE})
@@ -371,6 +387,7 @@ class BoundedBodyFilterTest {
                 .hasMessageContaining(Long.toString(maxBytes));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7453")
     @Test
     @DisplayName("the smallest and the largest limit are accepted")
     void theBoundsOfTheLimitAreAccepted() {

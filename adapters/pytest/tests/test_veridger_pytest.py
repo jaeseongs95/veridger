@@ -3,18 +3,23 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import io
 import itertools
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
-import tomllib
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -25,12 +30,12 @@ if str(ADAPTER_DIR) not in sys.path:
 import veridger_discover as vd
 import veridger_pytest as vp
 import veridger_sdk
-from veridger_sdk import veridger_kind
+from veridger_sdk import veridger_case, veridger_kind
 
 pytestmark = veridger_kind("UNIT")
 
 # the version of the package (pyproject.toml), which the release raises: the adapter and its SDK name the same one
-PACKAGE_VERSION = tomllib.loads((ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+[PACKAGE_VERSION] = re.findall(r'(?m)^version = "(.+)"$', (ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))
 
 # the contract vectors that the Java and JavaScript producers and the server share
 VECTORS = json.loads((ADAPTER_DIR.parent / "contract" / "manifest-vectors.json").read_text(encoding="utf-8"))
@@ -58,19 +63,19 @@ def _write(root: Path, relative: str, source: str) -> Path:
     return file
 
 
-def _environment() -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if not key.startswith("VERIDGER_")}
-    env["PYTHONPATH"] = str(ADAPTER_DIR) + os.pathsep + env.get("PYTHONPATH", "")
-    return env
-
-
 def _run_pytest(root: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "-p", "no:cacheprovider", f"--rootdir={root}",
-         "--import-mode=importlib", *args],
-        cwd=str(root), env=_environment() | (env or {}), capture_output=True, encoding="utf-8", errors="replace", check=False,
-        stdin=subprocess.DEVNULL,
-    )
+    """Runs pytest with the plugin in the folder ``root``, in this process: an interpreter takes many times longer to start than
+    such a run takes. What a run changes in the process (folder, environment, import path, loaded modules) is put back, so the
+    runs go one after the other. The suite itself and the test of the installed package run the plugin in processes of its own."""
+    variables = {key: value for key, value in os.environ.items() if not key.startswith("VERIDGER_")} | (env or {})
+    path = [str(root), *variables.get("PYTHONPATH", "").split(os.pathsep), *sys.path]
+    out, err = io.StringIO(), io.StringIO()
+    importlib.invalidate_caches()
+    with (pytest.MonkeyPatch.context() as folder, mock.patch.dict(os.environ, variables, clear=True), mock.patch.dict(sys.modules),
+          mock.patch.object(sys, "path", path), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err)):
+        folder.chdir(root)
+        code = pytest.main(["-p", "veridger_pytest", "-p", "no:cacheprovider", f"--rootdir={root}", "--import-mode=importlib", *args])
+    return subprocess.CompletedProcess(args, int(code), out.getvalue(), err.getvalue())
 
 
 def _run_discover(root: Path, *args: str, script: str = "veridger_discover.py") -> subprocess.CompletedProcess[str]:
@@ -78,6 +83,14 @@ def _run_discover(root: Path, *args: str, script: str = "veridger_discover.py") 
         [sys.executable, "-I", "-B", str(ADAPTER_DIR / script), *args],
         cwd=str(root), capture_output=True, encoding="utf-8", errors="replace", check=False, stdin=subprocess.DEVNULL,
     )
+
+
+def _at_once(calls: Iterable[Callable[[], Any]]) -> list[Any]:
+    """The answers of calls that each wait for a child process, in the order of the calls. A few of them run at the same time,
+    so no two may write the same file."""
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        answers = [pool.submit(call) for call in calls]
+    return [answer.result() for answer in answers]
 
 
 class Outcome:
@@ -101,6 +114,14 @@ class Outcome:
     def kept(self) -> dict[str, dict[str, Any]]:
         assert self.tests is not None, self.stdout + self.stderr
         return self.tests
+
+
+def _require_tools(*modules: str) -> None:
+    """Fails the test when a tool that it runs is not there: a skipped test would look like a checked one."""
+    missing = [module for module in modules if importlib.util.find_spec(module) is None]
+    if missing:
+        pytest.fail(f"{sys.executable} has no {', '.join(missing)}; install the tools of these tests with "
+                    "python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt")
 
 
 def _keyed(rows: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
@@ -128,9 +149,10 @@ def _static_tests(root: Path, *files: Path) -> dict[str, dict[str, Any]]:
 def _collect_runtime_and_static(root: Path, *files: Path) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """The tests of a run that only collects, and those of the static discovery in a process of its own."""
     runtime_out, static_out = root / "runtime.ndjson", root / "static.ndjson"
-    collected = _run_pytest(root, "--collect-only", "-q", f"--veridger-manifest={runtime_out}", *(str(f) for f in files))
+    names = [str(f) for f in files]
+    collected = _run_pytest(root, "--collect-only", "-q", f"--veridger-manifest={runtime_out}", *names)
+    discovered = _run_discover(root, f"--out={static_out}", f"--root={root}", *names)
     assert collected.returncode == 0, collected.stdout + collected.stderr
-    discovered = _run_discover(root, f"--out={static_out}", f"--root={root}", *(str(f) for f in files))
     assert discovered.returncode == 0, discovered.stdout + discovered.stderr
     return _keyed(_read_ndjson(runtime_out)[1:], "name"), _keyed(_read_ndjson(static_out)[1:], "name")
 
@@ -168,6 +190,7 @@ def _finish(plugin: vp.VeridgerPytestPlugin) -> int:
     return int(session.exitstatus)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6859")
 def test_the_sdk_takes_the_numbers_and_the_kinds_of_the_contract_and_refuses_everything_else() -> None:
     assert veridger_sdk.SDK_VERSION == vp.DEFAULT_TOOL_VERSION == PACKAGE_VERSION
 
@@ -224,6 +247,7 @@ def test_the_sdk_takes_the_numbers_and_the_kinds_of_the_contract_and_refuses_eve
         on_function(marked)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6860")
 def test_names_paths_messages_suites_and_limits_follow_the_contract_vectors() -> None:
     for entry in VECTORS["names"]["cases"]:
         assert vp.display_name(_expand(entry["input"]) or "") == _expand(entry["expect"]), entry["name"]
@@ -272,6 +296,7 @@ def _result_line(runs: list[vp.Run]) -> dict[str, Any]:
     return json.loads(vp.format_result_line(_case(1), vp.result_of_runs(runs)))
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6861")
 def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() -> None:
     combinations = VECTORS["results"]["combinations"]
     assert len(combinations) == 15, "every set of outcomes"
@@ -293,6 +318,7 @@ def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() ->
     assert len(json.loads(text)["parts"][0]["message"]) == vp.MAX_PART_MESSAGE_CHARS
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6862")
 def test_an_attempt_without_an_outcome_of_the_files_is_refused_and_changes_nothing() -> None:
     fold: Any = vp.ResultFold()
     for _ in range(2):
@@ -303,6 +329,7 @@ def test_an_attempt_without_an_outcome_of_the_files_is_refused_and_changes_nothi
     assert (run.outcome, run.attempts) == (vp.Outcome.ERROR, 2)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6863")
 def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> None:
     def declare(groups: list[dict[str, int]]) -> None:
         declared, number = vp.DeclaredTests(), itertools.count(1)
@@ -319,6 +346,7 @@ def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> Non
             declare(entry["groups"])
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6864")
 def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for bad in [
         "",
@@ -373,6 +401,7 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path,
     assert vp.validate_output_path(str(tmp_path / "nested" / ".." / "plain.ndjson")) == tmp_path / "plain.ndjson"
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6865")
 def test_a_real_run_and_collect_only_write_the_tests_the_results_and_the_count_of_tests_without_a_number(tmp_path: Path) -> None:
     ran = tmp_path / "ran.txt"
     _write(tmp_path, "pkg/test_sample.py", f"""\
@@ -459,6 +488,7 @@ def test_without_a_number():
     assert "1 of 8 tests have no test case number, so no result is recorded for them" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6866")
 def test_the_sources_of_the_contract_vectors_give_the_same_tests_in_a_run_and_in_the_static_discovery(tmp_path: Path) -> None:
     entries = VECTORS["sources"]["python"]
     assert entries
@@ -470,11 +500,13 @@ def test_the_sources_of_the_contract_vectors_give_the_same_tests_in_a_run_and_in
             assert [(row["name"], row["case_kind"], row["case_ids"]) for row in rows.values()] == expected, entry["name"]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6867")
 def test_what_the_contract_refuses_is_refused_with_every_place_named_and_nothing_is_written(tmp_path: Path) -> None:
     refused = VECTORS["sources"]["refused"]
     at_import, both, static_only = refused["pythonAtImport"], refused["python"], refused["pythonStaticOnly"]
     assert at_import and both and static_only
-    for i, entry in enumerate([*at_import, *both, *static_only]):
+    entries = [*at_import, *both, *static_only]
+    for i, entry in enumerate(entries):
         root = tmp_path / f"refused-{i}"
         files = [_write(root, file["path"], file["source"]) for file in entry["files"]]
         out = root / "static.ndjson"
@@ -483,7 +515,8 @@ def test_what_the_contract_refuses_is_refused_with_every_place_named_and_nothing
         assert all(mention in str(told.value) for mention in entry["mentions"]), (entry["why"], str(told.value))
         assert not out.exists(), entry["why"]
 
-        run = _run(root)
+    runs = [_run(tmp_path / f"refused-{i}") for i in range(len(entries))]
+    for entry, run in zip(entries, runs, strict=True):
         if entry in static_only:
             assert (run.returncode, run.tests is not None) == (0, True), entry["why"]
             continue
@@ -498,6 +531,7 @@ def test_what_the_contract_refuses_is_refused_with_every_place_named_and_nothing
             assert all(mention in run.stdout for mention in entry["mentions"]), (entry["why"], run.stdout)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6868")
 def test_a_test_belongs_to_the_module_and_the_class_that_declare_it_wherever_it_runs(tmp_path: Path) -> None:
     contracts = _write(tmp_path, "pkg/contracts.py", f"""{SDK_IMPORT}
 class StoreContract:
@@ -565,6 +599,7 @@ class TestStore(StoreContract):
     assert statics == {name: row for name, row in run.kept.items() if row["case_ids"]}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6869")
 def test_a_run_of_unittest_nested_and_factory_made_classes(tmp_path: Path) -> None:
     suite = _write(tmp_path, "test_classes.py", f"""import unittest
 {SDK_IMPORT}
@@ -652,6 +687,7 @@ test_second = make()
     assert "two.test_two.test_first and two.test_two.test_second" in two.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6870")
 def test_a_kind_from_any_other_place_is_refused_and_does_not_touch_a_run_that_writes_results_alone(tmp_path: Path) -> None:
     body = '    @veridger_case("SHOP-TC-UNIT-0001")\n    def test_one(self):\n        pass\n'
     sources = {
@@ -665,28 +701,29 @@ def test_a_kind_from_any_other_place_is_refused_and_does_not_touch_a_run_that_wr
         "a mark with a wrong kind": (f'import pytest\n{SDK_IMPORT}pytestmark = pytest.mark.veridger_kind("unit")\n\n\nclass TestA:\n{body}',
                                      "'unit'"),
     }
-    for i, (why, (source, mention)) in enumerate(sources.items()):
-        root = tmp_path / f"place-{i}"
-        suite = _write(root, "test_kind.py", source)
-        run = _run(root)
+    roots = [tmp_path / f"place-{i}" for i in range(len(sources))]
+    for root, (source, _) in zip(roots, sources.values(), strict=True):
+        _write(root, "test_kind.py", source)
+    failing = tmp_path / "failing"
+    _write(failing, "test_f.py", "def test_f():\n    assert False\n")
+    runs = [_run(root) for root in [*roots, failing]]
+    alones = [_run_pytest(root, f"--veridger-results={root / 'alone.ndjson'}") for root in roots]
+    for root, run, alone, (why, (_, mention)) in zip(roots, runs[:-1], alones, sources.items(), strict=True):
         assert (run.returncode, run.tests, run.results) == (4, None, None), (why, run.stdout, run.stderr)
         assert mention in run.stderr and "test_kind.py" in run.stderr, (why, run.stderr)
         with pytest.raises(ValueError, match="kind"):
-            _static_tests(root, suite)
+            _static_tests(root, root / "test_kind.py")
 
-        results_out = root / "alone.ndjson"
-        alone = _run_pytest(root, f"--veridger-results={results_out}")
         assert alone.returncode == 0, (why, alone.stdout, alone.stderr)
-        assert [row["outcome"] for row in _read_ndjson(results_out)[1:]] == ["PASS"], why
+        assert [row["outcome"] for row in _read_ndjson(root / "alone.ndjson")[1:]] == ["PASS"], why
 
     # the exit status of a run whose tests fail stays the one of pytest
-    failing = tmp_path / "failing"
-    _write(failing, "test_f.py", "def test_f():\n    assert False\n")
-    run = _run(failing)
+    run = runs[-1]
     assert (run.returncode, run.tests) == (1, None)
     assert "test_f.py: the kind of its test functions is missing" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6871")
 def test_the_mark_of_the_sdk_is_known_to_pytest_also_in_a_run_that_writes_nothing(tmp_path: Path) -> None:
     _write(tmp_path, "test_strict.py", f"{UNIT_MODULE}def test_one():\n    pass\n")
     proc = _run_pytest(tmp_path, "--strict-markers", "-W", "error")
@@ -694,6 +731,7 @@ def test_the_mark_of_the_sdk_is_known_to_pytest_also_in_a_run_that_writes_nothin
     assert "veridger" not in proc.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6872")
 def test_a_module_that_cannot_be_collected_is_an_error_of_its_tests_and_one_that_skips_itself_a_skip(tmp_path: Path) -> None:
     _write(tmp_path, "test_broken.py", f"""{UNIT_MODULE}import pytest
 
@@ -760,6 +798,7 @@ def test_off_there():
     assert "reaches no test with a number" in run.stderr and "no_such_module_anywhere" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6873")
 def test_a_doctest_is_not_listed_and_a_subtest_never_hides_what_its_test_did(tmp_path: Path) -> None:
     _write(tmp_path, "test_mixed.py", f'''{UNIT_MODULE}import unittest
 
@@ -798,22 +837,32 @@ class TestSub(unittest.TestCase):
     assert run.results is not None and "row one" in run.results[_case(1)]["message"]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6971")
 def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Path) -> None:
-    suite = _write(tmp_path, "test_s.py", f"{UNIT_MODULE}def test_one():\n    pass\n")
+    module = f"{UNIT_MODULE}def test_one():\n    pass\n"
+    suite = _write(tmp_path, "test_s.py", module)
 
-    def named(*options: str, variables: dict[str, str] | None = None) -> tuple[Any, Any, Any]:
-        run = _run(tmp_path, *options, env=variables)
-        assert run.header is not None, run.stdout + run.stderr
-        return run.header["suite"], run.header.get("variant"), run.kept["test_s.test_one"]["framework"]
+    def run_in(folder: str, arguments: tuple[str, ...], environment: dict[str, str] | None = None) -> Outcome:
+        """A run in a folder of its own, for each writes its files there."""
+        root = tmp_path / folder
+        _write(root, "test_s.py", module)
+        return _run(root, *arguments, env=environment)
 
     env = {"VERIDGER_SUITE": "from-env", "VERIDGER_VARIANT": "py3.14", "VERIDGER_FRAMEWORK": "nose"}
-    assert named() == ("pytest", None, "pytest")
-    assert named("--veridger-framework=robot") == ("robot", None, "robot")
-    assert named("--veridger-suite=web", "--veridger-variant=ubuntu") == ("web", "ubuntu", "pytest")
-    assert named(variables=env) == ("from-env", "py3.14", "nose")
-    assert named("--veridger-suite=web", variables=env) == ("web", "py3.14", "nose")
-    for option in ("--veridger-suite=a b", "--veridger-variant=a/b"):
-        refused = _run(tmp_path, option)
+    named = (
+        ((), None, ("pytest", None, "pytest")),
+        (("--veridger-framework=robot",), None, ("robot", None, "robot")),
+        (("--veridger-suite=web", "--veridger-variant=ubuntu"), None, ("web", "ubuntu", "pytest")),
+        ((), env, ("from-env", "py3.14", "nose")),
+        (("--veridger-suite=web",), env, ("web", "py3.14", "nose")),
+    )
+    invalid = ("--veridger-suite=a b", "--veridger-variant=a/b")
+    for i, (options, variables, expected) in enumerate(named):
+        run = run_in(f"named-{i}", options, variables)
+        assert run.header is not None, run.stdout + run.stderr
+        assert (run.header["suite"], run.header.get("variant"), run.kept["test_s.test_one"]["framework"]) == expected, (options, variables)
+    for i, option in enumerate(invalid):
+        refused = run_in(f"invalid-{i}", (option,))
         assert (refused.returncode, refused.tests) == (4, None), option
         assert "invalid" in refused.stderr
 
@@ -826,6 +875,7 @@ def test_the_suite_and_the_variant_are_set_by_option_or_environment(tmp_path: Pa
         vd.run([f"--out={out}", f"--root={tmp_path}", "--suite=a b", str(suite)])
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6972")
 def test_a_worker_hands_the_tests_over_and_the_controller_finds_what_only_two_workers_together_show(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -918,6 +968,7 @@ def helper():
     assert (worker.tests, worker.results, results_out.exists()) == ([], [], False)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6973")
 def test_a_worker_is_known_by_its_input_or_its_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def configured(**more: Any) -> vp.VeridgerPytestPlugin:
         registered: list[vp.VeridgerPytestPlugin] = []
@@ -955,6 +1006,7 @@ def _outcomes_of_reports(
     return dict(zip(runs, results.values()))
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6974")
 def test_the_teardown_after_a_rerun_report_is_no_attempt_of_its_own(tmp_path: Path) -> None:
     """A plugin that runs a failed test again reports the attempt as "rerun" and, in newer versions, its teardown after
     that: a test that failed every time is never a flaky PASS."""
@@ -980,6 +1032,7 @@ def test_the_teardown_after_a_rerun_report_is_no_attempt_of_its_own(tmp_path: Pa
         "duration_ms": 60, "message": "AssertionError: call"}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6975")
 def test_a_failure_around_the_call_makes_the_test_an_error_whatever_the_call_did(tmp_path: Path) -> None:
     call, setup, teardown = "E   AssertionError: call", "E   OSError: setup ACME-I-0010", "E   RuntimeError: teardown"
     results = _outcomes_of_reports(tmp_path, {
@@ -990,15 +1043,18 @@ def test_a_failure_around_the_call_makes_the_test_an_error_whatever_the_call_did
         "test_only_a_rerun": [("setup", "rerun", setup)],
         "test_without_a_call": [("setup", "passed", None), ("teardown", "passed", None)],
         "test_only_a_setup": [("setup", "passed", None)],
+        "test_skipped_at_the_end": [("setup", "passed", None), ("teardown", "skipped", "nothing to clean")],
     })
     assert {name: (r["outcome"], r["message"]) for name, r in results.items()} == {
         "test_passed": ("ERROR", "RuntimeError: teardown"), "test_failed": ("ERROR", "RuntimeError: teardown"),
         "test_setup": ("ERROR", "OSError: setup [id]"), "test_skipped": ("ERROR", "RuntimeError: teardown"),
         "test_only_a_rerun": ("ERROR", "OSError: setup [id]"),
         "test_without_a_call": ("ERROR", "pytest did not report the call of the test"),
-        "test_only_a_setup": ("ERROR", "pytest did not report the call of the test")}
+        "test_only_a_setup": ("ERROR", "pytest did not report the call of the test"),
+        "test_skipped_at_the_end": ("ERROR", "pytest did not report the call of the test")}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6976")
 def test_a_skip_in_the_teardown_leaves_the_outcome_of_the_call(tmp_path: Path) -> None:
     source = f"""import pytest
 {UNIT_MODULE}@pytest.fixture
@@ -1022,6 +1078,7 @@ def test_fails(skips_at_the_end):
     assert run.results is not None and run.results[_case(2)]["message"].startswith("AssertionError: the call")
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6977")
 def test_a_report_of_no_known_test_is_said_and_the_number_of_tests_is_limited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1044,6 +1101,7 @@ def test_a_report_of_no_known_test_is_said_and_the_number_of_tests_is_limited(
     assert not out.exists()
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6978")
 def test_an_output_that_cannot_be_written_after_the_tests_ends_the_run_with_a_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1062,6 +1120,18 @@ def test_an_output_that_cannot_be_written_after_the_tests_ends_the_run_with_a_fa
     assert failed.exitstatus == 1, "the status of failed tests stays"
 
 
+class Noted(OSError):
+    """An error that keeps its notes, as every exception does since Python 3.11."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.notes: list[str] = []
+
+    def add_note(self, note: str) -> None:
+        self.notes.append(note)
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6979")
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1081,7 +1151,7 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     def fail_replace(src: Path, dst: Path) -> None:
         # the temporary file is written beside the target, so replacing it is a rename within one directory
         assert (Path(dst).name, Path(src).parent) == ("failed.ndjson", Path(dst).parent)
-        raise OSError("primary replace failure")
+        raise Noted("primary replace failure")
 
     def fail_unlink(self: Path, missing_ok: bool = False) -> None:
         # the cleanup must tolerate a temporary file that is already gone
@@ -1092,16 +1162,18 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     monkeypatch.setattr(vp.os, "replace", fail_replace)
     monkeypatch.setattr(Path, "unlink", fail_unlink)
     failed_target = tmp_path / "failed.ndjson"
-    with pytest.raises(OSError, match="primary replace failure") as primary:
+    with pytest.raises(Noted, match="primary replace failure") as primary:
         vp.write_ndjson_atomically(str(failed_target), [vp.format_header_line()])
     assert len(unlink_calls) == 1
-    assert any("cleanup unlink ebusy" in note for note in getattr(primary.value, "__notes__", []))
+    [note] = primary.value.notes
+    assert "cleanup unlink ebusy" in note
     # Clean up the leftover temp file after monkeypatch restored by fixture
     monkeypatch.setattr(Path, "unlink", real_unlink)
     for leftover in unlink_calls:
         leftover.unlink(missing_ok=True)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6980")
 def test_the_cached_path_of_a_file_is_the_one_of_the_uncached_check(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -1117,6 +1189,7 @@ def test_the_cached_path_of_a_file_is_the_one_of_the_uncached_check(tmp_path: Pa
     assert plugin._relative(parent_outside) == "test_c.py"
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6981")
 def test_static_discovery_refuses_what_it_cannot_read_as_python_reads_it(tmp_path: Path) -> None:
     test = "def test_x():\n    pass\n"
     number = f'@veridger_case("{_case(1)}")\n'
@@ -1182,6 +1255,7 @@ class TestTwo:
         "test_fine.test_one": [_case(1)], "test_fine.TestTwo.test_m": [_case(2)]}
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6982")
 def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     _write(outside, "test_secret.py", f"{UNIT_MODULE}def test_secret():\n    pass\n")
@@ -1199,24 +1273,23 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
         "a data stream": (f"--root={project}", str(project / "test_own.py") + ":stream"),
         "a UNC root": ("--root=\\\\host\\share", str(project / "test_own.py")),
     }
-    for name, args in refusals.items():
-        proc = _run_discover(project, f"--out={out}", *args)
+    procs = _at_once(partial(_run_discover, project, f"--out={out}", *args) for args in refusals.values())
+    for name, proc in zip(refusals, procs, strict=True):
         assert proc.returncode == 2, (name, proc.stdout, proc.stderr)
         assert "test_secret" not in proc.stdout, name
-        assert not out.exists(), name
+    assert not out.exists(), "a refusal writes nothing"
 
     proc = _run_discover(project, f"--out={out}", f"--root={project}", str(project / "test_own.py"))
     assert (proc.returncode, proc.stdout) == (0, "1\n"), proc.stdout + proc.stderr
     assert [row["name"] for row in _read_ndjson(out)[1:]] == ["test_own.test_own"]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6983")
 def test_the_package_that_pip_installs_loads_the_plugin_once_whether_or_not_it_is_named(tmp_path: Path) -> None:
-    """The wheel of the package in a virtual environment of its own: pytest loads the plugin by its entry point, naming it
-    with -p does not register it a second time, and the package holds every module that a run needs."""
-    for tool in ("pip", "setuptools"):
-        if importlib.util.find_spec(tool) is None:
-            pytest.fail(f"{sys.executable} has no {tool}, which builds the package; install the tools of these tests with "
-                        "python -m pip install --require-hashes -r .github/scripts/pytest-requirements.txt")
+    """The wheel of the package in a virtual environment of its own, and then the editable package that the guide names: pytest
+    loads the plugin by its entry point, naming it with -p does not register it a second time, and the package holds every module
+    that a run needs."""
+    _require_tools("pip", "setuptools")
     env = {key: value for key, value in os.environ.items() if not key.startswith(("PYTHON", "PYTEST_", "PIP_", "VERIDGER_"))}
 
     def python(executable: Path | str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -1227,33 +1300,189 @@ def test_the_package_that_pip_installs_loads_the_plugin_once_whether_or_not_it_i
     source, wheels, home = tmp_path / "source", tmp_path / "wheels", tmp_path / "venv"
     shutil.copytree(ADAPTER_DIR, source, ignore=shutil.ignore_patterns("tests", "__pycache__", "build", "*.egg-info"))
     pip = ("-m", "pip", "--isolated", "--disable-pip-version-check")
-    built = python(sys.executable, *pip, "wheel", "--no-index", "--no-deps", "--no-build-isolation", f"--wheel-dir={wheels}", str(source))
+    built, made = _at_once((
+        partial(python, sys.executable, *pip, "wheel", "--no-index", "--no-deps", "--no-build-isolation", f"--wheel-dir={wheels}",
+                str(source)),
+        partial(python, sys.executable, "-m", "venv", "--without-pip", str(home))))
     assert built.returncode == 0, built.stdout + built.stderr
     [wheel] = wheels.iterdir()
-    made = python(sys.executable, "-m", "venv", "--without-pip", str(home))
     assert made.returncode == 0, made.stdout + made.stderr
     installed_python = home / ("Scripts/python.exe" if (home / "Scripts").is_dir() else "bin/python")
-    installed = python(sys.executable, *pip, f"--python={installed_python}", "install", "--no-index", "--no-deps", str(wheel))
-    assert installed.returncode == 0, installed.stdout + installed.stderr
     asked = python(installed_python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
     assert asked.returncode == 0, asked.stderr
-    # pytest itself comes from the environment of these tests, as nothing may be downloaded
-    (Path(asked.stdout.strip()) / "pytest_of_the_tests.pth").write_text(f"{Path(pytest.__file__).parents[1]}\n", encoding="utf-8")
+    # pytest and setuptools come from the environment of these tests, as nothing may be downloaded
+    (Path(asked.stdout.strip()) / "tools_of_the_tests.pth").write_text(f"{Path(pytest.__file__).parents[1]}\n", encoding="utf-8")
 
     project = tmp_path / "project"
-    _write(project, "test_installed.py", f"import sys\nfrom pathlib import Path\n\nimport veridger_pytest\n{UNIT_MODULE}"
+    _write(project, "test_installed.py", f"import os\nfrom pathlib import Path\n\nimport veridger_pytest\n{UNIT_MODULE}"
            f'@veridger_case("{_case(1)}")\ndef test_one():\n'
-           "    assert Path(veridger_pytest.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())\n")
+           "    assert Path(veridger_pytest.__file__).resolve().is_relative_to(Path(os.environ['INSTALLED_IN']).resolve())\n")
     # a module that is not collected needs the static discovery, so the package has to hold it
     _write(project, "test_skipped.py", f"import pytest\n{UNIT_MODULE}pytest.importorskip('no_such_module')\n\n\n"
            f'@veridger_case("{_case(2)}")\ndef test_two():\n    pass\n')
-    for named in ((), ("-p", "veridger_pytest")):
-        manifest_out, results_out = (tmp_path / f"{kind}-{len(named)}.ndjson" for kind in ("manifest", "results"))
-        proc = python(installed_python, "-m", "pytest", *named, "-p", "no:cacheprovider", f"--rootdir={project}",
-                      f"--veridger-manifest={manifest_out}", f"--veridger-results={results_out}", str(project))
-        assert proc.returncode == 0, (named, proc.stdout, proc.stderr)
-        assert sorted(row["name"] for row in _read_ndjson(manifest_out)[1:]) == ["test_installed.test_one", "test_skipped.test_two"], named
-        assert {row["case_id"]: row["outcome"] for row in _read_ndjson(results_out)[1:]} == {_case(1): "PASS", _case(2): "SKIP"}, named
+    ways = ((), ("-p", "veridger_pytest"))
+    for package, folder in ((("--no-deps", str(wheel)), home), (("--no-deps", "--no-build-isolation", "-e", str(source)), source)):
+        installed = python(sys.executable, *pip, f"--python={installed_python}", "install", "--no-index", *package)
+        assert installed.returncode == 0, installed.stdout + installed.stderr
+        env["INSTALLED_IN"] = str(folder)
+        outs = [[tmp_path / f"{kind}-{folder.name}-{len(named)}.ndjson" for kind in ("manifest", "results")] for named in ways]
+        procs = _at_once(
+            partial(python, installed_python, "-m", "pytest", *named, "-p", "no:cacheprovider", f"--rootdir={project}",
+                    f"--veridger-manifest={manifest_out}", f"--veridger-results={results_out}", str(project))
+            for named, (manifest_out, results_out) in zip(ways, outs, strict=True))
+        for named, (manifest_out, results_out), proc in zip(ways, outs, procs, strict=True):
+            assert proc.returncode == 0, (package, named, proc.stdout, proc.stderr)
+            assert sorted(row["name"] for row in _read_ndjson(manifest_out)[1:]) == [
+                "test_installed.test_one", "test_skipped.test_two"], (package, named)
+            assert {row["case_id"]: row["outcome"] for row in _read_ndjson(results_out)[1:]} == {
+                _case(1): "PASS", _case(2): "SKIP"}, (package, named)
+
+
+def _without_times(results: dict[str, dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
+    """The results without what differs from run to run: the times, and the order in which the parts ended."""
+    assert results is not None
+    rows: dict[str, dict[str, Any]] = json.loads(json.dumps(results))
+    for row in rows.values():
+        for timed in (row, *row.get("parts", ())):
+            timed.pop("duration_ms", None)
+        row.get("parts", []).sort(key=lambda part: part["name"])
+    return rows
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7978")
+def test_a_run_on_workers_writes_what_a_run_without_them_writes(tmp_path: Path) -> None:
+    """Real workers of pytest-xdist, which send each report as JSON to the process that writes the files."""
+    _require_tools("xdist")
+    _write(tmp_path, "test_rows.py", f"""import pytest
+{UNIT_MODULE}@pytest.mark.parametrize("ip", ["fe80::1", "a]::b", "x@y"])
+@pytest.mark.xdist_group("net::1")
+@veridger_case("SHOP-TC-UNIT-0001")
+def test_rows(ip):
+    assert ip != "a]::b"
+
+
+@pytest.mark.skip(reason="later")
+@veridger_case("SHOP-TC-UNIT-0002")
+def test_off():
+    pass
+
+
+@veridger_case("SHOP-TC-UNIT-0003")
+def test_skips():
+    pytest.skip("missing env")
+
+
+@veridger_case("SHOP-TC-UNIT-0004")
+def test_says_one_line():
+    pytest.fail("no price", pytrace=False)
+
+
+@pytest.fixture
+def broken():
+    raise OSError("no disk")
+
+
+@veridger_case("SHOP-TC-UNIT-0005")
+def test_setup(broken):
+    pass
+""")
+    _write(tmp_path, "sub/conftest.py", "import no_such_module_anywhere\n")
+    _write(tmp_path, "sub/test_inner.py", f'{UNIT_MODULE}@veridger_case("SHOP-TC-UNIT-0006")\ndef test_inner():\n    pass\n')
+    alone = _run(tmp_path, "--continue-on-collection-errors")
+    expected = {_case(1): "FAIL", _case(3): "SKIP", _case(4): "FAIL", _case(5): "ERROR", _case(6): "ERROR"}
+    assert alone.outcomes == expected
+    assert alone.results is not None and alone.results[_case(4)]["message"] == "no price"
+    grouped = _run(tmp_path, "--continue-on-collection-errors", "-n2", "--dist=loadgroup")
+    assert (grouped.returncode, grouped.tests) == (alone.returncode, alone.tests), grouped.stdout + grouped.stderr
+    assert _without_times(grouped.results) == _without_times(alone.results)
+    # each worker runs every test: two runs of a test at the same time, neither of them a retry of the other
+    everywhere = _run(tmp_path, "--continue-on-collection-errors", "-n2", "--dist=each")
+    assert (everywhere.tests, everywhere.outcomes) == (alone.tests, expected), everywhere.stdout + everywhere.stderr
+    assert everywhere.results is not None
+    assert {case_id: row.get("attempts", 1) for case_id, row in everywhere.results.items()} == {
+        _case(1): 6, _case(3): 2, _case(4): 2, _case(5): 2, _case(6): 1}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7979")
+def test_a_test_that_ended_its_worker_is_an_error_also_when_another_worker_passes_it(tmp_path: Path) -> None:
+    _require_tools("xdist")
+    # xdist gives a test of a group to the next worker, and names the group in the report of the crash alone
+    _write(tmp_path, "test_ends.py", f"""import os
+from pathlib import Path
+
+import pytest
+{UNIT_MODULE}@pytest.mark.xdist_group("one")
+@veridger_case("SHOP-TC-UNIT-0001")
+def test_ends_the_process():
+    seen = Path(__file__).with_name("seen")
+    if not seen.exists():
+        seen.touch()
+        os._exit(3)
+
+
+@veridger_case("SHOP-TC-UNIT-0002")
+def test_after():
+    pass
+""")
+    run = _run(tmp_path, "-n1", "--dist=loadgroup")
+    assert (run.returncode, run.outcomes) == (1, {_case(1): "ERROR", _case(2): "PASS"}), run.stdout + run.stderr
+    assert run.results is not None
+    assert run.results[_case(1)]["message"].startswith("worker 'gw0' crashed while running 'test_ends.py::test_ends_the_process")
+    assert "attempts" not in run.results[_case(1)]
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7980")
+def test_a_test_that_rerunfailures_runs_again_is_flaky_only_when_it_passes_in_the_end(tmp_path: Path) -> None:
+    _require_tools("xdist", "pytest_rerunfailures")
+    source = f"""from pathlib import Path
+
+import pytest
+{UNIT_MODULE}def fails_first(name):
+    seen = Path(__file__).with_name(name)
+    if not seen.exists():
+        seen.touch()
+        raise OSError(name)
+
+
+@pytest.fixture
+def at_start():
+    fails_first("start")
+
+
+@pytest.fixture
+def at_end():
+    yield
+    fails_first("end")
+
+
+@veridger_case("SHOP-TC-UNIT-0001")
+def test_call():
+    fails_first("call")
+
+
+@veridger_case("SHOP-TC-UNIT-0002")
+def test_start(at_start):
+    pass
+
+
+@veridger_case("SHOP-TC-UNIT-0003")
+def test_end(at_end):
+    pass
+
+
+@veridger_case("SHOP-TC-UNIT-0004")
+def test_never():
+    assert False, "always"
+"""
+    for folder, workers in (("alone", ()), ("workers", ("-n2",))):
+        root = tmp_path / folder
+        _write(root, "test_again.py", source)
+        run = _run(root, "--reruns=2", *workers)
+        assert run.results is not None, run.stdout + run.stderr
+        assert {case_id: (row["outcome"], row.get("flaky", False), row.get("attempts", 1), row.get("message"))
+                for case_id, row in run.results.items()} == {
+            _case(1): ("PASS", True, 2, "OSError: call"), _case(2): ("PASS", True, 2, "OSError: start"),
+            _case(3): ("PASS", True, 2, "OSError: end"), _case(4): ("FAIL", False, 3, "AssertionError: always")}, folder
 
 
 class NoNotes(OSError):
@@ -1268,6 +1497,7 @@ class NoNotes(OSError):
         return super().__getattribute__(name)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6984")
 def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1296,6 +1526,7 @@ def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
     assert "failed to remove temporary file" in said and "unlink refused" in said, said
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6985")
 def test_static_discovery_reads_the_nul_ended_list_that_tests_scan_writes(tmp_path: Path) -> None:
     """ledger-cli tests-scan hands the files over as a list of paths each ended by a NUL byte (--files0-from), the same
     list for every discoverer: each entry is a path exactly as written, and an empty entry is skipped."""
@@ -1314,6 +1545,7 @@ def test_static_discovery_reads_the_nul_ended_list_that_tests_scan_writes(tmp_pa
     assert "not UTF-8" in refused.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6986")
 def test_static_discovery_sanitizes_tool_option(tmp_path: Path) -> None:
     suite = _write(tmp_path, "test_tool.py", f"{UNIT_MODULE}def test_one():\n    pass\n")
     out = tmp_path / "tool.ndjson"
@@ -1334,6 +1566,7 @@ def test_static_discovery_sanitizes_tool_option(tmp_path: Path) -> None:
         vd.run([f"--out={out}", f"--root={tmp_path}", "--variant=x", str(suite)])
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6987")
 def test_a_path_is_checked_as_it_is_given(tmp_path: Path) -> None:
     for given, expected in (
         (" out.ndjson", "white space"), ("out.ndjson ", "white space"), ("out.ndjson\n", "white space"),
@@ -1374,9 +1607,14 @@ def test_a_path_is_checked_as_it_is_given(tmp_path: Path) -> None:
         proc = _run_pytest(tmp_path, *args, str(suite))
         assert proc.returncode == 4, proc.stdout + proc.stderr
         assert "veridger:" in proc.stderr and "INTERNALERROR" not in proc.stdout + proc.stderr
-        assert not ran.exists()
+    # so may the folder that the nodeids are relative to, also when the project root is another one
+    _write(real, "test_linked.py", "import no_such_module_anywhere\n")
+    proc = _run_pytest(linked, f"--veridger-project-root={tmp_path}", f"--veridger-results={tmp_path / 'r.ndjson'}")
+    assert proc.returncode == 4 and "symlink or reparse point" in proc.stderr, proc.stdout + proc.stderr
+    assert not ran.exists()
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6988")
 def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_outside(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1406,6 +1644,27 @@ def test_a_folder_swapped_for_a_link_after_the_check_never_gives_a_file_from_out
         assert swapped and not out.exists(), trigger
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7981")
+def test_a_folder_swapped_for_a_link_while_the_output_is_written_gets_no_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, aside = tmp_path / "out", tmp_path / "aside"
+    real_opened = vp._opened
+
+    @contextlib.contextmanager
+    def opened_and_swapped(*args: Any, **text: Any) -> Any:
+        with real_opened(*args, **text) as handle:
+            yield handle
+        folder.rename(aside)
+        _link_or_junction(folder, aside)
+
+    monkeypatch.setattr(vp, "_opened", opened_and_swapped)
+    with pytest.raises(OSError, match="symlink or reparse point"):
+        vp.write_ndjson_atomically(str(folder / "r.ndjson"), [vp.format_header_line()])
+    assert list(aside.iterdir()) == []
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6989")
 def test_a_file_is_read_only_as_the_one_that_was_looked_at_and_below_plain_folders(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1434,6 +1693,7 @@ def test_a_file_is_read_only_as_the_one_that_was_looked_at_and_below_plain_folde
                 vp.read_plain_file(file, 100)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6990")
 def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_says_what_is_wrong_in_one_line(tmp_path: Path) -> None:
     project, outside = tmp_path / "project", tmp_path / "outside"
     suite = _write(project, "test_old.py", "from veridger_sdk import veridger_case\n\n\n"
@@ -1448,7 +1708,7 @@ def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_
         return _run_discover(project, *given, script="veridger_migrate.py")
 
     root, files, out = f"--root={project}", f"--files0-from={listing}", project / "out.json"
-    for args, why in (
+    refusals = (
         (("badarg",), "unknown option: 'badarg'"), ((root, files, f"--out={out}", "--sdk=x"), "unknown option: '--sdk=x'"),
         ((), "--root=<path> is required"), ((root, f"--out={out}"), "--files0-from=<path> is required"),
         ((root, files), "--out=<path> is required"), ((root, files, "--out"), "--out=<path> is required"),
@@ -1457,11 +1717,11 @@ def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_
         ((root, files, f"--out={out} "), "white space"), ((root, files, f"--out={project / 'NUL.json'}"), "reserved device name"),
         ((f"--root={linked}", files, f"--out={out}"), "invalid --root"),
         ((root, f"--files0-from={linked / 'files.list'}", f"--out={out}"), "invalid --files0-from"),
-    ):
-        refused = migrate(*args)
+    )
+    for (args, why), refused in zip(refusals, _at_once(partial(migrate, *args) for args, _ in refusals), strict=True):
         assert (refused.returncode, refused.stdout, refused.stderr.count("\n")) == (2, "", 1), (args, refused.stderr)
         assert refused.stderr.startswith("veridger-migrate: ") and why in refused.stderr, (args, refused.stderr)
-        assert [p.name for p in outside.iterdir()] == ["files.list"] and not out.exists(), args
+    assert [p.name for p in outside.iterdir()] == ["files.list"] and not out.exists(), "a refusal writes nothing"
 
     done = migrate(root, files, f"--out={out}")
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
@@ -1470,6 +1730,7 @@ def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_
     assert sorted(p.name for p in project.iterdir()) == ["files.list", "linked", "out.json", "test_old.py"], "no temporary file is left"
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6991")
 def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     class BrokenStream(io.TextIOBase):
         def write(self, _text: str) -> int:
@@ -1518,6 +1779,7 @@ def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, mo
             vp.read_plain_file(plain, 10)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6992")
 def test_a_name_that_is_long_or_holds_a_number_of_a_ledger_never_costs_the_output(tmp_path: Path) -> None:
     long_name = "test_" + "\u00e9" * 300
     suite = _write(tmp_path, "ACME-I-0001/test_ok.py", _numbered_functions(["test_ok", long_name, f"{long_name}_b"]))
@@ -1531,6 +1793,7 @@ def test_a_name_that_is_long_or_holds_a_number_of_a_ledger_never_costs_the_outpu
     assert _static_tests(tmp_path, suite) == run.tests
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6993")
 def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path) -> None:
     for nodeid, expected in {
         "pkg/route[v1]/test_api.py::test_get": ("pkg/route[v1]/test_api.py", "test_get"),
@@ -1557,10 +1820,17 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
         "TestCls[a]::test_foo]::test_m1": ("TestCls", "test_m1"),
         "TestCls[a]::test_foo[b]::test_m1": ("TestCls", "test_m1"),
         "TestCls[]]::TestIn[[]::test_m[x::y]": ("TestCls", "TestIn", "test_m"),
+        "TestCls[a]::TestIn[b]::TestIn::test_m": ("TestCls", "TestIn", "test_m"),
+        "test_x[": None, "test_x]": None, "TestCls[::test_m": None,
         "test_other": None, "test_x2": None, "xtest_x": None,
     }.items():
         assert [test.place for test in vp._tests_below(names, tests)] == ([] if place is None else [place]), names
         assert place is None or vp.is_run_of(names, place), names
+    # a search that tries every way to divide such a text into names and parameters never comes to an end
+    nested = ("TestIn",) * 20
+    many = "TestIn[" + "x]::TestIn[" * 500
+    assert not vp.is_run_of(f"{many}x", nested)
+    assert vp.is_run_of(f"{many}x]", nested)
     in_class = places[2:]
     assert [[test.place for test in vp._tests_below(names, tests)] for names in ("", "TestCls", "TestCls[a[0]]", "TestCls[1]::TestIn")
             ] == [places, in_class, in_class, in_class[-1:]]
@@ -1578,6 +1848,7 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
     assert _static_tests(tmp_path, suite) == run.tests
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6994")
 def test_a_class_with_brackets_in_its_parameters_keeps_its_methods_apart(tmp_path: Path) -> None:
     body = "".join(f'    @veridger_case("{_case(i)}")\n    def {name}(self):\n        pass\n\n'
                    for i, name in enumerate(("test_m1", "test_foo"), 1))
@@ -1594,6 +1865,7 @@ def test_a_class_with_brackets_in_its_parameters_keeps_its_methods_apart(tmp_pat
             assert [case_id for case_id, _ in broken.results] == expected, (class_name, below)
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6995")
 def test_a_folder_whose_conftest_cannot_be_loaded_is_an_error_of_every_test_below_it(tmp_path: Path) -> None:
     test = UNIT_MODULE + '@veridger_case("{}")\ndef test_{}():\n    pass\n'
     _write(tmp_path, "test_ok.py", test.format(_case(1), "ok"))
@@ -1640,6 +1912,7 @@ def pytest_collect_directory(path, parent):
     assert "not known: sub: ValueError: the list of tests is broken" in run.stderr
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6996")
 def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp_path: Path) -> None:
     _write(tmp_path, "sub/test_inner.py", _numbered_functions(["test_inner"]))
 
@@ -1660,6 +1933,7 @@ def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp
     assert [(case_id, result.joined.outcome, len(result.parts)) for case_id, result in controller.results] == [(_case(1), "ERROR", 1)]
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6997")
 def test_the_folder_of_the_nodeids_may_be_another_one_than_the_project_root(tmp_path: Path) -> None:
     broken = _write(tmp_path, "py/tests/test_b.py", f'{UNIT_MODULE}import no_such_module_anywhere\n\n\n@veridger_case("{_case(1)}")\n'
                     "def test_b():\n    pass\n")
@@ -1667,6 +1941,24 @@ def test_the_folder_of_the_nodeids_may_be_another_one_than_the_project_root(tmp_
     assert run.outcomes == {_case(1): "ERROR"}
     assert run.tests == _static_tests(tmp_path, broken)
     assert list(run.kept) == ["py.tests.test_b.test_b"]
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-7982")
+def test_a_nodeid_that_leads_out_of_the_root_folder_of_pytest_gives_no_test(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = _write(tmp_path, "outside/test_secret.py", _numbered_functions(["test_secret"]))
+    project = tmp_path / "project"
+    _write(project, "sub/test_own.py", _numbered_functions(["test_own"]))
+    for file in ("../outside/test_secret.py", "sub/../../outside/test_secret.py", secret.as_posix()):
+        plugin = _plugin(project)
+        plugin.pytest_runtest_logreport(_report(f"{file}::test_secret", "???", "failed", "worker 'gw0' crashed"))
+        assert (plugin.tests, plugin.results) == ([], []), file
+        assert "outside the root folder of pytest" in capsys.readouterr().err, file
+        # a file that was not collected is a loss that keeps the files from being written
+        plugin.pytest_collectreport(SimpleNamespace(nodeid=file, failed=True, skipped=False, longreprtext="E   ImportError: x"))
+        assert (plugin.tests, _finish(plugin)) == ([], 4), file
+        assert not (project / "r.ndjson").exists(), file
 
 
 _DISABLED = {
@@ -1684,6 +1976,7 @@ _DISABLED = {
 }
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6998")
 def test_static_discovery_and_a_run_agree_on_what_a_literal_condition_disables(tmp_path: Path) -> None:
     functions = "".join(f"@{decorator}\ndef test_f{i}():\n    pass\n\n\n" for i, decorator in enumerate(_DISABLED))
     methods = "".join(f"@{decorator}\nclass TestC{i}(unittest.TestCase):\n    def test_m(self):\n        pass\n\n\n"
@@ -1732,6 +2025,7 @@ _MARKS_ONLY_A_RUN_TELLS = (
 )
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-6999")
 def test_static_discovery_reads_pytestmark_as_pytest_does_or_says_that_it_cannot(tmp_path: Path) -> None:
     head = f"from pytest import mark\n{SDK_IMPORT}\n"
     test = '@veridger_kind("UNIT")\nclass TestOne:\n    def test_one(self):\n        pass\n'
@@ -1741,7 +2035,7 @@ def test_static_discovery_reads_pytestmark_as_pytest_does_or_says_that_it_cannot
 
     def in_class(statements: str) -> str:
         body = "".join(f"    {line}\n" if line else "\n" for line in statements.split("\n"))
-        return f"{head}{test.replace('    def test_one', f'{body}\n    def test_one')}"
+        return head + test.replace("    def test_one", f"{body}\n    def test_one")
 
     shapes = {"module": module, "class": in_class}
     # which marks are left shows in the one that skips: each letter takes its turn to be that one
@@ -1826,18 +2120,19 @@ class TestInheritsInit(WithInit):
             suite = _write(tmp_path, f"{name}/test_{shape}_{i}.py", build(level))
             with pytest.raises(vd.DiscoveryError, match=rf"^{name}/test_{shape}_{i}\.py:\d+: pytestmark cannot be read"):
                 _static_tests(tmp_path, suite)
-    proc = _run_pytest(tmp_path, "--collect-only", "-q", str(tmp_path / "refused"))
-    assert proc.returncode == 2, proc.stdout + proc.stderr
-    assert "test_one" not in proc.stdout.partition("ERRORS")[0]
     # a name of the module has no value above the statement that gives it one
     late = "late_skip = mark.skip\n"
+    suites = []
     for i, (source, used_at) in enumerate(((f"{head}pytestmark = [late_skip]\n{late}\n\n{test}", 5),
                                            (f"{head}@late_skip\n{test}\n\n{late}", 5),
                                            (f"{head}{in_class('pytestmark = late_skip').removeprefix(head)}\n\n{late}", 7))):
-        suite = _write(tmp_path, f"late/test_late_{i}.py", source)
+        suites.append(_write(tmp_path, f"late/test_late_{i}.py", source))
         with pytest.raises(vd.DiscoveryError, match=rf"^late/test_late_{i}\.py:{used_at}: late_skip is used before line \d+ defines it"):
-            _static_tests(tmp_path, suite)
-        proc = _run_pytest(tmp_path, "--collect-only", "-q", str(suite))
+            _static_tests(tmp_path, suites[i])
+    proc, *procs = [_run_pytest(tmp_path, "--collect-only", "-q", str(asked)) for asked in (tmp_path / "refused", *suites)]
+    assert proc.returncode == 2, proc.stdout + proc.stderr
+    assert "test_one" not in proc.stdout.partition("ERRORS")[0]
+    for proc in procs:
         assert proc.returncode == 2 and "NameError: name 'late_skip' is not defined" in proc.stdout, proc.stdout + proc.stderr
     # a function that only reads the name of its own scope says nothing of the module
     harmless = _write(tmp_path, "test_harmless.py", f"{UNIT_MODULE}def helper(pytestmark):\n    return pytestmark\n\n\n"

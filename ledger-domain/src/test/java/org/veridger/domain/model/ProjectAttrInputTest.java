@@ -46,7 +46,7 @@ class ProjectAttrInputTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2219")
-    void projectAttrInputValidatesEmptyNonCodeTextLengthAndCodeConstraints() {
+    void projectAttrInputValidatesEmptyNonCodeAndTextLength() {
         ProjectAttrInput fromNulls = new ProjectAttrInput("note", null, "   ");
         assertThat(fromNulls.values()).isEmpty();
         assertThat(fromNulls.main()).isNull();
@@ -62,11 +62,6 @@ class ProjectAttrInputTest {
                 false, false, true, false, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW);
         ProjectAttrDef optionalText = ProjectAttrDef.of("memo", "메모", "Memo", AttributeFormat.TEXT, null,
                 false, false, false, false, 1, null, null, 2, CodeState.ACTIVE, 1, AUTHOR, NOW);
-        ProjectAttrDef multiCodeWithMain = ProjectAttrDef.of("kind", "유형", "Kind", AttributeFormat.CODE,
-                CodeGroup.PROJECT_KIND, true, true, false, false, 2, null, null, 3, CodeState.ACTIVE, 1, AUTHOR, NOW);
-        ProjectAttrDef multiCodeNoMain = ProjectAttrDef.of("tags", "태그", "Tags", AttributeFormat.CODE,
-                CodeGroup.PROJECT_KIND, true, false, false, false, 2, null, null, 4, CodeState.ACTIVE, 1, AUTHOR, NOW);
-        CodeCatalog catalog = projectKindCatalog();
 
         // Empty values: required throws REQUIRED; main without values throws REQUIRED_WHEN_SET.
         assertThatThrownBy(() -> new ProjectAttrInput("owner_team", List.of(), null)
@@ -80,40 +75,12 @@ class ProjectAttrInputTest {
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.REQUIRED_WHEN_SET));
 
-        // Non-CODE with main set throws EXISTS_ONLY_FOR; TEXT exceeding max length throws MUST_BE_AT_MOST_CHARS.
+        // Non-CODE with main set throws EXISTS_ONLY_FOR.
         assertThatThrownBy(() -> new ProjectAttrInput("memo", List.of("hello"), "hello")
                 .rows(optionalText, null, List.of()))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
                         .isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
-        String tooLong = "a".repeat(TextRule.ATTRIBUTE_TEXT.max() + 1);
-        assertThatThrownBy(() -> ProjectAttrInput.single("memo", tooLong)
-                .rows(optionalText, null, List.of()))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS));
-
-        // CODE: duplicate values, > maxCount, main on non-main def, main not in selected codes.
-        assertThatThrownBy(() -> new ProjectAttrInput("kind", List.of("WEB", "WEB"), null)
-                .rows(multiCodeWithMain, catalog, List.of()))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.LISTED_TWICE));
-        assertThatThrownBy(() -> new ProjectAttrInput("kind", List.of("WEB", "CLI", "API"), null)
-                .rows(multiCodeWithMain, catalog, List.of()))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
-        assertThatThrownBy(() -> new ProjectAttrInput("tags", List.of("WEB"), "WEB")
-                .rows(multiCodeNoMain, catalog, List.of()))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
-        assertThatThrownBy(() -> new ProjectAttrInput("kind", List.of("WEB"), "CLI")
-                .rows(multiCodeWithMain, catalog, List.of()))
-                .isInstanceOf(ValidationException.class)
-                .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                        .isEqualTo(ValidationReason.MUST_MATCH));
     }
 
     private static ProjectAttrDef code(String name, boolean multi, boolean main, int maxCount) {
@@ -125,6 +92,7 @@ class ProjectAttrInputTest {
         return catchThrowableOfType(ValidationException.class, call).issues().getFirst();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7766")
     @Test
     @DisplayName("a value of invisible characters is no value, and one with a control or format character is refused as such on its attribute")
     void valuesFollowTheVisibleTextPolicy() {

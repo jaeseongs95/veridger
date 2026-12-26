@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.console.SessionAccessView.SessionCard;
@@ -17,6 +18,7 @@ import org.veridger.application.admin.ListedSession;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
+import org.veridger.application.admin.Shown;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.LedgerSession;
@@ -30,6 +32,7 @@ import org.veridger.domain.rule.Scope;
  * class calls no service.
  */
 @Component
+@RequiredArgsConstructor
 public class GrantPages {
 
     /** The id of the heading of the list, where the keyboard focus goes after a session is deleted. */
@@ -84,13 +87,14 @@ public class GrantPages {
             String alias = session.alias();
             return alias == null ? session.author() : alias;
         }
+
+        /** The {@link Shown} of its alias, for the forms that change it. */
+        public String shownAlias() {
+            return Shown.of(session.alias());
+        }
     }
 
     private final GrantsUiProperties uiProperties;
-
-    public GrantPages(GrantsUiProperties uiProperties) {
-        this.uiProperties = uiProperties;
-    }
 
     /** The page of the sessions that {@code filter} narrows. */
     PageModel page(GrantsFilter filter, Access access) {
@@ -149,6 +153,7 @@ public class GrantPages {
         model.put("statuses", List.of(SessionListStatus.values()));
         model.put("sorts", List.of(SessionListSort.values()));
         model.put("sizes", Paging.SIZES);
+        model.put("noAliasShown", Shown.of((@Nullable Object) null));
         return model;
     }
 }

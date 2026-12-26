@@ -41,6 +41,7 @@ import org.veridger.application.write.CorrectCommand;
 import org.veridger.application.write.CorrectService;
 import org.veridger.application.write.WriteResult.AdrResult;
 import org.veridger.database.repository.AdrRepository;
+import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
@@ -50,12 +51,16 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AdrId;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -286,6 +291,39 @@ class AdrTest {
                 .as("no refused call left a record").isEqualTo(4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10082")
+    @Test
+    @DisplayName("a call that fails at its last step leaves nothing of the steps before it: no record, no change of the record "
+            + "it supersedes, no history, no receipt, no use of the grant; the same call sent again writes all of it")
+    void aCallThatFailsAtItsLastStepLeavesNothing(Scenario s) {
+        String actor = s.actorWith("spec");
+        AdrResult old = accepted(s, "The decision so far");
+        Adr oldBefore = row(s, old.id());
+        String issue = s.issueId(1);
+        AdrSaveCommand replaces = createAs(s, "The new decision", "ACCEPTED", List.of(old.id()),
+                List.of(new LinkInput("issue", issue, null)));
+        long history = s.historyCount();
+        long issuedHistoryNumber = s.historyIssuedNo();
+
+        // the issue does not exist yet: it is looked up after both records and their history are written
+        assertThat(refused(() -> adrs(s).save(actor, replaces))).isEqualTo(LookupCode.NOT_FOUND);
+
+        assertThat(s.bean(AdrRepository.class).findById(AdrId.of(s.code() + "-ADR-0002"))).isEmpty();
+        assertThat(row(s, old.id())).isEqualTo(oldBefore);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.historyIssuedNo()).isEqualTo(issuedHistoryNumber);
+        assertThat(s.requestReceiptCountForKey(replaces.operationKey())).isZero();
+        assertThat(s.bean(SessionGrantRepository.class).findByActiveKey(SessionGrant.liveKey(AuthorId.of(actor),
+                ProjectId.of(s.projectId()), Scope.ADR_CREATE)).orElseThrow().lastUsedAt()).isNull();
+
+        assertThat(s.newIssue("The issue to link").id()).isEqualTo(issue);
+        AdrResult written = adrs(s).save(actor, replaces);
+
+        assertThat(written.id()).as("the refused call kept no number").isEqualTo(s.code() + "-ADR-0002");
+        assertThat(row(s, old.id()).supersededBy()).isEqualTo(AdrId.of(written.id()));
+        assertThat(s.requestReceiptCountForKey(replaces.operationKey())).isOne();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7997")
     @Test
     @DisplayName("ADR-15: moving A to SUPERSEDED with superseded_by=B records B on A only when B is an accepted record of the project; superseded_by without SUPERSEDED, SUPERSEDED without it, and A itself are refused")
@@ -358,7 +396,7 @@ class AdrTest {
         s.ensureMilestone("M2");
         String m2 = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
                 .filter(m -> "M2".equals(m.name())).findFirst().orElseThrow().id();
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), m2, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(m2), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("milestone", "M2", null))))).isEqualTo(TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
@@ -642,7 +680,7 @@ class AdrTest {
         AdrResult adr = accepted(s, "Milestone ID linking");
 
         // Rename the milestone, then link and unlink via its stable milestone_id
-        milestoneService.update(s.projectId(), milestoneId, "M-NEW-NAME", null);
+        milestoneService.update(s.projectId(), s.readMilestone(milestoneId), "M-NEW-NAME", null);
         AdrResult linked = adrs(s).save(Scenario.AUTHOR,
                 links(adr.id(), adr.version(), new LinkInput("milestone", milestoneId, null)));
         assertThat(linked.historyId()).isPositive();

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.StreamSupport;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
@@ -32,12 +33,9 @@ import tools.jackson.databind.PropertyNamingStrategies;
 /**
  * Turns the violations of Jakarta Validation into the domain's {@link ValidationException} (code VALIDATION_FAILED, the
  * wire name of the property as the path). It is the one place that does; the method validation of the services and
- * the batch both use it.
- *
- * <p>It is a plain class and not a bean on purpose: the method validation advice that uses it is created inside a
- * {@code BeanPostProcessor}, which Spring instantiates before any ordinary bean exists, so the processor makes this
- * class with {@code new} and no container can inject it there.
+ * the batch both use it. The one of a whole request is a bean of {@link LedgerValidationConfiguration}.
  */
+@RequiredArgsConstructor
 public final class ViolationTranslator {
 
     /** The constraint attributes that the arguments of a reason are made of, in the order of its placeholders. */
@@ -69,6 +67,10 @@ public final class ViolationTranslator {
 
     private static final WireNames WIRE = new WireNames();
 
+    /**
+     * What every path begins with, for a value that is one element of a request (the operation {@code ops[2]} of a batch has the
+     * paths {@code ops[2].reason}); empty for a whole request, whose paths are as the properties are named.
+     */
     private final String pathPrefix;
 
     /**
@@ -77,19 +79,6 @@ public final class ViolationTranslator {
      */
     public static String wireName(String property) {
         return WIRE.of(property);
-    }
-
-    /** Translates to paths as the properties are named. */
-    public ViolationTranslator() {
-        this("");
-    }
-
-    /**
-     * Translates to paths below {@code pathPrefix}, for a value that is one element of a request (the operation
-     * {@code ops[2]} of a batch has the paths {@code ops[2].reason}).
-     */
-    public ViolationTranslator(String pathPrefix) {
-        this.pathPrefix = pathPrefix;
     }
 
     /** As {@link #translate(Set, Throwable)} for violations that no exception carried (a value that was validated by hand). */

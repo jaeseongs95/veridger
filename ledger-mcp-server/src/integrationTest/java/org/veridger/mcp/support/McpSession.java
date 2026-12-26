@@ -15,6 +15,7 @@ import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
@@ -22,6 +23,8 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import lombok.Getter;
 import org.awaitility.Awaitility;
 import org.jspecify.annotations.Nullable;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
@@ -41,14 +44,16 @@ public final class McpSession implements AutoCloseable {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
+    @Getter
     private final McpSyncClient client;
+    @Getter
     private final JsonMapper mapper;
     private final McpJsonMapper wire;
     private final BlockingQueue<List<Tool>> listChanges = new LinkedBlockingQueue<>();
     private final Attester attester;
     private final AtomicReference<@Nullable String> sessionId = new AtomicReference<>();
 
-    private McpSession(int port, String bearer, JsonMapper mapper, Attester attester, Duration listeningDelay,
+    private McpSession(int port, String bearer, JsonMapper mapper, Attester attester,
             @Nullable Predicate<String> listening) {
         this.mapper = mapper;
         this.attester = attester;
@@ -58,13 +63,11 @@ public final class McpSession implements AutoCloseable {
                 .addHttpRequestCustomizer((request, _, _, _, _) ->
                         request.header("Authorization", "Bearer " + bearer))
                 .addAsyncHttpRequestCustomizer((request, method, _, _, _) -> {
-                    if (!"GET".equals(method)) {
-                        return Mono.just(request);
+                    if ("GET".equals(method)) {
+                        // the client opens its listening stream (GET /mcp) on its own after initialize, with the session id
+                        request.copy().build().headers().firstValue("mcp-session-id").ifPresent(sessionId::set);
                     }
-                    // the client opens its listening stream (GET /mcp) on its own after initialize, with the session id
-                    request.copy().build().headers().firstValue("mcp-session-id").ifPresent(sessionId::set);
-                    return listeningDelay.isZero() ? Mono.just(request)
-                            : Mono.delay(listeningDelay).thenReturn(request);
+                    return Mono.just(request);
                 })
                 .build();
         this.client = McpClient.sync(transport).requestTimeout(TIMEOUT).initializationTimeout(TIMEOUT)
@@ -90,7 +93,7 @@ public final class McpSession implements AutoCloseable {
 
     /** Opens a session on the server at the port, presenting the bearer token without any client hook. */
     public static McpSession open(int port, String bearer, JsonMapper mapper) {
-        return new McpSession(port, bearer, mapper, Attester.none(), Duration.ZERO, null);
+        return new McpSession(port, bearer, mapper, Attester.none(), null);
     }
 
     /**
@@ -98,30 +101,14 @@ public final class McpSession implements AutoCloseable {
      * has its listening stream, so every notification sent afterward reaches it.
      */
     public static McpSession open(ApplicationContext context) {
-        return open(context, Duration.ZERO);
-    }
-
-    /**
-     * As {@link #open(ApplicationContext)}, with the request of the listening stream held back for {@code listeningDelay}
-     * (the window in which a slow client has no listening stream yet).
-     */
-    public static McpSession open(ApplicationContext context, Duration listeningDelay) {
         int port = context.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
         return new McpSession(port, McpTestSettings.TOKEN, context.getBean(JsonMapper.class), Attester.of(context),
-                listeningDelay, context.getBean(BoundedStreamableServerTransportProvider.class)::hasListeningStream);
+                context.getBean(BoundedStreamableServerTransportProvider.class)::hasListeningStream);
     }
 
     /** The id of the session, known once the client asked for its listening stream; empty before. */
     public Optional<String> sessionId() {
         return Optional.ofNullable(sessionId.get());
-    }
-
-    public McpSyncClient client() {
-        return client;
-    }
-
-    public JsonMapper mapper() {
-        return mapper;
     }
 
     public List<Tool> tools() {
@@ -130,6 +117,12 @@ public final class McpSession implements AutoCloseable {
 
     public Tool tool(String name) {
         return tools().stream().filter(tool -> tool.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    /** The input schema of every tool by its name, from one {@code tools/list}. */
+    public Map<String, SchemaView> inputs() {
+        return tools().stream().collect(Collectors.toUnmodifiableMap(Tool::name,
+                tool -> SchemaView.of(mapper, tool.inputSchema())));
     }
 
     public CallToolResult call(String tool, Object arguments) {
@@ -202,35 +195,15 @@ public final class McpSession implements AutoCloseable {
         return refusal;
     }
 
-    public List<Tool> awaitListChange(Duration within) {
+    /** The tools of the next list_changed notification, waited for as long as any other answer of the server. */
+    public List<Tool> awaitListChange() {
         try {
-            List<Tool> tools = listChanges.poll(within.toNanos(), TimeUnit.NANOSECONDS);
-            assertThat(tools).as("a list_changed notification within %s", within).isNotNull();
+            List<Tool> tools = listChanges.poll(TIMEOUT.toNanos(), TimeUnit.NANOSECONDS);
+            assertThat(tools).as("a list_changed notification within %s", TIMEOUT).isNotNull();
             return tools;
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while waiting for list_changed", failure);
-        }
-    }
-
-    public void drainListChanges(Duration quiet) {
-        try {
-            for (int announcements = 0; listChanges.poll(quiet.toNanos(), TimeUnit.NANOSECONDS) != null; announcements++) {
-                assertThat(announcements).as("list_changed notifications that keep coming without a change").isLessThan(10);
-            }
-        } catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while waiting for silence", failure);
-        }
-    }
-
-    public void awaitNoListChange(Duration within) {
-        try {
-            assertThat(listChanges.poll(within.toNanos(), TimeUnit.NANOSECONDS))
-                    .as("no list_changed notification within %s", within).isNull();
-        } catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("interrupted while waiting for silence", failure);
         }
     }
 

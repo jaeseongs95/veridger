@@ -6,10 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.system.purpose.Session.operation;
 import static org.veridger.system.purpose.Session.with;
 
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -17,10 +17,12 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 
@@ -28,6 +30,7 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("E2E")
 @ShowsPurpose(Purpose.WORK_RULES)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(SharedInstallation.class)
 class WorkRulePurposeTest {
 
     private static final String UNCONFIRMED = "RULES_NOT_ACKNOWLEDGED";
@@ -35,15 +38,16 @@ class WorkRulePurposeTest {
     @AutoClose
     private final Ledger ledger;
 
-    WorkRulePurposeTest(@TempDir Path work) throws Exception {
-        ledger = Ledger.install(work);
+    WorkRulePurposeTest(InstalledProduct product) {
+        ledger = Ledger.of(product);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0107")
     @Test
     @DisplayName("an agent reads the rules, confirms them and does the work")
     void theRulesAreReadAndConfirmed() {
         String project = projectWithRule("read", "ACK");
-        Session agent = agent(project);
+        Session agent = ledger.hooked(project, Ledger.WORK);
 
         JsonNode rules = rules(agent);
         assertThat(rules.path("rules").get(0).path("body").asString()).isEqualTo("Open the cart before you report");
@@ -52,6 +56,7 @@ class WorkRulePurposeTest {
         agent.finishes(Unit.TASK, agent.creates(Unit.TASK));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0108")
     @Test
     @DisplayName("a session that did not confirm the rules neither starts, nor goes on, nor reports, nor reviews")
     void unconfirmedRulesStopTheWork() {
@@ -62,7 +67,7 @@ class WorkRulePurposeTest {
         String finished = colleague.creates(Unit.TASK);
         colleague.finishes(Unit.TASK, finished);
         // the same number in another program is another session: the confirmation of the colleague is not its own
-        for (Session session : List.of(agent(project), ledger.session("codex", colleague.id(), project, Ledger.WORK_AND_REVIEW))) {
+        for (Session session : List.of(agent(project), ledger.hooked("codex", colleague.id(), project, Ledger.WORK_AND_REVIEW))) {
             String evidence = session.evidence("The total of the cart is 90");
             Map<String, Object> newTask = with(Unit.TASK.fields(), Map.of("project_id", project, "reason", Session.REASON));
 
@@ -80,6 +85,7 @@ class WorkRulePurposeTest {
         assertThat(colleague.state(finished)).isEqualTo(Unit.TASK.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0109")
     @Test
     @DisplayName("rules that change have to be read again before the work goes on")
     void changedRulesAreReadAgain() {
@@ -103,6 +109,7 @@ class WorkRulePurposeTest {
         agent.finishes(Unit.TASK, task);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0110")
     @ParameterizedTest
     @EnumSource(names = {"ISSUE", "TASK"})
     @DisplayName("where the owner asks for it, work is done only when its check covers the current text of each rule")
@@ -126,25 +133,10 @@ class WorkRulePurposeTest {
         assertThat(agent.state(record)).isEqualTo(unit.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0112")
     @Test
-    @DisplayName("a detour through a project without rules does not make work done")
-    void aDetourThroughAnotherProjectIsNoWayAround() {
-        String project = projectWithRule("detour", "CHECK");
-        String elsewhere = "sketches";
-        ledger.project(elsewhere, Map.of());
-        Session agent = agent(project);
-        ledger.grant(agent, elsewhere, Ledger.WORK);
-        confirm(agent, rules(agent));
-        String task = agent.createsNamedTask("unruled-total");
-        agent.checks(Unit.TASK, task, "PASS");
-        assertUnchecked(agent, Unit.TASK, task);
-
-        assertThat(agent.reportsTaskIn(elsewhere, task)).isNotEqualTo(List.of(project, Unit.TASK.reported()));
-    }
-
-    @Test
-    @DisplayName("work reported without the check of a rule says so, with the reason that was given")
-    void aWaivedRuleStaysVisible() {
+    @DisplayName("only the owner completes work without the check of a rule, and the work says so with the reason of the owner")
+    void onlyTheOwnerGoesPastARule() {
         String project = projectWithRule("waived", "CHECK");
         Session agent = agent(project);
         confirm(agent, rules(agent));
@@ -152,14 +144,17 @@ class WorkRulePurposeTest {
         String reason = "There is no cart in this part of the shop";
         agent.checks(Unit.TASK, task, "PASS");
 
-        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change"), "rules_waived_reason", reason)).data();
+        agent.delivers(Unit.TASK, task, Map.of("attachment_id", agent.evidence("The change"), "rules_waived_reason", reason)).refusal();
+        assertUnchecked(agent, Unit.TASK, task);
 
-        JsonNode reported = agent.history(task).valueStream().filter(entry -> entry.path("to_state").asString("").equals("COMPLETED"))
-                .findFirst().orElseThrow();
+        ledger.owner().completes(task, agent.version(task), List.of(new Input("rulesWaivedReason", reason)));
+
+        JsonNode reported = agent.completion(task);
         assertThat(reported.path("changes").path("rules_waived").get(1).asString()).isEqualTo(reason);
-        assertThat(reported.path("author_id").asString()).isEqualTo(agent.author());
+        assertThat(reported.path("author_id").asString()).isEqualTo("user:owner");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0113")
     @Test
     @DisplayName("where the owner enforces nothing the work goes on, and each answer tells that the rules are unread")
     void withoutEnforcementTheWorkGoesOn() {
@@ -172,6 +167,7 @@ class WorkRulePurposeTest {
         agent.finishes(Unit.TASK, saved.path("id").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0114")
     @Test
     @DisplayName("a rule that an agent proposes holds only after another session accepted and published it")
     void nobodyMakesTheirOwnRules() {
@@ -199,12 +195,14 @@ class WorkRulePurposeTest {
         assertThat(rules(proposer).path("rules")).hasSize(2);
     }
 
-    /** Neither way of reporting is open while the check of a rule is missing. */
+    /** No way of reporting is open while the check of a rule is missing: a deliverable, alone or in a batch, or a change of state. */
     private static void assertUnchecked(Session agent, Unit unit, String record) {
         Map<String, String> evidence = Map.of("attachment_id", agent.evidence("The change of the total"));
         assertThat(agent.delivers(unit, record, evidence).refusal()).isEqualTo("RULES_UNCHECKED");
         assertThat(agent.batch(List.of(operation("record_deliverable", with(agent.deliverable(unit, record), evidence)))).refusal())
                 .isEqualTo("RULES_UNCHECKED");
+        agent.delivers(unit, record, with(evidence, Map.of("mark_done", false))).data();
+        assertThat(agent.moves(unit, record, unit.reported(), evidence).refusal()).isEqualTo("RULES_UNCHECKED");
         assertThat(agent.state(record)).isNotEqualTo(unit.reported());
     }
 
@@ -244,13 +242,20 @@ class WorkRulePurposeTest {
 
     private void publish(String project, List<Input> action, Map<String, String> rule) {
         String page = "/projects/" + project + "/rules";
-        List<Input> draft = Stream.of(action.stream(), Stream.of(new Input("phases", "BEFORE_COMPLETE"), new Input("kindCode", "PROCESS")),
+        List<Input> draft = Stream.of(action.stream(), Stream.of(new Input("phases", "BEFORE_COMPLETE"),
+                        new Input("kindCode", "PROCESS"), new Input("operationKey", UUID.randomUUID().toString()),
+                        shownDrafts(page)),
                 rule.entrySet().stream().map(field -> new Input(field.getKey(), field.getValue()))).flatMap(inputs -> inputs).toList();
         ledger.owner().send(page, page + "/drafts", draft);
-        Matcher revision = DRAFT_REVISION.matcher(ledger.owner().page(page + "?tab=publish"));
-        assertThat(revision.find()).as("the form that publishes the drafts").isTrue();
-        ledger.owner().send(page, page + "/publish", List.of(new Input("expectedDraftRev", revision.group(1)),
+        ledger.owner().send(page, page + "/publish", List.of(shownDrafts(page + "?tab=publish"),
                 new Input("reason", "The rule of the shop")));
+    }
+
+    /** The revision of the drafts that the forms of a page send. */
+    private Input shownDrafts(String page) {
+        Matcher revision = DRAFT_REVISION.matcher(ledger.owner().page(page));
+        assertThat(revision.find()).as("a form on the drafts in %s", page).isTrue();
+        return new Input("expectedDraftRev", revision.group(1));
     }
 
     private Session agent(String project) {

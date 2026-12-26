@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
@@ -19,17 +20,13 @@ import org.veridger.domain.model.OAuthKeyRequest;
 /** Plain ANSI SQL persistence for OAuth signing key rotation requests ({@code oauth_key_request}). */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class OAuthKeyRequestRepository {
 
     private static final String COLUMNS = "id, requested_by, requested_at, fulfilled_at, new_key_id, note";
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public OAuthKeyRequestRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insert(@Valid OAuthKeyRequest request) {
         jdbc.sql("INSERT INTO oauth_key_request (" + COLUMNS + ") VALUES (:id, :requestedBy, :requestedAt, "

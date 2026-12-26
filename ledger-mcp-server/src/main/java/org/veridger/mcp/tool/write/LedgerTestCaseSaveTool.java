@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -19,13 +20,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_test_case_save}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerTestCaseSaveTool implements ToolAdapter {
 
     private final TestSyncService tests;
-
-    public LedgerTestCaseSaveTool(TestSyncService tests) {
-        this.tests = tests;
-    }
 
     @Override
     public String toolName() {

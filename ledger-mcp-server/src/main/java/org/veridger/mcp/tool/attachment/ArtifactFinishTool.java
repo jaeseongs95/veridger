@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.attachment;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -13,13 +14,10 @@ import org.veridger.mcp.tool.ToolAdapter;
 /** MCP attachment tool {@code artifact_finish}. */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class ArtifactFinishTool implements ToolAdapter {
 
     private final AttachmentFlow flow;
-
-    public ArtifactFinishTool(AttachmentFlow flow) {
-        this.flow = flow;
-    }
 
     @Override
     public String toolName() {

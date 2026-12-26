@@ -21,9 +21,8 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
@@ -39,11 +38,12 @@ import org.veridger.release.TargetWriteException;
  * {@code SHA256SUMS} and of the SHA-256 digest of every artifact, and staging of least-privilege OS update requests.
  */
 @Service
+@Slf4j
 public final class UpdateService {
 
     /** Server JARs downloaded, verified against {@code SHA256SUMS}, and staged for host update. */
     public static final List<String> SERVER_JARS = List.of(
-            "ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar");
+            "ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar", "ledger-server-tool.jar");
     private static final String SHA256SUMS = "SHA256SUMS";
     /** The OpenSSH signature of {@code SHA256SUMS}, made with the release key by the release workflow. */
     private static final String SHA256SUMS_SIGNATURE = "SHA256SUMS.sig";
@@ -71,8 +71,6 @@ public final class UpdateService {
 
     private record CachedRelease(ReleaseInfo release, Instant expiresAt) {
     }
-
-    private static final Logger LOG = LoggerFactory.getLogger(UpdateService.class);
 
     /** High-level availability classification shown on {@code /updates}. */
     public enum Availability {
@@ -123,9 +121,8 @@ public final class UpdateService {
 
     /**
      * The service of the application, whose version is the one of the build (the configured version when the build
-     * information names none). The staging runs on the task executor of Spring ({@code applicationTaskExecutor}: with
-     * {@code spring.threads.virtual.enabled} a virtual thread per task), whose threads and shutdown Spring owns, as for the
-     * other background work of the application.
+     * information names none). The staging runs on the task executor of Spring ({@code applicationTaskExecutor}), whose
+     * threads and shutdown Spring owns, as for the other background work of the application.
      */
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,

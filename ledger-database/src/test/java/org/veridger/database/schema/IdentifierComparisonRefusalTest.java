@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.domain.error.InfrastructureCode;
@@ -22,6 +23,7 @@ import org.veridger.domain.error.InfrastructureException;
 @VeridgerKind("UNIT")
 class IdentifierComparisonRefusalTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7585")
     @Test
     @DisplayName("an inexact default collation is refused before the columns are asked; nondeterministic columns are refused and all named; an exact database passes")
     void eachAnswerDecides() {

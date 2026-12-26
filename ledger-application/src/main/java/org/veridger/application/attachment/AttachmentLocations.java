@@ -13,13 +13,16 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.Shown;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @ConditionalOnAttachments
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class AttachmentLocations {
 
     public enum Change {
@@ -61,16 +65,13 @@ public class AttachmentLocations {
     private final UploadStagingRepository uploads;
     private final OwnerAuditWriter audit;
 
-    public AttachmentLocations(AttachmentProperties properties, AttachmentLocationRepository locations,
-            UploadStagingRepository uploads, OwnerAuditWriter audit) {
-        this.properties = properties;
-        this.locations = locations;
-        this.uploads = uploads;
-        this.audit = audit;
-    }
-
     public String activePath() {
         return Objects.requireNonNullElse(locations.active(), properties.directory().toString());
+    }
+
+    /** The {@link Shown} of the place in use, for the forms that change it. */
+    public String shown() {
+        return Shown.of(activePath());
     }
 
     public List<Path> availablePaths() {
@@ -93,9 +94,15 @@ public class AttachmentLocations {
         return Stream.concat(Stream.of(defaultStore), locations.registered().stream().map(defaultStore::at)).toList();
     }
 
+    /**
+     * Makes a directory of the list the place of new uploads, or refuses it and changes nothing.
+     *
+     * @throws org.veridger.domain.error.ConflictException CHANGED_SINCE_READ when the place in use is no longer the one that the
+     *         page showed ({@code shown}, see {@link #shown()})
+     */
     @Transactional
-    public Change select(@Nullable String input, OwnerIdentity owner) {
-        if (input == null || input.isBlank() || input.length() > 1000) {
+    public Change select(@Nullable String input, @Nullable String shown, OwnerIdentity owner) {
+        if (input == null || !VisibleText.hasVisibleGlyph(input) || input.length() > 1000) {
             return Change.NOT_ALLOWED;
         }
         Path path;
@@ -106,7 +113,7 @@ public class AttachmentLocations {
         }
         if (path.isAbsolute() && Objects.equals(path.normalize().getParent(), properties.locationsDirectory())) {
             // a place that the screen made (offered again in the list): the same checks as for its name
-            return create(path.normalize().getFileName().toString(), owner);
+            return create(path.normalize().getFileName().toString(), shown, owner);
         }
         if (!path.isAbsolute() || !availablePaths().contains(path.normalize())) {
             return Change.NOT_ALLOWED;
@@ -121,11 +128,16 @@ public class AttachmentLocations {
                     || !Files.isReadable(path) || !Files.isDirectory(path))) {
                 return Change.UNAVAILABLE;
             }
+            if (!useDefault && (overlaps(path, followed(properties.directory()))
+                    || overlaps(path, followed(properties.keyDirectory())))) {
+                return Change.OVERLAPPING;
+            }
         } catch (IOException unavailable) {
             return Change.UNAVAILABLE;
         }
         String directory = useDefault ? null : path.toString();
         uploads.lockQuotaGate();
+        Shown.require(shown, shown(), "attachments", "storage");
         if (Objects.equals(directory, locations.active())) {
             return Change.UNCHANGED;
         }
@@ -149,9 +161,11 @@ public class AttachmentLocations {
      * the attachment directory (a link or a junction is refused). A folder that exists has to be empty or a place of the product
      * (the folders of the files and the quarantine). The folder itself is made by the MCP server when the next upload begins:
      * this process may not write there.
+     *
+     * @throws org.veridger.domain.error.ConflictException CHANGED_SINCE_READ as {@link #select} does
      */
     @Transactional
-    public Change create(@Nullable String name, OwnerIdentity owner) {
+    public Change create(@Nullable String name, @Nullable String shown, OwnerIdentity owner) {
         if (name == null || !NAME.matcher(name).matches() || RESERVED.contains(name)) {
             return Change.INVALID_NAME;
         }
@@ -166,6 +180,9 @@ public class AttachmentLocations {
                 return Change.UNAVAILABLE;
             }
             Path realRoot = realDirectory.resolve(AttachmentProperties.LOCATIONS_FOLDER);
+            if (overlaps(realRoot.resolve(name), followed(properties.keyDirectory()))) {
+                return Change.OVERLAPPING;
+            }
             if (PrivateFiles.isPresent(root, LinkOption.NOFOLLOW_LINKS)
                     && (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !Objects.equals(root.toRealPath(), realRoot))) {
                 return Change.UNAVAILABLE;
@@ -184,6 +201,7 @@ public class AttachmentLocations {
         }
         String directory = target.toString();
         uploads.lockQuotaGate();
+        Shown.require(shown, shown(), "attachments", "storage");
         if (Objects.equals(directory, locations.active())) {
             return Change.UNCHANGED;
         }
@@ -215,6 +233,11 @@ public class AttachmentLocations {
         } catch (InvalidPathException invalid) {
             return null;
         }
+    }
+
+    /** Where the path of a setting leads once its links are followed; the path itself while nothing is there. */
+    private static Path followed(Path setting) throws IOException {
+        return PrivateFiles.isPresent(setting) ? setting.toRealPath() : setting;
     }
 
     private static boolean overlaps(Path a, Path b) {

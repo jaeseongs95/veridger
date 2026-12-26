@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The calls of the template fragments that have no parameter list. Such a fragment takes its values as named arguments and
@@ -19,6 +21,7 @@ import java.util.regex.Pattern;
  * misspelt name would pass unnoticed. This class finds those fragments and their calls and names every call that does not pass
  * exactly the declared names as named arguments.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TemplateFragmentCalls {
 
     /** A {@code th:fragment}, {@code data-th-fragment} attribute; group 1 or 2 is its value. */
@@ -46,9 +49,6 @@ final class TemplateFragmentCalls {
 
     /** What a scan saw: how many calls of fragments without a parameter list it checked, and what is wrong with them. */
     record Result(int checkedCalls, List<String> violations) {
-    }
-
-    private TemplateFragmentCalls() {
     }
 
     /**
@@ -247,10 +247,10 @@ final class TemplateFragmentCalls {
                 text = text.substring(2, text.length() - 2).trim();
             }
             Matcher hint = HINT.matcher(text);
-            if (!hint.matches()) {
-                return declared;
+            // an ordinary comment between the hints explains one of them, it does not end them
+            if (hint.matches()) {
+                declared.add(hint.group(1));
             }
-            declared.add(hint.group(1));
             i = end + 3;
         }
     }

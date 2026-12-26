@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.domain.value.TestCaseText;
@@ -37,6 +38,7 @@ import org.veridger.domain.value.TestCaseText;
  * row it wrote before the lock is committed before the checks read ({@link SqlBuilder#lockTable}).
  */
 @Repository
+@RequiredArgsConstructor
 public class MigrationDataCheckRepository {
 
     /**
@@ -52,6 +54,7 @@ public class MigrationDataCheckRepository {
     public record Conflict(String check, long rows) {
     }
 
+    @RequiredArgsConstructor
     private enum Check {
         ALIAS_OTHER_PROJECT("test_case_alias.case_other_project", """
                 SELECT COUNT(*) FROM test_case_alias a
@@ -70,11 +73,6 @@ public class MigrationDataCheckRepository {
 
         private final String checkName;
         private final String sql;
-
-        Check(String checkName, String sql) {
-            this.checkName = checkName;
-            this.sql = sql;
-        }
     }
 
     /**
@@ -99,11 +97,6 @@ public class MigrationDataCheckRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
-
-    public MigrationDataCheckRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     /**
      * Locks the tables that the schema file of this name or its checks read against writes of other transactions, until the

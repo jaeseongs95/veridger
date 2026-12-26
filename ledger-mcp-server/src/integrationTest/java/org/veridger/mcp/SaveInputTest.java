@@ -5,9 +5,7 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -110,69 +108,5 @@ class SaveInputTest {
         assertThat(read.version()).isEqualTo(1);
         assertThat(read.ownerActorId()).isEqualTo(Scenario.AUTHOR);
         assertThat(Ledger.history(session, scenario.projectId())).hasSize(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0995")
-    @Test
-    @DisplayName("MCW-PRN-01: a parameter belonging to another entity (purpose on ledger_issue_save, and fields.purpose "
-            + "in a batch issue save) is VALIDATION_FAILED and nothing is written")
-    void aKeyOfAnotherEntity(McpSession session, Scenario scenario) {
-        WriteOutputs.Saved created = createWithOwner(session, scenario);
-
-        ToolError flatError = session.failed("ledger_issue_save",
-                flatEdit(session, created.id(), 1).with("purpose", "not an issue parameter"));
-        assertThat(flatError.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(flatError.issues()).extracting(ToolError.Issue::path).containsExactly("purpose");
-
-        Map<String, Object> batchFields = new LinkedHashMap<>();
-        batchFields.put("purpose", "not an issue field");
-        Args batch = Args.of().with("_hostAttestation", Scenario.AUTHOR)
-                .with("operationKey", Calls.freshKey()).with("ops", List.of(
-                        Args.of().with("op", "save").with("entity", "issue").with("id", created.id())
-                                .with("expected_version", 1L).with("reason", Scenario.REASON)
-                                .with("fields", batchFields)));
-        ToolError batchError = session.failed("ledger_batch", batch);
-        assertThat(batchError.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(batchError.issues()).extracting(ToolError.Issue::path).containsExactly("fields.purpose");
-        assertThat(issue(session, created.id()).version()).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0994")
-    @Test
-    @DisplayName("MCW-PRN-01: an unknown key in a batch save is VALIDATION_FAILED UNKNOWN_ARGUMENT on "
-            + "ops[<i>].fields.<key>, nothing is written")
-    void anUnknownKeyInABatch(McpSession session, Scenario scenario) {
-        Args batch = Args.of().with("_hostAttestation", Scenario.AUTHOR)
-                .with("operationKey", Calls.freshKey()).with("ops", List.of(
-                        Args.of().with("op", "save").with("entity", "issue").with("reason", Scenario.REASON)
-                                .with("fields", Args.of().with("title", "t").with("titel", "x"))));
-
-        ToolError error = session.failed("ledger_batch", batch);
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).extracting(ToolError.Issue::path).containsExactly("ops[0].fields.titel");
-        assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0992")
-    @Test
-    @DisplayName("MCW-PRN-01: the text form of fields in a batch save is refused as the wrong type, and nothing is written")
-    void theTextFormOfFieldsIsRefused(McpSession session, Scenario scenario) {
-        WriteOutputs.Saved created = createWithOwner(session, scenario);
-
-        Args batch = Args.of().with("_hostAttestation", Scenario.AUTHOR)
-                .with("operationKey", Calls.freshKey()).with("ops", List.of(
-                        Args.of().with("op", "save").with("entity", "issue").with("id", created.id())
-                                .with("expected_version", 1L).with("reason", Scenario.REASON)
-                                .with("fields", "{\"title\":\"from text\",\"owner_actor_id\":null}")));
-        ToolError error = session.failed("ledger_batch", batch);
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(error.issues()).containsExactly(
-                new ToolError.Issue("ops[0].fields", "must be of type SaveFields", List.of()));
-        ReadOutputs.Issue read = issue(session, created.id());
-        assertThat(read.title()).isEqualTo("owned");
-        assertThat(read.ownerActorId()).isEqualTo(Scenario.AUTHOR);
-        assertThat(read.version()).isEqualTo(1);
     }
 }

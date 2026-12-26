@@ -207,24 +207,22 @@ class ReadGateIsolationRegressionTest {
             Expect.fails(() -> readGate.openAnyRead(denied), TrustCode.SESSION_NOT_GRANTED);
         }
 
-        // McpCatalogReadService enforces ReadGate across all project-scoped and any-read endpoints
-        for (String denied : List.of(ungranted, expiredReader, revokedReader)) {
-            Expect.fails(() -> catalogReads.issues(denied, new IssuesQuery(projA, null, null, null, null, null, 10, null)),
-                    TrustCode.SESSION_NOT_GRANTED);
-            Expect.fails(() -> catalogReads.specs(denied, new SpecsQuery(projA, null, null, null, null, null, 10, null)),
-                    TrustCode.SESSION_NOT_GRANTED);
-            Expect.fails(() -> catalogReads.tasks(denied, new TasksQuery(projA, null, null, null, 10, null)),
-                    TrustCode.SESSION_NOT_GRANTED);
-            Expect.fails(() -> catalogReads.criteria(denied, new CriteriaQuery(projA, null, null, 10, null)),
-                    TrustCode.SESSION_NOT_GRANTED);
-            Expect.fails(() -> catalogReads.tests(denied, new TestReadService.Query(projA, null, null, "catalog",
-                    null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
-            Expect.fails(() -> catalogReads.rules(denied, projA, null, null, null, null, null, null),
-                    TrustCode.SESSION_NOT_GRANTED);
-            Expect.fails(() -> catalogReads.renderRulesMarkdown(denied, projA, "en"), TrustCode.SESSION_NOT_GRANTED);
-            Expect.fails(() -> catalogReads.codes(denied, new CatalogService.CodesQuery(null, null, 10, null)),
-                    TrustCode.SESSION_NOT_GRANTED);
-        }
+        // McpCatalogReadService enforces ReadGate on every project-scoped and any-read endpoint; which callers it refuses is checked above
+        Expect.fails(() -> catalogReads.issues(ungranted, new IssuesQuery(projA, null, null, null, null, null, 10, null)),
+                TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> catalogReads.specs(ungranted, new SpecsQuery(projA, null, null, null, null, null, 10, null)),
+                TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> catalogReads.tasks(ungranted, new TasksQuery(projA, null, null, null, 10, null)),
+                TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> catalogReads.criteria(ungranted, new CriteriaQuery(projA, null, null, 10, null)),
+                TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> catalogReads.tests(ungranted, new TestReadService.Query(projA, null, null, "catalog",
+                null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> catalogReads.rules(ungranted, projA, null, null, null, null, null, null),
+                TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> catalogReads.renderRulesMarkdown(ungranted, projA, "en"), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> catalogReads.codes(ungranted, new CatalogService.CodesQuery(null, null, 10, null)),
+                TrustCode.SESSION_NOT_GRANTED);
 
         // Wrong-project isolation on McpCatalogReadService, McpDetailReadService, and McpQueryReadService
         Expect.fails(() -> catalogReads.issues(readerA, new IssuesQuery(projB, null, null, null, null, null, 10, null)),

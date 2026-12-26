@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.SessionPublicKey;
 import org.veridger.domain.value.AuthorId;
@@ -17,16 +18,13 @@ import org.springframework.stereotype.Repository;
  * registered again later.
  */
 @Repository
+@RequiredArgsConstructor
 public class SessionKeyStateRepository {
 
     private static final String COLUMNS = "id, author_id, public_key, fingerprint, registered_by, registered_at, "
             + "revoked_at, note, active_key, fingerprint_key";
 
     private final JdbcClient jdbc;
-
-    public SessionKeyStateRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** The live key of the author, if it has one. */
     public Optional<SessionPublicKey> findLive(AuthorId author) {
@@ -55,11 +53,10 @@ public class SessionKeyStateRepository {
 
     /** Closes one live key; false when it is already closed or does not exist. */
     public boolean close(long id, Instant now) {
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE session_key SET revoked_at = CASE WHEN registered_at > :now THEN registered_at ELSE :now END, "
-                + "active_key = :closed, fingerprint_key = :closed "
+        return jdbc.sql("UPDATE session_key SET " + EndTime.REVOKED_SINCE_REGISTERED
+                + ", active_key = :closed, fingerprint_key = :closed "
                 + "WHERE id = :id AND revoked_at IS NULL")
-                .param("now", UtcTime.toDb(now))
+                .param("at", UtcTime.toDb(now))
                 .param("closed", SessionPublicKey.closedKey(id))
                 .param("id", id)
                 .update() == 1;

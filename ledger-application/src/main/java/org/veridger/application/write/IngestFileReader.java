@@ -12,9 +12,11 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
-import org.veridger.application.tests.ingest.IngestFormatException;
-import org.veridger.application.tests.ingest.IngestProblem;
-import org.veridger.application.tests.ingest.TestFileInput;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
+import org.veridger.testformat.TestFileInput;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.database.repository.TestIngestRepository;
 
@@ -22,15 +24,13 @@ import org.veridger.database.repository.TestIngestRepository;
  * Reads the stored chunks of an uploaded test file as one stream, outside any transaction, and checks that the bytes read are
  * the file that was declared: a file whose SHA-256 differs is refused ({@link IngestProblem#HASH_MISMATCH}) once it is read.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class IngestFileReader {
 
     /** What is done with the file as it is opened: its syntax and its content, decompressed. */
     @FunctionalInterface
     interface Body {
         void read(TestFileInput.Opened opened) throws IOException;
-    }
-
-    private IngestFileReader() {
     }
 
     static void read(TestIngestStore store, List<TestIngestRepository.Chunk> chunks, TestIngestRepository.Ingest file,

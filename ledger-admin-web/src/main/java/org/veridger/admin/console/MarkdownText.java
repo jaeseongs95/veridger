@@ -2,6 +2,8 @@
 
 package org.veridger.admin.console;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.commonmark.ext.gfm.tables.TableCell;
 import org.commonmark.ext.gfm.tables.TableRow;
 import org.commonmark.ext.task.list.items.TaskListItemMarker;
@@ -31,14 +33,11 @@ import org.veridger.domain.value.VisibleText;
  * written, an image as its alternative text or else its title, and every run of invisible characters as one space. Empty when
  * there is nothing to see.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class MarkdownText extends AbstractVisitor {
 
     private final StringBuilder out = new StringBuilder();
     private final boolean withLists;
-
-    private MarkdownText(boolean withLists) {
-        this.withLists = withLists;
-    }
 
     /** The visible text of {@code node} and everything in it. */
     static String of(Node node) {
@@ -64,10 +63,10 @@ final class MarkdownText extends AbstractVisitor {
     }
 
     /**
-     * What a reader sees of {@code text}, on one line. The parser has decoded the entities by now, so a character that no field
-     * of the ledger may hold can be in it; it is dropped, as it shows nothing.
+     * What a reader sees of {@code text}, on one line. A character that no field of the ledger may hold is dropped, as it shows
+     * nothing: the parser decodes the entities that spell one, and a text that was not entered here can hold one as it is.
      */
-    private static String seen(String text) {
+    static String seen(String text) {
         String shown = VisibleText.clipped(VisibleText.collapseInvisibleRuns(text), false, Integer.MAX_VALUE);
         return shown == null ? "" : VisibleText.collapseInvisibleRuns(shown);
     }

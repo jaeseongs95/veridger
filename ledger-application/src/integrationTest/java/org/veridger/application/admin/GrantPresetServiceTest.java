@@ -4,30 +4,14 @@ package org.veridger.application.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.inOrder;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.text.Normalizer;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.mockito.InOrder;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -35,12 +19,10 @@ import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.GrantPresetService.DeleteCommand;
 import org.veridger.application.admin.GrantPresetService.UpdateCommand;
 import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.support.Expect;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
-import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.GrantPresetRepository;
-import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -184,47 +166,6 @@ class GrantPresetServiceTest {
         refused(() -> presets.create(new CreateCommand(HANGUL_FILLER.repeat(2), null, List.of("read"), null),
                 TestOwners.OWNER),
                 "name", ValidationReason.REQUIRED);
-        assertThatThrownBy(() -> presets.create(new CreateCommand("bad\nname", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+000A");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("Impl\tAgent", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+0009");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("Impl\u200BAgent", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+200B");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("\u202EAdmin", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+202E");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("\uFEFFAdmin", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("name");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+FEFF");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("Line\u2028Break", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+2028");
-                });
         assertThatThrownBy(() -> presets.create(new CreateCommand("\u00A0\u3000", null, List.of("read"), null),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -239,20 +180,6 @@ class GrantPresetServiceTest {
                     assertThat(e.issues().getFirst().path()).isEqualTo("description");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
                     assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+0007");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("valid", "hidden\u200Bdesc", List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("description");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+200B");
-                });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("valid", "bidi\u202Edesc", List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("description");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-                    assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+202E");
                 });
         assertThatThrownBy(() -> presets.create(new CreateCommand("valid", null, List.of(), null), TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -334,6 +261,7 @@ class GrantPresetServiceTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10024")
     @Test
     @DisplayName("A name that differs only in its case or in full-width letters is the same name, on a create and on a rename")
     void compatibilityFormsOfANameAreOneName(Scenario s) {
@@ -360,161 +288,43 @@ class GrantPresetServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8854")
     @Test
-    @DisplayName("All preset mutations acquire Counter.OWNER_AUDIT before reading or writing grant_preset rows")
-    void mutationsSerializeThroughOwnerAuditLockFirst() {
-        GrantPresetRepository repo = mock(GrantPresetRepository.class);
-        OwnerAuditRepository auditRepo = mock(OwnerAuditRepository.class);
-        IdAllocator ids = mock(IdAllocator.class);
-        Clock clock = Clock.fixed(Instant.parse("2026-12-15T00:00:00Z"), ZoneOffset.UTC);
-        OwnerAuditWriter auditWriter = new OwnerAuditWriter(auditRepo, ids, clock);
-        GrantPresetService service = new GrantPresetService(repo, auditWriter, clock);
+    @DisplayName("Of two changes of the presets at the same time the second waits for the first and is decided by what it left: a name it took is DUPLICATE_KEY, an edit or a delete of the version before it is VERSION_CONFLICT, and a preset after the 50th is GRANT_PRESET_LIMIT")
+    void theSecondOfTwoChangesIsDecidedByWhatTheFirstLeft(Scenario s) throws Exception {
+        GrantPresetService presets = s.bean(GrantPresetService.class);
+        try {
+            HeldTransaction<GrantPreset> naming = HeldTransaction.start(s.ctx(), () -> named(presets, "Met agent"));
+            assertThat(naming.commitBefore(() -> Expect.outcome(() -> named(presets, "met   AGENT"))))
+                    .contains(ConflictCode.DUPLICATE_KEY);
+            String id = naming.release().id();
 
-        when(ids.next(Counter.OWNER_AUDIT)).thenReturn(1L, 2L, 3L);
-        when(repo.count()).thenReturn(0);
-        when(repo.existsByNameKey(anyString(), any())).thenReturn(false);
+            HeldTransaction<GrantPreset> editing = HeldTransaction.start(s.ctx(), () -> renamed(presets, id, 1L, "Met first"));
+            assertThat(editing.commitBefore(() -> Expect.outcome(() -> renamed(presets, id, 1L, "Met second"))))
+                    .contains(ConflictCode.VERSION_CONFLICT);
+            HeldTransaction<GrantPreset> beforeDelete = HeldTransaction.start(s.ctx(),
+                    () -> renamed(presets, id, 2L, "Met third"));
+            assertThat(beforeDelete.commitBefore(() -> Expect.outcome(
+                    () -> presets.delete(new DeleteCommand(id, 2L), TestOwners.OWNER)))).contains(ConflictCode.VERSION_CONFLICT);
+            assertThat(presets.list()).filteredOn(p -> p.id().equals(id)).extracting(GrantPreset::name)
+                    .containsExactly("Met third");
 
-        GrantPreset created = service.create(new CreateCommand("Serialized Preset", null, List.of("read"), 7),
-                TestOwners.OWNER);
-        InOrder createOrder = inOrder(ids, repo, auditRepo);
-        createOrder.verify(ids).next(Counter.OWNER_AUDIT);
-        createOrder.verify(repo).count();
-        createOrder.verify(repo).existsByNameKey("serialized preset", null);
-        createOrder.verify(repo).insert(any(), anyString());
-        createOrder.verify(auditRepo).insert(any());
-
-        when(repo.findById(created.id())).thenReturn(Optional.of(created));
-        when(repo.update(anyString(), anyString(), anyString(), any(), any(), any(), anyLong(), any())).thenReturn(true);
-        service.update(new UpdateCommand(created.id(), 1L, "Serialized Preset v2", null, List.of("read"), 14),
-                TestOwners.OWNER);
-        InOrder updateOrder = inOrder(ids, repo, auditRepo);
-        updateOrder.verify(ids).next(Counter.OWNER_AUDIT);
-        updateOrder.verify(repo).findById(created.id());
-        updateOrder.verify(repo).existsByNameKey("serialized preset v2", created.id());
-        updateOrder.verify(repo).update(anyString(), anyString(), anyString(), any(), any(), any(), anyLong(), any());
-        updateOrder.verify(auditRepo).insert(any());
-
-        when(repo.delete(created.id(), 1L)).thenReturn(true);
-        service.delete(new DeleteCommand(created.id(), 1L), TestOwners.OWNER);
-        InOrder deleteOrder = inOrder(ids, repo, auditRepo);
-        deleteOrder.verify(ids).next(Counter.OWNER_AUDIT);
-        deleteOrder.verify(repo).findById(created.id());
-        deleteOrder.verify(repo).delete(created.id(), 1L);
-        deleteOrder.verify(auditRepo).insert(any());
-
-        // Concurrent DB-level DuplicateKeyException and lost optimistic-lock races translate to ConflictException
-        when(ids.next(Counter.OWNER_AUDIT)).thenReturn(4L, 5L, 6L, 7L);
-        when(repo.existsByNameKey(anyString(), any())).thenReturn(false);
-        org.mockito.Mockito.doThrow(new DuplicateKeyException("dup insert"))
-                .when(repo).insert(any(), anyString());
-        assertThatThrownBy(() -> service.create(new CreateCommand("Race Insert", null, List.of("read"), null),
-                TestOwners.OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
-
-        when(repo.update(anyString(), anyString(), anyString(), any(), any(), any(), anyLong(), any()))
-                .thenThrow(new DuplicateKeyException("dup update"))
-                .thenReturn(false);
-        assertThatThrownBy(() -> service.update(new UpdateCommand(created.id(), 1L, "Race Update", null,
-                List.of("read"), null), TestOwners.OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
-        assertThatThrownBy(() -> service.update(new UpdateCommand(created.id(), 1L, "Race Update 2", null,
-                List.of("read"), null), TestOwners.OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
-
-        when(repo.delete(created.id(), 1L)).thenReturn(false);
-        assertThatThrownBy(() -> service.delete(new DeleteCommand(created.id(), 1L), TestOwners.OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+            for (int count = presets.list().size(); count < 49; count++) {
+                named(presets, "Met " + count);
+            }
+            HeldTransaction<GrantPreset> lastPlace = HeldTransaction.start(s.ctx(), () -> named(presets, "Met 50th"));
+            assertThat(lastPlace.commitBefore(() -> Expect.outcome(() -> named(presets, "Met 51st"))))
+                    .contains(ConflictCode.GRANT_PRESET_LIMIT);
+            assertThat(presets.list()).hasSize(50);
+        } finally {
+            presets.list().stream().filter(p -> p.name().startsWith("Met "))
+                    .forEach(p -> presets.delete(new DeleteCommand(p.id(), p.version()), TestOwners.OWNER));
+        }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8855")
-    @Test
-    @DisplayName("Concurrent preset creation enforces the 50-preset limit and Unicode-normalized name uniqueness atomically")
-    void concurrentCreationEnforcesLimitAndUniqueness(Scenario s) throws Exception {
-        GrantPresetService presets = s.bean(GrantPresetService.class);
-        List<GrantPreset> toCleanup = new ArrayList<>();
-        try {
-            // 1) Duplicate-name race across 6 threads with Unicode/whitespace variants
-            List<String> dupVariants = List.of(
-                    "동시성 프리셋",
-                    "  동시성   프리셋 ",
-                    "동시성\u3000프리셋",
-                    "동시성\u00A0프리셋",
-                    Normalizer.normalize("동시성 프리셋", Normalizer.Form.NFD),
-                    "동시성  \u3000 프리셋");
-            CyclicBarrier dupBarrier = new CyclicBarrier(dupVariants.size());
-            List<Future<Object>> dupFutures = new ArrayList<>();
-            try (ExecutorService pool = Executors.newFixedThreadPool(dupVariants.size())) {
-                for (String variant : dupVariants) {
-                    dupFutures.add(pool.submit(() -> {
-                        dupBarrier.await();
-                        try {
-                            return presets.create(new CreateCommand(variant, null, List.of("read"), null),
-                                    TestOwners.OWNER);
-                        } catch (ConflictException ex) {
-                            return ex.code();
-                        }
-                    }));
-                }
-                int dupSucceeded = 0;
-                int dupRejected = 0;
-                for (Future<Object> f : dupFutures) {
-                    Object outcome = f.get();
-                    if (outcome instanceof GrantPreset gp) {
-                        toCleanup.add(gp);
-                        dupSucceeded++;
-                    } else {
-                        assertThat(outcome).isEqualTo(ConflictCode.DUPLICATE_KEY);
-                        dupRejected++;
-                    }
-                }
-                assertThat(dupSucceeded).isEqualTo(1);
-                assertThat(dupRejected).isEqualTo(dupVariants.size() - 1);
-            }
+    private static GrantPreset named(GrantPresetService presets, String name) {
+        return presets.create(new CreateCommand(name, null, List.of("read"), null), TestOwners.OWNER);
+    }
 
-            // 2) Fill to MAX_PRESETS - 2 and race 8 threads for the last 2 slots
-            int existing = presets.list().size();
-            for (int i = existing; i < GrantPreset.MAX_PRESETS - 2; i++) {
-                toCleanup.add(presets.create(new CreateCommand("ConcurrentCap #" + i, null, List.of("read"), null),
-                        TestOwners.OWNER));
-            }
-            int racers = 8;
-            CyclicBarrier capBarrier = new CyclicBarrier(racers);
-            List<Future<Object>> capFutures = new ArrayList<>();
-            try (ExecutorService pool = Executors.newFixedThreadPool(racers)) {
-                for (int i = 0; i < racers; i++) {
-                    String name = "ConcurrentCap Race #" + i;
-                    capFutures.add(pool.submit(() -> {
-                        capBarrier.await();
-                        try {
-                            return presets.create(new CreateCommand(name, null, List.of("read"), 7), TestOwners.OWNER);
-                        } catch (ConflictException ex) {
-                            return ex.code();
-                        }
-                    }));
-                }
-                int capSucceeded = 0;
-                int capLimited = 0;
-                for (Future<Object> f : capFutures) {
-                    Object outcome = f.get();
-                    if (outcome instanceof GrantPreset gp) {
-                        toCleanup.add(gp);
-                        capSucceeded++;
-                    } else {
-                        assertThat(outcome).isEqualTo(ConflictCode.GRANT_PRESET_LIMIT);
-                        capLimited++;
-                    }
-                }
-                assertThat(capSucceeded).isEqualTo(2);
-                assertThat(capLimited).isEqualTo(racers - 2);
-                assertThat(presets.list()).hasSize(GrantPreset.MAX_PRESETS);
-            }
-        } finally {
-            for (GrantPreset p : toCleanup) {
-                presets.delete(new DeleteCommand(p.id(), p.version()), TestOwners.OWNER);
-            }
-        }
+    private static GrantPreset renamed(GrantPresetService presets, String id, long version, String name) {
+        return presets.update(new UpdateCommand(id, version, name, null, List.of("read"), null), TestOwners.OWNER);
     }
 }

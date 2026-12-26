@@ -5,6 +5,7 @@ package org.veridger.domain.error;
 import java.io.Serial;
 import java.util.List;
 import java.util.Map;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /** Failure of category {@link ErrorCategory#VALIDATION}; carries the issues behind the code. */
@@ -13,6 +14,7 @@ public final class ValidationException extends LedgerException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    @Getter
     private final transient List<ValidationIssue> issues;
 
     public ValidationException(ValidationCode code, List<String> args, List<ValidationIssue> issues,
@@ -46,10 +48,6 @@ public final class ValidationException extends LedgerException {
             String... reasonArgs) {
         return new ValidationException(ValidationCode.VALIDATION_FAILED, List.of(path),
                 List.of(new ValidationIssue(path, reason, List.of(reasonArgs), List.of())), Map.of(), cause);
-    }
-
-    public List<ValidationIssue> issues() {
-        return issues;
     }
 
     @Override

@@ -15,8 +15,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAccessTokenCodec;
 import org.veridger.application.oauth.OAuthKeyStore;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.attestation.Ed25519Jws;
 import org.veridger.domain.model.OAuthSigningKey;
 
@@ -43,28 +43,28 @@ class OAuthAccessTokenClaimsTest {
         return value == null ? "" : "\"" + name + "\":\"" + value + "\",";
     }
 
-    private static String sign(Scenario s, String header, String payload) {
+    private static String sign(LedgerAppContext ctx, String header, String payload) {
         return Ed25519Jws.sign(header.getBytes(StandardCharsets.UTF_8), payload.getBytes(StandardCharsets.UTF_8),
-                s.bean(OAuthKeyStore.class).requireActiveSigningMaterial().privateKey());
+                ctx.bean(OAuthKeyStore.class).requireActiveSigningMaterial().privateKey());
     }
 
-    private static boolean accepted(Scenario s, String token) {
-        return s.bean(OAuthAccessTokenCodec.class).verifyJwt(token, OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI,
+    private static boolean accepted(LedgerAppContext ctx, String token) {
+        return ctx.bean(OAuthAccessTokenCodec.class).verifyJwt(token, OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI,
                 Instant.ofEpochSecond(NOW)).isPresent();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8386")
     @Test
     @DisplayName("OAP-15: only the claims the server writes for this issuer and resource, valid now, are accepted")
-    void claimsAreChecked(Scenario s, @TempDir Path keys) {
-        OAuthSigningKey key = OAuthFlows.installKey(s, keys);
+    void claimsAreChecked(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthSigningKey key = OAuthFlows.installKey(ctx, keys);
         String header = "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\",\"kid\":\"" + key.keyId() + "\"}";
         String iss = OAuthFlows.ISSUER;
         String aud = OAuthFlows.RESOURCE_URI;
 
-        assertThat(accepted(s, sign(s, header, claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW,
+        assertThat(accepted(ctx, sign(ctx, header, claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW,
                 NOW + 600)))).isTrue();
-        assertThat(accepted(s, sign(s, header, claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW + 60,
+        assertThat(accepted(ctx, sign(ctx, header, claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW + 60,
                 NOW + 600)))).as("issued up to a minute ahead").isTrue();
         String[] refused = {
             claims("https://other.example.test", aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW, NOW + 600),
@@ -78,6 +78,9 @@ class OAuthAccessTokenClaimsTest {
             claims(iss, aud, "oauth:a", "oc_c", "fam", " ", NOW, NOW + 600),
             claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW - 600, NOW),
             claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW + 61, NOW + 600),
+            claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW + 60, NOW + 30),
+            claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW + 60, NOW + 60),
+            claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW, NOW + 600).replaceFirst("\\{", "{\"sub\":\"oauth:b\","),
             "null",
             "[1]",
             "[]",
@@ -89,31 +92,31 @@ class OAuthAccessTokenClaimsTest {
             "{\"iss\":"
         };
         for (String payload : refused) {
-            assertThat(accepted(s, sign(s, header, payload))).as(payload).isFalse();
+            assertThat(accepted(ctx, sign(ctx, header, payload))).as(payload).isFalse();
         }
-        assertThat(accepted(s, sign(s, "null", claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW,
+        assertThat(accepted(ctx, sign(ctx, "null", claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW,
                 NOW + 600)))).as("a header that is not an object").isFalse();
-        assertThat(accepted(s, "not-a-jws")).isFalse();
+        assertThat(accepted(ctx, "not-a-jws")).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8387")
     @Test
     @DisplayName("OAP-15: a token whose key row holds no usable public key is refused")
-    void unusableKeyRowIsRefused(Scenario s, @TempDir Path keys) {
-        OAuthSigningKey key = OAuthFlows.installKey(s, keys);
-        String token = sign(s, "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\",\"kid\":\"" + key.keyId() + "\"}",
+    void unusableKeyRowIsRefused(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthSigningKey key = OAuthFlows.installKey(ctx, keys);
+        String token = sign(ctx, "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\",\"kid\":\"" + key.keyId() + "\"}",
                 claims(OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI, "oauth:a", "oc_c", "fam", "mcp:tools", NOW,
                         NOW + 600));
-        assertThat(accepted(s, token)).isTrue();
-        s.ctx().jdbc().sql("UPDATE oauth_signing_key SET public_key = 'AAAA' WHERE key_id = :kid")
+        assertThat(accepted(ctx, token)).isTrue();
+        ctx.jdbc().sql("UPDATE oauth_signing_key SET public_key = 'AAAA' WHERE key_id = :kid")
                 .param("kid", key.keyId()).update();
         try {
-            assertThat(accepted(s, token)).isFalse();
+            assertThat(accepted(ctx, token)).isFalse();
         } finally {
             // the key table is shared by the tests of this context: the row gets its public key back
-            s.ctx().jdbc().sql("UPDATE oauth_signing_key SET public_key = :pk WHERE key_id = :kid")
+            ctx.jdbc().sql("UPDATE oauth_signing_key SET public_key = :pk WHERE key_id = :kid")
                     .param("pk", key.publicKey()).param("kid", key.keyId()).update();
         }
-        assertThat(accepted(s, token)).isTrue();
+        assertThat(accepted(ctx, token)).isTrue();
     }
 }

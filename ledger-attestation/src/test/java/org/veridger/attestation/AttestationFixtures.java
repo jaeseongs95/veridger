@@ -10,12 +10,15 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 
 /**
  * What the tests of this module share. The key pairs are made once per test JVM: a key pair never changes, so the test classes that
  * run at the same time may all use them.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class AttestationFixtures {
 
     /** The digest of the arguments object {@code {}}: the SHA-256 of its two characters. */
@@ -30,9 +33,6 @@ final class AttestationFixtures {
     static final KeyPair FOREIGN = pair("EC");
     static final KeyPair X25519 = pair("X25519");
     static final KeyPair ED448 = pair("Ed448");
-
-    private AttestationFixtures() {
-    }
 
     static KeyPair pair(String algorithm) {
         try {

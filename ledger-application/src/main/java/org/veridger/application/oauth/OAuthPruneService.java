@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
@@ -28,11 +29,10 @@ import org.veridger.domain.model.OAuthTokenFamily;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthPruneService {
 
     public static final Duration MIN_RETENTION = Duration.ofMinutes(15);
-    /** Unused dynamically registered clients are pruned after 24 hours regardless of longer general retention. */
-    public static final Duration UNUSED_DCR_RETENTION = Duration.ofHours(24);
     public static final int PRUNE_BATCH_SIZE = 200;
     public static final int PRUNE_MAX_BATCHES = 10;
 
@@ -50,15 +50,6 @@ public class OAuthPruneService {
     private final OAuthClientRepository clients;
     private final OAuthPendingConsentRepository pendingConsents;
     private final Clock clock;
-
-    public OAuthPruneService(OAuthAuthCodeRepository authCodes, OAuthTokenRepository tokens,
-            OAuthClientRepository clients, OAuthPendingConsentRepository pendingConsents, Clock clock) {
-        this.authCodes = authCodes;
-        this.tokens = tokens;
-        this.clients = clients;
-        this.pendingConsents = pendingConsents;
-        this.clock = clock;
-    }
 
     /** One batch of expired codes, expired/consumed pending consents, and expired/revoked token families; no client is deleted. */
     public BatchPruneResult pruneCodesAndFamilies(Instant cutoff, int batchSize) {

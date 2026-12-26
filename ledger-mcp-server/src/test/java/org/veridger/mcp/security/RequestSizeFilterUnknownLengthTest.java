@@ -104,6 +104,7 @@ class RequestSizeFilterUnknownLengthTest {
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6913")
     @Test
     @DisplayName("RequestSizeFilter refuses a limit of 2 GiB or more when it is made instead of failing a request without a length")
     void refusesALimitItCannotEnforce() {
@@ -119,6 +120,7 @@ class RequestSizeFilterUnknownLengthTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6914")
     @Test
     @DisplayName("a large manifest limit raises the body limit of the MCP endpoint only: OAuth and the CI API keep the configured one")
     void theOtherEndpointsKeepTheConfiguredLimit() throws Exception {

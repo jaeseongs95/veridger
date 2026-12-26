@@ -14,20 +14,19 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.junit.platform.engine.discovery.DiscoverySelectors;
-import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
-import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
-import org.veridger.application.tests.ingest.TestRecord;
-import org.veridger.application.tests.ingest.TestRecord.TestLine;
+import org.veridger.testformat.TestRecord;
+import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.testing.DirectoryLinks;
 
 @VeridgerKind("UNIT")
@@ -62,6 +61,53 @@ class VeridgerJUnitDiscoveryTest {
         }
     }
 
+    @Tag("veridger-fixture")
+    @ParameterizedClass
+    @ValueSource(strings = { "x", "y" })
+    record ParameterizedTestCase(String value) {
+
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0203")
+        void ofEveryRow() {
+            assertThat(EXECUTION_COUNT.incrementAndGet() + value).isNotBlank();
+        }
+
+        @Test
+        @Tag("smoke")
+        @Disabled("turned off in source")
+        void turnedOff() {
+            assertThat(EXECUTION_COUNT.incrementAndGet()).isPositive();
+        }
+
+        @Nested
+        class Inside {
+            @ParameterizedTest
+            @ValueSource(ints = { 1, 2 })
+            @VeridgerCase("SHOP-TC-UNIT-0204")
+            void rows(int row) {
+                assertThat(EXECUTION_COUNT.incrementAndGet() + row).isPositive();
+            }
+        }
+    }
+
+    @Tag("veridger-fixture")
+    static class NestedParameterizedTestCase {
+
+        @Nested
+        @ParameterizedClass
+        @ValueSource(ints = { 1, 2 })
+        class Rows {
+            @Parameter
+            int row;
+
+            @Test
+            @VeridgerCase("SHOP-TC-UNIT-0205")
+            void ofEveryRow() {
+                assertThat(EXECUTION_COUNT.incrementAndGet() + row).isPositive();
+            }
+        }
+    }
+
     abstract static class SharedCases {
         @Test
         @VeridgerCase("SHOP-TC-UNIT-0202")
@@ -90,6 +136,7 @@ class VeridgerJUnitDiscoveryTest {
         return "--select-class=" + type.getName();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7351")
     @Test
     @DisplayName("Active, disabled and parameterized tests are found without running any of them")
     void discoversTestsWithoutRunningThem() throws IOException {
@@ -120,6 +167,42 @@ class VeridgerJUnitDiscoveryTest {
         assertThat(tests.get(prefix + "parameterizedTemplate(String)").disabled()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8015")
+    @Test
+    @DisplayName("The tests of a parameterized class, top-level or nested, and of the classes nested in it are found without running it, and the tag filters select them")
+    void discoversTheTestsOfAParameterizedClass() throws IOException {
+        EXECUTION_COUNT.set(0);
+        Path out = tmp.resolve("manifest.ndjson");
+        String type = select(ParameterizedTestCase.class);
+        String name = ParameterizedTestCase.class.getName();
+
+        discover(out, type);
+
+        Map<String, TestLine> tests = ManifestFiles.tests(out);
+        assertThat(tests).containsOnlyKeys(name + ".ofEveryRow()", name + ".turnedOff()", name + "$Inside.rows(int)");
+        assertThat(tests.get(name + ".ofEveryRow()")).satisfies(test -> {
+            assertThat(test.caseKind()).isEqualTo("UNIT");
+            assertThat(test.caseIds()).containsExactly("SHOP-TC-UNIT-0203");
+            assertThat(test.path()).isEqualTo(RepoRoot.TEST_SOURCES + "/org/veridger/adapter/junit5/VeridgerJUnitDiscoveryTest.java");
+            assertThat(test.disabled()).isFalse();
+        });
+        assertThat(tests.get(name + ".turnedOff()").disabled()).isTrue();
+        assertThat(tests.get(name + "$Inside.rows(int)").caseIds()).containsExactly("SHOP-TC-UNIT-0204");
+
+        discover(out, type, "--exclude-tag=smoke");
+        assertThat(ManifestFiles.tests(out)).containsOnlyKeys(name + ".ofEveryRow()", name + "$Inside.rows(int)");
+        discover(out, type, "--include-tag=smoke");
+        assertThat(ManifestFiles.tests(out)).containsOnlyKeys(name + ".turnedOff()");
+
+        discover(out, select(NestedParameterizedTestCase.class));
+        assertThat(ManifestFiles.tests(out).values()).singleElement().satisfies(test -> {
+            assertThat(test.name()).isEqualTo(NestedParameterizedTestCase.class.getName() + "$Rows.ofEveryRow()");
+            assertThat(test.caseIds()).containsExactly("SHOP-TC-UNIT-0205");
+        });
+        assertThat(EXECUTION_COUNT.get()).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7352")
     @ParameterizedTest
     @ValueSource(booleans = { true, false })
     @DisplayName("A test that one class runs and another switches off is not disabled in the discovery, the listener and the merger, whichever comes first")
@@ -129,11 +212,8 @@ class VeridgerJUnitDiscoveryTest {
         Path discovered = tmp.resolve("discovered.ndjson");
         discover(discovered, select(first), select(second));
         Path listened = tmp.resolve("listened.ndjson");
-        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
-                .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
-                .selectors(Stream.of(first, second).map(DiscoverySelectors::selectClass).toList()).build(),
-                new VeridgerTestExecutionListener(new Config(listened.toString(), null, tmp, null, null, null, null, null, null),
-                        () -> 0L));
+        ListenerRuns.run(Map.of(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, listened.toString(),
+                VeridgerTestExecutionListener.PROP_PROJECT_ROOT, tmp.toString()), first, second);
         Path one = tmp.resolve("one.ndjson");
         Path two = tmp.resolve("two.ndjson");
         discover(one, select(first));
@@ -151,6 +231,7 @@ class VeridgerJUnitDiscoveryTest {
                 .satisfies(test -> assertThat(test.disabled()).isTrue());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7353")
     @Test
     @DisplayName("Packages, class path roots and the class path itself select the tests of this module, whose fixtures share no number")
     void selectors() throws IOException, URISyntaxException {
@@ -167,6 +248,7 @@ class VeridgerJUnitDiscoveryTest {
         assertThat(inClasspath).isGreaterThanOrEqualTo(inRoot);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7354")
     @Test
     @DisplayName("Missing, blank and unknown options are refused")
     void refusesArguments() {
@@ -177,6 +259,7 @@ class VeridgerJUnitDiscoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7355")
     @Test
     @DisplayName("A project root or a class path root that steps back out of a link is refused, in the options and in the settings")
     void refusesARootBehindALink() throws IOException {
@@ -190,12 +273,14 @@ class VeridgerJUnitDiscoveryTest {
                     .isThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=" + out, option + behind }))
                     .withMessageContaining("step back out of a symlink");
         }
-        assertThatIllegalArgumentException().isThrownBy(() -> Config.from((property, _) ->
-                        VeridgerTestExecutionListener.PROP_PROJECT_ROOT.equals(property) ? behind : null))
+        assertThatIllegalArgumentException().isThrownBy(() -> Config.from(ListenerRuns.request(
+                        Map.of(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, behind), ActiveTestCase.class)
+                        .getConfigurationParameters()))
                 .withMessageContaining(behind);
         assertThat(out).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7356")
     @Test
     @DisplayName("The tag filters of the build select the tests; a list that arrives empty filters nothing")
     void tags() throws IOException {
@@ -214,17 +299,18 @@ class VeridgerJUnitDiscoveryTest {
         assertThat(tags).containsExactly("(fast & !slow)", "ui", "(sec | mig)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7357")
     @Test
     @DisplayName("The files of the listener, the discovery and the merger pass the server reader and come back from its writer unchanged")
     void theServerTakesTheFiles() throws IOException {
         Path manifest = tmp.resolve("manifest.ndjson");
         Path results = tmp.resolve("results.ndjson");
-        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
-                .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
-                .selectors(DiscoverySelectors.selectClass(DiscoverableTestCase.class),
-                        DiscoverySelectors.selectClass(ActiveTestCase.class)).build(),
-                new VeridgerTestExecutionListener(new Config(manifest.toString(), results.toString(), RepoRoot.path(), null, null,
-                        "ubuntu", null, null, List.of(RepoRoot.TEST_SOURCES)), () -> 0L));
+        ListenerRuns.run(Map.of(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, manifest.toString(),
+                VeridgerTestExecutionListener.PROP_RESULTS_OUT, results.toString(),
+                VeridgerTestExecutionListener.PROP_PROJECT_ROOT, RepoRoot.path().toString(),
+                VeridgerTestExecutionListener.PROP_VARIANT, "ubuntu",
+                VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, RepoRoot.TEST_SOURCES),
+                DiscoverableTestCase.class, ActiveTestCase.class);
         Path discovered = tmp.resolve("discovered.ndjson");
         discover(discovered, select(DiscoverableTestCase.class), select(ActiveTestCase.class));
         Path mergedManifest = tmp.resolve("merged-manifest.ndjson");

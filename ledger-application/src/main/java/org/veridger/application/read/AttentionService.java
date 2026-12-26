@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -31,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Issues, specifications, tasks, and milestone criteria needing attention, ordered by kind and id in keyset pages. */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class AttentionService {
 
     public record AttentionQuery(@Nullable String project, @Nullable String kind, @Nullable String milestone,
@@ -71,14 +73,6 @@ public class AttentionService {
     private final Cursors cursors;
     private final EntityLookupRepository entityLookup;
     private final MilestoneRepository milestones;
-
-    public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup,
-            MilestoneRepository milestones) {
-        this.attention = attention;
-        this.cursors = cursors;
-        this.entityLookup = entityLookup;
-        this.milestones = milestones;
-    }
 
     public Page<Item> attention(AttentionQuery q) {
         return attention(q, null);

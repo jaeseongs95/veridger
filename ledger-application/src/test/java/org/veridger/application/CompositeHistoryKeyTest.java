@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryKey.CaseKey;
@@ -42,6 +43,7 @@ class CompositeHistoryKeyTest {
     private static final IssueId I1 = IssueId.of("E2E-I-0001");
     private static final IssueId I2 = IssueId.of("E2E-I-0002");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7088")
     @Test
     @DisplayName("each link kind reads back the link it was built from, with and without the owner")
     void everyLinkKindReadsBackWhatItBuilt() {
@@ -86,6 +88,7 @@ class CompositeHistoryKeyTest {
         assertThat(HistoryKey.entityId(toIssue)).isEqualTo("C1|E2E-I-0001");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7089")
     @Test
     @DisplayName("a case and a deliverable read back the issue and the target they were built from")
     void casesAndDeliverablesReadBackWhatTheyBuilt() {
@@ -115,6 +118,7 @@ class CompositeHistoryKeyTest {
                 .contains(new DeliverableKey(DeliverableTarget.ISSUE, "E2E-I-0001"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7090")
     @Test
     @DisplayName("two links whose free-text ids hold | share one key, and the owner tells them apart")
     void theOwnerTellsApartTwoLinksThatShareAKey() {
@@ -134,6 +138,7 @@ class CompositeHistoryKeyTest {
         assertThat(HistoryKey.criterionLink("C|X|T", null, LinkKind.CRITERION_TASK)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7091")
     @Test
     @DisplayName("delimiters inside ids read back from the owner, or from the fixed syntax of the other side")
     void delimitersInsideIdsReadBack() {
@@ -168,6 +173,7 @@ class CompositeHistoryKeyTest {
                 .contains(new DeliverableKey(DeliverableTarget.ISSUE, I1.value()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7092")
     @Test
     @DisplayName("a key that is not in the form, or does not start with its owner, reads nothing")
     void malformedKeysReadNothing() {
@@ -199,6 +205,7 @@ class CompositeHistoryKeyTest {
         assertThat(HistoryKey.deliverable("E2E-I-0001@abc", "E2E-I-0002")).as("owner differs").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7093")
     @Test
     @DisplayName("an unreadable key is refused as a validation failure that names the kind of the row")
     void anUnreadableKeyIsAValidationFailure() {

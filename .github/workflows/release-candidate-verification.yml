@@ -35,7 +35,7 @@ jobs:
       NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
     steps:
       - name: Checkout
-        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -44,7 +44,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Set up JDK 25 (Temurin)
-        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
@@ -62,27 +62,50 @@ jobs:
           # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
           # configuration and the build of build-logic; the action saves it only encrypted, with this key.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+          # The key encrypts the configuration cache alone, so the downloaded libraries stay out of the entry: they go from job to
+          # job and from run to run encrypted (hand-over-libraries.sh).
+          gradle-home-cache-excludes: caches/modules-2
+
+      - name: Take the libraries of the build job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .gradle/libraries.sealed
+          key: libraries-${{ github.run_id }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+
+      - name: Open the libraries
+        shell: bash
+        env:
+          GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+        run: bash .github/scripts/hand-over-libraries.sh open
+
+      - name: Configure pip Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
 
       - name: Set up Python
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version-file: .python-version
 
       - name: Download Ubuntu JaCoCo execution data
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: jacoco-exec-ubuntu-*
           merge-multiple: true
           path: build/jacoco-ci/ubuntu
 
       - name: Download Windows JaCoCo execution data
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: jacoco-exec-windows-*
           merge-multiple: true
           path: build/jacoco-ci/windows
 
       - name: Generate Dual-OS Aggregated JaCoCo Report
+        env:
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
         run: |
           ./gradlew --no-daemon --max-workers=1 jacocoAggregateReport
 
@@ -99,6 +122,7 @@ jobs:
       - name: Run SonarQube Analysis
         id: analysis
         env:
+          GRADLE_RO_DEP_CACHE: ${{ github.workspace }}/.gradle/libraries
           SONAR_TOKEN: ${{ secrets.SONAR_RELEASE_TOKEN }}
           SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
         run: |

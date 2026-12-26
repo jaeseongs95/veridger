@@ -11,7 +11,7 @@ import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import org.junit.jupiter.api.AfterAll;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,18 +19,15 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.console.McpHealthClient;
 import org.veridger.admin.console.McpStatus;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.StandInMcpServer;
 import org.veridger.admin.support.StandInMcpServer.Mode;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.client.RestClient;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -41,24 +38,13 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * time limits and nothing secret; whatever happens the page renders, and only a configured http(s) URL is ever asked.
  */
 @VeridgerKind("INT")
-@AdminTest
+@FullAdminTest
+@RequiredArgsConstructor
 class McpHealthTest {
 
-    private static final StandInMcpServer MCP = StandInMcpServer.start();
+    private final MockMvc mvc;
 
-    @DynamicPropertySource
-    static void health(DynamicPropertyRegistry registry) {
-        registry.add("ledger.admin.mcp.health-url", MCP::healthUrl);
-        registry.add("ledger.admin.mcp.timeout", () -> "700ms");
-    }
-
-    @AfterAll
-    static void stop() {
-        MCP.close();
-    }
-
-    @Autowired
-    private MockMvc mvc;
+    private final StandInMcpServer mcp;
 
     private static LedgerAdminProperties properties(@Nullable String url, Duration timeout) {
         return new LedgerAdminProperties("a-token-of-sixteen-chars", "an-agent-token-of-sixteen", List.of("localhost"),
@@ -95,7 +81,7 @@ class McpHealthTest {
     @DisplayName("ADM-045: the overview shows UP / DOWN with the reason for every answer of the MCP server; the page renders")
     void adm045_overviewShowsTheStatus(Mode mode) throws Exception {
         Expected expected = answers().stream().filter(e -> e.mode() == mode).findFirst().orElseThrow();
-        MCP.answer(mode);
+        mcp.answer(mode);
         Browser owner = Browser.signedIn(mvc);
 
         String page = owner.perform(owner.get("/")).andExpect(status().isOk()).andReturn().getResponse()
@@ -116,13 +102,13 @@ class McpHealthTest {
     @Test
     @DisplayName("ADM-045: the request is a GET of exactly the configured URL and carries no credential")
     void adm045_exactRequestWithoutSecrets() throws Exception {
-        MCP.answer(Mode.UP);
-        int before = MCP.seen().size();
+        mcp.answer(Mode.UP);
+        int before = mcp.seen().size();
         Browser owner = Browser.signedIn(mvc);
 
         owner.perform(owner.get("/"));
 
-        StandInMcpServer.Seen request = MCP.seen().get(before);
+        StandInMcpServer.Seen request = mcp.seen().get(before);
         assertThat(request.target()).isEqualTo("/healthz?probe=1");
         assertThat(request.headerNames()).doesNotContain("authorization", "cookie", "x-api-key");
     }
@@ -149,10 +135,10 @@ class McpHealthTest {
         LedgerAdminProperties props = properties(null, Duration.ofSeconds(1));
         McpHealthClient client = new McpHealthClient(props,
                 org.veridger.admin.console.ConsoleConfiguration.mcpHealthRestClient(props, RestClient.builder()));
-        int before = MCP.seen().size();
+        int before = mcp.seen().size();
 
         assertThat(client.status()).isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));
-        assertThat(MCP.seen()).hasSize(before);
+        assertThat(mcp.seen()).hasSize(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0015")
@@ -171,11 +157,11 @@ class McpHealthTest {
         runner.withPropertyValues("ledger.admin.mcp.health-url=https://example.test/healthz")
                 .run(context -> assertThat(context).hasNotFailed());
 
-        int before = MCP.seen().size();
+        int before = mcp.seen().size();
         Browser owner = Browser.signedIn(mvc);
         owner.perform(owner.get("/?health-url=http://localhost:1/other&url=http://localhost:1/other"))
                 .andExpect(status().isOk());
-        assertThat(MCP.seen().subList(before, MCP.seen().size())).allMatch(request -> "/healthz?probe=1"
+        assertThat(mcp.seen().subList(before, mcp.seen().size())).allMatch(request -> "/healthz?probe=1"
                 .equals(request.target()));
     }
 

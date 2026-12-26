@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.domain.error.LookupCode;
@@ -15,15 +16,11 @@ import org.veridger.domain.error.LookupException;
  * serializes test-gate evaluations against concurrent result publications and link changes.
  */
 @Repository
+@RequiredArgsConstructor
 public class TestMilestonePin {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
-
-    public TestMilestonePin(JdbcClient jdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     /**
      * Locks the summary row of the milestone without altering its version. If the milestone exists in {@code milestone}

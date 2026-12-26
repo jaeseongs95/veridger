@@ -9,6 +9,8 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -17,10 +19,8 @@ import org.jspecify.annotations.Nullable;
  * session zone takes part in the conversion. Values are cut to microseconds, the precision of the columns, so a
  * value read back equals the value written.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class UtcTime {
-
-    private UtcTime() {
-    }
 
     public static @Nullable LocalDateTime toDb(@Nullable Instant instant) {
         return instant == null ? null : LocalDateTime.ofInstant(instant.truncatedTo(ChronoUnit.MICROS), ZoneOffset.UTC);

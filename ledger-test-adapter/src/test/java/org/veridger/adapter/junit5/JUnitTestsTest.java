@@ -96,6 +96,7 @@ class JUnitTestsTest {
                 .add(plan.getTestIdentifier(test.getUniqueId()), plan);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7257")
     @Test
     @DisplayName("A test of a file is named by the file and its display names, and without a class around it its kind is missing")
     void aTestOfAFile() throws IOException {
@@ -113,6 +114,7 @@ class JUnitTestsTest {
                 .contains("cart.feature > Cart > Adds an item", "kind of the test is missing");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7258")
     @Test
     @DisplayName("A test without a method has the kind and the switch of the class around it")
     void aTestBelowAClass() {
@@ -127,6 +129,7 @@ class JUnitTestsTest {
         assertThat(test.path()).isEqualTo("org/veridger/adapter/junit5/JUnitTestsTest.java");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7259")
     @Test
     @DisplayName("A method whose class cannot be loaded keeps its name, has no number and misses its kind")
     void aMethodThatCannotBeLoaded() {
@@ -141,6 +144,7 @@ class JUnitTestsTest {
         assertThat(collection.problems(true)).singleElement().asString().contains("no.such.GhostTest.ghost(int, List)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7260")
     @ParameterizedTest
     @CsvSource(delimiter = '|', nullValues = "null", value = {
             "null | ''",
@@ -155,6 +159,7 @@ class JUnitTestsTest {
         assertThat(JUnitTests.simpleParameterList(types)).isEqualTo(expected);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7261")
     @Test
     @DisplayName("A list of source folders without a name is the list of the usual ones")
     void sourceRoots() {

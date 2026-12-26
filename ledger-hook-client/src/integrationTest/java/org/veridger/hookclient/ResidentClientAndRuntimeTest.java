@@ -54,7 +54,7 @@ class ResidentClientAndRuntimeTest {
     void residentRuntimeInstallAndPrune(@TempDir Path home) throws IOException {
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(home,
                 org.veridger.files.ProcessAccount.name().orElse(""));
-        ResidentRuntime runtime = new ResidentRuntime(home, files);
+        ResidentRuntime runtime = new ResidentRuntime(home, files, Ticker.SYSTEM);
         assertThat(runtime.pruneOtherBuilds("build-a")).isZero();
 
         Path sourceDir = home.resolve("plugin");
@@ -189,6 +189,7 @@ class ResidentClientAndRuntimeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10039")
     @Test
     @DisplayName("HCL-RC-02 an answer whose standard output is at its limit and whose standard error is not empty is read whole over the loopback; an answer declared one byte over the limit of the answer body, or with a standard output one byte over its limit, is refused as too large, before its content is read")
     void residentClientAnswerLimits() throws IOException, ResidentException {
@@ -262,9 +263,9 @@ class ResidentClientAndRuntimeTest {
         server = http;
         http.createContext("/call", exchange -> {
             try (exchange) {
-                wire.decodeCall(exchange.getRequestBody());
-                byte[] body = wire.encode(new HookAnswer(0, "ok-out".getBytes(StandardCharsets.UTF_8),
-                        "ok-err".getBytes(StandardCharsets.UTF_8)));
+                HookCall call = wire.decodeCall(exchange.getRequestBody());
+                byte[] body = wire.encode(new HookAnswer(call.arguments().size() == 1 ? 0 : 3,
+                        ("words " + call.arguments()).getBytes(StandardCharsets.UTF_8), "ok-err".getBytes(StandardCharsets.UTF_8)));
                 exchange.sendResponseHeaders(200, body.length);
                 try (OutputStream out = exchange.getResponseBody()) {
                     out.write(body);
@@ -283,13 +284,13 @@ class ResidentClientAndRuntimeTest {
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(stateDir,
                 org.veridger.files.ProcessAccount.name().orElse(""));
         files.createDirectories(stateDir);
-        AddressFile addressFile = new AddressFile(stateDir.resolve("resident.address"));
+        AddressFile addressFile = AddressFile.of(stateDir.resolve("resident.address"));
         ResidentProcess processes = new ResidentProcess();
         long pid = ProcessHandle.current().pid();
         addressFile.write(new ResidentAddress(http.getAddress().getPort(), pid, processes.startOfCurrent(), "build-1", secret),
                 files);
 
-        ResidentFinder finder = new ResidentFinder(addressFile, processes);
+        ResidentFinder finder = new ResidentFinder(addressFile, processes, false);
         // the budget of the calls is on the clock of the test, which stands still: the answers are judged by what they are,
         // never by how long a loaded machine takes to give them (the answer wait keeps the bound of the product)
         FakeTicker ticker = new FakeTicker();
@@ -302,16 +303,17 @@ class ResidentClientAndRuntimeTest {
                 processes, addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, _ -> {
                     throw new AssertionError("the hook client started a resident program while one answers");
                 });
-        HookClient hookClient = new HookClient(jar, finder, client, launcher, processes, HookClient.CALL_BUDGET_MILLIS, ticker);
+        HookClient hookClient = new HookClient(jar, finder, client, launcher, HookClient.CALL_BUDGET_MILLIS, ticker);
 
-        ClientCommand command = new ClientCommand(hookClient, 1024, ticker::nanoTime);
+        ClientCommand command = new ClientCommand(hookClient, new AgentProgram(environment), 1024, ticker::nanoTime);
         ByteArrayOutputStream stdout = new ByteArrayOutputStream();
         ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-        int exit = command.run(new String[] { "claude" }, new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)),
+        int exit = command.run(new String[] { "claude", "some", "words" },
+                new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)),
                 new PrintStream(stdout, true, StandardCharsets.UTF_8),
                 new PrintStream(stderr, true, StandardCharsets.UTF_8));
-        assertThat(exit).isZero();
-        assertThat(stdout.toByteArray()).asString(StandardCharsets.UTF_8).isEqualTo("ok-out");
+        assertThat(exit).as("the exit code is the one of the program").isEqualTo(3);
+        assertThat(stdout.toByteArray()).asString(StandardCharsets.UTF_8).isEqualTo("words [claude, some, words]");
         assertThat(stderr.toByteArray()).asString(StandardCharsets.UTF_8).isEqualTo("ok-err");
 
         // start with a program of this build that runs: nothing is started (this client has no launcher), exit 0, no output

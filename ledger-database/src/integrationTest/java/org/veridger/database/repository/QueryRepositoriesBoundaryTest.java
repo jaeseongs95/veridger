@@ -19,7 +19,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository.BoundedCount;
@@ -46,6 +45,7 @@ import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueSpecLink;
 import org.veridger.domain.model.TaskFields;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Project;
@@ -113,7 +113,7 @@ class QueryRepositoriesBoundaryTest {
 
     /** Stores the project in rows that were inserted without one, as every write and the upgrade do. */
     private void storeProject(Project project, HistoryEntry... entries) {
-        ctx.txVoid(() -> ctx.bean(JdbcClient.class).sql("UPDATE history SET project_id = :project WHERE id IN (:ids)")
+        ctx.txVoid(() -> ctx.jdbc().sql("UPDATE history SET project_id = :project WHERE id IN (:ids)")
                 .param("project", project.id().value())
                 .param("ids", Stream.of(entries).map(QueryRepositoriesBoundaryTest::historyId).toList()).update());
     }
@@ -125,6 +125,7 @@ class QueryRepositoriesBoundaryTest {
                         entry.at())).toList()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9956")
     @Test
     @DisplayName("entity lookup repository covers findAny across all kinds, empty inputs, task summaries, and exact ids")
     void entityLookupCoversFindAnyEmptyInputsTaskSummariesAndExactIds() {
@@ -201,7 +202,7 @@ class QueryRepositoriesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0079")
     @Test
-    @DisplayName("history query repository reads page metadata as stored, attachments, milestones, and projections")
+    @DisplayName("history query repository reads page metadata as stored, attachments, milestones, and projections, and counts the rows of a project by their entity")
     void historyQueryCoversPageMetaAttachmentsVersionsDateSeekAndProjections() {
         Project project = seed.project();
         Project otherProject = seed.project();
@@ -382,12 +383,15 @@ class QueryRepositoriesBoundaryTest {
                 .containsEntry(historyId(hCritLinkOwned), List.of("1.0.0"))
                 .doesNotContainKeys(hSpecTaskLegacy.id(), hCritLinkLegacy.id());
 
-        // inProjectFor every HistoryEntity kind via count()
+        // the rows above that store the project, by their entity; no row of any other entity is counted
+        Map<HistoryEntity, Long> stored = Map.of(HistoryEntity.ISSUE, 3L, HistoryEntity.SPEC, 1L, HistoryEntity.TASK, 1L,
+                HistoryEntity.CRITERION, 1L, HistoryEntity.ISSUE_CASE, 1L, HistoryEntity.ISSUE_RELATION, 1L,
+                HistoryEntity.SPEC_TASK, 1L, HistoryEntity.CRITERION_LINK, 1L, HistoryEntity.DELIVERABLE, 5L);
         for (HistoryEntity entityKind : HistoryEntity.values()) {
             Filter byEntityInProject = new Filter(List.of(), null, null, entityKind, null, project.id(), null,
                     null, null, null);
             assertThat(historyQueries.count(byEntityInProject, DateQuery.NONE, null))
-                    .as("count for %s", entityKind).isGreaterThanOrEqualTo(0L);
+                    .as("count for %s", entityKind).isEqualTo(stored.getOrDefault(entityKind, 0L));
         }
 
         // positions and count with projectVersionId and DateQuery sort + seek
@@ -428,6 +432,7 @@ class QueryRepositoriesBoundaryTest {
                 .containsExactly(Map.entry(issue.id().value(), T0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9957")
     @Test
     @DisplayName("the page metadata is what the rows store: a project and milestones of the present are never given to a row without them")
     void historyPageMetaIsWhatTheRowsStore() {
@@ -650,7 +655,8 @@ class QueryRepositoriesBoundaryTest {
         assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, activeId, null),
                 MaxRows.DEFAULT, DateQuery.NONE, null).rows())
                 .extracting(CriterionQueryRepository.CriterionSummary::milestone).containsOnly("m-renamed");
-        assertThat(milestones.items(project.id().value(), activeId, HistoryEntity.CRITERION, null, 10)).hasSize(6);
+        assertThat(milestones.itemPage(project.id().value(), activeId, HistoryEntity.CRITERION, MilestoneItemView.ALL, null, 0, 10)
+                .total()).isEqualTo(6);
 
         assertThat(critQueries.linkCounts(null)).isEmpty();
         assertThat(critQueries.linkCounts(List.of())).isEmpty();

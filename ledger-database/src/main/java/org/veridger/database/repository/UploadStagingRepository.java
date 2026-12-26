@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
@@ -25,9 +26,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
 
-/** Staging rows of file uploads in progress (and finished rows waiting for the reaper). */
+/** The rows of file uploads: those in progress, and the finished ones, which answer a call that is made again with the same operation key. */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class UploadStagingRepository {
 
     private static final String COLUMNS = "id, attachment_id, seq, owner, operation_key, file_name, media_type, "
@@ -61,11 +63,6 @@ public class UploadStagingRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public UploadStagingRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     /**
      * Acquires an ANSI row lock on the single-row {@code upload_quota_gate} table for the caller's transaction so
@@ -257,21 +254,8 @@ public class UploadStagingRepository {
                 .param("row_count", limit).query(MAPPER).list();
     }
 
-    public List<UploadStaging> completed(int limit) {
-        String statement = sql.applyLimit(
-                "SELECT " + COLUMNS + " FROM upload_staging WHERE state = :completed ORDER BY updated_at, id",
-                ":row_count");
-        return jdbc.sql(statement).param("completed", UploadState.COMPLETED.name()).param("row_count", limit)
-                .query(MAPPER).list();
-    }
-
     public boolean deleteExpired(String id, Instant now) {
         return jdbc.sql("DELETE FROM upload_staging WHERE id = ? AND state = ? AND expires_at <= ?")
                 .param(id).param(UploadState.STAGING.name()).param(UtcTime.toDb(now)).update() == 1;
-    }
-
-    public boolean deleteCompleted(String id) {
-        return jdbc.sql("DELETE FROM upload_staging WHERE id = ? AND state = ?")
-                .param(id).param(UploadState.COMPLETED.name()).update() == 1;
     }
 }

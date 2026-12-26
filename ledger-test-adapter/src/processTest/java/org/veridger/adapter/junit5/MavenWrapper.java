@@ -24,8 +24,18 @@ enum MavenWrapper {
     POSIX {
         @Override
         List<String> command(Path maven, String manifest, String results) {
-            return List.of(posixShell().toString(), slashes(script("veridger-maven.sh")), "--manifest-out=" + manifest,
-                    "--results-out=" + results, "--mvn=" + slashes(maven), "--");
+            return Stream.concat(shell().stream(), Stream.of(slashes(script()), "--manifest-out=" + manifest,
+                    "--results-out=" + results, "--mvn=" + slashes(maven), "--")).toList();
+        }
+
+        @Override
+        List<String> shell() {
+            return List.of(posixShell().toString());
+        }
+
+        @Override
+        Path script() {
+            return MavenWrapper.script("veridger-maven.sh");
         }
 
         @Override
@@ -43,7 +53,7 @@ enum MavenWrapper {
         void prepare(Map<String, String> environment) {
             Path shellDir = posixShell().toAbsolutePath().getParent();
             if (shellDir != null) {
-                String pathKey = environment.keySet().stream().filter(k -> k.equalsIgnoreCase("PATH")).findFirst().orElse("PATH");
+                String pathKey = environment.keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst().orElse("PATH");
                 String current = environment.getOrDefault(pathKey, "");
                 environment.put(pathKey, current.isEmpty() ? shellDir.toString() : shellDir + File.pathSeparator + current);
             }
@@ -62,9 +72,18 @@ enum MavenWrapper {
     POWERSHELL {
         @Override
         List<String> command(Path maven, String manifest, String results) {
-            return List.of(powerShell().toString(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                    script("veridger-maven.ps1").toString(), "-ManifestOut", manifest, "-ResultsOut", results,
-                    "-Maven", maven.toString());
+            return Stream.concat(shell().stream(), Stream.of(script().toString(), "-ManifestOut", manifest, "-ResultsOut", results,
+                    "-Maven", maven.toString())).toList();
+        }
+
+        @Override
+        List<String> shell() {
+            return List.of(powerShell().toString(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File");
+        }
+
+        @Override
+        Path script() {
+            return MavenWrapper.script("veridger-maven.ps1");
         }
 
         @Override
@@ -100,8 +119,14 @@ enum MavenWrapper {
     record Run(int exit, String output) {
     }
 
+    /** The shell with the options that run a script file; the file and its arguments follow. */
+    abstract List<String> shell();
+
     /** The command up to the arguments for Maven. */
     abstract List<String> command(Path maven, String manifest, String results);
+
+    /** The wrapper itself. */
+    abstract Path script();
 
     /** An output as it is named on the command line. */
     abstract String text(Path output);
@@ -125,8 +150,14 @@ enum MavenWrapper {
     /** The same with the outputs written as they are given, also those that no {@link Path} can hold. */
     final Run run(Path directory, Path console, Path maven, String manifest, String results, Map<String, String> settings,
             String... mavenArguments) throws IOException, InterruptedException {
-        ProcessBuilder builder = new ProcessBuilder(
-                Stream.concat(command(maven, manifest, results).stream(), Stream.of(mavenArguments)).toList())
+        return start(directory, console,
+                Stream.concat(command(maven, manifest, results).stream(), Stream.of(mavenArguments)).toList(), settings);
+    }
+
+    /** Runs a command of the shell in {@code directory}. */
+    final Run start(Path directory, Path console, List<String> command, Map<String, String> settings)
+            throws IOException, InterruptedException {
+        ProcessBuilder builder = new ProcessBuilder(command)
                 .directory(directory.toFile()).redirectErrorStream(true).redirectOutput(console.toFile());
         prepare(builder.environment());
         ChildEnvironment.putAll(builder.environment(), settings);
@@ -144,9 +175,16 @@ enum MavenWrapper {
         return Path.of(System.getProperty("veridger.repo.root"), "adapters", "maven", name);
     }
 
+    /** The POSIX shell of the host, looked for once: the last place to look asks a git process. */
+    private static final class PosixShell {
+
+        static final List<Path> FOUND = HostShells.findPosixShell().or(() -> HostShells.findOnPath("sh"))
+                .or(MavenWrapper::gitShell).stream().toList();
+    }
+
     /** sh: /bin/sh, else the one on PATH, else the one of the Git installation that runs this build's repository. */
     private static Path posixShell() {
-        return HostShells.findPosixShell().or(() -> HostShells.findOnPath("sh")).or(MavenWrapper::gitShell)
+        return PosixShell.FOUND.stream().findFirst()
                 .orElseThrow(() -> new AssertionError("no POSIX sh on this host: the POSIX wrapper cannot be checked"));
     }
 

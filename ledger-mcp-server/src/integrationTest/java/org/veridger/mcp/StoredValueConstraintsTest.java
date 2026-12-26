@@ -6,10 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ValidationException;
@@ -19,11 +20,12 @@ import org.veridger.mcp.support.McpServerTest;
 /** The schema has no CHECK, so the constraints of what is stored have to run in the server. */
 @VeridgerKind("INT")
 @McpServerTest
+@RequiredArgsConstructor
 class StoredValueConstraintsTest {
 
-    @Autowired
-    private TestRunRepository runs;
+    private final TestRunRepository runs;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9667")
     @ParameterizedTest
     @ValueSource(ints = {0, -1})
     @DisplayName("a wrong value is refused at the repository of the server before a statement runs")

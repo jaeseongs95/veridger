@@ -34,6 +34,9 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import javax.net.ssl.SSLContext;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -49,15 +52,12 @@ import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.ssl.SSLContexts;
 import org.apache.hc.core5.util.Timeout;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * SSRF-hardened OIDC discovery and JWKS loader:
@@ -71,10 +71,9 @@ import org.veridger.domain.error.TrustException;
  *   <li>Caches keys for at most 1 hour with a bounded cache and rate-limited {@code kid}-miss refreshes.</li>
  * </ul>
  */
-@Component
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class HttpOidcKeySource implements OidcKeySource {
-
-    private static final Logger LOG = LoggerFactory.getLogger(HttpOidcKeySource.class);
 
     public static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(5);
     public static final int MAX_RESPONSE_BYTES = 256 * 1024;
@@ -98,7 +97,7 @@ public class HttpOidcKeySource implements OidcKeySource {
 
     private record CachedKeys(List<VerificationKey> keys, Instant fetchedAt, Instant expiresAt) {
         boolean hasKid(@Nullable String kid) {
-            if (kid == null || kid.isBlank()) {
+            if (!VisibleText.hasVisibleGlyph(kid)) {
                 return !keys.isEmpty();
             }
             return keys.stream().anyMatch(k -> Objects.equals(kid, k.kid()));
@@ -122,23 +121,9 @@ public class HttpOidcKeySource implements OidcKeySource {
      */
     private final Map<CacheKey, FetchLock> fetchLocks = new ConcurrentHashMap<>();
 
-    @Autowired
-    public HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock) {
-        this(trusts, json, clock, defaultTransport(), InetAddress::getAllByName);
-    }
-
-    HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock, OidcHttpTransport transport,
-            OidcHttpTransport.HostResolver hostResolver) {
-        this.trusts = trusts;
-        this.json = json;
-        this.clock = clock;
-        this.transport = transport;
-        this.hostResolver = hostResolver;
-    }
-
     @Override
     public List<VerificationKey> resolveKeys(@Nullable String issuer, @Nullable String kid, boolean allowPrivateJwks) {
-        if (issuer == null || issuer.isBlank() || !trusts.hasActivePolicyForIssuer(issuer)) {
+        if (issuer == null || !VisibleText.hasVisibleGlyph(issuer) || !trusts.hasActivePolicyForIssuer(issuer)) {
             throw rejected();
         }
         CacheKey cacheKey = new CacheKey(issuer, allowPrivateJwks);
@@ -234,13 +219,12 @@ public class HttpOidcKeySource implements OidcKeySource {
         URI discoveryUri = buildDiscoveryUri(issuerUri);
         CheckedResponse discoveryResp = performGet(discoveryUri, addresses);
         DiscoveryDocument doc = decodeJson(discoveryResp.body(), DiscoveryDocument.class);
-        if (doc.jwksUri() == null || doc.jwksUri().isBlank()) {
+
+        // OpenID Connect Discovery 1.0 section 4.3: the document names exactly the issuer it was asked for
+        if (!Objects.equals(issuer, doc.issuer())) {
             throw rejected();
         }
-        if (doc.issuer() != null && !doc.issuer().isBlank() && !Objects.equals(issuer, doc.issuer())) {
-            throw rejected();
-        }
-        URI jwksUri = parseHttpsUri(doc.jwksUri().strip());
+        URI jwksUri = parseHttpsUri(VisibleText.stripEdges(doc.jwksUri()));
         if (!sameHost(issuerUri, jwksUri)) {
             LOG.warn("OIDC JWKS URI host mismatch for issuer {}", issuer);
             throw rejected();
@@ -264,7 +248,7 @@ public class HttpOidcKeySource implements OidcKeySource {
     private CheckedResponse performGet(URI uri, List<InetAddress> addresses) {
         try {
             OidcHttpTransport.Response resp = transport.get(uri, addresses, REQUEST_TIMEOUT, MAX_RESPONSE_BYTES);
-            if (resp.statusCode() != 200 || resp.body() == null || resp.body().isBlank()) {
+            if (resp.statusCode() != 200 || resp.body() == null) {
                 throw rejected();
             }
             return new CheckedResponse(resp.body(), resp.cacheControl());
@@ -293,7 +277,7 @@ public class HttpOidcKeySource implements OidcKeySource {
             throw rejected(bad);
         }
         if (!"https".equalsIgnoreCase(uri.getScheme())
-                || uri.getHost() == null || uri.getHost().isBlank()
+                || uri.getHost() == null
                 || uri.getRawUserInfo() != null
                 || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {
@@ -427,7 +411,7 @@ public class HttpOidcKeySource implements OidcKeySource {
     }
 
     private static Duration computeTtl(@Nullable String cacheControl) {
-        if (cacheControl == null || cacheControl.isBlank()) {
+        if (cacheControl == null) {
             return MAX_CACHE_TTL;
         }
         String lower = cacheControl.toLowerCase(Locale.ROOT);
@@ -435,10 +419,10 @@ public class HttpOidcKeySource implements OidcKeySource {
             return Duration.ofSeconds(60);
         }
         for (String part : lower.split(",")) {
-            String trimmed = part.strip();
+            String trimmed = VisibleText.stripEdges(part);
             if (trimmed.startsWith("max-age=")) {
                 try {
-                    long sec = Long.parseLong(trimmed.substring("max-age=".length()).strip());
+                    long sec = Long.parseLong(VisibleText.stripEdges(trimmed.substring("max-age=".length())));
                     if (sec <= 0) {
                         return Duration.ofSeconds(60);
                     }

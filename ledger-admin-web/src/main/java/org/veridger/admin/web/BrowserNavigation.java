@@ -3,8 +3,9 @@
 package org.veridger.admin.web;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.ServletServerHttpRequest;
@@ -13,12 +14,9 @@ import org.springframework.http.server.ServletServerHttpRequest;
  * The one answer to whether a request is a browser that navigates, and so gets a page or a redirect, or a client that gets a
  * problem. The security chain and the error pages both ask here.
  */
+@Slf4j
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class BrowserNavigation {
-
-    private static final Logger LOG = LoggerFactory.getLogger(BrowserNavigation.class);
-
-    private BrowserNavigation() {
-    }
 
     /**
      * Whether {@code request} names {@code text/html} in its Accept header with a quality above zero. A wildcard does not

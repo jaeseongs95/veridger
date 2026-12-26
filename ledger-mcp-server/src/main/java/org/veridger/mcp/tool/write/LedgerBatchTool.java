@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -13,13 +14,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_batch}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerBatchTool implements ToolAdapter {
 
     private final BatchService batch;
-
-    public LedgerBatchTool(BatchService batch) {
-        this.batch = batch;
-    }
 
     @Override
     public String toolName() {

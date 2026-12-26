@@ -13,6 +13,8 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.params.provider.Arguments;
 
 /**
@@ -20,6 +22,7 @@ import org.junit.jupiter.params.provider.Arguments;
  * every note follows (docs/RELEASE_NOTES_FORMAT.md): the title with the ISO date, a summary paragraph, the sections in their
  * order, and the same sections in both languages.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ReleaseNotes {
 
     static final String DIRECTORY = "docs/release-notes";
@@ -51,9 +54,6 @@ final class ReleaseNotes {
             Pattern.compile("(?i)sonar"),
             Pattern.compile("@SuppressWarnings"),
             Pattern.compile("java:S\\d+"));
-
-    private ReleaseNotes() {
-    }
 
     /** The versions that have a note, oldest first (numeric order of the three numbers). */
     static List<String> versions() {

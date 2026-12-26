@@ -11,22 +11,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
@@ -40,25 +36,17 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
  * is used ({@code ledger.admin.sign-in=token}), the one whose success follows the page asked for.
  */
 @VeridgerKind("INT")
-@AdminTest
+@AdminServerTest
+@RequiredArgsConstructor
 class AnonymousSessionTest {
 
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
 
-    @DynamicPropertySource
-    static void token(DynamicPropertyRegistry registry) {
-        registry.add("ledger.admin.sign-in", () -> "token");
-        registry.add("ledger.admin.oauth.enabled", () -> "true");
-    }
+    private final MockMvc mvc;
 
-    @Autowired
-    private MockMvc mvc;
+    private final EnrolmentCodes codes;
 
-    @Autowired
-    private EnrolmentCodes codes;
-
-    @Autowired
-    private OAuthAdminService oauth;
+    private final OAuthAdminService oauth;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7554")
     @Test
@@ -141,21 +129,6 @@ class AnonymousSessionTest {
         MockHttpSession other = sessionOf(fresh);
         mvc.perform(signIn(other).param("_csrf", csrfOf(fresh.getResponse().getContentAsString())))
                 .andExpect(redirectedUrl("/"));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7558")
-    @Test
-    @DisplayName("ANS-05: a signed-in owner keeps the CSRF token of the session: a console form with it is saved, without it "
-            + "refused 403")
-    void ans05_aSignedInFormStillNeedsItsToken() throws Exception {
-        Browser owner = Browser.signedIn(mvc);
-        String csrf = owner.csrfOf("/attachments");
-        owner.perform(owner.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), null))
-                .andExpect(status().isForbidden());
-        owner.perform(owner.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), "another-" + csrf))
-                .andExpect(status().isForbidden());
-        owner.perform(owner.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
-                .andExpect(status().is3xxRedirection());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7559")

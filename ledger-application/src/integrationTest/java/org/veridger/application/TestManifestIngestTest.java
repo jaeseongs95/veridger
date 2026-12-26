@@ -140,7 +140,10 @@ class TestManifestIngestTest {
     void aLargeManifestComesAsAFile(Scenario s) {
         enable(s);
         String author = s.actorWith("test_sync");
-        List<String> lines = new ArrayList<>(IntStream.rangeClosed(1, 250).mapToObj(i -> linked(s, "acme::c" + i)).toList());
+        List<String> names = IntStream.rangeClosed(1, 250).mapToObj(i -> "acme::c" + i).toList();
+        List<String> cases = TestRuns.newCases(s, names);
+        List<String> lines = new ArrayList<>(IntStream.range(0, names.size())
+                .mapToObj(i -> testLine(names.get(i), cases.get(i))).toList());
         lines.add(testLine("acme::bare"));
         lines.add(linked(s, "acme::off").replace("\"framework\":\"junit\"}", "\"framework\":\"junit\",\"disabled\":true}"));
         byte[] bytes = manifest(lines);
@@ -244,6 +247,7 @@ class TestManifestIngestTest {
         Expect.fails(() -> sync(s, author, resultsFile), LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10003")
     @Test
     @DisplayName("a manifest of an earlier format version is refused as a version the server does not read, and syncs nothing")
     void anEarlierFormatVersionIsRefused(Scenario s) {
@@ -288,6 +292,7 @@ class TestManifestIngestTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10004")
     @Test
     @DisplayName("TCM-UPL-14: staging a manifest with multiple milestones preserves them through ingest_id sync")
     void multiMilestonePreservedThroughStagedIngest(Scenario s) {
@@ -338,6 +343,7 @@ class TestManifestIngestTest {
             {"format_version":3,"kind":"result","case_id":"CODE-TC-UNIT-0006","outcome":"PASS","duration_ms":0}
             """;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10005")
     @Test
     @DisplayName("The results of a run of a class are all taken after the manifest that the discovery made of the same class was synced, the runs of a parameterized or repeated test as one result of its case with its parts")
     void aRunOfTheDiscoveredClassIsTakenWhole(Scenario s) {
@@ -367,6 +373,7 @@ class TestManifestIngestTest {
                 .query(String.class).list()).contains("linux [2] 2 FAIL");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10006")
     @Test
     @DisplayName("TCM-UPL-15: file manifest ingest preserves every v3 field of a test (name, kind, numbers, framework, path, disabled)")
     void fileManifestPreservesEveryV3Field(Scenario s) {
@@ -404,6 +411,7 @@ class TestManifestIngestTest {
                 .param(stagedRes.runId()).query(String.class).single()).isEqualTo("FAILED_IMPORT");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10007")
     @Test
     @DisplayName("a refusal that is not about the file, too many milestones or one that is closed, leaves the manifest staged, and the same file is synced afterwards")
     void aRefusedArgumentLeavesTheManifestStaged(Scenario s) {
@@ -419,11 +427,11 @@ class TestManifestIngestTest {
                 s.projectId(), null, null, null, tooMany, null, null, null, ingestId, null, Scenario.REASON)),
                 "milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
         assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
-        milestones.changeStatus(s.projectId(), milestoneId, MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
         Expect.fails(() -> sync(s, author, ingestId), TransitionCode.MILESTONE_NOT_ACTIVE);
         assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
 
-        milestones.changeStatus(s.projectId(), milestoneId, MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
         assertThat(sync(s, author, ingestId).linkedCases()).isEqualTo(1);
         assertThat(column(s, "state", ingestId)).isEqualTo("PARSED");
     }

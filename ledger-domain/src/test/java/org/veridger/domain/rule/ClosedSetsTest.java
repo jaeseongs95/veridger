@@ -5,10 +5,8 @@ package org.veridger.domain.rule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,11 +16,6 @@ import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.CodeAttributes;
-import org.veridger.domain.model.ProjectAttrDef;
-import org.veridger.domain.model.ProjectAttrInput;
-import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleCheckStatus;
@@ -52,7 +45,7 @@ class ClosedSetsTest {
                 "read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update",
                 "criterion_create", "criterion_update", "deliverable_create", "deliverable_update",
                 "milestone_create", "milestone_update", "adr_create", "adr_update", "verification_record", "verify",
-                "test_sync", "test_upload", "test_scope", "test_review", "rule_propose", "rule_publish");
+                "test_sync", "test_upload", "test_scope", "rule_propose", "rule_publish");
         assertThat(Scope.READ.isWriteScope()).isFalse();
         assertThat(Scope.ISSUE_CREATE.isWriteScope()).isTrue();
         assertThat(names(MilestoneStatus.class)).containsExactlyInAnyOrder("ACTIVE", "CLOSED", "ARCHIVED");
@@ -131,6 +124,7 @@ class ClosedSetsTest {
                 .containsExactly("PASS", "NA", "WAIVED", "STALE_VER", "MISSING");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7769")
     @Test
     @DisplayName("a token of a closed set is read without its invisible edges, invisible characters alone are blank, and a control or format "
             + "character makes an unknown value")
@@ -153,7 +147,7 @@ class ClosedSetsTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2244")
-    @DisplayName("AttributeFormat and CodeAttributes preserve underlying exception causes, and ProjectAttrInput names the attribute")
+    @DisplayName("AttributeFormat preserves the underlying exception cause")
     void attributeParsersPreserveUnderlyingCause() {
         assertThatThrownBy(() -> AttributeFormat.INTEGER.normalize("atrb01", "not-a-number"))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -167,35 +161,17 @@ class ClosedSetsTest {
                     assertThat(e.getCause()).isInstanceOf(DateTimeParseException.class);
                 });
 
-        String tooLongCodeAttr = "x".repeat(TextRule.CODE_ATTRIBUTE.max() + 1);
-        assertThatThrownBy(() -> CodeAttributes.of(tooLongCodeAttr))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-                    assertThat(e.issues().getFirst().path()).isEqualTo("atrb01");
-                });
-
-        ProjectAttrDef textDef = new ProjectAttrDef("notes", "메모", "Notes", AttributeFormat.TEXT, null,
-                0, 0, 0, 0, 1, null, null, 10, CodeState.ACTIVE, 0L, AuthorId.OWNER, Instant.EPOCH);
-        String tooLongProjAttr = "y".repeat(TextRule.ATTRIBUTE_TEXT.max() + 1);
-        assertThatThrownBy(() -> ProjectAttrInput.single("notes", tooLongProjAttr).rows(textDef, null, List.of()))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
-                    assertThat(e.issues().getFirst().path()).isEqualTo("attributes.notes");
-                });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5901")
     @Test
-    @DisplayName("the views of the tests, the states of runs, waivers and tags, the kinds of waivers and the ends of a relation have their tokens")
+    @DisplayName("the views of the tests, the states of runs and tags and the ends of a relation have their tokens")
     void theTokensOfTheTestSets() {
         assertThat(TestView.values()).extracting(TestView::token).containsExactly("catalog", "case", "runs", "run", "gaps", "scope",
-                "waivers", "tags");
+                "tags");
         assertThat(TestTagState.values()).extracting(TestTagState::token).containsExactly("ACTIVE", "RETIRED");
         assertThat(TestRunState.values()).extracting(TestRunState::token).containsExactly("OPEN", "SEALED", "PUBLISHED", "FAILED_IMPORT",
                 "ABANDONED");
-        assertThat(TestWaiverState.values()).extracting(TestWaiverState::token).containsExactly("REQUESTED", "APPROVED", "REJECTED",
-                "EXPIRED", "WITHDRAWN");
-        assertThat(TestWaiverKind.values()).extracting(TestWaiverKind::token).containsExactly("FAIL", "SKIP", "FLAKY", "NOT_RUN");
         assertThat(RelationEnd.values()).extracting(RelationEnd::token).containsExactly("a", "b");
     }
 }

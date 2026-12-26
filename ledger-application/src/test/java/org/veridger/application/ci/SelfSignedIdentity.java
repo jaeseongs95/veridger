@@ -17,11 +17,14 @@ import java.security.spec.ECGenParameterSpec;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The key and the self-signed certificate of an HTTPS server that a test starts. The JDK has no public API that makes a
  * certificate, so its DER (RFC 5280) is written here; both exist only in the memory of the test.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class SelfSignedIdentity {
 
     private static final int INTEGER = 0x02;
@@ -46,11 +49,6 @@ final class SelfSignedIdentity {
 
     private final KeyPair keys;
     private final X509Certificate certificate;
-
-    private SelfSignedIdentity(KeyPair keys, X509Certificate certificate) {
-        this.keys = keys;
-        this.certificate = certificate;
-    }
 
     /** A new key with a certificate that names {@code host} only, valid from 2024 to 2049. */
     static SelfSignedIdentity forHost(String host) throws GeneralSecurityException {

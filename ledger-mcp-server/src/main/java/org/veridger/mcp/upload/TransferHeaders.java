@@ -2,7 +2,11 @@
 
 package org.veridger.mcp.upload;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
 /** The request headers of a file transfer: the signed ticket, and the version of the client that sends it. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TransferHeaders {
 
     /** The download ticket of {@code GET /attachments/download}. */
@@ -16,7 +20,4 @@ public final class TransferHeaders {
      * server serves a client of its own major version only ({@link TransferClientVersion}).
      */
     public static final String CLIENT_VERSION = "X-Veridger-Client-Version";
-
-    private TransferHeaders() {
-    }
 }

@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -45,6 +46,7 @@ import org.veridger.database.driver.DriverLoader;
 import org.veridger.database.driver.DriverRegistrar;
 import org.veridger.database.driver.DriverRegistration;
 import org.veridger.database.driver.DriverRegistrationFile;
+import org.veridger.database.driver.EmbeddedDatabaseRefusal;
 import org.veridger.database.driver.LedgerJdbcProperties;
 import org.veridger.database.repository.DriverAuditKeyRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
@@ -151,16 +153,13 @@ class DriverRegistrationServiceTest {
      * A transaction manager that does what Spring's does around a commit (it runs the synchronizations after the
      * commit and after the completion) with nothing behind it: {@code commit} is what the test says it is.
      */
+    @RequiredArgsConstructor
     private static final class CommitOf extends AbstractPlatformTransactionManager {
 
         @Serial
         private static final long serialVersionUID = 1L;
 
         private final transient Runnable atCommit;
-
-        CommitOf(Runnable atCommit) {
-            this.atCommit = atCommit;
-        }
 
         @Override
         protected Object doGetTransaction() {
@@ -223,15 +222,18 @@ class DriverRegistrationServiceTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7632")
     @Test
     @DisplayName("SET-033: the registration the driver form calls is refused while the JDBC URL of the ledger database is an H2 "
-            + "URL (the PostgreSQL jar and class are usable, the URL is the only reason): DRIVER_INVALID, no registration file")
+            + "URL (the PostgreSQL jar and class are usable): DRIVER_INVALID with the reason that the ledger database is a "
+            + "database system that the operator installs, no registration file")
     void anH2UrlIsRefused(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path jar = driverJarIn(realDirectory(directory, "drivers"));
 
         withService(file, jar.getParent(), "jdbc:h2:mem:not-the-ledger",
                 service -> assertThatThrownBy(() -> register(service, jar.toString(), TestDriverJar.DRIVER_CLASS))
-                        .isInstanceOfSatisfying(InfrastructureException.class,
-                                e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID)));
+                        .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                            assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
+                            assertThat(e.args()).containsExactly(EmbeddedDatabaseRefusal.REASON);
+                        }));
         assertThat(file).as("nothing is registered").doesNotExist();
     }
 

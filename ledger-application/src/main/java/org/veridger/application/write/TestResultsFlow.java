@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.domain.error.ValidationException;
@@ -15,15 +16,11 @@ import org.springframework.stereotype.Component;
  * files (no attachment directory) refuses an {@code ingest_id} with {@code TEST_INGEST_OFF}.
  */
 @Component
+@RequiredArgsConstructor
 public class TestResultsFlow {
 
     private final TestSyncService inline;
     private final ObjectProvider<TestIngestService> files;
-
-    public TestResultsFlow(TestSyncService inline, ObjectProvider<TestIngestService> files) {
-        this.inline = inline;
-        this.files = files;
-    }
 
     public TestResultsResult record(@Nullable String actor, TestResultsCommand command) {
         if (command.ingestId() == null || command.results() != null || command.upload() != null) {

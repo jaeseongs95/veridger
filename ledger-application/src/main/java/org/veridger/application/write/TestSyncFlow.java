@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.domain.error.ValidationException;
@@ -14,15 +15,11 @@ import org.springframework.stereotype.Component;
  * from the file of {@code ingestId}, read first outside any transaction.
  */
 @Component
+@RequiredArgsConstructor
 public class TestSyncFlow {
 
     private final TestSyncService inline;
     private final ObjectProvider<TestManifestService> files;
-
-    public TestSyncFlow(TestSyncService inline, ObjectProvider<TestManifestService> files) {
-        this.inline = inline;
-        this.files = files;
-    }
 
     public TestSyncResult sync(@Nullable String actor, TestSyncCommand command) {
         if (command.ingestId() == null || command.tests() != null || command.upload() != null) {

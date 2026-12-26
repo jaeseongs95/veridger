@@ -214,6 +214,7 @@ class MilestoneLockRaceTest {
 
     // ---- a batch edit of a specification that moves between two other projects ----
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9880")
     @Test
     @DisplayName("a batch that edits a specification while it moves between two projects answers a session without a grant there as for an id that no record has, and a session with the grants with CONCURRENT_MODIFICATION")
     void batchEditOfAMovingSpecTellsAStrangerNothing(Scenario s) throws Exception {
@@ -332,7 +333,7 @@ class MilestoneLockRaceTest {
         String milestoneId = milestoneId(s);
         MilestoneService milestones = s.bean(MilestoneService.class);
         HeldTransaction<Boolean> close = HeldTransaction.start(s.ctx(), () -> milestones.changeStatus(s.projectId(),
-                milestoneId, MilestoneStatus.CLOSED, true, TestOwners.OWNER));
+                s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true, TestOwners.OWNER));
         Optional<ErrorCode> outcome = close.commitAgainst(write);
         assertThat(milestones.list(s.projectId(), true)).filteredOn(m -> MILESTONE.equals(m.name()))
                 .extracting(MilestoneService.Milestone::status).containsExactly(MilestoneStatus.CLOSED);

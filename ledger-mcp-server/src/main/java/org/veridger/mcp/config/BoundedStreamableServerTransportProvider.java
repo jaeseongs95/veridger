@@ -41,13 +41,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.web.server.context.WebServerApplicationContext;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -58,6 +60,7 @@ import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
@@ -85,11 +88,14 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>A session whose listening stream is not open yet, or is gone, cannot receive a {@code list_changed} notification.
  * The notification is kept and sent when the session opens its next listening stream. The lists of the client therefore
  * never stay stale until a later change.</li>
+ * <li>A listening stream has no end of its own, so the graceful shutdown of the web server would wait for it until its
+ * time limit. The provider therefore stops first and ends the listening streams; calls that run already finish.</li>
  * </ul>
  */
 @Component
 @Conditional({McpServerStdioDisabledCondition.class, McpServerAutoConfiguration.EnabledStreamableServerCondition.class})
-public final class BoundedStreamableServerTransportProvider implements McpStreamableServerTransportProvider {
+@Slf4j
+public final class BoundedStreamableServerTransportProvider implements McpStreamableServerTransportProvider, SmartLifecycle {
 
     public static final String MESSAGE_EVENT_TYPE = "message";
 
@@ -99,8 +105,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private static final int SESSION_MAC_TAG_BYTES = 16;
     private static final long DEFAULT_MAX_SESSIONS_PER_PRINCIPAL = 16L;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
-    private static final SecureRandom SESSION_MAC_RANDOM = new SecureRandom();
-    private static final Logger LOG = LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class);
     private static final Duration MIN_SWEEP_INTERVAL = Duration.ofMillis(50);
     private static final Duration MAX_SWEEP_INTERVAL = Duration.ofMinutes(1);
     private static final Duration CAPACITY_IDLE_GRACE = Duration.ofMinutes(1);
@@ -132,6 +136,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private final Map<String, CompletableFuture<@Nullable SessionEntry>> inFlightRecoveries = new HashMap<>();
     private volatile McpStreamableServerSession.@Nullable Factory sessionFactory;
     private volatile boolean closing;
+    private volatile boolean running;
     private final @Nullable KeepAliveScheduler keepAliveScheduler;
     private final Disposable idleSweepSubscription;
 
@@ -143,7 +148,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      */
     public BoundedStreamableServerTransportProvider(@Qualifier("mcpServerJsonMapper") JsonMapper jsonMapper,
             McpServerStreamableHttpProperties streamableProperties, LedgerMcpProperties mcpProperties, Clock clock,
-            OAuthTokenService oauthTokens, OAuthEndpointPolicy endpointPolicy) {
+            OAuthTokenService oauthTokens, OAuthEndpointPolicy endpointPolicy,
+            @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
         this.jsonMapper = new JacksonMcpJsonMapper(jsonMapper);
         this.clock = clock;
         this.oauthTokens = oauthTokens;
@@ -158,7 +164,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         this.maxSessions = mcpProperties.maxSessions();
         this.maxSessionsPerPrincipal = computePerPrincipalCap(this.maxSessions);
-        this.sessionMacKey = deriveSessionMacKey(mcpProperties.token());
+        this.sessionMacKey = deriveSessionMacKey(mcpProperties.token(), random);
         this.routerFunction = RouterFunctions.route()
                 .GET(mcpEndpoint, this::handleGet)
                 .POST(mcpEndpoint, this::handlePost)
@@ -304,6 +310,47 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 entry.missedChanges.put(change.getKey(), change.getValue());
             }
         }
+    }
+
+    @Override
+    public void start() {
+        closing = false;
+        running = true;
+    }
+
+    /** Refuses new requests and ends the listening streams. A call that runs keeps its session and its answer. */
+    @Override
+    public void stop() {
+        synchronized (admissionLock) {
+            closing = true;
+        }
+        for (SessionEntry entry : sessions.values()) {
+            entry.streamLock.lock();
+            try {
+                entry.listening = null;
+                entry.session.releaseListeningStream();
+            } finally {
+                entry.streamLock.unlock();
+            }
+        }
+        running = false;
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    /** Stops before the web server begins its graceful shutdown: the highest phase stops first. */
+    @Override
+    public int getPhase() {
+        return WebServerApplicationContext.GRACEFUL_SHUTDOWN_PHASE + 1;
+    }
+
+    /** Not paused with a context that is only unused for a while: its clients stay connected, as the web server does. */
+    @Override
+    public boolean isPauseable() {
+        return false;
     }
 
     @Override
@@ -474,10 +521,10 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         return Math.clamp(maxSessions / 2L, 1L, DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
     }
 
-    private static SecretKeySpec deriveSessionMacKey(@Nullable String secret) {
+    private static SecretKeySpec deriveSessionMacKey(@Nullable String secret, SecureRandom random) {
         if (secret == null || secret.isBlank()) {
             byte[] ephemeralKey = new byte[32];
-            SESSION_MAC_RANDOM.nextBytes(ephemeralKey);
+            random.nextBytes(ephemeralKey);
             return new SecretKeySpec(ephemeralKey, SESSION_MAC_ALGORITHM);
         }
         byte[] keyBytes = HexFormat.of().parseHex(Sha256.ofText(SESSION_MAC_DOMAIN + secret).hex());
@@ -768,6 +815,11 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             McpStreamableServerSession.McpStreamableServerSessionStream stream;
             entry.streamLock.lock();
             try {
+                if (closing) {
+                    // the streams were ended while this one was opening
+                    transport.close();
+                    return;
+                }
                 // the family of the stream is set with the stream, so every ping or notification checks the family of
                 // the stream it is sent to
                 entry.listening = new ListeningOpening(++entry.openings, principal.oauthFamily());
@@ -1031,17 +1083,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
     }
 
+    @RequiredArgsConstructor
     private final class SseSessionTransport implements McpStreamableServerTransport {
 
         private final String sessionId;
         private final ServerResponse.SseBuilder sseBuilder;
         private final ReentrantLock lock = new ReentrantLock();
         private volatile boolean closed;
-
-        SseSessionTransport(String sessionId, ServerResponse.SseBuilder sseBuilder) {
-            this.sessionId = sessionId;
-            this.sseBuilder = sseBuilder;
-        }
 
         @Override
         public Mono<Void> sendMessage(McpSchema.JSONRPCMessage message) {

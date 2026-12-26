@@ -13,6 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -70,7 +71,8 @@ class DeliverableCompletionScopeTest {
 
     private static BatchOpInput op(Scenario s, String actor, HistoryEntity kind, String id, @Nullable Boolean markDone) {
         return new BatchOpInput.RecordDeliverable(kind.token(), id, "code_change", Scenario.ref('a'), Scenario.REASON,
-                "repo/e2e", "Deliverable summary", null, null, null, markDone, s.archivedAttachment(actor));
+                "repo/e2e", "Deliverable summary", null, null, null, markDone, s.archivedAttachment(actor), null,
+                Boolean.TRUE.equals(markDone) ? s.versionOf(kind.token(), id) : null);
     }
 
     /** The call is refused for the missing update permission; returns the details of the refusal. */
@@ -89,6 +91,7 @@ class DeliverableCompletionScopeTest {
                 .isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9604")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("mark_done with the permission for deliverables alone is refused for the missing update permission, and writes nothing")
@@ -96,15 +99,16 @@ class DeliverableCompletionScopeTest {
         String id = created(s, kind);
         String actor = s.actorWith("deliverable_create", "deliverable_update");
 
-        refusedFor(kind, () -> record(s, actor, command(s, actor, Scenario.uuid(), kind, id, 'a', true)));
+        refusedFor(kind, () -> record(s, actor, s.justRead(command(s, actor, Scenario.uuid(), kind, id, 'a', true))));
 
         assertThat(s.stateOf(kind, id)).isEqualTo(open(kind));
         assertThat(deliverables(s, id)).isZero();
         s.grant(actor, s.projectId(), update(kind));
-        assertThat(record(s, actor, command(s, actor, Scenario.uuid(), kind, id, 'a', true)).targetState())
+        assertThat(record(s, actor, s.justRead(command(s, actor, Scenario.uuid(), kind, id, 'a', true))).targetState())
                 .isEqualTo(completed(kind));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9605")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a batch refuses the same completion for the same missing permission, and makes it with both permissions")
@@ -123,6 +127,7 @@ class DeliverableCompletionScopeTest {
         assertThat(s.stateOf(kind, id)).isEqualTo(completed(kind));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9606")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("without mark_done a deliverable is recorded with its own permission, alone and in a batch, and neither the state nor the owner changes")
@@ -152,13 +157,14 @@ class DeliverableCompletionScopeTest {
         return owner == null ? null : owner.value();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9607")
     @ParameterizedTest
     @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("the stored answer of a completion is given again only while the session holds the update permission; that of a record alone does not need it")
     void aRepeatedCallNeedsWhatTheCallNeeded(HistoryEntity kind, Scenario s) {
         String id = created(s, kind);
         String actor = s.actorWith("deliverable_create", update(kind));
-        RecordDeliverableCommand done = command(s, actor, Scenario.uuid(), kind, id, 'a', true);
+        RecordDeliverableCommand done = s.justRead(command(s, actor, Scenario.uuid(), kind, id, 'a', true));
         RecordDeliverableCommand recorded = command(s, actor, Scenario.uuid(), kind, id, 'b', false);
         RecordDeliverableResult first = record(s, actor, done);
         record(s, actor, recorded);
@@ -171,16 +177,17 @@ class DeliverableCompletionScopeTest {
         assertThat(deliverables(s, id)).isEqualTo(2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9608")
     @Test
     @DisplayName("a second deliverable on a completed issue leaves its owner, who completed it")
     void theOwnerStaysAfterTheCompletion(Scenario s) {
         String id = created(s, HistoryEntity.ISSUE);
         String first = s.actorWith("deliverable_create", "issue_update");
         String second = s.actorWith("deliverable_create", "issue_update");
-        assertThat(record(s, first, command(s, first, Scenario.uuid(), HistoryEntity.ISSUE, id, 'a', true)).ownerActorId())
+        assertThat(record(s, first, s.justRead(command(s, first, Scenario.uuid(), HistoryEntity.ISSUE, id, 'a', true))).ownerActorId())
                 .isEqualTo(first);
 
-        record(s, second, command(s, second, Scenario.uuid(), HistoryEntity.ISSUE, id, 'b', true));
+        record(s, second, s.justRead(command(s, second, Scenario.uuid(), HistoryEntity.ISSUE, id, 'b', true)));
 
         assertThat(Objects.requireNonNull(s.issue(id).ownerActorId()).value()).isEqualTo(first);
     }

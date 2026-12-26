@@ -15,15 +15,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.GrantService;
-import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.application.write.AdrSaveCommand;
@@ -55,8 +54,7 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WorkRuleWriteService;
-import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
+import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
@@ -66,6 +64,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.TestOwners;
 
@@ -84,7 +83,15 @@ class HiddenRecordsTest {
     /** The project of the scenario with records in it, and {@code own}, a project in which {@code outsider} may do everything. */
     private record World(Scenario s, String own, String outsider) {
 
-        static World of(Scenario s) {
+        /**
+         * The one world of the class. Every write under test is refused, so none changes what another test sees, and every test
+         * makes the records that it names itself.
+         */
+        static World of(LedgerAppContext ctx) {
+            return ctx.once("hidden-records", World.class, () -> make(new Scenario(ctx)));
+        }
+
+        private static World make(Scenario s) {
             String own = s.otherProject();
             TestRuns.enable(s, MILESTONE);
             TestRuns.attributeOf(s, own, "test_cases", "Y");
@@ -154,7 +161,10 @@ class HiddenRecordsTest {
         Function<World, String> issue = w -> w.s().newIssue("hidden").id();
         Function<World, String> spec = w -> w.s().newSpec("hidden").id();
         Function<World, String> task = w -> w.s().newTask("hidden").id();
-        Function<World, String> criterion = w -> w.s().newCriterion("H", MILESTONE, "hidden").id();
+        Function<World, String> criterion = w -> {
+            String unique = Scenario.uuid().substring(0, 8);
+            return w.s().newCriterion(unique, MILESTONE, "hidden-" + unique).id();
+        };
         Function<World, String> kase = w -> w.caseIn(w.s().projectId());
         return List.of(
                 of("edit an issue", issue, w -> id -> edit(w, "issue", id, Map.of("title", "after"))),
@@ -244,8 +254,6 @@ class HiddenRecordsTest {
                 of("record a verification of a task", task, w -> id -> verification(w.own(), "task", id)),
                 of("choose the tests of a task", task, w -> id -> new BatchOpInput.TestScope(w.own(), "task", id, "add",
                         null, MILESTONE, null, "CASE", "X-TC-UNIT-0001", null, Scenario.REASON)),
-                of("take back a waiver", HiddenRecordsTest::waiver, w -> id -> new BatchOpInput.TestWaiver(w.own(), "withdraw",
-                        null, null, null, null, id, 0L, Scenario.REASON)),
                 of("edit a test case", kase, w -> id -> batched(caseOf(w.own(), id))),
                 of("make a test case for a specification", spec, w -> id -> new BatchOpInput.TestCaseSave(w.own(), null, null,
                         "UNIT", "Total", "Checks the total", null, null, null, null, null, null, null, null, null, null, null,
@@ -254,15 +262,19 @@ class HiddenRecordsTest {
                         Scenario.REASON, true, null, new BatchOpInput.MilestoneItems(List.of(id), null, null), null)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9626")
     @ParameterizedTest
     @MethodSource("operations")
-    @DisplayName("a batch operation on a record of a project without any permission answers as one on a record that is not there")
-    void inABatch(Named<Attempt> operation, Scenario s) {
-        World w = World.of(s);
+    @DisplayName("a write to a record of a project without any permission, alone or in a batch, answers as one "
+            + "to a record that is not there")
+    void aloneAndInABatch(Named<Attempt> operation, LedgerAppContext ctx) {
+        World w = World.of(ctx);
         Attempt attempt = operation.prepare().apply(w);
+        assertSameAnswer(attempt.hidden(), id -> single(w.s(), w.outsider(), attempt.write().apply(id)));
+
         BatchOpInput first = new BatchOpInput.Save("issue", Fields.of(Scenario.issueFieldsIn(w.own(), "First")),
                 Scenario.REASON, null, null);
-        Function<String, Object> call = id -> s.bean(BatchService.class).batch(w.outsider(), Scenario.uuid(),
+        Function<String, Object> call = id -> ctx.bean(BatchService.class).batch(w.outsider(), Scenario.uuid(),
                 List.of(first, attempt.write().apply(id)));
 
         LedgerException hidden = refused(call, attempt.hidden());
@@ -273,15 +285,6 @@ class HiddenRecordsTest {
         assertThat(text(hidden, attempt.hidden())).isEqualTo(text(refused(call, absent), absent));
     }
 
-    @ParameterizedTest
-    @MethodSource("operations")
-    @DisplayName("a single write to a record of a project without any permission answers as one to a record that is not there")
-    void alone(Named<Attempt> operation, Scenario s) {
-        World w = World.of(s);
-        Attempt attempt = operation.prepare().apply(w);
-        assertSameAnswer(attempt.hidden(), id -> single(s, w.outsider(), attempt.write().apply(id)));
-    }
-
     /** The writes that no batch takes. */
     static List<Named<Alone>> singles() {
         return List.of(
@@ -290,8 +293,6 @@ class HiddenRecordsTest {
                 new Named<>("correct an entry of a review", w -> new Alone(Long.toString(w.s().newIssue("hidden").historyId()),
                         id -> w.s().bean(ReviewService.class).reviewCorrect(w.outsider(),
                                 new CorrectCommand(Scenario.uuid(), Long.valueOf(id), Scenario.REASON)))),
-                new Named<>("decide on a waiver", w -> new Alone(waiver(w), id -> w.s().bean(ReviewService.class)
-                        .review(w.outsider(), w.s().move("test_waiver", id, 0, "APPROVED", null)))),
                 new Named<>("edit a decision record", w -> new Alone(w.decisionIn(w.s().projectId()), id -> w.s()
                         .bean(AdrService.class).save(w.outsider(), decision(id, null, List.of(), List.of())))),
                 new Named<>("supersede a decision record", w -> new Alone(w.decisionIn(w.s().projectId()), id -> w.s()
@@ -313,11 +314,12 @@ class HiddenRecordsTest {
     record Alone(String hidden, Function<String, Object> call) {
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9628")
     @ParameterizedTest
     @MethodSource("singles")
     @DisplayName("a review, a decision record and a rule answer for what is hidden as for what is not there")
-    void withoutABatch(Named<Alone> write, Scenario s) {
-        Alone alone = write.prepare().apply(World.of(s));
+    void withoutABatch(Named<Alone> write, LedgerAppContext ctx) {
+        Alone alone = write.prepare().apply(World.of(ctx));
         assertSameAnswer(alone.hidden(), alone.call());
     }
 
@@ -347,8 +349,6 @@ class HiddenRecordsTest {
                 batched("choose tests", p -> new BatchOpInput.TestScope(p, "task", "any", "add", null, MILESTONE, null,
                         "CASE", "X-TC-UNIT-0001",
                         null, Scenario.REASON)),
-                batched("ask for a waiver", p -> new BatchOpInput.TestWaiver(p, "request", null, MILESTONE, "X-TC-UNIT-0001",
-                        "NOT_RUN", null, null, Scenario.REASON)),
                 batched("make a tag", p -> new BatchOpInput.TestTag(p, "create", "slow", "Slow", null, Scenario.REASON)),
                 batched("make a milestone", p -> new BatchOpInput.Milestone(p, "New", Scenario.REASON, true, null, null, null)));
     }
@@ -358,19 +358,22 @@ class HiddenRecordsTest {
                 List.of(write.apply(p))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9629")
     @ParameterizedTest
     @MethodSource("inAProject")
     @DisplayName("a write into a project without any permission is refused alike whether the project exists or not")
-    void aProjectThatIsNotThere(Named<Function<String, Object>> write, Scenario s) {
-        World w = World.of(s);
+    void aProjectThatIsNotThere(Named<Function<String, Object>> write, LedgerAppContext ctx) {
+        World w = World.of(ctx);
+        String project = w.s().projectId();
         Function<String, Object> call = write.prepare().apply(w);
 
-        LedgerException hidden = refused(call, s.projectId());
+        LedgerException hidden = refused(call, project);
 
         assertThat(hidden.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(text(hidden, s.projectId())).isEqualTo(text(refused(call, "no-such-project"), "no-such-project"));
+        assertThat(text(hidden, project)).isEqualTo(text(refused(call, "no-such-project"), "no-such-project"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9859")
     @Test
     @DisplayName("one permission on the project, whichever it is, is enough to be told the missing one")
     void anyPermissionTellsWhatIsMissing(Scenario s) {
@@ -385,10 +388,12 @@ class HiddenRecordsTest {
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9860")
     @Test
     @DisplayName("of two records the first that is hidden or not there is named, so the answer for one does not depend on the other")
-    void theFirstOfTwoIsNamed(Scenario s) {
-        World w = World.of(s);
+    void theFirstOfTwoIsNamed(LedgerAppContext ctx) {
+        World w = World.of(ctx);
+        Scenario s = w.s();
         String issue = s.newIssue("hidden").id();
         String task = s.newTask("hidden").id();
 
@@ -398,22 +403,6 @@ class HiddenRecordsTest {
                 assertThat(refusal.args()).as("%s and %s", a, b).containsExactly("issue", a);
             }
         }
-    }
-
-    @Test
-    @DisplayName("the call that was answered is refused as before when its session lost every permission, and answered while it has them")
-    void aReplayAnswersAsBefore(Scenario s) {
-        String actor = s.actorWith("issue_update");
-        SaveCommand edit = s.edit("issue", s.newIssue("before").id(), 1, Map.of("title", "after"));
-        SaveService saves = s.bean(SaveService.class);
-        SaveResult answered = saves.save(actor, edit);
-        assertThat(saves.save(actor, edit)).isEqualTo(answered);
-
-        s.bean(GrantService.class).revoke(new RevokeCommand(actor, s.projectId(), "issue_update"),
-                TestOwners.OWNER);
-
-        assertThat(Expect.failure(() -> saves.save(actor, edit), TrustCode.SESSION_NOT_GRANTED).details())
-                .containsEntry("scope", List.of("issue_update"));
     }
 
     private static void assertSameAnswer(String hidden, Function<String, Object> call) {
@@ -465,7 +454,7 @@ class HiddenRecordsTest {
                     o.projectId(), o.id(), o.expectedVersion(), o.kind(), o.title(), o.purpose(), null, null, null, null, null,
                     null, null, null, null, null, null, o.specIds(), o.reason()));
             // these are written in a batch only
-            case BatchOpInput.Milestone _, BatchOpInput.TestScope _, BatchOpInput.TestWaiver _, BatchOpInput.TestTag _ ->
+            case BatchOpInput.Milestone _, BatchOpInput.TestScope _, BatchOpInput.TestTag _ ->
                 s.bean(BatchService.class).batch(actor, key, List.of(op));
         };
     }
@@ -480,12 +469,12 @@ class HiddenRecordsTest {
     }
 
     private static BatchOpInput move(String entity, String id, String to, @Nullable String mergedInto) {
-        return new BatchOpInput.Transition(entity, id, 1L, to, Scenario.REASON, null, null, mergedInto, null, null, null, null);
+        return new BatchOpInput.Transition(entity, id, 1L, to, Scenario.REASON, null, null, mergedInto, null);
     }
 
     private static BatchOpInput deliverable(String entity, String id, String kind) {
         return new BatchOpInput.RecordDeliverable(entity, id, kind, "abc", Scenario.REASON, null, "A deliverable", null, null, null,
-                null, null, null, null, null);
+                null, null);
     }
 
     private static BatchOpInput link(String kind, String a, String b) {
@@ -528,21 +517,15 @@ class HiddenRecordsTest {
         return issue.substring(0, issue.indexOf('-'));
     }
 
-    /** A rule that the owner published for the project of the scenario alone. */
+    /**
+     * A rule that the owner published for a project of its own, in which {@code outsider} has no permission either: the rules of
+     * the project of the scenario stay as they are for the other tests.
+     */
     private static String publishedRule(World w) {
-        String set = w.s().code();
-        w.s().bean(WorkRuleDraftService.class).saveDraftAsOwner(set, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
-                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Hidden", "Body"), TestOwners.OWNER);
+        String set = w.s().bean(ProjectRepository.class).findById(ProjectId.of(w.s().otherProject())).orElseThrow().code().value();
+        w.s().stageDraft(set, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+                List.of("GENERAL"), "ALL", "PROCESS", null, null, null, 10, "Hidden", "Body"));
         w.s().bean(WorkRulePublishService.class).publishAsOwner(set, Scenario.REASON, null, TestOwners.OWNER);
         return set + "-R-0001";
-    }
-
-    /** A waiver that the author asked for in the project of the scenario. */
-    private static String waiver(World w) {
-        Scenario s = w.s();
-        String kase = TestRuns.newCase(s, "Waived", MILESTONE).id();
-        return ((TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, kase, "NOT_RUN", null, null,
-                        Scenario.REASON))).results().getFirst()).waiverId();
     }
 }

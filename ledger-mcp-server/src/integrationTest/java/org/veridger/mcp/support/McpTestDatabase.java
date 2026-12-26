@@ -15,7 +15,7 @@ import org.springframework.context.annotation.Import;
  * test platform, a bean of the context that {@link ClonedDataSourceConfiguration} imports (the real {@code db/V*.sql} files built
  * the template, so the schema is there before the server registers its tools; {@link ClonedDatabaseInitializer} names its schema);
  * the {@code DataSource} is the copy's ({@link ClonedDataSourceConfiguration}). The defect categories of an installation that has been set up are not part of it
- * ({@link McpTestInfrastructure}), so a context can start the way a fresh installation does.
+ * ({@link McpTestInfrastructure}).
  */
 @TestConfiguration(proxyBeanMethods = false)
 @Import(ClonedDataSourceConfiguration.class)
@@ -24,6 +24,11 @@ public class McpTestDatabase {
     @Bean
     ProjectNumbers projectNumbers() {
         return new ProjectNumbers();
+    }
+
+    @Bean
+    GrantTurns grantTurns() {
+        return new GrantTurns();
     }
 
     /** The host key pair of the test PC (the hook and the owner of the tests, see {@link KeyRing}). */

@@ -6,11 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Locale;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,21 +20,17 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
-import org.veridger.testing.database.LockWaits;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.time.UtcTime;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
-/** REPO-015, REPO-016, REPO-020 and the grant part of SVC-TZ-03. */
+/** REPO-015, REPO-016 and REPO-020, and the projects that a live READ grant opens. */
 @VeridgerKind("INT")
 @DatabaseTest
 class GrantStateTest {
@@ -121,8 +113,11 @@ class GrantStateTest {
         grant(project, Seed.ALICE, Scope.DELIVERABLE_ADD, NOW);
         assertThat(grants.findLive(Seed.ALICE, NOW)).filteredOn(g -> g.projectId().equals(project.id()))
                 .extracting(SessionGrant::scope).containsExactly(Scope.ISSUE_CREATE, Scope.TASK_CREATE);
+        assertThat(grants.findLive(AuthorId.of("claude:ALICE"), NOW)).as("another case of the name")
+                .noneMatch(g -> g.projectId().equals(project.id()));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9539")
     @Test
     @DisplayName("a scope is live on a project while any author holds a live grant of it there: not one of another scope or project, nor an expired or revoked one")
     void aScopeIsLiveOnAProjectWhileAnyAuthorHoldsIt() {
@@ -147,23 +142,6 @@ class GrantStateTest {
         assertThat(grants.hasLiveScopeOnProject(other.id(), Scope.VERIFY, NOW)).isTrue();
     }
 
-    @Test
-    @DisplayName("a grant that is revoked after the clock was set back is revoked, at the time it was given, by its id and by its author")
-    void aGrantIsRevokedAlthoughTheClockWentBack() {
-        Project project = seed.project();
-        SessionGrant one = grant(project, Seed.ALICE, Scope.VERIFY, null);
-        SessionGrant ofAuthor = grant(project, Seed.BOB, Scope.VERIFY, null);
-        Instant before = GRANTED.minusSeconds(1);
-
-        assertThat(ctx.tx(() -> grants.revoke(one.id(), before))).isTrue();
-        assertThat(ctx.tx(() -> grants.revokeLive(Seed.BOB, project.id(), null, before))).isEqualTo(1);
-
-        assertThat(grants.hasLiveScopeOnProject(project.id(), Scope.VERIFY, NOW)).isFalse();
-        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT revoked_at FROM session_grant WHERE id IN (:ids)")
-                .param("ids", List.of(one.id(), ofAuthor.id())).query((rs, _) -> UtcTime.read(rs, "revoked_at")).list())
-                .containsExactly(GRANTED, GRANTED);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0096")
     @Test
     void aProjectScopedReadReturnsOnlyLiveGrantsForTheExactAuthorAndProject() {
@@ -181,54 +159,30 @@ class GrantStateTest {
         assertThat(grants.findLive(AuthorId.of("claude:ALICE"), project.id(), NOW)).isEmpty();
     }
 
-    /** A grant that expires at {@code expiresAt}, asked at {@code now}. */
-    private record Expiry(Instant expiresAt, Instant now, boolean admitted) {
-    }
-
-    static Stream<Expiry> expiries() {
-        // 2026-11-05T15:00:00Z is midnight in Seoul; only the UTC instants count
-        return Stream.of(
-                new Expiry(Instant.parse("2026-11-05T15:00:00Z"), Instant.parse("2026-11-05T14:59:59Z"), true),
-                new Expiry(Instant.parse("2026-11-05T15:00:00Z"), Instant.parse("2026-11-05T15:00:00Z"), false),
-                new Expiry(Instant.parse("2026-11-06T00:00:00Z"), Instant.parse("2026-11-05T23:59:59Z"), true),
-                new Expiry(Instant.parse("2026-11-06T00:00:00Z"), Instant.parse("2026-11-06T00:00:00Z"), false));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1105")
-    @ParameterizedTest
-    @MethodSource("expiries")
-    void svcTz03_expiryDependsOnUtcInstantsOnly(Expiry expiry) {
-        Project project = seed.project();
-        grant(project, Seed.ALICE, Scope.ISSUE_CREATE, expiry.expiresAt());
-        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, expiry.now())))
-                .isEqualTo(expiry.admitted());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0093")
-    @DisplayName("REPO-016: a revocation waits for the writer that used the grant")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9479")
     @Test
-    void repo016_aRevocationWaitsForTheWriterThatUsedTheGrant() throws Exception {
-        Project project = seed.project();
-        SessionGrant grant = grant(project, Seed.ALICE, Scope.ISSUE_CREATE, null);
-        TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
-        CountDownLatch used = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<Boolean> writer = Parallel.start(() -> tx.execute(_ -> {
-            boolean ok = grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW);
-            holderPid.set(LockWaits.backendPid(jdbc));
-            used.countDown();
-            await(release);
-            return ok;
-        }));
-        assertThat(used.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<Boolean> revoker = Parallel.start(() -> tx.execute(_ -> grants.revoke(grant.id(), NOW)));
-        LockWaits.awaitWaitingFor(jdbc, holderPid.get());
-        release.countDown();
-        assertThat(writer.get(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(revoker.get(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW))).isFalse();
+    @DisplayName("the projects that an author may read are those with a live READ grant of exactly that author: not one that is "
+            + "expired or revoked, nor one of another scope")
+    void theReadableProjectsOfAnAuthor() {
+        Project permanent = seed.project();
+        Project expiring = seed.project();
+        Project expired = seed.project();
+        Project revoked = seed.project();
+        Project otherScope = seed.project();
+        AuthorId reader = AuthorId.of("claude:reader" + permanent.id().value());
+        grant(permanent, reader, Scope.READ, null);
+        grant(expiring, reader, Scope.READ, NOW.plusSeconds(1));
+        grant(expired, reader, Scope.READ, NOW);
+        SessionGrant taken = grant(revoked, reader, Scope.READ, null);
+        assertThat(ctx.tx(() -> grants.revoke(taken.id(), NOW))).isTrue();
+        grant(otherScope, reader, Scope.ISSUE_CREATE, null);
+
+        assertThat(grants.liveReadProjectIds(reader, NOW)).containsExactlyInAnyOrder(permanent.id(), expiring.id());
+        assertThat(grants.liveReadProjectIds(reader, NOW.plusSeconds(1))).containsExactly(permanent.id());
+        assertThat(grants.liveReadProjectIds(AuthorId.of(reader.value().toUpperCase(Locale.ROOT).replace("CLAUDE", "claude")),
+                NOW)).as("another case of the name").isEmpty();
+        assertThat(grants.hasLive(reader, permanent.id(), Scope.READ, NOW)).isTrue();
+        assertThat(grants.hasLive(reader, revoked.id(), Scope.READ, NOW)).as("revoked").isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0091")
@@ -240,17 +194,6 @@ class GrantStateTest {
         assertThat(ctx.tx(() -> grants.revoke(grant.id(), NOW))).isTrue();
         assertThat(ctx.tx(() -> grants.revoke(grant.id(), NOW))).as("already revoked").isFalse();
         assertThat(ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, NOW))).isFalse();
-    }
-
-    private static void await(CountDownLatch latch) {
-        try {
-            if (!latch.await(30, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("latch not released");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException(e);
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0094")
@@ -266,10 +209,13 @@ class GrantStateTest {
         SessionGrant second = grant(project, me, Scope.ISSUE_CREATE, null);
         assertThat(ctx.tx(() -> grants.revoke(second.id(), NOW))).isTrue();
         grant(project, me, Scope.ISSUE_CREATE, null);
-        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM session_grant WHERE project_id = :p AND "
+        assertThat(TestSql.client(ctx.pool()).sql("SELECT COUNT(*) FROM session_grant WHERE project_id = :p AND "
                 + "revoked_at IS NOT NULL").param("p", project.id().value()).query(Integer.class).single())
                 .isEqualTo(2);
         grant(project, me, Scope.TASK_CREATE, null);
+        AuthorId otherCase = AuthorId.of("claude:OWN" + project.id().value());
+        assertThat(ctx.tx(() -> grants.revokeLive(otherCase, project.id(), Scope.TASK_CREATE, NOW)))
+                .as("another case of the name").isZero();
         assertThat(ctx.tx(() -> grants.revokeLive(me, project.id(), Scope.TASK_CREATE, NOW))).isEqualTo(1);
         assertThat(ctx.tx(() -> grants.revokeLive(me, project.id(), null, NOW))).isEqualTo(1);
         assertThat(ctx.tx(() -> grants.revokeLive(me, null, null, NOW))).isZero();

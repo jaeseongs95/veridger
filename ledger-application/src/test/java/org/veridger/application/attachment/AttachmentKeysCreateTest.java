@@ -18,12 +18,15 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.DirectoryLinks;
@@ -49,7 +52,7 @@ class AttachmentKeysCreateTest {
         AttachmentProperties properties = new AttachmentProperties(temp.resolve("att"), folder, "key-a",
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));
-        return new AttachmentKeys(properties, new PrivateFiles(), random);
+        return new AttachmentKeys(properties, new PrivateFiles(ServiceAccounts.DEFAULT), random);
     }
 
     private static boolean isInTheKeyFolder(Path path) {
@@ -57,9 +60,7 @@ class AttachmentKeysCreateTest {
     }
 
     private List<String> namesInTheKeyFolder() throws IOException {
-        try (Stream<Path> files = Files.list(keyFolder)) {
-            return files.map(file -> file.getFileName().toString()).toList();
-        }
+        return namesIn(keyFolder);
     }
 
     private void refusedWith(InfrastructureCode code, String argument) throws IOException {
@@ -71,6 +72,7 @@ class AttachmentKeysCreateTest {
         assertThat(namesInTheKeyFolder()).as("nothing is left in the key folder").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7610")
     @Test
     @DisplayName("a key file that cannot be made, or whose protection cannot be looked at, is not left, and the failure names no key")
     void anUnwrittenKeyFileIsNotLeft() throws IOException {
@@ -82,6 +84,7 @@ class AttachmentKeysCreateTest {
         refusedWith(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR, "IOException");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7611")
     @Test
     @DisplayName("a new key file that stays readable by another account is refused before the key is written, and is not left")
     void anExposedKeyFileIsNotLeft() throws IOException {
@@ -90,6 +93,7 @@ class AttachmentKeysCreateTest {
         refusedWith(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE, "newly created path is exposed: ");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7612")
     @Test
     @DisplayName("a file of another account that takes the path of the new key file never gets the key")
     void theKeyNeverGoesToAnotherFile() throws IOException {
@@ -119,6 +123,7 @@ class AttachmentKeysCreateTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7613")
     @Test
     @DisplayName("a key file that exists is never written over by a new key of the same id")
     void anExistingKeyIsKept() throws IOException {
@@ -145,6 +150,7 @@ class AttachmentKeysCreateTest {
         assertThat(namesInTheKeyFolder()).containsExactly(keyId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7614")
     @Test
     @DisplayName("a key folder that the owner set as a link gets the key in the folder it leads to")
     void aLinkedKeyFolderIsUsed() throws IOException {
@@ -157,5 +163,50 @@ class AttachmentKeysCreateTest {
         } finally {
             Files.deleteIfExists(link);
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8036")
+    @Test
+    @DisplayName("a key folder that leads into the folder of the files is refused: no key is made there and none is read from there")
+    void aKeyFolderThatLeadsIntoTheStorageIsRefused() throws IOException {
+        Path storage = Files.createDirectory(temp.resolve("att"));
+        Path inside = Files.createDirectory(storage.resolve("keys"));
+        String keyId = keysIn(keyFolder, new SecureRandom()).create();
+        Files.copy(keyFolder.resolve(keyId), inside.resolve(keyId));
+        for (Path target : List.of(inside, storage)) {
+            Path link = temp.resolve("linked-keys");
+            DirectoryLinks.createDirectoryLink(link, target);
+            try {
+                AttachmentKeys keys = keysIn(link, new SecureRandom());
+
+                refusedAsInTheStorage(keys::create);
+                assertThat(namesIn(target)).as("no key is made in %s", target)
+                        .containsExactly(target.equals(inside) ? keyId : "keys");
+            } finally {
+                Files.deleteIfExists(link);
+            }
+        }
+
+        Path link = temp.resolve("linked-keys");
+        DirectoryLinks.createDirectoryLink(link, inside);
+        try {
+            refusedAsInTheStorage(() -> keysIn(link, new SecureRandom()).byId(keyId));
+        } finally {
+            Files.deleteIfExists(link);
+        }
+        assertThat(keysIn(keyFolder, new SecureRandom()).byId(keyId).id()).as("a folder outside the storage").isEqualTo(keyId);
+    }
+
+    private static List<String> namesIn(Path folder) throws IOException {
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.map(file -> file.getFileName().toString()).toList();
+        }
+    }
+
+    private static void refusedAsInTheStorage(ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE);
+            assertThat(failure.args()).containsExactly(PrivateFiles.KEYS_IN_STORAGE);
+        });
     }
 }

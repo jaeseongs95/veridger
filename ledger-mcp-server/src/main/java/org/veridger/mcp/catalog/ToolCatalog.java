@@ -18,9 +18,9 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.annotation.spring.SyncMcpAnnotationProviders;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -65,17 +65,17 @@ import tools.jackson.databind.json.JsonMapper;
  * {@link SyncMcpAnnotationProviders#toolSpecifications}, gives the definitions here.
  *
  * <p>The codes live in the database and other processes change them. {@link #refreshIfChanged()} reads the
- * {@code code_revision}; when it moved, only the tools whose definition really changed are registered again, which
- * announces {@code list_changed} to the open sessions. A tool is replaced in one step, never removed first, so a
- * client that lists the tools meanwhile gets the old or the new definition and never a partial list.
+ * {@code code_revision}; when it moved, only the tools whose definition really changed are touched, and
+ * {@code list_changed} is announced to the open sessions. A code changes the schema of a tool only, and the schema is switched in
+ * place: a client that lists the tools meanwhile gets the old or the new definition and never a partial list.
  *
  * <p>The server is injected lazily: a bean that asks for it while the context is still being built would see the server
  * without any tool.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class ToolCatalog implements SmartInitializingSingleton {
-
-    private static final Logger LOG = LoggerFactory.getLogger(ToolCatalog.class);
 
     private static final Set<String> READ_ONLY_TOOLS = Stream.concat(
             ToolContract.READ.stream(),
@@ -83,6 +83,7 @@ public class ToolCatalog implements SmartInitializingSingleton {
                     "artifact_download_chunk"))
             .collect(Collectors.toUnmodifiableSet());
 
+    @Lazy
     private final McpSyncServer server;
     private final List<ToolAdapter> adapters;
     private final ToolBindings bindings;
@@ -100,20 +101,6 @@ public class ToolCatalog implements SmartInitializingSingleton {
     /** The input schema of every tool the catalog registered, which is switched when the codes change. */
     private final Map<String, LiveSchema> liveSchemas = new LinkedHashMap<>();
     private long registeredRevision = -1;
-
-    public ToolCatalog(@Lazy McpSyncServer server, List<ToolAdapter> adapters, ToolBindings bindings,
-            CommonCodeService codes, ToolResults results, MessageSourceAccessor modelMessages,
-            DescriptionVersions versions, JsonMapper mapper, WorkRuleNoticeEnricher noticeEnricher) {
-        this.server = server;
-        this.adapters = adapters;
-        this.bindings = bindings;
-        this.codes = codes;
-        this.results = results;
-        this.messages = modelMessages;
-        this.versions = versions;
-        this.mapper = mapper;
-        this.noticeEnricher = noticeEnricher;
-    }
 
     @Override
     public void afterSingletonsInstantiated() {

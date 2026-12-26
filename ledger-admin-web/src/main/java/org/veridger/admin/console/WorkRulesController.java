@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -14,7 +15,9 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
+import org.veridger.application.admin.WorkRuleScreens.RenameSetForm;
 import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
+import org.veridger.application.admin.WorkRuleScreens.SetOrderForm;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
@@ -25,6 +28,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * Every handler makes exactly one call to {@link WorkRuleConsoleService} with zero branches ({@code ARC-021}).
  */
 @Controller
+@RequiredArgsConstructor
 public class WorkRulesController {
 
     private static final String PROJECT_VIEW = "project-rules";
@@ -33,11 +37,6 @@ public class WorkRulesController {
 
     private final WorkRuleConsoleService rules;
     private final Pages pages;
-
-    public WorkRulesController(WorkRuleConsoleService rules, Pages pages) {
-        this.rules = rules;
-        this.pages = pages;
-    }
 
     @GetMapping("/projects/{id}/rules")
     ModelAndView projectRules(@PathVariable("id") String id,
@@ -57,14 +56,14 @@ public class WorkRulesController {
 
     @PostMapping("/projects/{id}/rules/drafts/delete")
     String deleteProjectDraft(@PathVariable("id") String id, @RequestParam("ruleId") String ruleId,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.deleteProjectDraft(id, ruleId, actor, pages.failure(request, PROJECT_VIEW));
+            @RequestParam("expectedDraftRev") long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        rules.deleteProjectDraft(id, ruleId, expectedDraftRev, actor, pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.draftDeleted", "/projects/{id}/rules?tab=rules");
     }
 
     @PostMapping("/projects/{id}/rules/publish")
     String publishProjectSet(@PathVariable("id") String id,
-            @RequestParam(name = "expectedDraftRev", required = false) Long expectedDraftRev,
+            @RequestParam("expectedDraftRev") long expectedDraftRev,
             @RequestParam(name = "reason", required = false) String reason,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
         PublishResult result = rules.publishProjectSet(id, expectedDraftRev, reason, actor,
@@ -74,8 +73,9 @@ public class WorkRulesController {
 
     @PostMapping("/projects/{id}/rules/revert")
     String revertProjectDrafts(@PathVariable("id") String id, @RequestParam("revNo") long revNo,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        RevertResult result = rules.revertProjectDrafts(id, revNo, actor, pages.failure(request, PROJECT_VIEW));
+            @RequestParam("expectedDraftRev") long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        RevertResult result = rules.revertProjectDrafts(id, revNo, expectedDraftRev, actor,
+                pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, FlashKeys.ruleReverted(result), "/projects/{id}/rules?tab=publish");
     }
 
@@ -84,8 +84,9 @@ public class WorkRulesController {
             @RequestParam("decision") String decision,
             @RequestParam(name = "reason", required = false) String reason,
             @RequestParam("expectedVersion") long expectedVersion,
+            @RequestParam("expectedDraftRev") long expectedDraftRev,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.decideProjectProposal(id, proposalId, decision, reason, expectedVersion, actor,
+        rules.decideProjectProposal(id, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor,
                 pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.proposalDecided", "/projects/{id}/rules?tab=proposals");
     }
@@ -93,8 +94,9 @@ public class WorkRulesController {
     @PostMapping("/projects/{id}/rules/sets/link")
     String linkSet(@PathVariable("id") String id, @RequestParam("setCode") String setCode,
             @RequestParam(name = "sortOrder", required = false) Integer sortOrder,
+            @RequestParam(name = "operationKey", required = false) String operationKey,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.linkSetToProject(id, setCode, sortOrder, actor, pages.failure(request, PROJECT_VIEW));
+        rules.linkSetToProject(id, setCode, sortOrder, operationKey, actor, pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.setLinked", "/projects/{id}/rules?tab=rules");
     }
 
@@ -107,8 +109,9 @@ public class WorkRulesController {
 
     @PostMapping("/projects/{id}/rules/sets/reorder")
     String reorderSets(@PathVariable("id") String id, @RequestParam("orderedCodes") String orderedCodes,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.reorderProjectSets(id, orderedCodes, actor, pages.failure(request, PROJECT_VIEW));
+            @RequestParam(name = "shown", required = false) String shown, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        rules.reorderProjectSets(id, new SetOrderForm(orderedCodes, shown), actor, pages.failure(request, PROJECT_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.setsReordered", "/projects/{id}/rules?tab=rules");
     }
 
@@ -136,8 +139,10 @@ public class WorkRulesController {
 
     @PostMapping("/rule-sets/{code}/rename")
     String renameSharedSet(@PathVariable("code") String code, @RequestParam("name") String name,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.renameSharedSet(code, name, actor, request, pages.failure(request, SET_DETAIL_VIEW));
+            @RequestParam(name = "shown", required = false) String shown, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        rules.renameSharedSet(code, new RenameSetForm(name, shown), actor, request,
+                pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.setRenamed", "/rule-sets/{code}");
     }
 
@@ -167,14 +172,14 @@ public class WorkRulesController {
 
     @PostMapping("/rule-sets/{code}/drafts/delete")
     String deleteSharedDraft(@PathVariable("code") String code, @RequestParam("ruleId") String ruleId,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.deleteSharedDraft(code, ruleId, actor, request, pages.failure(request, SET_DETAIL_VIEW));
+            @RequestParam("expectedDraftRev") long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        rules.deleteSharedDraft(code, ruleId, expectedDraftRev, actor, request, pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.draftDeleted", "/rule-sets/{code}?tab=rules");
     }
 
     @PostMapping("/rule-sets/{code}/publish")
     String publishSharedSet(@PathVariable("code") String code,
-            @RequestParam(name = "expectedDraftRev", required = false) Long expectedDraftRev,
+            @RequestParam("expectedDraftRev") long expectedDraftRev,
             @RequestParam(name = "reason", required = false) String reason,
             @RequestParam(name = "reauthToken", required = false) String reauthToken,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
@@ -185,8 +190,8 @@ public class WorkRulesController {
 
     @PostMapping("/rule-sets/{code}/revert")
     String revertSharedDrafts(@PathVariable("code") String code, @RequestParam("revNo") long revNo,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        RevertResult result = rules.revertSharedDrafts(code, revNo, actor, request,
+            @RequestParam("expectedDraftRev") long expectedDraftRev, OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
+        RevertResult result = rules.revertSharedDrafts(code, revNo, expectedDraftRev, actor, request,
                 pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, FlashKeys.ruleReverted(result), "/rule-sets/{code}?tab=publish");
     }
@@ -196,8 +201,9 @@ public class WorkRulesController {
             @RequestParam("decision") String decision,
             @RequestParam(name = "reason", required = false) String reason,
             @RequestParam("expectedVersion") long expectedVersion,
+            @RequestParam("expectedDraftRev") long expectedDraftRev,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.decideSharedProposal(code, proposalId, decision, reason, expectedVersion, actor, request,
+        rules.decideSharedProposal(code, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, request,
                 pages.failure(request, SET_DETAIL_VIEW));
         return FlashKeys.redirect(flash, "rules.flash.proposalDecided", "/rule-sets/{code}?tab=proposals");
     }

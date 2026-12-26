@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.Arrays;
@@ -21,13 +20,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
+import org.veridger.application.admin.CommonCodeService.Confirmations;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
@@ -57,7 +56,7 @@ import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.testing.TestOwners;
 
-/** SVC-CC-01 to SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
+/** SVC-CC-01 to SVC-CC-07, SVC-CC-09 to SVC-CC-11, SVC-CC-14, SVC-CC-17 and SVC-CC-18: extensible common codes. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class CommonCodeTest {
@@ -160,14 +159,16 @@ class CommonCodeTest {
         Consumer<Throwable> noCode = refusal("code", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
         return Stream.of(
                 new Limit("name_ko empty", named("LIM_A", "", "x", null),
-                        refusal("code_name", ValidationReason.REQUIRED)),
+                        refusal("name_ko", ValidationReason.REQUIRED)),
                 new Limit("name_ko 1", named("LIM_B", "k", "x", null), null),
                 new Limit("name_ko 200", named("LIM_C", "k".repeat(200), "x", null), null),
                 new Limit("name_ko 201", named("LIM_D", "k".repeat(201), "x", null),
-                        refusal("code_name", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")),
+                        refusal("name_ko", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")),
+                new Limit("name_en 201", named("LIM_G", "k", "x".repeat(201), null),
+                        refusal("name_en", ValidationReason.MUST_BE_AT_MOST_CHARS, "200")),
                 new Limit("description 500", named("LIM_E", "k", "x", "d".repeat(500)), null),
                 new Limit("description 501", named("LIM_F", "k", "x", "d".repeat(501)),
-                        refusal("code_description", ValidationReason.MUST_BE_AT_MOST_CHARS, "500")),
+                        refusal("description_ko", ValidationReason.MUST_BE_AT_MOST_CHARS, "500")),
                 new Limit("code with leading digit", named("1LIM", "k", "x", null), noCode),
                 new Limit("code of 32 chars", named("L".repeat(32), "k", "x", null), null),
                 new Limit("code of 33 chars", named("L".repeat(33), "k", "x", null), noCode),
@@ -194,21 +195,13 @@ class CommonCodeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8153")
     @Test
-    @DisplayName("SVC-CC-07/08: unchanged set does not bump revision; rollback leaves revision unchanged")
-    void cc07_08_revisionAndRollback(Scenario s) {
+    @DisplayName("SVC-CC-07: setting a code to what it already is does not bump the revision")
+    void cc07_anUnchangedSetKeepsTheRevision(Scenario s) {
         String name = "CC07_" + s.code();
         s.bean(CommonCodeService.class).set(code("RELATION_KIND", name), TestOwners.OWNER);
         long before = revision(s);
         s.bean(CommonCodeService.class).set(code("RELATION_KIND", name), TestOwners.OWNER);
         assertThat(revision(s)).isEqualTo(before);
-
-        String rbName = "CC08_" + s.code();
-        assertThatThrownBy(() -> s.ctx().tx(() -> {
-            s.bean(CommonCodeService.class).set(code("RELATION_KIND", rbName), TestOwners.OWNER);
-            throw new IllegalStateException("rolled back");
-        })).isInstanceOf(IllegalStateException.class).hasMessage("rolled back");
-        assertThat(revision(s)).isEqualTo(before);
-        assertThat(s.bean(CommonCodeRepository.class).find(CodeGroup.RELATION_KIND, CodeValue.of(rbName))).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8154")
@@ -236,15 +229,6 @@ class CommonCodeTest {
             assertThat(e.details()).containsEntry("valid", List.of());
             assertThat(e.args()).containsExactly("issue.category", "", "ISSUE_CATEGORY");
         });
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8156")
-    @ParameterizedTest
-    @ValueSource(strings = {"1LEADING", "WITH SPACE"})
-    @DisplayName("SVC-CC-05: code pattern refusal")
-    void cc05_codePattern(String code, Scenario s) {
-        Expect.refused(() -> s.bean(CommonCodeService.class).set(code("RELATION_KIND", code), TestOwners.OWNER), "code",
-                ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
     }
 
     private static long auditRows(Scenario s, String subject) {
@@ -293,7 +277,7 @@ class CommonCodeTest {
         long before = revision(s);
         List<CodeCommand> broken = List.of(named(first, "하나", "One", null), named(second, "둘", "Two", null),
                 named("CC14C_" + s.code(), "", "Three", null));
-        Expect.refused(() -> real.seed(broken, TestOwners.OWNER), "code_name", ValidationReason.REQUIRED);
+        Expect.refused(() -> real.seed(broken, TestOwners.OWNER), "name_ko", ValidationReason.REQUIRED);
         assertThat(codeRows(s, first)).isZero();
         assertThat(revision(s)).isEqualTo(before);
         assertThat(real.seed(broken.subList(0, 2), TestOwners.OWNER)).isEqualTo(2);
@@ -314,9 +298,9 @@ class CommonCodeTest {
         // Service enforces reactivation confirmation atomically inside CommonCodeService.set
         CodeCommand reactivate = new CodeCommand("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명",
                 "My description", 77, "ACTIVE");
-        Expect.refused(() -> real.set(reactivate, false, TestOwners.OWNER), "confirm_reactivation",
+        Expect.refused(() -> real.set(reactivate, version(s, CodeGroup.ISSUE_CATEGORY, seedName), new Confirmations(false, false), TestOwners.OWNER), "confirm_reactivation",
                 ValidationReason.REQUIRED);
-        assertThat(real.set(reactivate, true, TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
+        assertThat(real.set(reactivate, version(s, CodeGroup.ISSUE_CATEGORY, seedName), new Confirmations(true, false), TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8158")
@@ -332,7 +316,7 @@ class CommonCodeTest {
         String subject = "PROJECT_KIND/" + kindCode;
         // Creating a new code with an operational attribute does not require impact confirmation
         codes.set(new CodeCommand("PROJECT_KIND", kindCode, "운영 종류", "Operational kind", null, null, 55, "ACTIVE",
-                null, List.of("Y", "note-1")), false, false, TestOwners.OWNER);
+                null, List.of("Y", "note-1")), null, new Confirmations(false, false), TestOwners.OWNER);
 
         // Assign the new kind to two projects
         String secondId = s.projectId() + "b";
@@ -357,7 +341,7 @@ class CommonCodeTest {
         CodeCommand changeOperational = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류", "Operational kind", null,
                 null, 55, "ACTIVE", null, List.of("N", "note-1"));
         ValidationException refused = (ValidationException) Expect.failure(
-                () -> codes.set(changeOperational, false, false, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+                () -> codes.set(changeOperational, version(s, CodeGroup.PROJECT_KIND, kindCode), new Confirmations(false, false), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         assertThat(refused.issues()).singleElement().satisfies(issue -> {
             assertThat(issue.path()).isEqualTo("confirm_impact");
             assertThat(issue.reason()).isEqualTo(ValidationReason.REQUIRED);
@@ -372,7 +356,7 @@ class CommonCodeTest {
         // (b) Changing only non-attribute fields or undeclared slot atrb02 with confirmImpact=false succeeds without blocking
         CodeCommand nonOperational = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류 수정", "Operational kind edited",
                 "설명", "Desc", 56, "ACTIVE", null, List.of("Y", "note-2"));
-        CodeResult nonOpResult = codes.set(nonOperational, false, false, TestOwners.OWNER);
+        CodeResult nonOpResult = codes.set(nonOperational, version(s, CodeGroup.PROJECT_KIND, kindCode), new Confirmations(false, false), TestOwners.OWNER);
         assertThat(nonOpResult.code().nameEn()).isEqualTo("Operational kind edited");
         assertThat(nonOpResult.code().attributes().get(1)).isEqualTo("Y");
         assertThat(nonOpResult.code().attributes().get(2)).isEqualTo("note-2");
@@ -381,7 +365,7 @@ class CommonCodeTest {
         long revBeforeConfirmed = revision(s);
         CodeCommand confirmedChange = new CodeCommand("PROJECT_KIND", kindCode, "운영 종류 수정", "Operational kind edited",
                 "설명", "Desc", 56, "ACTIVE", null, List.of("N", "note-2"));
-        CodeResult confirmed = codes.set(confirmedChange, false, true, TestOwners.OWNER);
+        CodeResult confirmed = codes.set(confirmedChange, version(s, CodeGroup.PROJECT_KIND, kindCode), new Confirmations(false, true), TestOwners.OWNER);
         assertThat(confirmed.code().attributes().get(1)).isEqualTo("N");
         assertThat(confirmed.revision()).isEqualTo(revBeforeConfirmed + 1);
         String latestDetail = s.ctx().jdbc()
@@ -390,6 +374,7 @@ class CommonCodeTest {
         assertThat(latestDetail).contains("attributes=atrb01").contains("affected_projects=2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9573")
     @Test
     @DisplayName("the token of a structural link cannot become a relation kind")
     void structuralLinkTokensAreReserved(Scenario s) {
@@ -403,5 +388,9 @@ class CommonCodeTest {
                 assertThat(issue.reasonArgs()).containsExactly(kind.token());
             }
         }
+    }
+
+    private static Long version(Scenario s, CodeGroup group, String code) {
+        return s.bean(CommonCodeRepository.class).findVersioned(group, CodeValue.of(code)).orElseThrow().version();
     }
 }

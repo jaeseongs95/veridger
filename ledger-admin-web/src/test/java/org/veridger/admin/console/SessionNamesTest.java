@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -49,6 +50,7 @@ class SessionNamesTest {
                 mock(OwnerAuditWriter.class)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7315")
     @Test
     @DisplayName("a page that carries no sessions reads the generations of only the authors its template asks for, each once, "
             + "and never the whole session table; the labels are those of the generations")
@@ -58,17 +60,22 @@ class SessionNamesTest {
         names.use(null);
 
         assertThat(names.label("claude:s1")).isEqualTo("Alpha Two");
+        assertThat(names.label("claude:s1", null)).as("without a time the last generation").isEqualTo("Alpha Two");
         assertThat(names.label("claude:s1", T1)).isEqualTo("Alpha One");
+        assertThat(names.label("claude:s1", T2)).as("from its first moment on").isEqualTo("Alpha Two");
         assertThat(names.label("claude:s1", Instant.parse("2026-10-01T00:00:00Z"))).isEqualTo("claude:s1");
+        assertThat(names.labelHistory("claude:s1", 0L)).as("before the first history row").isEqualTo("claude:s1");
         assertThat(names.labelHistory("claude:s1", 50L)).isEqualTo("Alpha One");
         assertThat(names.labelHistory("claude:s1", 101L)).isEqualTo("Alpha Two");
         assertThat(names.alias("claude:unknown")).isNull();
         assertThat(names.label("claude:unknown")).isEqualTo("claude:unknown");
         assertThat(names.label("user:owner")).as("an author that is no session is never looked up").isEqualTo("user:owner");
+        assertThat(names.label("codex:s2", T1)).as("a session without the time of its opening").isEqualTo("Beta");
 
-        assertThat(lookups).containsExactly(List.of("claude:s1"), List.of("claude:unknown"));
+        assertThat(lookups).containsExactly(List.of("claude:s1"), List.of("claude:unknown"), List.of("codex:s2"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7316")
     @Test
     @DisplayName("a page that carries its sessions labels from them and reads nothing, also for an author it did not carry")
     void aPageWithSessionsReadsNothing() {

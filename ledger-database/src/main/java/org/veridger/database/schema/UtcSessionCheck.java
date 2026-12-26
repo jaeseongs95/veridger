@@ -8,12 +8,12 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.stereotype.Component;
 
@@ -23,19 +23,14 @@ import org.springframework.stereotype.Component;
  * (JVM_ZONE_NOT_UTC, SESSION_ZONE_NOT_UTC, SESSION_CLOCK_UNREADABLE, SCHEMA_DATABASE_UNREACHABLE).
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class UtcSessionCheck {
-
-    private static final Logger LOG = LoggerFactory.getLogger(UtcSessionCheck.class);
     /** Real zones differ by at least 15 minutes, so one minute separates "UTC" from "not UTC" safely. */
     static final Duration TOLERANCE = Duration.ofMinutes(1);
 
     private final SessionClockRepository sessionClock;
     private final Clock clock;
-
-    public UtcSessionCheck(SessionClockRepository sessionClock, Clock clock) {
-        this.sessionClock = sessionClock;
-        this.clock = clock;
-    }
 
     public void verify() {
         verifyJvmZone();

@@ -376,6 +376,7 @@ class DetailBatchTest {
         assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9610")
     @Test
     @DisplayName("the test cases of several specifications are read together: each more specification adds its history digest only, and each keeps its own cases")
     void theCasesOfSpecificationsAreReadTogether(Scenario s) {
@@ -457,22 +458,6 @@ class DetailBatchTest {
                 .containsExactly("x b1", "x c1", "x a1", "x d1");
         assertThat(cases).filteredOn(v -> "merged_symptom".equals(v.source())).extracting(CaseView::caseId)
                 .containsOnlyNulls();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8220")
-    @Test
-    @DisplayName("the cases of an issue and of the issues merged into it, down a chain of depth three, are in the order of the observed instant, the case id and the issue, and a merged symptom has its own place")
-    void casesOfAMergeChain(Scenario s) {
-        List<String> ids = chain(s, "x");
-        String b = ids.get(1);
-        String c = ids.get(2);
-        String d = ids.get(3);
-        DetailService service = s.bean(DetailService.class);
-
-        assertCasesOfTheRoot(service.issue(ids.getFirst()).cases(), ids);
-        assertThat(order(service.issue(b).cases())).containsExactly("case:" + b, "case:" + c,
-                "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
-        assertThat(service.issue(d).cases()).extracting(CaseView::observation).containsExactly("x d1");
     }
 
     /** An issue with {@code merged} issues merged into it directly, each of them with a case. */

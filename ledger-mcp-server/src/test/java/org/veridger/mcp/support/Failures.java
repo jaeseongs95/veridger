@@ -5,6 +5,8 @@ package org.veridger.mcp.support;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
@@ -25,13 +27,11 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** The business failures of the domain, made for every error code: its category names the exception class. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Failures {
 
     /** More arguments than any message pattern has placeholders. */
     public static final List<String> ARGS = List.of("arg0", "arg1", "arg2", "arg3", "arg4");
-
-    private Failures() {
-    }
 
     /** Every constant of the seven code enums. */
     public static Stream<ErrorCode> allCodes() {

@@ -83,6 +83,7 @@ class MilestoneOrderNumberingTest {
         verify(milestones).renumber("p", Map.of("m2", 1L, "m3", 2L, "m1", 3L));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7602")
     @ParameterizedTest
     @ValueSource(strings = { "{broken", "[\"a\",\"b\"]", "null", "" })
     @DisplayName("MSO-25: a history row whose changes cannot be read as changes stops the numbering of its project with INTEGRITY_VIOLATION naming the row, and nothing of the project is renumbered: the row is not passed over as one that names no milestone")
@@ -103,6 +104,7 @@ class MilestoneOrderNumberingTest {
         verify(milestones, never()).renumber(anyString(), anyMap());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7603")
     @Test
     @DisplayName("MSO-26: a stored answer of a batch write that cannot be read stops the run with INTEGRITY_VIOLATION naming the receipt before any project is numbered: the answer is not passed over as one that created no milestone")
     void aDamagedReceiptStopsTheRunBeforeAnyProject() {
@@ -143,6 +145,7 @@ class MilestoneOrderNumberingTest {
         assertThat(backfill.backfill()).containsExactly(second);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7604")
     @Test
     @DisplayName("streaming backfill delivers each non-null numbered project in order and skips empty receipt reads")
     void streamingBackfillDeliversInOrder() {

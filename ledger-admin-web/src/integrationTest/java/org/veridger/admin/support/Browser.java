@@ -5,9 +5,13 @@ package org.veridger.admin.support;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
@@ -21,6 +25,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.veridger.application.admin.Shown;
 
 /**
  * One browser: a session of its own and a client address of its own. It reads the CSRF token the way a browser does,
@@ -32,7 +37,9 @@ public final class Browser {
     private static final AtomicInteger ADDRESSES = new AtomicInteger();
 
     private final MockMvc mvc;
+    @Getter
     private final String address;
+    @Getter
     private final MockHttpSession session = new MockHttpSession();
 
     public Browser(MockMvc mvc) {
@@ -51,14 +58,6 @@ public final class Browser {
                 new SecurityContextImpl(UsernamePasswordAuthenticationToken.authenticated("owner", null,
                         List.of(new SimpleGrantedAuthority("ROLE_OWNER")))));
         return browser;
-    }
-
-    public MockHttpSession session() {
-        return session;
-    }
-
-    public String address() {
-        return address;
     }
 
     public MockHttpServletRequestBuilder get(String uri, Object... variables) {
@@ -94,6 +93,21 @@ public final class Browser {
         return matcher.group(1);
     }
 
+    /** The fingerprint that the form of the page with this action carries: what a browser sends back with the values it showed. */
+    public String shown(String pageUri, String action) throws Exception {
+        return shownIn(perform(get(pageUri)).andReturn().getResponse().getContentAsString(), action);
+    }
+
+    /** The same from a page that was read before. */
+    public static String shownIn(String html, String action) {
+        Matcher matcher = Pattern.compile("<form[^>]* action=\"" + Pattern.quote(action) + "\"(?:(?!</form>).)*? name=\"shown\""
+                + "(?:\\s+value=\"([^\"]*)\")?", Pattern.DOTALL).matcher(html);
+        if (!matcher.find()) {
+            throw new AssertionError("no form for " + action + " that says what it showed");
+        }
+        return Objects.requireNonNullElse(matcher.group(1), "");
+    }
+
     /**
      * Asserts that a passkey does not sign this browser in: the options of a passkey sign-in and the sign-in itself are
      * refused, and the browser has no session after them.
@@ -119,10 +133,11 @@ public final class Browser {
     }
 
     /** Form fields from alternating names and values; a name may repeat (check boxes). */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Form {
 
-        private Form() {
-        }
+        /** What the grant form sends as {@code shownAlias} for a session that is not listed or has no name. */
+        public static final String UNNAMED = Shown.of((Object) null);
 
         public static MultiValueMap<String, String> of(String... namesAndValues) {
             MultiValueMap<String, String> fields = new LinkedMultiValueMap<>();

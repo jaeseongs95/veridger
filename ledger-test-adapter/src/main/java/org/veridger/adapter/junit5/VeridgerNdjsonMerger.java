@@ -16,6 +16,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.RunResult.Outcome;
 import org.veridger.adapter.junit5.StrictNdjson.JsonObject;
@@ -37,17 +40,15 @@ import org.veridger.adapter.junit5.StrictNdjson.JsonObject;
  * {@code format_version}, a test or a number twice in one file and values that the server refuses are refused with the line
  * number; a value is never converted to another type, cleaned or clipped. Only the ledger IDs in a message, a path and a framework
  * are masked, as the server masks them when it reads the file. A joined result whose line is longer than the server reads is
- * refused.
+ * refused, and so is an input whose path an output could not have, such as one below a link.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VeridgerNdjsonMerger {
 
     public static final String DEFAULT_TOOL_NAME = "veridger-ndjson-merger";
 
     /** The longest {@code kind} or {@code outcome} token. */
     private static final int MAX_TOKEN = 16;
-
-    private VeridgerNdjsonMerger() {
-    }
 
     /**
      * CLI entry point:
@@ -81,7 +82,7 @@ public final class VeridgerNdjsonMerger {
             } else if (arg.startsWith("--")) {
                 throw new IllegalArgumentException("unknown option: " + arg);
             } else {
-                inputs.add(SafeFileWriter.normalized(Path.of(arg)));
+                inputs.add(SafeFileWriter.givenInput(arg));
             }
         }
         if (out == null || out.isBlank()) {
@@ -105,6 +106,7 @@ public final class VeridgerNdjsonMerger {
     }
 
     /** What the files read so far hold. */
+    @RequiredArgsConstructor
     private static final class Merge {
 
         private final boolean manifest;
@@ -112,10 +114,6 @@ public final class VeridgerNdjsonMerger {
         private final Map<String, CaseResult> results = new LinkedHashMap<>();
         private final Set<String> suites = new LinkedHashSet<>();
         private final Set<@Nullable String> variants = new HashSet<>();
-
-        Merge(boolean manifest) {
-            this.manifest = manifest;
-        }
 
         String onlySuite() {
             if (suites.size() > 1) {
@@ -239,7 +237,7 @@ public final class VeridgerNdjsonMerger {
     /** The name of a suite or a variant, written exactly as the producers write it; null when the field is absent. */
     private static @Nullable String label(Map<String, @Nullable Object> obj, String field, long lineNo) {
         String raw = optionalString(obj, field, lineNo);
-        if (raw != null && !raw.equals(refusing(lineNo, () -> ManifestFormat.settingName(raw, field)))) {
+        if (raw != null && !Objects.equals(raw, refusing(lineNo, () -> ManifestFormat.settingName(raw, field)))) {
             throw new IllegalArgumentException("invalid field '" + field + "' at line " + lineNo);
         }
         return raw;
@@ -248,7 +246,7 @@ public final class VeridgerNdjsonMerger {
     /** The name of a test or a part, which must be clean already; null when the field is absent. */
     private static @Nullable String cleanName(Map<String, @Nullable Object> obj, long lineNo) {
         String raw = optionalString(obj, "name", lineNo);
-        if (raw != null && !raw.equals(ManifestFormat.displayName(raw))) {
+        if (raw != null && !Objects.equals(raw, ManifestFormat.displayName(raw))) {
             throw new IllegalArgumentException("field 'name' is not cleaned or is too long at line " + lineNo);
         }
         return raw;
@@ -368,7 +366,7 @@ public final class VeridgerNdjsonMerger {
 
     private static Outcome parseOutcome(String raw, long lineNo) {
         for (Outcome outcome : Outcome.values()) {
-            if (outcome.name().equals(raw)) {
+            if (Objects.equals(outcome.name(), raw)) {
                 return outcome;
             }
         }

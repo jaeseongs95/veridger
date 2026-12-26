@@ -23,12 +23,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * What the admin tests add to the application under test: the PostgreSQL of the test PC (the {@code DataSource} of
  * {@link ClonedDataSourceConfiguration}: a database of the context copied from the migrated template, whose schema the real
- * {@code db/V*.sql} files built and the {@link ClonedDatabaseInitializer} names), a clock that tests move, and the defect
- * categories of an installation that has been set up. The product ships no driver; the test class path has the PostgreSQL driver.
+ * {@code db/V*.sql} files built and the {@link ClonedDatabaseInitializer} names), a clock that tests move, releases that no
+ * network is needed for, and the defect categories of an installation that has been set up. The product ships no driver; the
+ * test class path has the PostgreSQL driver.
  *
  * <p>Its beans stand on the console ({@link ConsoleConfiguration}: the services, the verifier of attestations, the passkeys) and
  * on the JDBC transaction manager that Spring Boot makes for the data source ({@link DataSourceTransactionManagerAutoConfiguration}),
@@ -52,9 +54,22 @@ public class AdminTestInfrastructure {
     /** The monotonic time source of the budget of credential checks: it moves with the test clock, not with the system. */
     @Bean
     @Primary
-    @ConditionalOnProperty(name = "admin.test.moving-ticker", havingValue = "true", matchIfMissing = true)
     java.util.function.LongSupplier testTicker(MutableClock clock) {
         return clock.ticker();
+    }
+
+    /** Nobody waits in a test: the delay that a check of a credential was given is recorded instead of slept. */
+    @Bean
+    @Primary
+    RecordingLoginDelay recordingLoginDelay() {
+        return new RecordingLoginDelay();
+    }
+
+    /** The releases of the update check: the tests do not ask GitHub. */
+    @Bean
+    @Primary
+    StandInReleases standInReleases() {
+        return new StandInReleases();
     }
 
     /** The host key pair of the test PC: the hook of the seeds, which write through the services as plain authors. */
@@ -97,8 +112,8 @@ public class AdminTestInfrastructure {
 
     /** Codes for the tests of the enrolment session in a context where the passkey of the owner is live. */
     @Bean
-    EnrolmentCodes enrolmentCodes(PasskeyCodeRepository codes, Clock clock) {
-        return new EnrolmentCodes(codes, clock);
+    EnrolmentCodes enrolmentCodes(PasskeyCodeRepository codes, TestSql jdbc, Clock clock) {
+        return new EnrolmentCodes(codes, jdbc, clock);
     }
 
     @Bean

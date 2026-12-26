@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.PageModel;
@@ -20,13 +21,10 @@ import org.veridger.domain.model.OAuthClient;
  * back to. This class calls no service.
  */
 @Component
+@RequiredArgsConstructor
 public class OAuthPages {
 
     private final OAuthUiProperties settings;
-
-    public OAuthPages(OAuthUiProperties settings) {
-        this.settings = settings;
-    }
 
     /** The page of the screen with what the console shows beside it. */
     PageModel page(OAuthConsoleFilter filter, PageModel screen, StepUpState stepUp) {

@@ -3,19 +3,17 @@
 package org.veridger.admin.web;
 
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 /** Switches the owner's desktop/mobile shell preference cookie and redirects back to the current admin page. */
 @Controller
+@RequiredArgsConstructor
 public class ViewModeController {
 
     private final ViewModeService viewModes;
-
-    public ViewModeController(ViewModeService viewModes) {
-        this.viewModes = viewModes;
-    }
 
     @PostMapping("/ui/view-mode")
     String switchMode(@RequestParam(name = "mode", required = false) String mode,

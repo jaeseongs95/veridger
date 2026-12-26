@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectGrantTerms;
 import org.veridger.domain.model.SessionGrant;
@@ -25,6 +27,7 @@ import org.veridger.domain.rule.Scope;
  * record, test and work rule groups, and the verify permission) for the matrix of the detail panel and the groups of the
  * scope editor, and the counts the list row shows.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SessionAccessView {
 
     /**
@@ -58,9 +61,12 @@ public final class SessionAccessView {
         }
     }
 
-    /** Active scopes held by one session on one project, ready for the matrix and for the scope editor. */
+    /**
+     * Active scopes held by one session on one project, ready for the matrix and for the scope editor, which sends
+     * {@code grantIds} back so that a change is made only to the grants it was filled from.
+     */
     public record ProjectGrantRow(String project, Set<String> scopes, @Nullable Instant expiresAt, boolean mixedExpiry,
-            @Nullable String note) {
+            @Nullable String note, String grantIds) {
 
         public String expiresAtIso() {
             return expiresAt == null ? "" : expiresAt.toString();
@@ -140,9 +146,6 @@ public final class SessionAccessView {
         }
     }
 
-    private SessionAccessView() {
-    }
-
     /** Aggregates active grants by author id into session cards, in the order of {@code visibleAuthors} (the order of the page). */
     public static List<SessionCard> build(List<SessionGrant> grants, List<String> allProjectIds, List<String> visibleAuthors) {
         Map<String, Map<String, List<SessionGrant>>> grantsByAuthor = new LinkedHashMap<>();
@@ -184,6 +187,6 @@ public final class SessionAccessView {
         projectGrants.forEach(grant -> scopes.add(grant.scope().token()));
         ProjectGrantTerms shown = ProjectGrantTerms.of(projectGrants);
         return new ProjectGrantRow(project, Collections.unmodifiableSet(scopes), shown.expiresAt(), shown.mixedExpiry(),
-                shown.note());
+                shown.note(), shown.grantIds());
     }
 }

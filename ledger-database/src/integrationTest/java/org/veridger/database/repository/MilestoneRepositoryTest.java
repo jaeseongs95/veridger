@@ -4,11 +4,12 @@ package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
 
 /** The milestones of a project: listed, named, placed in their order and renumbered, and the issues, specifications, tasks and criteria they hold. */
@@ -86,7 +88,7 @@ class MilestoneRepositoryTest {
         ctx.txVoid(() -> milestones.update(pid, first, "1.0-final", null));
 
         assertThat(milestones.findById(pid, first)).contains(new MilestoneRepository.Stored(first, "1.0-final", null,
-                MilestoneStatus.ACTIVE, 1));
+                MilestoneStatus.ACTIVE, 1, 1));
         assertThat(milestones.findById(seed.project().id().value(), first)).isEmpty();
         assertThat(milestones.names(List.of(first, "no-such-milestone"))).containsExactly(Map.entry(first, "1.0-final"));
         assertThat(milestones.names(List.of())).isEmpty();
@@ -114,7 +116,7 @@ class MilestoneRepositoryTest {
     void unnumberedMilestonesAreFound() {
         milestone("1.0");
         String upgraded = pid + "|0.9";
-        ctx.bean(JdbcClient.class).sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '0.9', "
+        ctx.jdbc().sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '0.9', "
                 + "-1, 'ACTIVE')").param("id", upgraded).param("project", pid).update();
 
         assertThat(milestones.projectsToNumber()).contains(pid);
@@ -139,8 +141,8 @@ class MilestoneRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7442")
     @Test
-    @DisplayName("the items of a milestone of each kind are listed by id after a key, at most as many as asked for, with their title "
-            + "and state")
+    @DisplayName("the items of a milestone of each kind are listed with what is still open first and the most severe issue first, "
+            + "counted, page by page, and by a text or by how they were closed")
     void theItemsOfAMilestone() {
         String first = milestone("1.0");
         String other = milestone("2.0");
@@ -155,27 +157,49 @@ class MilestoneRepositoryTest {
         link(HistoryEntity.SPEC, spec, first);
         link(HistoryEntity.TASK, task, first);
 
-        assertThat(milestones.items(pid, first, HistoryEntity.ISSUE, null, 10)).containsExactly(
-                new MilestoneRepository.Item(issue1, "first issue", "OPEN"), new MilestoneRepository.Item(issue2, "second issue", "OPEN"));
-        assertThat(milestones.items(pid, first, HistoryEntity.ISSUE, issue1, 10)).extracting(MilestoneRepository.Item::id)
-                .containsExactly(issue2);
-        assertThat(milestones.items(pid, first, HistoryEntity.ISSUE, null, 1)).extracting(MilestoneRepository.Item::id)
+        JdbcClient jdbc = ctx.jdbc();
+        String issue4 = seed.issue(project, 4, "third 50% issue", T0).id().value();
+        link(HistoryEntity.ISSUE, issue4, first);
+        jdbc.sql("UPDATE issue SET status = 'NOT_AN_ISSUE' WHERE id = :id").param("id", issue1).update();
+        jdbc.sql("UPDATE issue SET severity = 'P1' WHERE id = :id").param("id", issue4).update();
+        jdbc.sql("UPDATE issue SET severity = 'P3' WHERE id = :id").param("id", issue2).update();
+
+        assertThat(milestones.itemPage(pid, first, HistoryEntity.ISSUE, MilestoneItemView.ALL, null, 0, 10)).isEqualTo(
+                new MilestoneRepository.ItemPage(List.of(new MilestoneRepository.Item(issue4, "third 50% issue", "OPEN", "P1"),
+                        new MilestoneRepository.Item(issue2, "second issue", "OPEN", "P3"),
+                        new MilestoneRepository.Item(issue1, "first issue", "NOT_AN_ISSUE", severityOf(issue1))), 3));
+        assertThat(ids(first, HistoryEntity.ISSUE, MilestoneItemView.ALL, null, 1, 1)).containsExactly(issue2);
+        assertThat(ids(first, HistoryEntity.ISSUE, MilestoneItemView.OPEN, null, 0, 10)).containsExactly(issue4, issue2);
+        assertThat(ids(first, HistoryEntity.ISSUE, MilestoneItemView.UNVERIFIED, null, 0, 10)).containsExactly(issue1);
+        assertThat(ids(first, HistoryEntity.ISSUE, MilestoneItemView.ALL, "SECOND", 0, 10)).containsExactly(issue2);
+        assertThat(ids(first, HistoryEntity.ISSUE, MilestoneItemView.ALL, issue1.toLowerCase(Locale.ROOT), 0, 10))
                 .containsExactly(issue1);
-        assertThat(milestones.items(pid, first, HistoryEntity.SPEC, null, 10)).extracting(MilestoneRepository.Item::id,
-                MilestoneRepository.Item::title).containsExactly(tuple(spec, "a spec"));
-        assertThat(milestones.items(pid, first, HistoryEntity.TASK, null, 10)).singleElement()
-                .satisfies(item -> assertThat(item.state()).isNotBlank());
-        assertThat(milestones.items(pid, other, HistoryEntity.TASK, null, 10)).isEmpty();
-        assertThatThrownBy(() -> milestones.items(pid, first, HistoryEntity.MILESTONE, null, 10))
+        assertThat(ids(first, HistoryEntity.ISSUE, MilestoneItemView.ALL, "%", 0, 10)).as("a text, not a pattern")
+                .containsExactly(issue4);
+        assertThat(ids(first, HistoryEntity.SPEC, MilestoneItemView.OPEN, null, 0, 10)).containsExactly(spec);
+        assertThat(ids(first, HistoryEntity.TASK, MilestoneItemView.OPEN, null, 0, 10)).containsExactly(task);
+        assertThat(ids(other, HistoryEntity.TASK, MilestoneItemView.ALL, null, 0, 10)).isEmpty();
+        assertThatThrownBy(() -> ids(first, HistoryEntity.MILESTONE, MilestoneItemView.ALL, null, 0, 10))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private List<String> ids(String milestoneId, HistoryEntity kind, MilestoneItemView view, @Nullable String contains,
+            long skipped, int limit) {
+        return milestones.itemPage(pid, milestoneId, kind, view, contains, skipped, limit).items().stream()
+                .map(MilestoneRepository.Item::id).toList();
+    }
+
+    private String severityOf(String issue) {
+        return ctx.jdbc().sql("SELECT severity FROM issue WHERE id = :id").param("id", issue).query(String.class)
+                .single();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7443")
     @Test
-    @DisplayName("the criteria of a milestone are listed by id after a key with their code and state")
+    @DisplayName("the criteria of a milestone are listed with their code and state, those that are not met first")
     void theCriteriaOfAMilestone() {
         String first = milestone("1.0");
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         for (String n : List.of("2", "1", "3")) {
             String id = pid + "-C-" + n;
             jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, state, version, created_by) "
@@ -183,10 +207,13 @@ class MilestoneRepositoryTest {
                     .param("milestone", first).param("code", "G" + n).update();
         }
 
-        assertThat(milestones.items(pid, first, HistoryEntity.CRITERION, null, 10)).containsExactly(
-                new MilestoneRepository.Item(pid + "-C-1", "G1", "PLANNED"), new MilestoneRepository.Item(pid + "-C-2", "G2", "PLANNED"),
-                new MilestoneRepository.Item(pid + "-C-3", "G3", "PLANNED"));
-        assertThat(milestones.items(pid, first, HistoryEntity.CRITERION, pid + "-C-1", 1)).extracting(MilestoneRepository.Item::id)
-                .containsExactly(pid + "-C-2");
+        jdbc.sql("UPDATE milestone_criterion SET state = 'MET' WHERE id = :id").param("id", pid + "-C-1").update();
+
+        assertThat(milestones.itemPage(pid, first, HistoryEntity.CRITERION, MilestoneItemView.ALL, null, 0, 10)).isEqualTo(
+                new MilestoneRepository.ItemPage(List.of(new MilestoneRepository.Item(pid + "-C-2", "G2", "PLANNED", null),
+                        new MilestoneRepository.Item(pid + "-C-3", "G3", "PLANNED", null),
+                        new MilestoneRepository.Item(pid + "-C-1", "G1", "MET", null)), 3));
+        assertThat(ids(first, HistoryEntity.CRITERION, MilestoneItemView.OPEN, "g3", 0, 10)).containsExactly(pid + "-C-3");
+        assertThat(ids(first, HistoryEntity.CRITERION, MilestoneItemView.UNVERIFIED, null, 0, 10)).isEmpty();
     }
 }

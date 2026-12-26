@@ -3,12 +3,15 @@
 package org.veridger.hookclient;
 
 import java.util.function.LongSupplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 
 /**
  * The end of a time budget on the monotonic clock of the JVM ({@link System#nanoTime}): a host call has one for the whole of
  * the call, and every wait of the call (the start of a program, the answer, the end of a program that refused the call) is
  * cut to what is left of it. Times are compared by their difference, as {@code System.nanoTime} asks.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class Deadline {
 
     private static final long NANOS_PER_MILLI = 1_000_000L;
@@ -16,12 +19,6 @@ final class Deadline {
     private final LongSupplier clock;
     private final long endNanos;
     private final boolean bounded;
-
-    private Deadline(LongSupplier clock, long endNanos, boolean bounded) {
-        this.clock = clock;
-        this.endNanos = endNanos;
-        this.bounded = bounded;
-    }
 
     /** The budget of {@code millis} milliseconds from now. */
     static Deadline after(long millis) {

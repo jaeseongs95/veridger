@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -20,12 +21,12 @@ import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * ATA-023 and ATD-07, the installation without attachments ({@code ledger.attachments.directory} is not set): the beans of the
@@ -34,22 +35,19 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class AttachmentsNotConfiguredTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AttachmentRepository attachments;
+    private final AttachmentRepository attachments;
+    private final TestSql jdbc;
 
-    @Autowired
-    private AttachmentFileRepository files;
+    private final AttachmentFileRepository files;
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7580")
     @Test
@@ -80,8 +78,8 @@ class AttachmentsNotConfiguredTest {
         String issue = seeds.issue(project, "issue with an attachment row only");
         String id = UUID.randomUUID().toString();
         byte[] body = "report".getBytes(StandardCharsets.UTF_8);
-        attachments.insert(new Attachment(id, AuthorId.of(Seeds.AUTHOR), Instant.parse("2026-11-15T00:00:00Z")));
-        files.insert(new AttachmentFile(id, 0, "report.txt", "text/plain", body.length, Sha256.ofBytes(body)));
+        jdbc.inTransaction(() -> attachments.insert(new Attachment(id, AuthorId.of(Seeds.AUTHOR), Instant.parse("2026-11-15T00:00:00Z"))));
+        jdbc.inTransaction(() -> files.insert(new AttachmentFile(id, 0, "report.txt", "text/plain", body.length, Sha256.ofBytes(body))));
         seeds.disputeWithAttachment(issue, id);
         Browser browser = Browser.signedIn(mvc);
 

@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Shared test helper for creating a directory link without skipping on unprivileged Windows hosts: always tries the standard
@@ -15,10 +17,8 @@ import java.util.stream.Collectors;
  * NTFS directory junction ({@code cmd.exe /d /c mklink /J}) only when symlink creation fails and an executable {@code cmd.exe}
  * is available on the host.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DirectoryLinks {
-
-    private DirectoryLinks() {
-    }
 
     /** Creates a directory link at {@code link} pointing to {@code target}. */
     public static void createDirectoryLink(Path link, Path target) throws IOException {

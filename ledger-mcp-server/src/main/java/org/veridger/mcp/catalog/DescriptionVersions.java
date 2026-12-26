@@ -3,10 +3,8 @@
 package org.veridger.mcp.catalog;
 
 import java.util.Objects;
-import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.Getter;
 import org.springframework.context.support.MessageSourceAccessor;
-import org.springframework.stereotype.Component;
 import org.veridger.domain.rule.Deprecation;
 import org.veridger.domain.rule.Deprecations;
 
@@ -28,7 +26,6 @@ import org.veridger.domain.rule.Deprecations;
  * description, right after the version marker and followed by one space, so a model reads it before anything else of the
  * description.
  */
-@Component
 public class DescriptionVersions {
 
     /** The name that stands in front of the version. */
@@ -37,25 +34,17 @@ public class DescriptionVersions {
     /** The bundle key of the notice in front of a deprecated tool or argument: {0} since, {1} removed in, {2} replacement. */
     static final String NOTICE_KEY = "deprecated.notice";
 
+    /** The version of the server (the version of the build). */
+    @Getter
     private final String serverVersion;
     private final Deprecations deprecations;
     private final MessageSourceAccessor messages;
 
-    @Autowired
-    public DescriptionVersions(McpServerProperties server, MessageSourceAccessor modelMessages) {
-        this(server.getVersion(), Deprecations.PRODUCT, modelMessages);
-    }
-
-    /** The seam of the tests that name deprecations of their own; the product names those of {@link Deprecations#PRODUCT}. */
-    DescriptionVersions(String serverVersion, Deprecations deprecations, MessageSourceAccessor messages) {
+    /** The server marks with its own version and names the deprecations of {@link Deprecations#PRODUCT}. */
+    public DescriptionVersions(String serverVersion, Deprecations deprecations, MessageSourceAccessor messages) {
         this.serverVersion = Objects.requireNonNull(serverVersion, "serverVersion");
         this.deprecations = deprecations;
         this.messages = messages;
-    }
-
-    /** The version of the server (the version of the build). */
-    public String serverVersion() {
-        return serverVersion;
     }
 
     /** The marker that stands in front of the description of the tool: the product and the version of the server. */

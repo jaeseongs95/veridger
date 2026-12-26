@@ -4,6 +4,8 @@ package org.veridger.application.workrule;
 
 import java.time.Instant;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
@@ -18,10 +20,8 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  * Application-layer DTOs for project work rules, sets, drafts, proposals, revisions, acknowledgements, and enforcement.
  * Kept free of database repository types to satisfy {@code AWM-05}/{@code AWM-06}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WorkRuleModels {
-
-    private WorkRuleModels() {
-    }
 
     private static <T> List<T> listOf(@Nullable List<T> given) {
         return given == null ? List.of() : List.copyOf(given);
@@ -277,6 +277,30 @@ public final class WorkRuleModels {
         public DraftInput {
             phases = listOf(phases);
         }
+    }
+
+    /**
+     * The {@code ADD} drafts of an import, or those that it would make. {@code draftRev} is the revision of the drafts of the set
+     * after the import, or the one that the preview read.
+     */
+    public record ImportedDrafts(String setCode, long draftRev, List<DraftItemView> items) {
+
+        public ImportedDrafts(String setCode, long draftRev, @Nullable List<DraftItemView> items) {
+            this.setCode = setCode;
+            this.draftRev = draftRev;
+            this.items = listOf(items);
+        }
+    }
+
+    /** The published rules of a project as one Markdown document. */
+    public record RulesExport(String projectId, long rulesRev, @Nullable String rulesSha256, String lang, String content) {
+    }
+
+    /**
+     * Whether an exported document still is the export of the published rules, in the language of its header.
+     * {@code firstDifferentLine} is 0 when it is.
+     */
+    public record ExportComparison(String projectId, String lang, boolean matches, int firstDifferentLine) {
     }
 
     public record RevertResult(String setCode, long targetRevNo, long draftRev, int deletedDrafts, int createdDrafts) {

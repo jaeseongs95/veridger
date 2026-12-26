@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp.support;
+
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+
+/**
+ * What test classes of one JVM share beside the database of their context, as the names of their
+ * {@link org.junit.jupiter.api.parallel.ResourceLock}: classes that name the same one do not run at the same time. A class that
+ * looks at all of something (every row, every file, every servlet session, the output of the JVM) runs
+ * {@link org.junit.jupiter.api.parallel.Isolated} instead.
+ */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+public final class SharedResources {
+
+    /**
+     * A server beside the one of {@link McpServerTest}. Its start sets up the logging of the JVM again, which drops the appenders that
+     * a test has put on a logger, and the classes that use it change what it holds.
+     */
+    public static final String SERVER_START = "org.veridger.mcp.server-start";
+}

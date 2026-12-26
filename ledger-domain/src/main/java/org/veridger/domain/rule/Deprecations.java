@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.veridger.domain.rule.Deprecation.Kind;
 
 /**
@@ -19,9 +20,20 @@ import org.veridger.domain.rule.Deprecation.Kind;
  */
 public final class Deprecations {
 
+    /** The commands of the server, which {@code ledger-server-tool} has: {@code ledger-cli} becomes a program of the client only. */
+    private static final List<String> SERVER_COMMANDS = List.of(
+            "secret-set", "token-generate", "driver-register", "migrate", "setup", "criterion-version-links", "passkey-code",
+            "project-add", "project-attr-set", "code-set", "codes", "grant", "revoke", "grants", "host-key-register",
+            "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list",
+            "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "oauth-setting", "oauth-key-rotate",
+            "attachments-check", "attachments-rekey", "attachments-key-create", "rules-publish", "rules-export",
+            "rules-import", "rule-set", "render-deploy", "prepare-host", "install-default", "install", "host-update");
+
     /** The deprecations of this release. {@code tests-migrate} only brings the sources of 17.x over, so it goes with 18.x. */
-    public static final Deprecations PRODUCT = new Deprecations(List.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate",
-            "18.0.0", "@VeridgerCase, @VeridgerKind (docs/test-adapters.md)")));
+    public static final Deprecations PRODUCT = new Deprecations(Stream.concat(
+            Stream.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate", "18.0.0", "@VeridgerCase, @VeridgerKind (docs/test-adapters.md)")),
+            SERVER_COMMANDS.stream().map(command -> new Deprecation(Kind.MOVED_CLI_COMMAND, command, "18.1.0",
+                    "java -jar ledger-server-tool.jar"))).toList());
 
     private final List<Deprecation> entries;
 
@@ -53,7 +65,12 @@ public final class Deprecations {
         return find(Kind.PARAMETER, tool + "." + argument);
     }
 
-    /** The deprecation of the command of {@code ledger-cli}. */
+    /** The deprecation of a command that leaves {@code ledger-cli} for another program. */
+    public Optional<Deprecation> movedCliCommand(String command) {
+        return find(Kind.MOVED_CLI_COMMAND, command);
+    }
+
+    /** The deprecation of the command, in every program that has it. */
     public Optional<Deprecation> cliCommand(String command) {
         return find(Kind.CLI_COMMAND, command);
     }

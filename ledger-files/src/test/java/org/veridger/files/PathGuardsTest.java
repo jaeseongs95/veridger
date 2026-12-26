@@ -8,9 +8,11 @@ import static org.veridger.files.FilesFixtures.OWNER;
 
 import java.io.IOException;
 import java.nio.file.FileSystemException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.AclEntry;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -22,6 +24,8 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.files.FaultFileSystem.Operation;
+import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
@@ -89,6 +93,7 @@ class PathGuardsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7207")
     @Test
     @DisplayName("userPath is the one check of a path a person gives: blank, NUL, UNC and device paths in any mix of separators, "
             + "drive-relative paths and device names in any segment are refused; other paths come back absolute and normalized")
@@ -124,6 +129,7 @@ class PathGuardsTest {
         assertThat(PathGuards.isReservedName("")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7208")
     @Test
     @DisplayName("a path that starts or ends with a control character, a white space or a byte order mark is refused and never cut, "
             + "and the same characters inside a path are left alone; a device name is refused with any text behind its dot")
@@ -151,6 +157,7 @@ class PathGuardsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7209")
     @Test
     @DisplayName("userPath refuses a .. that steps back over a link, a junction or a file, wherever it stands in the path and with any "
             + "separator, and drops one that steps back over a plain or a missing folder")
@@ -180,6 +187,7 @@ class PathGuardsTest {
         assertThat(PathGuards.userPath(root + ".." + separator + "x")).isEqualTo(root.resolve("x"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7210")
     @Test
     @DisplayName("requirePlainDirectories checks every segment from the root: a link, a reparse point or a file anywhere is refused, "
             + "and a missing segment is refused only when the folders have to exist")
@@ -208,9 +216,10 @@ class PathGuardsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7211")
     @Test
-    @DisplayName("readPlainFile gives the bytes of a plain file up to the limit, and refuses a file over it, a folder, a missing "
-            + "file, and a file reached through a link or a junction or a .. that steps back out of one")
+    @DisplayName("readPlainFile gives the bytes of a plain file up to the limit, and refuses a limit below zero, a file over it, a "
+            + "folder, a missing file, and a file reached through a link or a junction or a .. that steps back out of one")
     void readPlainFileReadsOnlyThePlainFileItNames(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("plain.txt"), "abc");
         Path outside = Files.createDirectories(temp.resolve("outside"));
@@ -221,6 +230,10 @@ class PathGuardsTest {
         assertThat(PathGuards.readPlainFile(file, 3)).isEqualTo("abc".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         assertThatThrownBy(() -> PathGuards.readPlainFile(file, 2)).isInstanceOf(FileSystemException.class)
                 .hasMessageContaining("larger than 2 bytes");
+        Path empty = Files.createFile(temp.resolve("empty.txt"));
+        assertThat(PathGuards.readPlainFile(empty, 0)).isEmpty();
+        assertThatThrownBy(() -> PathGuards.readPlainFile(empty, -1)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("maxBytes must not be negative");
         assertThatThrownBy(() -> PathGuards.readPlainFile(outside, 10)).isInstanceOf(IOException.class);
         assertThatThrownBy(() -> PathGuards.readPlainFile(temp.resolve("missing.txt"), 10))
                 .isInstanceOf(NoSuchFileException.class);
@@ -228,6 +241,31 @@ class PathGuardsTest {
         assertThatThrownBy(() -> PathGuards.readPlainFile(link, 10)).isInstanceOf(IOException.class);
         assertThatThrownBy(() -> PathGuards.readPlainFile(link.resolve("..").resolve("plain.txt"), 10))
                 .isInstanceOf(FileSystemException.class);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8075")
+    @Test
+    @DisplayName("readPlainFile never gives the bytes of another file: one that takes the path, or whose folder does, between the "
+            + "check and the opening is refused")
+    void readPlainFileRefusesAFileThatWasSwappedIn(@TempDir Path temp) throws IOException {
+        Path file = Files.writeString(temp.resolve("plain.txt"), "mine");
+        Path other = Files.writeString(temp.resolve("other.txt"), "foreign");
+        FaultFileSystem swapsTheFile = new FaultFileSystem(FileSystems.getDefault())
+                .before(Operation.READ, path -> Files.move(other, path, StandardCopyOption.REPLACE_EXISTING));
+        Path folder = Files.createDirectory(temp.resolve("folder"));
+        Path below = Files.writeString(folder.resolve("plain.txt"), "mine");
+        Path otherFolder = Files.createDirectory(temp.resolve("other-folder"));
+        Files.writeString(otherFolder.resolve("plain.txt"), "foreign");
+        FaultFileSystem swapsTheFolder = new FaultFileSystem(FileSystems.getDefault()).before(Operation.READ, _ -> {
+            Files.move(folder, temp.resolve("moved-away"));
+            Files.move(otherFolder, folder);
+        });
+
+        for (Path swapped : new Path[] {swapsTheFile.wrap(file), swapsTheFolder.wrap(below)}) {
+            assertThatThrownBy(() -> PathGuards.readPlainFile(swapped, 10)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("changed while it was opened");
+            assertThat(FaultFileSystem.real(swapped)).as("the file was swapped").hasContent("foreign");
+        }
     }
 
     @Test

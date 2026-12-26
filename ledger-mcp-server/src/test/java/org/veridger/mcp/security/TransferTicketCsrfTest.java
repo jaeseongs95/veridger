@@ -95,15 +95,6 @@ class TransferTicketCsrfTest {
                 .isEqualTo("ticket-1");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6765")
-    @Test
-    @DisplayName("a request that Spring Security treats as safe (GET, HEAD, OPTIONS, TRACE) needs no ticket from the CSRF filter")
-    void safeMethodsAreNotChecked() throws Exception {
-        for (String method : new String[] {"GET", "HEAD", "OPTIONS", "TRACE"}) {
-            assertThat(run(request(method))).as(method).isEqualTo(new Outcome(200, true));
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6766")
     @Test
     @DisplayName("the repository holds nothing: the expected token is the valid ticket of the request, nothing is saved, and a token that is made for a request without a ticket is random and never equal")

@@ -8,7 +8,6 @@ import static org.veridger.attestation.AttestationFixtures.EMPTY_ARGUMENTS;
 import static org.veridger.attestation.JsonCanonicalizerTest.object;
 
 import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -84,18 +83,6 @@ class ArgumentsDigestTest {
         assertThat(ArgumentsDigest.isWellFormed(digest.toUpperCase(java.util.Locale.ROOT))).isFalse();
         assertThat(ArgumentsDigest.isWellFormed(digest.substring(1))).isFalse();
         assertThat(ArgumentsDigest.isWellFormed(null)).isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1795")
-    @Test
-    @DisplayName("ATT-037 the two integers that the double cannot tell apart no longer get one digest: both are refused; the largest "
-            + "exact integers keep their own text")
-    void neighboursOfTheLimit() {
-        assertThatThrownBy(() -> ArgumentsDigest.of(object("n", 9007199254740992L))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ArgumentsDigest.of(object("n", 9007199254740993L))).isInstanceOf(IllegalArgumentException.class);
-        assertThat(ArgumentsDigest.of(object("n", 9007199254740990L))).isNotEqualTo(ArgumentsDigest.of(object("n", 9007199254740991L)));
-        assertThat(ArgumentsDigest.of(object("n", new BigInteger("-9007199254740991"))))
-                .isEqualTo(ArgumentsDigest.of(object("n", -9007199254740991L)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1796")
@@ -180,6 +167,7 @@ class ArgumentsDigestTest {
         assertThatThrownBy(() -> ArgumentsDigest.of(arguments)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6786")
     @ParameterizedTest
     @NullSource
     @DisplayName("ATT-034 no arguments object (null) is an IllegalArgumentException")

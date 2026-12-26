@@ -46,6 +46,7 @@ class WorkRulePhaseTest {
                 .containsExactly(WorkRulePhase.GENERAL, WorkRulePhase.BEFORE_RELEASE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7843")
     @Test
     @DisplayName("a control character in the stored phases is refused, alone or as one slot of the list")
     void aControlCharacterIsNoBlankSlot() {

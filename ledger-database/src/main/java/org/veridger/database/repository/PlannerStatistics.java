@@ -2,6 +2,9 @@
 
 package org.veridger.database.repository;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -16,26 +19,21 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * no other. A table is named without its schema, as in every statement of the repositories: the connection is in the schema of
  * the ledger.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class PlannerStatistics {
 
     /** Tables whose planner statistics are refreshed after a bulk write in one transaction. */
+    @RequiredArgsConstructor
     enum Table {
         TEST_CASE("ANALYZE test_case"),
         TEST_CASE_MILESTONE("ANALYZE test_case_milestone"),
         TEST_CASE_STATE("ANALYZE test_case_state");
 
         private final String analyzeSql;
-
-        Table(String analyzeSql) {
-            this.analyzeSql = analyzeSql;
-        }
     }
 
     /** The fewest rows of one write that refresh the statistics: more than one chunk of a read by ids. */
     static final int LARGE_WRITE = 1000;
-
-    private PlannerStatistics() {
-    }
 
     /** Refreshes the statistics of {@code table} when the write of {@code rows} rows is large. */
     static void refreshAfter(JdbcClient jdbc, Table table, long rows) {

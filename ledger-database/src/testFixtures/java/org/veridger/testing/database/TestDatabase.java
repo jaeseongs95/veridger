@@ -26,9 +26,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import org.springframework.dao.CannotAcquireLockException;
 
 /**
  * Local PostgreSQL instance used as the database for tests. H2 is not a test database.
@@ -46,6 +48,7 @@ import org.slf4j.LoggerFactory;
  * </ul>
  * A password is read from its file by {@link TestDatabaseSettings}; this class only hands it to the pools.
  */
+@Slf4j
 public final class TestDatabase {
 
     /** Connections of the shared pool of the owner account. */
@@ -59,6 +62,7 @@ public final class TestDatabase {
     private static final Pattern ACCOUNT_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,29}");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneOffset.UTC);
 
+    @RequiredArgsConstructor
     private enum SchemaDdl {
         CREATE_SCHEMA("DO $$ BEGIN EXECUTE format('CREATE SCHEMA %I', current_setting('ledger.schema')); END $$"),
         DROP_SCHEMA_CASCADE("DO $$ BEGIN EXECUTE format('DROP SCHEMA %I CASCADE', current_setting('ledger.schema')); END $$"),
@@ -68,18 +72,10 @@ public final class TestDatabase {
                 + "current_setting('ledger.schema'), current_setting('ledger.table')); END $$"),
         GRANT_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', "
                 + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
-        REVOKE_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I', "
-                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
         GRANT_TABLE_SELECT("DO $$ BEGIN EXECUTE format('GRANT SELECT ON %I.%I TO %I', "
-                + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$"),
-        REVOKE_TABLE_SELECT("DO $$ BEGIN EXECUTE format('REVOKE SELECT ON %I.%I FROM %I', "
                 + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$");
 
         private final String sql;
-
-        SchemaDdl(String sql) {
-            this.sql = sql;
-        }
     }
     /** A schema older than this belongs to a run that ended without dropping it. */
     public static final Duration LEFTOVER_AGE = Duration.ofHours(2);
@@ -87,10 +83,9 @@ public final class TestDatabase {
     private static final String SWEEP_LOCK_TIMEOUT = "1s";
     /** The SQLSTATE of PostgreSQL for a lock that was not free within {@code lock_timeout} (lock_not_available). */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
-
-    private static final Logger LOG = LoggerFactory.getLogger(TestDatabase.class);
     private static final TestDatabase SHARED = new TestDatabase(TestDatabaseSettings.fromSystemProperties());
 
+    @Getter
     private final TestDatabaseSettings settings;
     private final AtomicInteger poolNumber = new AtomicInteger();
     private final SecureRandom random = new SecureRandom();
@@ -115,10 +110,6 @@ public final class TestDatabase {
     /** The database of this test JVM, configured by the system properties of the build. */
     public static TestDatabase shared() {
         return SHARED;
-    }
-
-    public TestDatabaseSettings settings() {
-        return settings;
     }
 
     // ---- pools --------------------------------------------------------------------------------------------------
@@ -313,19 +304,27 @@ public final class TestDatabase {
     /** Drops the leftover {@code name}; false when another session holds a lock in it. */
     private boolean dropUnlessLocked(String name) {
         try {
+            dropWithoutWaiting(name);
+        } catch (CannotAcquireLockException e) {
+            LOG.info("the old test schema {} is locked by another session and stays", name);
+            return false;
+        }
+        schemas.remove(name);
+        return true;
+    }
+
+    private void dropWithoutWaiting(String name) {
+        try {
             inTransaction(pool(), connection -> {
                 setLocalConfig(connection, "lock_timeout", SWEEP_LOCK_TIMEOUT);
                 execute(connection, SchemaDdl.DROP_SCHEMA_IF_EXISTS_CASCADE, name, null, null);
             });
         } catch (SQLException e) {
             if (LOCK_NOT_AVAILABLE.equals(e.getSQLState())) {
-                LOG.info("the old test schema {} is locked by another session and stays", name);
-                return false;
+                throw new CannotAcquireLockException("the leftover schema " + name + " is locked by another session", e);
             }
             throw new IllegalStateException("the test database refused to drop the leftover schema " + name, e);
         }
-        schemas.remove(name);
-        return true;
     }
 
     /** The test schemas that another session locks or names in a running query; a failure to read them is thrown. */
@@ -411,21 +410,9 @@ public final class TestDatabase {
                 requireIdentifier("schema", schema), null, requireAccountName(account));
     }
 
-    /** Revokes {@code USAGE} on {@code schema} from {@code account} with the owner account. */
-    public void revokeSchemaUsage(String schema, String account) {
-        runDdl(SchemaDdl.REVOKE_SCHEMA_USAGE, "revoke usage on schema " + schema + " from " + account,
-                requireIdentifier("schema", schema), null, requireAccountName(account));
-    }
-
     /** Grants {@code SELECT} on {@code schema.table} to {@code account} with the owner account. */
     public void grantTableSelect(String schema, String table, String account) {
         runDdl(SchemaDdl.GRANT_TABLE_SELECT, "grant select on " + schema + "." + table + " to " + account,
-                requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
-    }
-
-    /** Revokes {@code SELECT} on {@code schema.table} from {@code account} with the owner account. */
-    public void revokeTableSelect(String schema, String table, String account) {
-        runDdl(SchemaDdl.REVOKE_TABLE_SELECT, "revoke select on " + schema + "." + table + " from " + account,
                 requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
     }
 

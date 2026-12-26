@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.CheckResult;
@@ -40,7 +41,6 @@ import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.workrule.WorkRuleProposalState;
@@ -63,7 +63,6 @@ class StateLiteralSourceTest {
             Map.entry("MilestoneRepository.java", List.of(MilestoneStatus.class, IssueStatus.class, SpecStatus.class,
                     TaskState.class, CriterionState.class, HistoryEntity.class)),
             Map.entry("MilestoneEvidenceRepository.java", List.of(HistoryEntity.class, HistoryOp.class)),
-            Map.entry("TestWaiverRepository.java", List.of(TestWaiverState.class)),
             Map.entry("TestRunRepository.java", List.of(TestRunState.class, TestRunSource.class, TestOutcome.class,
                     TestCaseState.class)),
             Map.entry("TestIngestRepository.java", List.of(TestIngestState.class, TestIngestFormat.class)),
@@ -84,7 +83,7 @@ class StateLiteralSourceTest {
                     VerificationVerdict.class)),
             Map.entry("HistoryQueryRepository.java", List.of(HistoryEntity.class, HistoryOp.class)),
             Map.entry("AttentionSql.java", List.of(IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class,
-                    MilestoneStatus.class, TestCaseState.class, TestWaiverState.class, TestOutcome.class)));
+                    MilestoneStatus.class, TestCaseState.class, TestOutcome.class)));
 
     /** A comparison of the kind of a milestone item with a literal; the token of a kind is bound (StateParameters). */
     private static final Pattern ITEM_KIND_LITERAL = Pattern.compile("item_kind\\s*(?:=|<>|(?:NOT\\s+)?IN\\s*\\()\\s*'",
@@ -92,6 +91,7 @@ class StateLiteralSourceTest {
 
     private static final Path FOLDER = Path.of("src", "main", "java", "org", "veridger", "database", "repository");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7553")
     @Test
     @DisplayName("the SQL of a repository binds the constants of the enum of a state or kind column and writes none as a literal")
     void stateTokensAreBoundNotWritten() throws IOException {
@@ -108,6 +108,7 @@ class StateLiteralSourceTest {
         assertThat(literals).as("state or kind tokens written as SQL literals").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7554")
     @Test
     @DisplayName("no repository compares the kind of a milestone item with a literal")
     void theKindOfAMilestoneItemIsBound() throws IOException {
@@ -123,6 +124,7 @@ class StateLiteralSourceTest {
         assertThat(literals).as("kinds of milestone items written as SQL literals").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7555")
     @Test
     @DisplayName("every repository that names a state parameter, or uses a constant or a condition of a class that does, makes its statements with the client that binds them")
     void theStatementsWithStateParametersAreMadeByTheBindingClient() throws IOException {

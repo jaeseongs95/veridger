@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import java.sql.Types;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -13,13 +14,10 @@ import org.springframework.stereotype.Repository;
  * console. Always joins {@code project} with {@code active = 1} on reads so an inactive project is never returned.
  */
 @Repository
+@RequiredArgsConstructor
 public class DefaultProjectRepository {
 
     private final JdbcClient jdbc;
-
-    public DefaultProjectRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Returns the active default project id, or empty when none is configured. */
     public Optional<String> findDefaultProjectId() {
@@ -28,6 +26,11 @@ public class DefaultProjectRepository {
                         + "WHERE d.id = 1 AND p.active = 1")
                 .query(String.class)
                 .optional();
+    }
+
+    /** Locks the singleton row until the transaction ends, so that the default that is read next stays the one until then. */
+    public void lock() {
+        jdbc.sql("UPDATE default_project SET project_id = project_id WHERE id = 1").update();
     }
 
     /** Updates the singleton default project pointer ({@code null} clears it). */

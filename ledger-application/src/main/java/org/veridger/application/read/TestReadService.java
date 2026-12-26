@@ -3,17 +3,16 @@
 package org.veridger.application.read;
 
 import java.time.Instant;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.write.TestGate;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.KeysetPage;
@@ -24,7 +23,6 @@ import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -37,7 +35,6 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.rule.TestView;
-import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -48,11 +45,12 @@ import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
 
 /**
- * Reads project-owned test cases, runs, gaps, scopes, and waivers for {@code ledger_tests}. Supported views:
- * {@code catalog}, {@code case}, {@code runs}, {@code run}, {@code gaps}, {@code scope}, {@code waivers}, and {@code tags}.
+ * Reads project-owned test cases, runs, gaps, and scopes for {@code ledger_tests}. Supported views:
+ * {@code catalog}, {@code case}, {@code runs}, {@code run}, {@code gaps}, {@code scope}, and {@code tags}.
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class TestReadService {
 
     private static final int MAX_CONTAINS = 200;
@@ -60,19 +58,20 @@ public class TestReadService {
     private static final int UNMET_PARTS_SHOWN = 5;
 
     /**
-     * Query parameters for {@code ledger_tests}. {@code specId} and {@code withoutTest} narrow the catalog: to the cases that check
-     * a specification, and to those that no test checks.
+     * Query parameters for {@code ledger_tests}. {@code specId}, {@code tag} and {@code withoutTest} narrow the catalog: to the
+     * cases that check a specification, to those that carry a tag, and to those that no test checks.
      */
     public record Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
             @Nullable String view, @Nullable String id, @Nullable String kind, @Nullable String state,
-            @Nullable String priority, @Nullable String specId, @Nullable Boolean withoutTest, @Nullable String contains,
+            @Nullable String priority, @Nullable String specId, @Nullable String tag, @Nullable Boolean withoutTest,
+            @Nullable String contains,
             @Nullable Boolean unmetOnly, @Nullable Integer maxRows, @Nullable String cursor) {
 
         /** Convenience constructor without the filters of the catalog other than a text. */
         public Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
                 @Nullable String view, @Nullable String id, @Nullable String contains, @Nullable Boolean unmetOnly,
                 @Nullable Integer maxRows, @Nullable String cursor) {
-            this(project, milestoneId, milestone, view, id, null, null, null, null, null, contains, unmetOnly, maxRows,
+            this(project, milestoneId, milestone, view, id, null, null, null, null, null, null, contains, unmetOnly, maxRows,
                     cursor);
         }
     }
@@ -114,9 +113,9 @@ public class TestReadService {
             int moreUnmetParts) {
     }
 
-    /** A case of a milestone or scope with where it stands, whether no test checks it, and any standing waiver. */
+    /** A case of a milestone or scope with where it stands and whether no test checks it. */
     public record GapRow(String caseId, @Nullable String kind, @Nullable String title, boolean withoutTest,
-            String standing, @Nullable String waiverId, @Nullable String waiverState) {
+            String standing) {
     }
 
     /** One selector of a test scope. */
@@ -128,12 +127,6 @@ public class TestReadService {
     public record ScopeRow(String entity, String id, @Nullable String milestoneId, List<SelectorRow> selectors) {
     }
 
-    /** One waiver of a case; {@code version} is the version to pass to a decision or a withdrawal. */
-    public record WaiverRow(String id, String caseId, @Nullable String title, String kind, String state,
-            String reason, String requestedBy, Instant requestedAt, @Nullable String decidedBy,
-            @Nullable Instant decidedAt, @Nullable String decideReason, long version) {
-    }
-
     /** One tag of the project; {@code version} is the version to pass to a change of it. */
     public record TagRow(String code, String name, String state, long version) {
     }
@@ -143,7 +136,7 @@ public class TestReadService {
             @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
             @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
             boolean truncated, @Nullable String nextCursor, @Nullable ScopeRow scope,
-            @Nullable List<WaiverRow> waivers, @Nullable List<TagRow> tags) {
+            @Nullable List<TagRow> tags) {
     }
 
     private record Filter(String project, @Nullable String milestone, String view, @Nullable String id,
@@ -164,27 +157,9 @@ public class TestReadService {
     private final TestRunRepository runs;
     private final TestStandings standings;
     private final TestScopeRepository scopes;
-    private final TestWaiverRepository waivers;
+    private final TestGate testGate;
     private final EntityLookupRepository lookup;
     private final Cursors cursors;
-
-    public TestReadService(ProjectRepository projects, TestMilestones milestones, TestCaseRepository caseRepo,
-            LinkedTestRepository linkedTests, TestCaseSpecRepository specs, TestTagRepository tags,
-            TestRunRepository runs, TestStandings standings, TestScopeRepository scopes, TestWaiverRepository waivers,
-            EntityLookupRepository lookup, Cursors cursors) {
-        this.projects = projects;
-        this.milestones = milestones;
-        this.caseRepo = caseRepo;
-        this.linkedTests = linkedTests;
-        this.specs = specs;
-        this.tags = tags;
-        this.runs = runs;
-        this.standings = standings;
-        this.scopes = scopes;
-        this.waivers = waivers;
-        this.lookup = lookup;
-        this.cursors = cursors;
-    }
 
     public View read(Query q) {
         String project = VisibleText.text("project_id", q.project(), false, true);
@@ -207,7 +182,6 @@ public class TestReadService {
             case RUN -> run(project, id, unmetOnly, limit, q.cursor());
             case GAPS -> gaps(project, q, limit);
             case SCOPE -> scope(project, id, limit, q.cursor());
-            case WAIVERS -> waiverList(project, q, limit);
             case TAGS -> tagList(project, limit, q.cursor());
         };
     }
@@ -221,8 +195,12 @@ public class TestReadService {
         TestCaseState state = VisibleText.isBlank("state", q.state()) ? null : TestCaseState.parse("state", q.state());
         TestCasePriority priority = TestCaseText.optionalPriority(q.priority(), "priority");
         String specId = VisibleText.text("spec_id", q.specId(), false, true);
+        String tag = VisibleText.text("tag", q.tag(), false, true);
+        if (tag != null && tags.find(project, tag).isEmpty()) {
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("test_tag", tag));
+        }
         TestCaseRepository.CaseFilter wanted = new TestCaseRepository.CaseFilter(milestoneId, kind, state, priority,
-                specId == null ? null : SpecId.of(specId).value(), Boolean.TRUE.equals(q.withoutTest()), contains);
+                specId == null ? null : SpecId.of(specId).value(), tag, Boolean.TRUE.equals(q.withoutTest()), contains);
         Filter filter = new Filter(project, milestoneId, "catalog", null, wanted, false);
         long after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::number).orElse(0L);
         List<TestCaseRepository.Case> rows = caseRepo.casePage(project, wanted, after, limit + 1);
@@ -231,7 +209,7 @@ public class TestReadService {
         Page<CaseRow> page = page(rows, limit, filter, c -> caseRow(c, links), c -> Long.toString(c.caseNo()));
         TestTally tally = milestoneId == null ? null : TestTally.of(standings.of(project, milestoneId).values());
         return new View("catalog", project, milestoneId, tally, null, null, page.items(), null, null, null,
-                page.truncated(), page.nextCursor(), null, null, null);
+                page.truncated(), page.nextCursor(), null, null);
     }
 
     private View singleCase(String project, @Nullable String id) {
@@ -248,7 +226,7 @@ public class TestReadService {
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         }
         return new View("case", project, null, null, caseRow(found, links(project, List.of(found))), null, null, null,
-                null, null, false, null, null, null, null);
+                null, null, false, null, null, null);
     }
 
     private View runList(String project, Query q, int limit) {
@@ -259,7 +237,7 @@ public class TestReadService {
         List<TestRunRepository.Run> rows = runs.runPage(project, milestone.id(), before, limit + 1);
         Page<RunRow> page = page(rows, limit, filter, TestReadService::runRow, r -> Long.toString(r.runNo()));
         return new View("runs", project, milestone.id(), null, null, null, null, page.items(), null, null,
-                page.truncated(), page.nextCursor(), null, null, null);
+                page.truncated(), page.nextCursor(), null, null);
     }
 
     private View run(String project, @Nullable String id, boolean unmetOnly, int limit, @Nullable String cursor) {
@@ -280,7 +258,7 @@ public class TestReadService {
             return resultRow(r.caseId(), c, results.get(r.caseId()));
         }, TestRunRepository.Result::caseId);
         return new View("run", project, run.milestoneId(), null, null, runRow(run), null, null, page.items(),
-                null, page.truncated(), page.nextCursor(), null, null, null);
+                null, page.truncated(), page.nextCursor(), null, null);
     }
 
     private View gaps(String project, Query q, int limit) {
@@ -291,9 +269,9 @@ public class TestReadService {
         List<Map.Entry<String, TestStanding>> unmet = all.entrySet().stream().filter(e -> !e.getValue().satisfied())
                 .filter(e -> e.getKey().compareTo(after) > 0).sorted(Map.Entry.comparingByKey())
                 .limit(limit + 1L).toList();
-        Page<GapRow> page = page(unmet, limit, filter, gapRows(project, milestone.id(), unmet), Map.Entry::getKey);
+        Page<GapRow> page = page(unmet, limit, filter, gapRows(project, unmet), Map.Entry::getKey);
         return new View("gaps", project, milestone.id(), TestTally.of(all.values()), null, null, null, null, null,
-                page.items(), page.truncated(), page.nextCursor(), null, null, null);
+                page.items(), page.truncated(), page.nextCursor(), null, null);
     }
 
     private View scope(String project, @Nullable String id, int limit, @Nullable String cursor) {
@@ -313,40 +291,17 @@ public class TestReadService {
                 .toList());
         if (milestoneId == null) {
             return new View("scope", project, null, TestTally.EMPTY, null, null, null, null, null, List.of(),
-                    false, null, row, null, null);
+                    false, null, row, null);
         }
-        Map<String, TestStanding> all = standings.of(project, milestoneId);
-        Set<String> members = scopes.members(key);
         Filter filter = Filter.of(project, milestoneId, "scope", key.id(), false);
         String after = cursors.decode(cursor, PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
-        List<Map.Entry<String, TestStanding>> inScope = all.entrySet().stream().filter(e -> members.contains(e.getKey()))
-                .sorted(Map.Entry.comparingByKey()).toList();
-        List<Map.Entry<String, TestStanding>> rows = inScope.stream().filter(e -> e.getKey().compareTo(after) > 0)
-                .limit(limit + 1L).toList();
-        Page<GapRow> page = page(rows, limit, filter, gapRows(project, milestoneId, rows), Map.Entry::getKey);
+        Map<String, TestStanding> inScope = testGate.standingsOf(key, project, milestoneId);
+        List<Map.Entry<String, TestStanding>> rows = inScope.entrySet().stream().filter(e -> e.getKey().compareTo(after) > 0)
+                .sorted(Map.Entry.comparingByKey()).limit(limit + 1L).toList();
+        Page<GapRow> page = page(rows, limit, filter, gapRows(project, rows), Map.Entry::getKey);
         return new View("scope", project, milestoneId,
-                TestTally.of(inScope.stream().map(Map.Entry::getValue).toList()), null, null, null, null, null,
-                page.items(), page.truncated(), page.nextCursor(), row, null, null);
-    }
-
-    private View waiverList(String project, Query q, int limit) {
-        TestMilestones.Milestone milestone = milestones.milestone(project, q.milestoneId(), q.milestone());
-        Filter filter = Filter.of(project, milestone.id(), "waivers", null, false);
-        String after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
-        List<TestWaiverRepository.Waiver> rows = waivers.ofMilestone(project, milestone.id(),
-                List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED)).stream()
-                .filter(w -> w.id().compareTo(after) > 0).sorted(Comparator.comparing(
-                        TestWaiverRepository.Waiver::id)).limit(limit + 1L).toList();
-        Map<String, TestCaseRepository.Case> cases = caseRepo.cases(
-                rows.stream().map(TestWaiverRepository.Waiver::caseId).toList());
-        Page<WaiverRow> page = page(rows, limit, filter, w -> {
-            TestCaseRepository.Case c = cases.get(w.caseId());
-            return new WaiverRow(w.id(), w.caseId(), c == null ? null : c.title(),
-                    w.kind().name(), w.state().name(), w.reason(), w.requestedBy(), w.requestedAt(),
-                    w.decidedBy(), w.decidedAt(), w.decideReason(), w.version());
-        }, TestWaiverRepository.Waiver::id);
-        return new View("waivers", project, milestone.id(), null, null, null, null, null, null, null,
-                page.truncated(), page.nextCursor(), null, page.items(), null);
+                TestTally.of(inScope.values()), null, null, null, null, null,
+                page.items(), page.truncated(), page.nextCursor(), row, null);
     }
 
     private View tagList(String project, int limit, @Nullable String cursor) {
@@ -355,29 +310,19 @@ public class TestReadService {
         Page<TagRow> page = page(tags.page(project, after, limit + 1), limit, filter,
                 t -> new TagRow(t.code(), t.name(), t.state().token(), t.version()), TestTagRepository.Tag::code);
         return new View("tags", project, null, null, null, null, null, null, null, null, page.truncated(),
-                page.nextCursor(), null, null, page.items());
+                page.nextCursor(), null, page.items());
     }
 
-    private Map<String, TestWaiverRepository.Waiver> openWaivers(String project, String milestoneId) {
-        Map<String, TestWaiverRepository.Waiver> out = new HashMap<>();
-        waivers.ofMilestone(project, milestoneId, List.of(TestWaiverState.REQUESTED, TestWaiverState.APPROVED))
-                .forEach(w -> out.put(w.caseId(), w));
-        return out;
-    }
-
-    /** The rows of the cases of a page, with what is known of each: its kind and title, its test and its waiver. */
-    private Function<Map.Entry<String, TestStanding>, GapRow> gapRows(String project, String milestoneId,
+    /** The rows of the cases of a page, with what is known of each: its kind and title and its test. */
+    private Function<Map.Entry<String, TestStanding>, GapRow> gapRows(String project,
             List<Map.Entry<String, TestStanding>> rows) {
         List<String> ids = rows.stream().map(Map.Entry::getKey).toList();
         Map<String, TestCaseRepository.Case> cases = caseRepo.cases(ids);
         Map<String, LinkedTestRepository.LinkedTest> tests = linkedTests.ofCases(project, ids);
-        Map<String, TestWaiverRepository.Waiver> open = openWaivers(project, milestoneId);
         return e -> {
             TestCaseRepository.Case c = cases.get(e.getKey());
-            TestWaiverRepository.Waiver w = open.get(e.getKey());
             return new GapRow(e.getKey(), c == null ? null : c.kindCode(), c == null ? null : c.title(),
-                    !tests.containsKey(e.getKey()), e.getValue().name(), w == null ? null : w.id(),
-                    w == null ? null : w.state().name());
+                    !tests.containsKey(e.getKey()), e.getValue().name());
         };
     }
 

@@ -8,11 +8,15 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.DeliverableRepository;
+import org.veridger.database.repository.WorkRuleReadRepository.WaiverRow;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -47,6 +51,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class ConsoleTransitionService {
 
     /** What the evidence address of a console move starts with; the rest is the identity the owner signed in with. */
@@ -66,6 +71,10 @@ public class ConsoleTransitionService {
             @Nullable String reopen) {
     }
 
+    /** A move and the required work rules that this very call went past with it: none when it was sent before. */
+    public record Moved(TransitionResult result, List<MissingRule> waivedRules) {
+    }
+
     private final TransitionOperation operation;
     private final Rows rows;
     private final DeliverableRepository deliverables;
@@ -73,17 +82,7 @@ public class ConsoleTransitionService {
     private final WorkRuleCheckGate workRuleCheckGate;
     private final OwnerAuditWriter audit;
 
-    ConsoleTransitionService(TransitionOperation operation, Rows rows, DeliverableRepository deliverables,
-            ReviewReversals reversals, WorkRuleCheckGate workRuleCheckGate, OwnerAuditWriter audit) {
-        this.operation = operation;
-        this.rows = rows;
-        this.deliverables = deliverables;
-        this.reversals = reversals;
-        this.workRuleCheckGate = workRuleCheckGate;
-        this.audit = audit;
-    }
-
-    /** Returns the non-blocking work-rule CHECK warning status for an issue or task in the admin console. */
+    /** The required work rules that the verification of an issue or task has not checked; its completion needs a reason. */
     @Transactional(readOnly = true)
     public RuleCheckStatus rulesCheckStatus(String entity, String id) {
         HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
@@ -203,22 +202,25 @@ public class ConsoleTransitionService {
 
     /**
      * As {@link #change(OwnerIdentity, String, String, String, Long, String, String)}, with the waiver reason of a completion that
-     * has no passing verification record in a project that requires one ({@link VerificationGate}): the same rule as for an
-     * agent, so the console refuses such a completion without it and records it with it.
+     * has no passing verification record in a project that requires one ({@link VerificationGate}): the console refuses such a
+     * completion without it and records it with it.
      */
     public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
             @Nullable String verificationWaivedReason) {
-        return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null);
+        return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null, null).result();
     }
 
     /**
-     * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reason of a
-     * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}).
+     * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reasons of a
+     * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}), and of one whose
+     * verification did not check every required work rule ({@link WorkRuleCheckGate}). A completion that went past such rules is one
+     * {@code RULE_GATE_OVERRIDE} row of the owner's audit trail; the same call sent again writes no other.
      */
-    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
+    public Moved change(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
-            @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason) {
+            @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
+            @Nullable String rulesWaivedReason) {
         Objects.requireNonNull(owner);
         if (to == null || to.isBlank()) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
@@ -226,38 +228,14 @@ public class ConsoleTransitionService {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
-        RuleCheckStatus ruleWarning = checkWarningBeforeConsoleCompletion(entity, id, to);
-        TransitionResult result = operation.runAsConsole(new TransitionCommand(operationKey, entity, id, version, to,
-                reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
-                null));
-        if (ruleWarning != null && ruleWarning.hasMissing()) {
-            String missing = ruleWarning.missing().stream()
-                    .map(m -> m.ruleId() + "@v" + m.verNo())
-                    .reduce((a, b) -> a + "," + b).orElse("");
-            audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id,
-                    "entity=" + entity + ", to=" + to + ", rules_rev=" + ruleWarning.rulesRev() + ", missing="
-                            + missing);
-        }
-        return result;
-    }
-
-    private @Nullable RuleCheckStatus checkWarningBeforeConsoleCompletion(String entity, String id, String to) {
-        Optional<HistoryEntity> kindOpt = Tokens.find(entity, STATEFUL);
-        if (kindOpt.isEmpty()) {
-            return null;
-        }
-        HistoryEntity kind = kindOpt.orElseThrow();
-        if (kind == HistoryEntity.ISSUE && Objects.equals(IssueStatus.RESOLVED.name(), to)) {
-            return IssueId.parse(id).flatMap(rows::findIssue)
-                    .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
-                    .orElse(new RuleCheckStatus(false, 0L, List.of()));
-        }
-        if (kind == HistoryEntity.TASK && Objects.equals(TaskState.COMPLETED.name(), to)) {
-            return TaskId.parse(id).flatMap(rows::findTask)
-                    .map(row -> workRuleCheckGate.status(kind, id, row.projectId()))
-                    .orElse(new RuleCheckStatus(false, 0L, List.of()));
-        }
-        return null;
+        WriteOperation.Answer<TransitionResult> answer = operation.answerAsConsole(new TransitionCommand(operationKey, entity, id,
+                version, to, reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
+                rulesWaivedReason));
+        // the waiver was decided while the move held the row; a move that needed none (all rules checked, a return undone) has none
+        Optional<WaiverRow> waiver = answer.replayed() ? Optional.empty() : workRuleCheckGate.waiver(answer.result().historyId());
+        waiver.ifPresent(row -> audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id, "entity=" + entity + ", to=" + to
+                + ", rules_rev=" + row.rulesRev() + ", missing=" + row.missingRules()));
+        return new Moved(answer.result(), waiver.map(workRuleCheckGate::waivedRules).orElse(List.of()));
     }
 
     private static LookupException notFound(HistoryEntity kind, @Nullable String id) {

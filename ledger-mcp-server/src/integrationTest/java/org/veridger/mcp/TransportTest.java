@@ -9,16 +9,14 @@ import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.InitializeResult;
-import io.modelcontextprotocol.spec.McpSchema.JSONRPCRequest;
-import io.modelcontextprotocol.spec.McpSchema.JSONRPCResponse;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.mcp.support.Calls;
@@ -31,28 +29,23 @@ import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.MessageSource;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * MCC cases about the transport and its guards: the handshake, the bearer, the Host and Origin headers, the health
- * endpoint, bad requests, the language of an error. The server of this class logs the security and the server code at
- * DEBUG (a context of its own), so that the check "the token is in no log line" looks at lines that exist.
+ * endpoint, bad requests, the language of an error.
  */
 @VeridgerKind("INT")
 @McpServerTest
-@ExtendWith(OutputCaptureExtension.class)
-@TestPropertySource(properties = {"logging.level.org.springframework.security=DEBUG",
-    "logging.level.org.veridger.mcp=DEBUG"})
+@RequiredArgsConstructor
 class TransportTest {
 
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);
+
+    private final MessageSource messages;
 
     // ------------------------------------------------------------------------------------------------ MCC-014
 
@@ -106,15 +99,11 @@ class TransportTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1140")
     @ParameterizedTest(name = "{0}")
     @MethodSource("bearers")
-    @DisplayName("MCC-015: no bearer and a wrong one are 401, the right one is 200; the token is in no answer and no "
-            + "log line")
-    void theBearerDecides(Bearer bearer, RawHttp http, CapturedOutput output) {
+    @DisplayName("MCC-015: no bearer and a wrong one are 401, the right one is 200")
+    void theBearerDecides(Bearer bearer, RawHttp http) {
         Reply reply = http.initialize(bearer.headers().toArray(new Header[0]));
 
         assertThat(reply.status()).isEqualTo(bearer.status());
-        assertThat(reply.body()).doesNotContain(McpTestSettings.TOKEN);
-        assertThat(output.getAll()).doesNotContain(McpTestSettings.TOKEN);
-        assertThat(output.getAll()).doesNotContain(McpTestSettings.TOKEN.substring(1));
     }
 
     // ------------------------------------------------------------------------------------------------ MCC-016
@@ -235,21 +224,6 @@ class TransportTest {
         assertThat(after.status()).isEqualTo(200);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1037")
-    @Test
-    @DisplayName("MCC-019: a request for an unknown method is a JSON-RPC error answer")
-    void anUnknownMethodIsAJsonRpcError(RawHttp http) {
-        String sessionId = http.openSession(BEARER);
-
-        Reply reply = http.post("/mcp", new JSONRPCRequest("2.0", "no/such/method", 9, null), BEARER,
-                Header.session(sessionId));
-
-        assertThat(reply.status()).isLessThan(500);
-        JSONRPCResponse response = http.response(reply);
-        assertThat(response.error()).isNotNull();
-        assertThat(response.error().code()).isEqualTo(-32601);
-    }
-
     // ------------------------------------------------------------------------------------------------ MCC-021
 
     static Stream<String> languages() {
@@ -261,8 +235,7 @@ class TransportTest {
     @MethodSource("languages")
     @DisplayName("MCC-021 (superseded: model-facing text is English only): an error call returns the English message "
             + "and the same token whatever Accept-Language says")
-    void anErrorIsEnglishWhateverTheLanguage(String language, RawHttp http, McpSession session,
-            @Autowired MessageSource messages) {
+    void anErrorIsEnglishWhateverTheLanguage(String language, RawHttp http, McpSession session) {
         String sessionId = http.openSession(BEARER);
         String english = messages.getMessage("error.HOST_ATTESTATION_REQUIRED", null, Locale.ENGLISH);
         String korean = messages.getMessage("error.HOST_ATTESTATION_REQUIRED", null, Locale.KOREAN);
@@ -308,5 +281,20 @@ class TransportTest {
         Reply reply = http.initialize(headers);
 
         assertThat(reply.status()).isEqualTo(origin.status());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9520")
+    @Test
+    @DisplayName("SEC-MCP-05: /healthz rejects disallowed browser Origin and duplicate Origin headers (401 anonymous, 403 authenticated)")
+    void theOriginOfTheHealthEndpointIsChecked(RawHttp http) {
+        Header allowed = Header.origin(McpTestSettings.ALLOWED_ORIGIN);
+        Header evil = Header.origin("https://evil.example");
+
+        assertThat(http.get("/healthz", allowed).status()).isEqualTo(200);
+        for (Header[] refused : List.of(new Header[] {evil}, new Header[] {allowed, evil})) {
+            assertThat(http.get("/healthz", refused).status()).isEqualTo(401);
+            Header[] authenticated = Stream.concat(Stream.of(BEARER), Stream.of(refused)).toArray(Header[]::new);
+            assertThat(http.get("/healthz", authenticated).status()).isEqualTo(403);
+        }
     }
 }

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.VerificationReadService.Detail;
 import org.veridger.application.read.VerificationReadService.ItemView;
@@ -18,6 +19,7 @@ class VerificationDetailTest {
 
     private static final Instant AT = Instant.parse("2026-12-01T09:00:00Z");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7700")
     @Test
     @DisplayName("a verification record counts its check items by outcome: each outcome its own items, an outcome no item has none")
     void countsItemsByOutcome() {

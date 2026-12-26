@@ -3,6 +3,7 @@
 package org.veridger.mcp.tool.write;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -21,15 +22,11 @@ import org.veridger.mcp.upload.TestUploadAnswers;
  * ({@code ingest_id}).
  */
 @Component
+@RequiredArgsConstructor
 public class LedgerTestResultsTool implements ToolAdapter {
 
     private final TestResultsFlow tests;
     private final TestUploadAnswers answers;
-
-    public LedgerTestResultsTool(TestResultsFlow tests, TestUploadAnswers answers) {
-        this.tests = tests;
-        this.answers = answers;
-    }
 
     @Override
     public String toolName() {

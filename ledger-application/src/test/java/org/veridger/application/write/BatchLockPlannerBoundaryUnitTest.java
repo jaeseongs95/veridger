@@ -58,7 +58,7 @@ class BatchLockPlannerBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5830")
     @Test
-    @DisplayName("BatchLockPlanner pins milestones in canonical order across Deliverable, Link, TestCaseSave, TestScope, TestWaiver, and null-target Verification")
+    @DisplayName("BatchLockPlanner pins milestones in canonical order across Deliverable, Link, TestCaseSave, TestScope, and null-target Verification")
     void pinsMilestonesAcrossAllTestAndDeliverableBatchOps() {
         Rows rows = mock(Rows.class);
         ProjectRepository projects = mock(ProjectRepository.class);
@@ -84,9 +84,9 @@ class BatchLockPlannerBoundaryUnitTest {
         when(testCases.caseMilestones("p1", "DEMO-TC-UNIT-0001"))
                 .thenReturn(List.of(new TestCaseRepository.CaseMilestone("ms-2", false, 1L, "u", T0)));
 
-        MilestoneRepository.Stored m3 = new MilestoneRepository.Stored("ms-3", "3.0", null, MilestoneStatus.ACTIVE, 3);
-        MilestoneRepository.Stored m5 = new MilestoneRepository.Stored("ms-5", "5.0", null, MilestoneStatus.ACTIVE, 5);
-        MilestoneRepository.Stored m6 = new MilestoneRepository.Stored("ms-6", "6.0", null, MilestoneStatus.ACTIVE, 6);
+        MilestoneRepository.Stored m3 = new MilestoneRepository.Stored("ms-3", "3.0", null, MilestoneStatus.ACTIVE, 3, 0L);
+        MilestoneRepository.Stored m5 = new MilestoneRepository.Stored("ms-5", "5.0", null, MilestoneStatus.ACTIVE, 5, 0L);
+        MilestoneRepository.Stored m6 = new MilestoneRepository.Stored("ms-6", "6.0", null, MilestoneStatus.ACTIVE, 6, 0L);
         when(milestoneRows.find("p1", "3.0")).thenReturn(Optional.of(m3));
         when(milestoneRows.find("p1", "5.0")).thenReturn(Optional.of(m5));
         when(milestoneRows.find("p1", "6.0")).thenReturn(Optional.of(m6));
@@ -128,12 +128,12 @@ class BatchLockPlannerBoundaryUnitTest {
                         null, "r"),
                 new BatchOpInput.TestScope("p1", "   ", "DEMO-I-0001", "add", null, null, "include", "tag", "e",
                         null, "r"),
-                new BatchOpInput.TestWaiver("p1", "request", "ms-8", null, "DEMO-TC-UNIT-0001", "deferred",
-                        null, null, "r"),
-                new BatchOpInput.TestWaiver("p1", "request", "   ", "6.0", "DEMO-TC-UNIT-0001", "deferred",
-                        null, null, "r"),
-                new BatchOpInput.TestWaiver("p1", "request", "   ", "   ", "DEMO-TC-UNIT-0001", "deferred",
-                        null, null, "r"),
+                new BatchOpInput.TestScope("p1", "task", "none", "add", "ms-8", null, "include", "tag", "a",
+                        null, "r"),
+                new BatchOpInput.TestScope("p1", "task", "none", "add", "   ", "6.0", "include", "tag", "a",
+                        null, "r"),
+                new BatchOpInput.TestScope("p1", "task", "none", "add", "   ", "   ", "include", "tag", "a",
+                        null, "r"),
                 new BatchOpInput.RecordVerification("p1", null, "summary", List.of(), "PASS", "r", null, null, null));
 
         planner.acquireLocks(AuthorId.of("claude:a"), ops);
@@ -183,6 +183,7 @@ class BatchLockPlannerBoundaryUnitTest {
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7724")
     @Test
     @DisplayName("BatchLockPlanner pins the milestone whose items an earlier op of the batch links or unlinks, by id or by name, and not a milestone that an op creates or changes without items")
     void pinsTheMilestoneThatAMilestoneOpOfTheBatchChanges() {
@@ -194,9 +195,9 @@ class BatchLockPlannerBoundaryUnitTest {
         when(codes.catalog(CodeGroup.RELATION_KIND)).thenReturn(new CodeCatalog(CodeGroup.RELATION_KIND, List.of()));
         when(projects.existsById(ProjectId.of("p1"))).thenReturn(true);
         when(milestoneRows.find("p1", "2.0")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("ms-b", "2.0", null, MilestoneStatus.ACTIVE, 2)));
+                new MilestoneRepository.Stored("ms-b", "2.0", null, MilestoneStatus.ACTIVE, 2, 0L)));
         when(milestoneRows.find("p1", "4.0")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("ms-d", "4.0", null, MilestoneStatus.ACTIVE, 4)));
+                new MilestoneRepository.Stored("ms-d", "4.0", null, MilestoneStatus.ACTIVE, 4, 0L)));
         WriteGate gate = mock(WriteGate.class);
         grantEverything(gate);
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate,
@@ -206,7 +207,7 @@ class BatchLockPlannerBoundaryUnitTest {
         BatchOpInput.MilestoneItems none = new BatchOpInput.MilestoneItems(List.of(), null, null);
 
         planner.acquireLocks(AuthorId.of("claude:a"), List.of(
-                new BatchOpInput.Milestone("p1", null, "r", null, "ms-c", null, null, oneTask, null, null, null),
+                new BatchOpInput.Milestone("p1", null, "r", null, "ms-c", null, null, oneTask, null, null, null, null),
                 new BatchOpInput.Milestone("p1", "2.0", "r", null, null, oneTask, null),
                 new BatchOpInput.Milestone("p1", "3.0", "r", Boolean.TRUE, null, oneTask, null),
                 new BatchOpInput.Milestone("p1", "4.0", "r", null, "renamed", none, null)));
@@ -217,6 +218,7 @@ class BatchLockPlannerBoundaryUnitTest {
         order.verifyNoMoreInteractions();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7725")
     @Test
     @DisplayName("a batch pins the project and then the specifications that a new case names or that a case is linked to, and asks for the grants of both")
     void pinsTheSpecificationsOfCases() {

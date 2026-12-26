@@ -2,16 +2,14 @@
 
 package org.veridger.database.repository;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 
 /** Spring Data fragment implementation of {@link Updatable}. */
+@RequiredArgsConstructor
 public class UpdatableImpl<T> implements Updatable<T> {
 
     private final JdbcAggregateOperations operations;
-
-    public UpdatableImpl(JdbcAggregateOperations operations) {
-        this.operations = operations;
-    }
 
     @Override
     public T update(T aggregate) {

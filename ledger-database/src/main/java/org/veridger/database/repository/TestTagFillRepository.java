@@ -13,6 +13,8 @@ import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -33,6 +35,7 @@ import org.veridger.domain.value.TestCaseText;
  * the same cases as before.
  */
 @Repository
+@RequiredArgsConstructor
 public class TestTagFillRepository {
 
     private static final String FILE = "V64__test_tags.sql";
@@ -48,26 +51,17 @@ public class TestTagFillRepository {
     }
 
     /** The tags as the ledger had them before the file; empty for every other file. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Names {
 
         private static final Names NONE = new Names(List.of(), List.of());
 
         private final List<Tagged> cases;
         private final List<Selecting> selectors;
-
-        private Names(List<Tagged> cases, List<Selecting> selectors) {
-            this.cases = cases;
-            this.selectors = selectors;
-        }
     }
 
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
-
-    public TestTagFillRepository(JdbcClient jdbc, JdbcTemplate batchJdbc) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-    }
 
     /** The tags of the cases and of the selectors when {@code fileName} is the file that moves them; nothing for any other. */
     public Names readBefore(String fileName) {

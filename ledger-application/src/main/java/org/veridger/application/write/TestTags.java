@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.TestTagRepository;
@@ -19,6 +20,7 @@ import org.veridger.domain.rule.TestTagState;
 
 /** The tags of a project as the writes of its test cases and test scopes use them. The callers hold the row of the project. */
 @Component
+@RequiredArgsConstructor
 class TestTags {
 
     /** The most codes that a refusal lists; it tells the number of all of them too. */
@@ -31,10 +33,6 @@ class TestTags {
     private static final String RULE_FIELD = "pattern";
 
     private final TestTagRepository tags;
-
-    TestTags(TestTagRepository tags) {
-        this.tags = tags;
-    }
 
     /** The codes of the tags that a case carries, in order. */
     Set<String> codesOf(String project, String caseId) {
@@ -94,9 +92,14 @@ class TestTags {
         return tags.stream().map(TestTagRepository.Tag::code).collect(Collectors.toCollection(TreeSet::new));
     }
 
-    /** The tags as the history of a case shows them: their names now, sorted and joined with commas; {@code null} for none. */
+    /**
+     * The tags as the history of a case shows them: their names now, sorted and joined with commas; {@code null} for none. A name
+     * that holds a comma or a quotation mark stands in quotation marks, with its own ones doubled, so the text tells one tag
+     * {@code a,b} from the two tags {@code a} and {@code b}.
+     */
     static @Nullable String names(Collection<TestTagRepository.Tag> tags) {
-        return tags.isEmpty() ? null
-                : tags.stream().map(TestTagRepository.Tag::name).sorted().collect(Collectors.joining(","));
+        return tags.isEmpty() ? null : tags.stream().map(TestTagRepository.Tag::name).sorted()
+                .map(name -> name.contains(",") || name.contains("\"") ? "\"" + name.replace("\"", "\"\"") + "\"" : name)
+                .collect(Collectors.joining(","));
     }
 }

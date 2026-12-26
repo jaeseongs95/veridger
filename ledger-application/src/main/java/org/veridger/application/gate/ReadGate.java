@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.GrantStateRepository;
@@ -26,6 +27,7 @@ import org.veridger.domain.value.ProjectId;
  * project or entity lookup, preventing both unauthorized cross-project reads and project-existence oracles.
  */
 @Component
+@RequiredArgsConstructor
 public class ReadGate {
 
     /** Proven caller and the non-empty set of projects on which the caller holds live {@link Scope#READ}. */
@@ -44,12 +46,6 @@ public class ReadGate {
     private final McpCallerResolver callerResolver;
     private final GrantStateRepository grants;
     private final Clock clock;
-
-    public ReadGate(McpCallerResolver callerResolver, GrantStateRepository grants, Clock clock) {
-        this.callerResolver = callerResolver;
-        this.grants = grants;
-        this.clock = clock;
-    }
 
     /**
      * Verifies caller identity and requires at least one live {@link Scope#READ} grant on any project.

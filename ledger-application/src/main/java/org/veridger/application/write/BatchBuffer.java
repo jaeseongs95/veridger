@@ -11,6 +11,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
@@ -60,14 +63,10 @@ final class BatchBuffer {
             Instant now, int historyIndex, @Nullable String projectId) {
     }
 
+    @AllArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class PendingHistory {
         private final WriteContext ctx;
         private HistoryWriter.@Nullable Entry entry;
-
-        private PendingHistory(WriteContext ctx, HistoryWriter.@Nullable Entry entry) {
-            this.ctx = ctx;
-            this.entry = entry;
-        }
     }
 
     private record PendingReceipt(boolean replayed, @Nullable OperationKey operationKey, @Nullable AuthorId author,
@@ -91,6 +90,7 @@ final class BatchBuffer {
     private final List<Map.Entry<Long, LongConsumer>> afterHistory = new ArrayList<>();
     private final Set<String> retractions = new HashSet<>();
     private final List<RecordedVerification> recordedVerifications = new ArrayList<>();
+    @Getter(AccessLevel.PACKAGE)
     private final WorkRuleHeadCache workRuleHeads = new WorkRuleHeadCache();
 
     BatchBuffer(Set<ProjectId> pinnedProjects, Set<IssueId> pinnedIssues, Set<SpecId> pinnedSpecs,
@@ -106,8 +106,8 @@ final class BatchBuffer {
     }
 
     /** The buffer of a write that holds its rows itself and only writes its history together ({@link #appendHistory}). */
-    BatchBuffer() {
-        this(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
+    static BatchBuffer ofHistory() {
+        return new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
     }
 
     /** Whether the code of the relation kind was held in this direction by the planner (Phase 1.6). */
@@ -185,7 +185,7 @@ final class BatchBuffer {
 
     /**
      * Runs {@code action} with the real id of the history row {@code historySlot} (a slot of {@link #deferHistory} or a real
-     * id) once the history of the batch is written: for the rows that refer to a history row of the batch (a waiver, a
+     * id) once the history of the batch is written: for the rows that refer to a history row of the batch (the reason of a completion without its checks, a
      * retraction). They take no number, so the order of the numbers stays as it is.
      */
     void afterHistory(long historySlot, LongConsumer action) {
@@ -200,10 +200,6 @@ final class BatchBuffer {
     /** Verification record ids retracted earlier in this batch (not yet persisted to {@code verification_retraction}). */
     Set<String> retractedVerifications() {
         return retractions.isEmpty() ? Set.of() : Set.copyOf(retractions);
-    }
-
-    WorkRuleHeadCache workRuleHeads() {
-        return workRuleHeads;
     }
 
     /** Records a verification created inside this batch in operation order so later gate checks honor its exact sequence. */
@@ -224,13 +220,13 @@ final class BatchBuffer {
         return Optional.empty();
     }
 
-    /** The latest non-retracted verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. */
+    /**
+     * The latest verification recorded for {@code (entity, targetId)} earlier in this batch, or empty if none. A batch cannot
+     * retract a record of its own: a correction names the history row of the record, which the batch writes at its end.
+     */
     Optional<VerificationRepository.Latest> latestRecordedVerification(DeliverableTarget entity, String targetId) {
         for (int i = recordedVerifications.size() - 1; i >= 0; i--) {
             RecordedVerification rec = recordedVerifications.get(i);
-            if (retractions.contains(rec.id())) {
-                continue;
-            }
             for (VerificationRepository.Target target : rec.targets()) {
                 if (target.entity() == entity && Objects.equals(target.id(), targetId)) {
                     return Optional.of(new VerificationRepository.Latest(rec.id(), rec.verdict(), rec.verNo()));
@@ -345,9 +341,6 @@ final class BatchBuffer {
             case WriteResult.TestScopeResult r -> new WriteResult.TestScopeResult(r.status(), r.projectId(), r.entity(),
                     r.id(), r.milestoneId(), r.action(), r.selectorNo(), r.members(), r.left(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());
-            case WriteResult.TestWaiverResult r -> new WriteResult.TestWaiverResult(r.status(), r.projectId(),
-                    r.milestoneId(), r.waiverId(), r.caseId(), r.state(), r.version(), resolve(r.historyId(), historyIds),
-                    r.author(), r.login());
             case WriteResult.TestTagResult r -> new WriteResult.TestTagResult(r.status(), r.projectId(), r.code(),
                     r.name(), r.state(), r.version(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.RecordVerificationResult r -> new WriteResult.RecordVerificationResult(r.status(), r.id(),

@@ -74,6 +74,7 @@ class CodeAttributesTest {
         assertThat(code.attributes()).isEqualTo(CodeAttributes.NONE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7758")
     @Test
     @DisplayName("CommonCode English text without a visible glyph falls back to the Korean text, as the text rule judges blank")
     void commonCodeEnglishTextFallsBackWhenItHasNoVisibleGlyph() {
@@ -88,6 +89,7 @@ class CodeAttributesTest {
         assertThat(given.descriptionEn()).isEqualTo("Web text");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7759")
     @Test
     @DisplayName("an attribute with a control or format character is refused for that character, at the column of its slot")
     void anAttributeTellsTheCharacterItMayNotHold() {

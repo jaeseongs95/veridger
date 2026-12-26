@@ -19,10 +19,13 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.json.LedgerJson;
@@ -72,6 +75,7 @@ import org.veridger.domain.value.Tokens;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthConsentService {
 
     public static final Duration HANDOFF_TTL = Duration.ofSeconds(60);
@@ -81,8 +85,6 @@ public class OAuthConsentService {
      */
     public static final Duration AUTH_CODE_TTL = Duration.ofSeconds(120);
     public static final Duration PENDING_CONSENT_TTL = Duration.ofMinutes(15);
-    public static final int MAX_PENDING_CONSENTS_GLOBAL = 256;
-    public static final int MAX_PENDING_CONSENTS_PER_CLIENT = 16;
 
     public static final int MAX_STATE_LENGTH = 4096;
     private static final Pattern PKCE_CHALLENGE = Pattern.compile("[A-Za-z0-9_-]{43,128}");
@@ -133,27 +135,8 @@ public class OAuthConsentService {
     private final Clock clock;
     private final OAuthPendingConsentRepository pendingConsents;
     private final OAuthSettingRepository settings;
-    private final SecureRandom random = new SecureRandom();
-
-    public OAuthConsentService(OAuthClientRepository clients, OAuthAuthCodeRepository authCodes,
-            ProjectRepository projects, ProjectPinner projectPinner, LedgerSessionRepository sessions,
-            SessionGrantRepository sessionGrants, GrantStateRepository grantState, IdAllocator ids, LedgerJson json,
-            OwnerAuditWriter audit, Clock clock, OAuthPendingConsentRepository pendingConsents,
-            OAuthSettingRepository settings) {
-        this.clients = clients;
-        this.authCodes = authCodes;
-        this.projects = projects;
-        this.projectPinner = projectPinner;
-        this.sessions = sessions;
-        this.sessionGrants = sessionGrants;
-        this.grantState = grantState;
-        this.ids = ids;
-        this.json = json;
-        this.audit = audit;
-        this.clock = clock;
-        this.pendingConsents = pendingConsents;
-        this.settings = settings;
-    }
+    @Qualifier(LedgerIdConfiguration.RANDOM)
+    private final SecureRandom random;
 
     /**
      * Validates {@code client_id}, exact {@code redirect_uri}, {@code response_type=code}, PKCE {@code S256},
@@ -174,26 +157,15 @@ public class OAuthConsentService {
 
     /**
      * Validates an authorization request and atomically creates a short-lived pending consent row bound to
-     * {@code actor} and the exact request parameters, enforcing global ({@value #MAX_PENDING_CONSENTS_GLOBAL}) and
-     * per-client ({@value #MAX_PENDING_CONSENTS_PER_CLIENT}) live caps serialized via {@link Counter#OAUTH_AUTH_CODE}
-     * (canonical lock order before {@code oauth_client} and {@code oauth_pending_consent}).
+     * {@code actor} and the exact request parameters. The number of the row ({@link Counter#OAUTH_AUTH_CODE}) is taken
+     * before {@code oauth_client} and {@code oauth_pending_consent}, the canonical lock order.
      */
     public PendingConsentView createPendingConsent(@Nullable AuthorizeQuery query, OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor");
         ValidatedAuthorizeRequest checked = checkAuthorize(query);
         String clientId = checked.client().clientId();
         Instant now = clock.instant();
-        if (pendingConsents.countLive(now) >= MAX_PENDING_CONSENTS_GLOBAL
-                || pendingConsents.countLiveByClient(clientId, now) >= MAX_PENDING_CONSENTS_PER_CLIENT) {
-            OAuthOperationsLog.pendingConsentCapacityReached(clientId);
-            throw ValidationException.invalid("consent", ValidationReason.OAUTH_PAUSED);
-        }
         long consentSeq = ids.next(Counter.OAUTH_AUTH_CODE);
-        if (pendingConsents.countLive(now) >= MAX_PENDING_CONSENTS_GLOBAL
-                || pendingConsents.countLiveByClient(clientId, now) >= MAX_PENDING_CONSENTS_PER_CLIENT) {
-            OAuthOperationsLog.pendingConsentCapacityReached(clientId);
-            throw ValidationException.invalid("consent", ValidationReason.OAUTH_PAUSED);
-        }
         if (!clients.lockLive(clientId)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth_client", clientId));
         }

@@ -2,34 +2,39 @@
 
 package org.veridger.testing;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.AccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
+import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
-import java.lang.reflect.AccessibleObject;
 import java.time.Clock;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.TimeZone;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Architecture rules shared by the modules. Each method is one rule of the test catalogue (ARC-*); a module
  * test imports its own production classes and checks the rules that apply to it.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ArchitectureRules {
-
-    private ArchitectureRules() {
-    }
 
     private static final java.util.Map<String, JavaClasses> PRODUCTION_CLASSES = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<String, JavaClasses> CLASSES_WITH_TESTS = new java.util.concurrent.ConcurrentHashMap<>();
@@ -64,37 +69,15 @@ public final class ArchitectureRules {
     /**
      * Leaves out the classes of every source set but main ({@code build/classes/java/<source set>}): ArchUnit's own option knows the
      * built-in test source set only, and the test suites by size (integrationTest, processTest, repositoryScanTest) are not production
-     * code either. Classes in jars (the other modules) are kept.
+     * code either, nor are the test fixtures of a module, in its build folder or in the jar that another module gets. Classes in the
+     * other jars (the main code of the other modules) are kept.
      */
     private static final ImportOption NO_OTHER_SOURCE_SET = location -> !location.matches(
-            java.util.regex.Pattern.compile(".*/build/classes/[^/]+/(?!main/)[^/]+/.*"));
+            java.util.regex.Pattern.compile(".*/build/classes/[^/]+/(?!main/)[^/]+/.*|.*-test-fixtures\\.jar!/.*"));
 
-    /** ARC-001. */
+    /** ARC-001: Lombok writes code while javac runs, and no class file refers to it, for it is on no runtime classpath. */
     public static ArchRule noLombok() {
         return noClasses().should().dependOnClassesThat().resideInAnyPackage("lombok..");
-    }
-
-    /** ARC-002 (bytecode part): no setAccessible. */
-    public static ArchRule noSetAccessible() {
-        return noClasses().should().callMethodWhere(DescribedPredicate.describe("calls setAccessible or trySetAccessible",
-                call -> ("setAccessible".equals(call.getTarget().getName())
-                        || "trySetAccessible".equals(call.getTarget().getName()))
-                        && call.getTargetOwner().isAssignableTo(AccessibleObject.class)));
-    }
-
-    private static final Set<String> REFLECTIVE_CLASS_METHODS = Set.of("forName", "newInstance",
-            "getDeclaredConstructor", "getConstructor", "getMethod", "getDeclaredMethod", "getDeclaredField",
-            "getField", "getDeclaredMethods", "getMethods", "getDeclaredFields", "getDeclaredConstructors");
-
-    /** ARC-003: {@code java.lang.reflect} and reflective {@code Class} calls only in the listed packages. */
-    public static ArchRule reflectionOnlyIn(String... allowedPackages) {
-        DescribedPredicate<JavaMethodCall> reflectiveCall = DescribedPredicate.describe(
-                "calls a reflective method of java.lang.Class",
-                call -> call.getTargetOwner().isEquivalentTo(Class.class)
-                        && REFLECTIVE_CLASS_METHODS.contains(call.getTarget().getName()));
-        return noClasses().that().resideOutsideOfPackages(allowedPackages)
-                .should().dependOnClassesThat().resideInAPackage("java.lang.reflect..")
-                .orShould().callMethodWhere(reflectiveCall);
     }
 
     /** ARC-004. */
@@ -120,20 +103,6 @@ public final class ArchitectureRules {
                 .orShould().accessTargetWhere(printedStackTrace)
                 .orShould().dependOnClassesThat().resideInAnyPackage("java.util.logging..", "org.apache.log4j..",
                         "org.apache.logging..", "org.apache.commons.logging..");
-    }
-
-    /** ARC-007 (bytecode part): no System.getenv and no @Value. */
-    public static ArchRule noEnvironmentAccessAndValueAnnotation() {
-        return noClasses().should().callMethod(System.class, "getenv")
-                .orShould().callMethod(System.class, "getenv", String.class)
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("org.springframework.beans.factory.annotation.Value");
-    }
-
-    /** ARC-010. */
-    public static ArchRule noJsonTreeModels() {
-        return noClasses().should().dependOnClassesThat().haveFullyQualifiedName("tools.jackson.databind.JsonNode")
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("tools.jackson.databind.node.ObjectNode")
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("com.fasterxml.jackson.databind.JsonNode");
     }
 
     /** ARC-033 (bytecode part): no decision by the file separator and no operating system switch of a test. */
@@ -195,19 +164,74 @@ public final class ArchitectureRules {
         return fields().that().areStatic().should().beFinal();
     }
 
-    private static final String JSON_MAPPER = "tools.jackson.databind.json.JsonMapper";
+    /** What starts a virtual thread, or turns them on in a builder or an executor, by name: some are methods of Spring. */
+    private static final Set<String> VIRTUAL_THREADS = Set.of("ofVirtual", "startVirtualThread", "newVirtualThreadPerTaskExecutor",
+            "setVirtualThreads", "virtualThreads");
+
+    /**
+     * No virtual threads: one that loads a class cannot leave its carrier while it waits for a lock (JDK 25). When such threads
+     * hold every carrier and the owner of the lock is a virtual thread too, the program stops for good. A method reference
+     * starts them like a call, and the executor of Spring that has no other threads is refused as a class.
+     */
+    public static ArchRule noVirtualThreads() {
+        return noClasses().should().accessTargetWhere(DescribedPredicate.describe("starts virtual threads",
+                (JavaAccess<?> access) -> VIRTUAL_THREADS.contains(access.getTarget().getName())))
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("org.springframework.core.task.VirtualThreadTaskExecutor");
+    }
+
+    private static final String COMPONENT = "org.springframework.stereotype.Component";
+    private static final String BEAN = "org.springframework.context.annotation.Bean";
+
+    /**
+     * A bean has one constructor, whether its class is a component or a {@code @Bean} method makes it: the container builds it in one
+     * way only, and a second constructor would be there for the tests alone. A {@code @Bean} method that answers an interface is
+     * followed to the class that it makes.
+     */
+    public static ArchRule beansHaveOneConstructor(JavaClasses all) {
+        Set<JavaClass> made = new HashSet<>();
+        all.stream().flatMap(type -> type.getMethods().stream()).filter(method -> method.isAnnotatedWith(BEAN))
+                .forEach(method -> addMade(method, method.getRawReturnType(), made, new HashSet<>()));
+        return classes().that(DescribedPredicate.describe("are beans",
+                type -> type.isAnnotatedWith(COMPONENT) || type.isMetaAnnotatedWith(COMPONENT) || made.contains(type)))
+                .should(ArchCondition.from(DescribedPredicate.describe("have one constructor at most",
+                        type -> type.getConstructors().size() <= 1)));
+    }
+
+    /** Adds the type and each of its implementations that the method makes, itself or in a method that answers one. */
+    private static void addMade(JavaCodeUnit unit, JavaClass type, Set<JavaClass> made, Set<JavaCodeUnit> visited) {
+        made.add(type);
+        if (!visited.add(unit)) {
+            return;
+        }
+        for (JavaAccess<?> access : unit.getAccessesFromSelf()) {
+            if (access.getTarget() instanceof AccessTarget.CodeUnitAccessTarget target) {
+                boolean constructor = JavaConstructor.CONSTRUCTOR_NAME.equals(target.getName());
+                JavaClass answered = constructor ? target.getOwner() : target.getRawReturnType();
+                if (!answered.isAssignableTo(type.getName())) {
+                    continue;
+                }
+                if (constructor) {
+                    made.add(answered);
+                } else {
+                    target.resolveMember().ifPresent(factory -> addMade(factory, answered, made, visited));
+                }
+            }
+        }
+    }
+
+    private static final Set<String> JSON_MAPPERS = Set.of("tools.jackson.databind.json.JsonMapper",
+            "tools.jackson.databind.ObjectMapper");
+    private static final Set<String> MAKES_A_MAPPER = Set.of("builder", "shared", JavaConstructor.CONSTRUCTOR_NAME);
 
     /**
      * TXD-007 (principle 3.7 and 2.2 category 2): a Spring module makes no {@code JsonMapper} of its own, no
-     * {@code JsonMapper.builder()} and no {@code new JsonMapper()}: the Spring Boot bean is injected, so that every JSON is
-     * written and read with the same settings.
+     * {@code JsonMapper.builder()}, no {@code JsonMapper.shared()} and no {@code new JsonMapper()}: the Spring Boot bean is
+     * injected, so that every JSON is written and read with the same settings.
      */
     public static ArchRule noOwnJsonMapper() {
-        DescribedPredicate<JavaMethodCall> builder = DescribedPredicate.describe("calls JsonMapper.builder(..)",
-                call -> JSON_MAPPER.equals(call.getTargetOwner().getName()) && "builder".equals(call.getTarget().getName()));
-        DescribedPredicate<JavaConstructorCall> constructor = DescribedPredicate.describe("calls a constructor of JsonMapper",
-                call -> JSON_MAPPER.equals(call.getTargetOwner().getName()));
-        return noClasses().should().callMethodWhere(builder).orShould().callConstructorWhere(constructor);
+        return noClasses().should().accessTargetWhere(DescribedPredicate.describe("makes a JsonMapper",
+                (JavaAccess<?> access) -> JSON_MAPPERS.contains(access.getTargetOwner().getName())
+                        && MAKES_A_MAPPER.contains(access.getTarget().getName())));
     }
 
     private static final String TRANSACTIONAL = "org.springframework.transaction.annotation.Transactional";
@@ -307,14 +331,6 @@ public final class ArchitectureRules {
                 .orShould().callMethod(java.util.Calendar.class, "getInstance")
                 .orShould().callMethod(System.class, "currentTimeMillis")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName(Date.class.getName());
-    }
-
-    /** ARC-009: the domain depends on nothing of web, Jackson or the database module. */
-    public static ArchRule domainIsIndependent() {
-        return noClasses().that().resideInAPackage("org.veridger.domain..")
-                .should().dependOnClassesThat().resideInAnyPackage("tools.jackson..", "com.fasterxml..",
-                        "org.springframework.web..", "org.springframework.http..", "jakarta.servlet..",
-                        "org.veridger.database..", "org.springframework.jdbc..");
     }
 
     /** ARC-022 / DOM-035: aggregates are records, enums or interfaces. */

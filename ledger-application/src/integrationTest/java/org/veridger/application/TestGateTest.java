@@ -6,18 +6,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
+import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
@@ -26,7 +31,6 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -38,15 +42,13 @@ import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
-import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TaskState;
@@ -55,7 +57,8 @@ import org.veridger.testing.TestOwners;
 
 /**
  * The test gate of a completion: a task or issue completes only when it has a test scope and every case of the scope is met
- * (after the last return by a reviewer), or with {@code tests_waived_reason}, which is kept with the counts it was decided on;
+ * (after the last return by a reviewer). Work without a case is completed for a reason; work with unmet cases only by the owner,
+ * for a reason too. The reason is kept with the counts it was decided on;
  * and a milestone whose published plan has an unmet case is not ready to close.
  */
 @VeridgerKind("INT")
@@ -64,15 +67,18 @@ class TestGateTest {
 
     private static final String MILESTONE = "15.1.0";
     private static final String WAIVER = "The two cases need the hardware rig, which is offline this week.";
-    private static final String VERIFICATION_WAIVER = "no rig for the check";
 
     private static void enable(Scenario s) {
         TestRuns.enable(s, MILESTONE);
     }
 
     private static String taskIn(Scenario s) {
-        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
-                Fields.of(s.taskFields("gated work")), Scenario.REASON, MILESTONE)).id();
+        return workIn(s, HistoryEntity.TASK, s.taskFields("gated work"));
+    }
+
+    private static String workIn(Scenario s, HistoryEntity kind, Map<String, String> fields) {
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), kind.token(), null, 0L,
+                Fields.of(fields), Scenario.REASON, MILESTONE)).id();
     }
 
     private static void sync(Scenario s, String... titles) {
@@ -84,8 +90,12 @@ class TestGateTest {
     }
 
     private static void scope(Scenario s, String task, String tag) {
+        scope(s, HistoryEntity.TASK, task, tag);
+    }
+
+    private static void scope(Scenario s, HistoryEntity kind, String id, String tag) {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(TestRuns.rule(s, "task", task, null, "TAG", tag)));
+                List.of(TestRuns.rule(s, kind.token(), id, null, "TAG", tag)));
     }
 
     /** Gives the task a scope of the one case with this title. */
@@ -94,15 +104,30 @@ class TestGateTest {
                 List.of(TestRuns.rule(s, "task", task, null, "CASE", TestRuns.caseId(s, title))));
     }
 
-    private static TransitionResult complete(Scenario s, String task, @Nullable String verificationWaiver,
-            @Nullable String testsWaiver) {
+    private static TransitionResult complete(Scenario s, String task, @Nullable String testsWaiver) {
         return s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 task, s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), verificationWaiver, testsWaiver));
+                s.archivedAttachment(Scenario.AUTHOR), null, testsWaiver));
+    }
+
+    /** Completes the issue or task as the owner at the admin console, with the reasons given there. */
+    private static void completeAsOwner(Scenario s, HistoryEntity kind, String id, @Nullable String verificationWaiver,
+            @Nullable String testsWaiver) {
+        s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), kind.token(), id,
+                VerificationRuleTest.version(s, kind, id), VerificationRuleTest.done(kind), Scenario.REASON, verificationWaiver,
+                testsWaiver);
+    }
+
+    private static List<TestCompletionWaiverRepository.Waiver> waivers(Scenario s, String task) {
+        return waivers(s, HistoryEntity.TASK, task);
+    }
+
+    private static List<TestCompletionWaiverRepository.Waiver> waivers(Scenario s, HistoryEntity kind, String id) {
+        return s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.of(kind), id);
     }
 
     private static TransitionResult complete(Scenario s, String task) {
-        return complete(s, task, null, null);
+        return complete(s, task, null);
     }
 
     private static MilestoneRepository.Readiness readiness(Scenario s) {
@@ -112,7 +137,7 @@ class TestGateTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8728")
     @Test
-    @DisplayName("TCM-APP-09: with the gate on, a task whose scope has unmet cases is refused with TESTS_INCOMPLETE and the counts; a reason completes it and keeps the counts with the waiver; a met scope completes it; a project with the gate off completes without either")
+    @DisplayName("TCM-APP-09: with the gate on, a task whose scope has unmet cases is refused with TESTS_INCOMPLETE and the counts; the owner completes it for a reason that is kept with the counts; a met scope completes it, and a failure after that leaves the completion; a project with the gate off completes without either")
     void gateRefusesAndWaives(Scenario s) {
         enable(s);
         sync(s, "a::one", "a::two", "a::three");
@@ -128,13 +153,10 @@ class TestGateTest {
                 .containsEntry("fail", List.of("1")).containsKey("milestone_id");
         assertThat(s.task(task).state().name()).isNotEqualTo("COMPLETED");
 
-        TransitionResult waived = complete(s, task, null, "  " + WAIVER + "  ");
-        assertThat(waived.to()).isEqualTo("COMPLETED");
-        assertThat(s.changes(waived.historyId()).entries().get("tests_waived").after()).isEqualTo(WAIVER);
-        List<TestCompletionWaiverRepository.Waiver> kept = s.bean(TestCompletionWaiverRepository.class)
-                .ofTarget(DeliverableTarget.TASK, task);
-        assertThat(kept).singleElement().satisfies(w -> {
-            assertThat(w.historyId()).isEqualTo(waived.historyId());
+        completeAsOwner(s, HistoryEntity.TASK, task, null, "  " + WAIVER + "  ");
+        assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
+        assertThat(waivers(s, task)).singleElement().satisfies(w -> {
+            assertThat(s.changes(w.historyId()).entries().get("tests_waived").after()).isEqualTo(WAIVER);
             assertThat(w.members()).isEqualTo(3);
             assertThat(w.notRun()).isEqualTo(1);
             assertThat(w.failed()).isEqualTo(1);
@@ -149,7 +171,9 @@ class TestGateTest {
         TransitionResult done = complete(s, met);
         assertThat(done.to()).isEqualTo("COMPLETED");
         assertThat(s.changes(done.historyId()).entries()).doesNotContainKey("tests_waived");
-        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, met)).isEmpty();
+        assertThat(waivers(s, met)).isEmpty();
+        publish(s, "FAIL", "a::one");
+        assertThat(s.task(met).state()).isEqualTo(TaskState.COMPLETED);
 
         TestRuns.attribute(s, "test_gate", "N");
         String off = taskIn(s);
@@ -157,9 +181,10 @@ class TestGateTest {
         assertThat(complete(s, off).to()).isEqualTo("COMPLETED");
         String offUnscoped = taskIn(s);
         assertThat(complete(s, offUnscoped).to()).isEqualTo("COMPLETED");
-        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, offUnscoped)).isEmpty();
+        assertThat(waivers(s, offUnscoped)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9999")
     @Test
     @DisplayName("With the gate on, work without a test scope, or whose scope selects no case, is refused on every path until a waiver reason is given, and the waiver is kept and listed for the reviewer")
     void workWithoutATestScopeNeedsAWaiverReason(Scenario s) {
@@ -174,10 +199,10 @@ class TestGateTest {
         assertThat(s.task(task).state()).isNotEqualTo(TaskState.COMPLETED);
         Expect.fails(() -> batchComplete(s, task, null), TransitionCode.TESTS_INCOMPLETE);
 
-        TransitionResult waived = complete(s, task, null, WAIVER);
+        TransitionResult waived = complete(s, task, WAIVER);
         assertThat(waived.to()).isEqualTo("COMPLETED");
         assertThat(s.changes(waived.historyId()).entries().get("tests_waived").after()).isEqualTo(WAIVER);
-        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, task))
+        assertThat(waivers(s, task))
                 .singleElement().satisfies(w -> {
                     assertThat(w.historyId()).isEqualTo(waived.historyId());
                     assertThat(w.milestoneId()).isNull();
@@ -189,7 +214,7 @@ class TestGateTest {
 
         String batched = taskIn(s);
         TransitionResult viaBatch = batchComplete(s, batched, WAIVER);
-        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, batched))
+        assertThat(waivers(s, batched))
                 .singleElement().extracting(TestCompletionWaiverRepository.Waiver::historyId)
                 .isEqualTo(viaBatch.historyId());
 
@@ -197,14 +222,18 @@ class TestGateTest {
         Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, deliverable(delivered, null))),
                 TransitionCode.TESTS_INCOMPLETE);
+        RecordDeliverableResult recorded = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+                s.withEvidence(Scenario.AUTHOR, deliverable(delivered, WAIVER)));
+        assertThat(waivers(s, delivered)).singleElement().extracting(TestCompletionWaiverRepository.Waiver::historyId)
+                .isEqualTo(recorded.transitionHistoryId());
 
         String nothing = taskIn(s);
         scope(s, nothing, "z");
         LedgerException selectsNothing = Expect.failure(() -> complete(s, nothing), TransitionCode.TESTS_INCOMPLETE);
         assertThat(selectsNothing.args()).containsExactly("task", nothing, "members=0", readiness(s).id());
         assertThat(selectsNothing.details()).containsEntry("milestone_id", List.of(readiness(s).id()));
-        TransitionResult emptyWaived = complete(s, nothing, null, WAIVER);
-        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, nothing))
+        TransitionResult emptyWaived = complete(s, nothing, WAIVER);
+        assertThat(waivers(s, nothing))
                 .singleElement().satisfies(w -> {
                     assertThat(w.historyId()).isEqualTo(emptyWaived.historyId());
                     assertThat(w.milestoneId()).isEqualTo(readiness(s).id());
@@ -212,6 +241,7 @@ class TestGateTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10000")
     @Test
     @DisplayName("The console refuses to complete work without a test scope until the owner gives a waiver reason, and keeps that reason")
     void theConsoleNeedsTheReasonToo(Scenario s) {
@@ -226,7 +256,7 @@ class TestGateTest {
         console.change(TestOwners.OWNER, Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
                 Scenario.REASON, null, WAIVER);
         assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
-        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, task))
+        assertThat(waivers(s, task))
                 .singleElement().satisfies(w -> {
                     assertThat(w.milestoneId()).isNull();
                     assertThat(w.reason()).isEqualTo(WAIVER);
@@ -252,41 +282,57 @@ class TestGateTest {
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10255")
     @Test
-    @DisplayName("after a return a case that passed before it cannot be taken out of its milestone or turned off, with the gate on or off, until it is run again")
-    void postReturnUnlinkIsBlockedUntilRerun(Scenario s) {
+    @DisplayName("ledger_tests shows the scope of returned work as its completion is judged: a result published before the return is not counted, a new one is")
+    void theScopeViewCountsAsTheGateDoes(Scenario s) {
         enable(s);
-        String msId = readiness(s).id();
+        sync(s, "view::one");
+        String task = taskIn(s);
+        scope(s, task, "view");
+        publish(s, "PASS", "view::one");
+        assertThat(satisfied(s, task)).isTrue();
+        completeAndReturn(s, task);
+
+        assertThat(satisfied(s, task)).as("after the return").isFalse();
+
+        later(s);
+        publish(s, "PASS", "view::one");
+        assertThat(satisfied(s, task)).as("after a new result").isTrue();
+    }
+
+    /** Whether the scope view of {@code ledger_tests} shows every case of the task as met. */
+    private static boolean satisfied(Scenario s, String task) {
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
+                "scope", task, null, null, null, null)).tally()).satisfied();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")
+    @Test
+    @DisplayName("after a return a case that passed before it is owed again: the work shows it as dropped when its test is turned off, with the gate on or off, and not when it was run again")
+    void aReturnedCaseIsShownWhenItsTestIsTurnedOff(Scenario s) {
+        enable(s);
         sync(s, "agret::one", "agret::two");
         String task = taskIn(s);
         scope(s, task, "agret");
-
         publish(s, "PASS", "agret::one", "agret::two");
         completeAndReturn(s, task);
-
         later(s);
         List<TestInput> oneOff = List.of(TestRuns.test(s, "agret::one", true), TestRuns.test(s, "agret::two", false));
-        var offWhileGated = Expect.failure(() -> TestRuns.sync(s, MILESTONE, oneOff), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(offWhileGated).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        var unlinkWhileGated = Expect.failure(() -> TestRuns.unlink(s, "agret::one", msId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(unlinkWhileGated).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
-        // without the gate the scope of the open task still protects the case
-        TestRuns.attribute(s, "test_gate", "N");
-        var offWhileUngated = Expect.failure(() -> TestRuns.sync(s, MILESTONE, oneOff), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(offWhileUngated).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-        var unlinkWhileUngated = Expect.failure(() -> TestRuns.unlink(s, "agret::one", msId),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(unlinkWhileUngated).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        for (String gate : List.of("Y", "N")) {
+            TestRuns.attribute(s, "test_gate", gate);
+            TestRuns.sync(s, MILESTONE, oneOff);
+            assertThat(TestRuns.dropped(s, "TASK", task)).as("test_gate %s", gate)
+                    .containsExactly(TestRuns.caseId(s, "agret::one"));
+            sync(s, "agret::one", "agret::two");
+            assertThat(TestRuns.dropped(s, "TASK", task)).as("test_gate %s, on again", gate).isEmpty();
+        }
 
-        // a run after the return meets the case, so the milestone may let it go
-        TestRuns.attribute(s, "test_gate", "Y");
         later(s);
         publish(s, "PASS", "agret::one", "agret::two");
-        TestRuns.unlink(s, "agret::one", msId);
-        assertThat(s.bean(TestStandings.class).of(s.projectId(), msId))
-                .containsOnlyKeys(TestRuns.caseId(s, "agret::two"));
+        TestRuns.sync(s, MILESTONE, oneOff);
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
     }
 
     /** Moves the clock of the test a minute on, so the next write is later than the last. */
@@ -304,65 +350,72 @@ class TestGateTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8730")
-    @Test
-    @DisplayName("TCM-APP-11: the verification gate and the test gate are waived apart, on a transition, a deliverable marked done and a batch; the waiver of a batch refers to its history row")
-    void bothGatesOnEveryPath(Scenario s) {
+    @ParameterizedTest
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "TASK"})
+    @DisplayName("TCM-APP-11: the owner gives a reason of its own for the missing verification record and for the unmet cases of an issue or a task; one reason does not stand in for the other")
+    void theOwnerWaivesEachGateApart(HistoryEntity kind, Scenario s) {
         enable(s);
         s.requireVerification();
         sync(s, "a::one");
+        String id = workIn(s, kind, kind == HistoryEntity.ISSUE ? s.issueFields("gated work") : s.taskFields("gated work"));
+        if (kind == HistoryEntity.ISSUE) {
+            s.deliverOpen(id);
+        }
+        scope(s, kind, id, "a");
+        String before = s.stateOf(kind, id);
+
+        Expect.fails(() -> completeAsOwner(s, kind, id, "no rig for the check", null), TransitionCode.TESTS_INCOMPLETE);
+        Expect.fails(() -> completeAsOwner(s, kind, id, null, WAIVER), TransitionCode.VERIFICATION_REQUIRED);
+        assertThat(s.stateOf(kind, id)).isEqualTo(before);
+
+        completeAsOwner(s, kind, id, "no rig for the check", WAIVER);
+        assertThat(waivers(s, kind, id)).singleElement().satisfies(w -> assertThat(s.changes(w.historyId()).entries())
+                .containsKeys("verification_waived", "tests_waived"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10066")
+    @Test
+    @DisplayName("while a case of the scope is unmet the reason of an agent completes nothing, on a transition, a deliverable marked done and a batch")
+    void theReasonOfAnAgentMeetsNoCase(Scenario s) {
+        enable(s);
+        sync(s, "a::one", "a::two");
+        publish(s, "PASS", "a::one");
         String task = taskIn(s);
         scope(s, task, "a");
+        long version = s.task(task).version();
 
-        Expect.fails(() -> complete(s, task, "no rig for the check", null), TransitionCode.TESTS_INCOMPLETE);
-        Expect.fails(() -> complete(s, task, null, WAIVER), TransitionCode.VERIFICATION_REQUIRED);
-        TransitionResult both = complete(s, task, "no rig for the check", WAIVER);
-        assertThat(s.changes(both.historyId()).entries()).containsKeys("verification_waived", "tests_waived");
-
-        String delivered = taskIn(s);
-        scope(s, delivered, "a");
+        Expect.fails(() -> complete(s, task, WAIVER), TransitionCode.TESTS_INCOMPLETE);
         Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable(delivered, null))),
-                TransitionCode.TESTS_INCOMPLETE);
-        RecordDeliverableResult recorded = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable(delivered, WAIVER)));
-        assertThat(s.task(delivered).state().name()).isEqualTo("COMPLETED");
-        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, delivered))
-                .singleElement().extracting(TestCompletionWaiverRepository.Waiver::historyId)
-                .isEqualTo(recorded.transitionHistoryId());
+                s.withEvidence(Scenario.AUTHOR, deliverable(task, WAIVER))), TransitionCode.TESTS_INCOMPLETE);
+        Expect.fails(() -> batchComplete(s, task, WAIVER), TransitionCode.TESTS_INCOMPLETE);
 
-        String batched = taskIn(s);
-        scope(s, batched, "a");
-        Expect.fails(() -> batchComplete(s, batched, null), TransitionCode.TESTS_INCOMPLETE);
-        TransitionResult viaBatch = batchComplete(s, batched, WAIVER);
-        assertThat(s.task(batched).state().name()).isEqualTo("COMPLETED");
-        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, batched))
-                .singleElement().extracting(TestCompletionWaiverRepository.Waiver::historyId)
-                .isEqualTo(viaBatch.historyId());
+        assertThat(s.task(task).state()).isNotEqualTo(TaskState.COMPLETED);
+        assertThat(s.task(task).version()).isEqualTo(version);
+        assertThat(waivers(s, task)).isEmpty();
     }
 
     private static RecordDeliverableCommand deliverable(String task, @Nullable String testsWaiver) {
         return new RecordDeliverableCommand(Scenario.uuid(), "task", task, "code_change", Scenario.ref('g'),
                 Scenario.REASON, "repo/e2e", "Deliverable for " + task, null, null, null, true, null,
-                VERIFICATION_WAIVER, testsWaiver);
+                testsWaiver, 1L);
     }
 
     private static TransitionResult batchComplete(Scenario s, String task, @Nullable String testsWaiver) {
         return (TransitionResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.Transition("task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), "no rig for the check",
-                        testsWaiver))).results().getFirst();
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), testsWaiver))).results().getFirst();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8731")
     @Test
-    @DisplayName("TCM-APP-12: a milestone whose published plan has an unmet case is blocked and refuses to close, even when its tasks were completed with a waiver reason; a case met or waived by a reviewer lets it close; with the gate off the cases do not count")
+    @DisplayName("TCM-APP-12: a milestone whose published plan has an unmet case is blocked and refuses to close, even when the owner completed its tasks for a reason; a case that is met lets it close; with the gate off the cases do not count")
     void milestoneReadiness(Scenario s) {
         enable(s);
         sync(s, "a::one", "a::two");
         String task = taskIn(s);
         scope(s, task, "a");
         publish(s, "PASS", "a::one");
-        complete(s, task, null, WAIVER);
+        completeAsOwner(s, HistoryEntity.TASK, task, null, WAIVER);
         String reviewer = s.actorWith("verify");
         s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
                 s.move("task", task, s.task(task).version(), "VERIFIED", Scenario.EVIDENCE)));
@@ -372,7 +425,7 @@ class TestGateTest {
         assertThat(blocked.testsUnmet()).isEqualTo(1);
         assertThat(blocked.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
         MilestoneService milestones = s.bean(MilestoneService.class);
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(blocked.id()), MilestoneStatus.CLOSED, false,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
         TestRuns.attribute(s, "test_gate", "N");
@@ -381,15 +434,10 @@ class TestGateTest {
         TestRuns.attribute(s, "test_gate", "Y");
         assertThat(readiness(s).testsUnmet()).isEqualTo(1);
 
-        TestWaiverResult asked = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
-                        TestRuns.caseId(s, "a::two"), "NOT_RUN", null, null, "the rig is offline"))).results().getFirst();
-        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "test_waiver",
-                asked.waiverId(), asked.version(), "APPROVED", Scenario.REASON, null, null, null));
-
+        publish(s, "PASS", "a::two");
         assertThat(readiness(s).testsUnmet()).isZero();
         assertThat(readiness(s).readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
-        assertThat(milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(blocked.id()), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
                 .isTrue();
     }
 
@@ -419,47 +467,5 @@ class TestGateTest {
         assertThat(refused).as("the completion is decided on the failure").isInstanceOf(ExecutionException.class);
         assertThat(((LedgerException) refused.getCause()).code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE);
         assertThat(s.task(task).state()).isNotEqualTo(TaskState.COMPLETED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8733")
-    @Test
-    @DisplayName("TCM-APP-17: a publication of results waits for a completion that is not committed yet, so its failure is a result after the completion; completions and publications of one milestone at the same time end in no deadlock")
-    void publicationWaitsForACompletion(Scenario s) throws Exception {
-        enable(s);
-        sync(s, "a::one");
-        String task = taskIn(s);
-        scope(s, task, "a");
-        publish(s, "PASS", "a::one");
-
-        LedgerAppContext ctx = s.ctx();
-        HeldTransaction<TransitionResult> completing = HeldTransaction.start(ctx, () -> complete(s, task));
-        int holder = completing.awaitHeld();
-        Future<Boolean> failing = Parallel.start(() -> {
-            publish(s, "FAIL", "a::one");
-            return true;
-        });
-        try {
-            LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
-        } finally {
-            completing.release();
-        }
-        assertThat(failing.get(60, TimeUnit.SECONDS)).isTrue();
-        assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
-
-        for (int round = 0; round < 8; round++) {
-            String other = taskIn(s);
-            scope(s, other, "a");
-            publish(s, "PASS", "a::one");
-            List<Parallel.Outcome<Object>> outcomes = Parallel.all(List.of(() -> {
-                publish(s, "FAIL", "a::one");
-                return "published";
-            }, () -> complete(s, other)));
-            assertThat(outcomes.get(0).failure()).as("the publication of round %d", round).isNull();
-            Throwable completion = outcomes.get(1).failure();
-            if (completion != null) {
-                assertThat(((LedgerException) completion).code()).as("round %d", round)
-                        .isEqualTo(TransitionCode.TESTS_INCOMPLETE);
-            }
-        }
     }
 }

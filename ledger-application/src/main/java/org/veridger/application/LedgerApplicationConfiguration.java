@@ -2,9 +2,13 @@
 
 package org.veridger.application;
 
+import java.time.Clock;
 import org.veridger.application.gate.AttestationProperties;
+import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.database.jdbc.LedgerJdbcConfiguration;
+import org.veridger.database.repository.HostKeyStateRepository;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -15,8 +19,14 @@ import org.springframework.context.annotation.Import;
  * application (see {@code LedgerDatabaseConfiguration} and the data source configuration of the database module).
  */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AttestationProperties.class)
+@EnableConfigurationProperties({AttestationProperties.class, ServiceAccountProperties.class})
 @Import(LedgerJdbcConfiguration.class)
 @ComponentScan(basePackageClasses = LedgerApplicationConfiguration.class)
 public class LedgerApplicationConfiguration {
+
+    /** A bean method because the key for the tokens of an unknown host key is made here, once for the process. */
+    @Bean
+    SignedAttestationVerifier signedAttestationVerifier(HostKeyStateRepository keys, AttestationProperties properties, Clock clock) {
+        return new SignedAttestationVerifier(keys, properties, clock, SignedAttestationVerifier.newDummyKey());
+    }
 }

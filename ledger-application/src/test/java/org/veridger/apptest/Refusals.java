@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.function.Consumer;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
@@ -13,10 +15,8 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /** The assertion of a refused input: a test names what was refused and why, not only that something was. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Refusals {
-
-    private Refusals() {
-    }
 
     /** The failure is a failure of the ledger with exactly this code and these arguments. */
     public static Consumer<Throwable> failedWith(ErrorCode code, String... args) {

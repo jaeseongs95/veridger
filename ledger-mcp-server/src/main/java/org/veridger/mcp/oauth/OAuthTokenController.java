@@ -7,9 +7,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -33,9 +33,9 @@ import org.veridger.domain.rule.OAuthOperationalState;
  */
 @RestController
 @ConditionalOnOAuth
+@Slf4j
+@RequiredArgsConstructor
 public class OAuthTokenController {
-
-    private static final Logger LOG = LoggerFactory.getLogger(OAuthTokenController.class);
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TokenResponseBody(
@@ -48,11 +48,6 @@ public class OAuthTokenController {
 
     private final OAuthEndpointPolicy policy;
     private final OAuthTokenService tokens;
-
-    public OAuthTokenController(OAuthEndpointPolicy policy, OAuthTokenService tokens) {
-        this.policy = policy;
-        this.tokens = tokens;
-    }
 
     @PostMapping(path = "/oauth/token", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)

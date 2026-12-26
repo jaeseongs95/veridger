@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import org.veridger.admin.api.CodesApiController;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.passkey.PasskeyConfiguration;
 import org.veridger.admin.update.UpdateController;
@@ -22,7 +23,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.web.client.RestClient;
 
 /**
- * The console: the ledger services and the pages that read and change the ledger. It exists only when
+ * The console: the ledger services, and the pages and the administration API that read and change the ledger. It exists only when
  * {@link DriverRegisteredCondition} holds; otherwise none of its beans (and no DataSource) is created.
  *
  * <p>The scan has the {@link TypeExcludeFilter} that {@code @SpringBootApplication} puts on its own scan: it is the extension
@@ -34,8 +35,8 @@ import org.springframework.web.client.RestClient;
 @EnableScheduling
 @EnableConfigurationProperties({GrantsUiProperties.class, AdminSessionProperties.class, OAuthUiProperties.class})
 @Import({LedgerApplicationConfiguration.class, PasskeyConfiguration.class})
-@ComponentScan(basePackageClasses = {ConsoleConfiguration.class, UpdateController.class}, excludeFilters = @ComponentScan.Filter(
-        type = FilterType.CUSTOM, classes = TypeExcludeFilter.class))
+@ComponentScan(basePackageClasses = {ConsoleConfiguration.class, CodesApiController.class, UpdateController.class},
+        excludeFilters = @ComponentScan.Filter(type = FilterType.CUSTOM, classes = TypeExcludeFilter.class))
 public class ConsoleConfiguration {
 
     /**

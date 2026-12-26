@@ -8,13 +8,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
+import org.veridger.application.admin.ProjectService.VerificationCommand;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
+import org.veridger.application.workrule.WorkRuleDraftService;
+import org.veridger.application.workrule.WorkRuleModels.DraftInput;
+import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
@@ -28,11 +38,14 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.domain.model.BatchOpKind;
+import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.ArchivedAttachment;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -41,6 +54,7 @@ import org.springframework.stereotype.Component;
  * author of the scenario holds the issue, spec, task, and deliverable grants, exactly as an installation does.
  */
 @Component
+@RequiredArgsConstructor
 public class Seeds {
 
     public static final String AUTHOR = "claude:admin-test-author";
@@ -62,25 +76,28 @@ public class Seeds {
     private final TransitionService transitions;
     private final RecordCaseService cases;
     private final TestSyncService tests;
+    private final BatchService batches;
     private final MutableClock clock;
     private final ObjectProvider<AttachmentFlow> uploads;
     private final AttachmentRepository archived;
     private final VerificationRepository verifications;
+    private final TestSql jdbc;
+    private final WorkRuleDraftService drafts;
+    private final WorkRuleReadService rules;
 
-    public Seeds(ProjectService projects, GrantService grants, MilestoneService milestones, SaveService saves,
-            TransitionService transitions, RecordCaseService cases, TestSyncService tests, MutableClock clock,
-            ObjectProvider<AttachmentFlow> uploads, AttachmentRepository archived, VerificationRepository verifications) {
-        this.verifications = verifications;
-        this.uploads = uploads;
-        this.projects = projects;
-        this.grants = grants;
-        this.milestones = milestones;
-        this.saves = saves;
-        this.transitions = transitions;
-        this.cases = cases;
-        this.tests = tests;
-        this.clock = clock;
-        this.archived = archived;
+    /** What the permission editor of the only project of a session sends as shown when the page is opened now. */
+    public String shownGrants(String author) {
+        return grants.live(author).stream().map(SessionGrant::id).sorted().map(String::valueOf).collect(Collectors.joining(","));
+    }
+
+    /** The revision of the drafts of a set that its page sends when it is opened now. */
+    public long shownDraftRev(String setCode) {
+        return rules.findSet(setCode).draftRev();
+    }
+
+    /** Saves a draft of a set as the owner whose page shows the drafts as they are now. */
+    public DraftItemView stageDraft(String setCode, DraftInput input) {
+        return drafts.saveDraftAsOwner(setCode, input, shownDraftRev(setCode), TestOwners.OWNER);
     }
 
     /** Moves the clock on by a second, so rows made one after the other have different times. */
@@ -99,7 +116,7 @@ public class Seeds {
         Seeded seeded = new Seeded("adm" + number, "ADM" + number);
         projects.add(new ProjectCommand(seeded.project(), seeded.code(), "Project " + number), TestOwners.OWNER);
         // the tests of other features complete items without verification records; the ones of the rule turn it on again
-        verifications.setVerifyRequired(seeded.project(), false);
+        jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), false));
         grants.grant(new GrantCommand(AUTHOR, seeded.project(), GrantSets.tokens("issue", "spec", "task", "deliverable"),
                 null, null), TestOwners.OWNER);
         return seeded;
@@ -107,7 +124,14 @@ public class Seeds {
 
     /** Turns on the rule that completions of the project need a passing verification record (the default of a new project). */
     public void requireVerification(Seeded seeded) {
-        verifications.setVerifyRequired(seeded.project(), true);
+        jdbc.inTransaction(() -> verifications.setVerifyRequired(seeded.project(), true));
+    }
+
+    /** Turns that rule of the project on or off as the owner whose page shows the project as it is now. */
+    public void setVerificationRequired(Seeded seeded, boolean required) {
+        long version = projects.list().stream().filter(project -> seeded.project().equals(project.id().value())).findFirst()
+                .orElseThrow().version();
+        projects.setVerificationRequired(new VerificationCommand(seeded.project(), required, version), TestOwners.OWNER);
     }
 
     public String issue(Seeded seeded, String title) {
@@ -115,6 +139,11 @@ public class Seeds {
     }
 
     public String issue(Seeded seeded, String author, String title) {
+        return saves.save(author, new SaveCommand(UUID.randomUUID().toString(), "issue", null, 0L,
+                issueFields(seeded, title), REASON)).id();
+    }
+
+    private static FieldsInput issueFields(Seeded seeded, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("title", title);
@@ -122,19 +151,22 @@ public class Seeds {
         fields.put("severity", "P2");
         fields.put("symptom", "symptom of " + title);
         fields.put("root_cause", "cause of " + title);
-        return saves.save(author, new SaveCommand(UUID.randomUUID().toString(), "issue", null, 0L,
-                fieldsOf(fields), REASON)).id();
+        return fieldsOf(fields);
     }
 
     public String spec(Seeded seeded, String title) {
+        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "spec", null, 0L,
+                specFields(seeded, title), REASON)).id();
+    }
+
+    private static FieldsInput specFields(Seeded seeded, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("title", title);
         fields.put("summary", "summary of " + title);
         fields.put("acceptance_criteria", "acceptance of " + title);
         fields.put("priority", "P1");
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "spec", null, 0L,
-                fieldsOf(fields), REASON)).id();
+        return fieldsOf(fields);
     }
 
     /** A specification with an id of its own. */
@@ -148,29 +180,39 @@ public class Seeds {
     }
 
     public String task(Seeded seeded, String title) {
+        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", null, 0L,
+                taskFields(seeded, title), REASON)).id();
+    }
+
+    private static FieldsInput taskFields(Seeded seeded, String title) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("title", title);
         fields.put("purpose", "purpose of " + title);
         fields.put("success_condition", "success of " + title);
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", null, 0L,
-                fieldsOf(fields), REASON)).id();
+        return fieldsOf(fields);
     }
 
     /** A task with an id of its own (a free-text id: any case, with characters such as {@code / # ? :}). */
     public void task(Seeded seeded, String id, String title) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", seeded.project());
-        fields.put("title", title);
-        fields.put("purpose", "purpose of " + title);
-        fields.put("success_condition", "success of " + title);
-        saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", id, 0L, fieldsOf(fields), REASON));
+        saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "task", id, 0L, taskFields(seeded, title), REASON));
     }
 
     /** The id of the milestone of {@code name} in the project. */
     public String milestoneId(Seeded seeded, String name) {
         return milestones.list(seeded.project(), true).stream().filter(m -> java.util.Objects.equals(name, m.name()))
                 .findFirst().orElseThrow().id();
+    }
+
+    /** A milestone of the project as a page that is opened now shows it, for a change by the service. */
+    public ReadMilestone readMilestone(Seeded seeded, String milestoneId) {
+        return new ReadMilestone(milestoneId, milestones.readiness(seeded.project(), true).stream()
+                .filter(row -> row.id().equals(milestoneId)).findFirst().orElseThrow().version());
+    }
+
+    /** The version of {@link #readMilestone} as a form sends it. */
+    public String milestoneVersion(Seeded seeded, String milestoneId) {
+        return String.valueOf(readMilestone(seeded, milestoneId).version());
     }
 
     public void milestone(Seeded seeded, String name) {
@@ -181,13 +223,56 @@ public class Seeds {
 
     public String criterion(Seeded seeded, String suffix, String milestone, String criterionCode) {
         milestone(seeded, milestone);
+        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion",
+                criterionId(seeded, suffix), 0L, criterionFields(seeded, milestone, criterionCode), REASON)).id();
+    }
+
+    private static String criterionId(Seeded seeded, String suffix) {
+        return seeded.code() + "-C-" + suffix;
+    }
+
+    private static FieldsInput criterionFields(Seeded seeded, String milestone, String criterionCode) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", seeded.project());
         fields.put("milestone_name", milestone);
         fields.put("code", criterionCode);
         fields.put("criterion_text", "criterion " + criterionCode);
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion",
-                seeded.code() + "-C-" + suffix, 0L, fieldsOf(fields), REASON)).id();
+        return fieldsOf(fields);
+    }
+
+    /** The issue that {@link #issue(Seeded, String)} saves, for {@link #saveAll}. */
+    public static BatchOpInput newIssue(Seeded seeded, String title) {
+        return new BatchOpInput.Save("issue", issueFields(seeded, title), REASON, null, 0L);
+    }
+
+    /** The specification that {@link #spec(Seeded, String)} saves, for {@link #saveAll}. */
+    public static BatchOpInput newSpec(Seeded seeded, String title) {
+        return new BatchOpInput.Save("spec", specFields(seeded, title), REASON, null, 0L);
+    }
+
+    /** The task that {@link #task(Seeded, String)} saves, for {@link #saveAll}. */
+    public static BatchOpInput newTask(Seeded seeded, String title) {
+        return new BatchOpInput.Save("task", taskFields(seeded, title), REASON, null, 0L);
+    }
+
+    /** The criterion that {@link #criterion} saves, for {@link #saveAll}; its milestone exists already. */
+    public static BatchOpInput newCriterion(Seeded seeded, String suffix, String milestone, String criterionCode) {
+        return new BatchOpInput.Save("criterion", criterionFields(seeded, milestone, criterionCode), REASON,
+                criterionId(seeded, suffix), 0L);
+    }
+
+    /** The test case that {@link #testCase} saves, for {@link #saveAll}. */
+    public static BatchOpInput newTestCase(Seeded seeded, String kind, String title, String milestone) {
+        return new BatchOpInput.TestCaseSave(seeded.project(), null, null, kind, title, "Verify: " + title, null, null, null,
+                null, null, null, "P2", null, null, null, List.of(milestone), null, REASON);
+    }
+
+    /** Saves new records in their order with as few writes as the server allows, for a test that needs hundreds of them. */
+    public void saveAll(List<BatchOpInput> records) {
+        for (int from = 0; from < records.size(); from += BatchOpKind.MAX_OPS_PER_BATCH) {
+            int to = Math.min(records.size(), from + BatchOpKind.MAX_OPS_PER_BATCH);
+            batches.batch(AUTHOR, UUID.randomUUID().toString(), records.subList(from, to));
+        }
     }
 
     /** The fields of a save from the wire names of {@code raw}: a name that is not in it is not mentioned. */
@@ -289,6 +374,6 @@ public class Seeds {
     }
 
     public String archivedAttachment(String actor) {
-        return ArchivedAttachment.seed(archived, actor);
+        return jdbc.inTransaction(() -> ArchivedAttachment.seed(archived, actor));
     }
 }

@@ -10,11 +10,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * The checks of a driver registration that the admin web and the CLI share, so that both refuse exactly the same jars.
@@ -36,12 +36,12 @@ import org.slf4j.LoggerFactory;
  * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}
  * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html">https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html</a>).
  */
+@Slf4j
+@RequiredArgsConstructor
 public final class DriverRegistrar {
 
     /** The one reason a client gets for a jar or class that cannot be used, whatever the cause is. */
     public static final String REFUSED_REASON = "the jar or the class cannot be used for a driver";
-
-    private static final Logger LOG = LoggerFactory.getLogger(DriverRegistrar.class);
 
     /** A Spring property placeholder start. */
     private static final String PLACEHOLDER_START = "${";
@@ -55,20 +55,12 @@ public final class DriverRegistrar {
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
 
+    /** The loader that loads the class of a jar to check it. */
     private final DriverLoader loader;
+    /** The configured JDBC URL the driver has to accept, null when none is configured. */
     private final @Nullable String jdbcUrl;
+    /** The one directory a driver jar must be in. */
     private final Path allowedDirectory;
-
-    /**
-     * @param loader           the loader that loads the class of a jar to check it
-     * @param jdbcUrl          the configured JDBC URL the driver has to accept, null when none is configured
-     * @param allowedDirectory the one directory a driver jar must be in
-     */
-    public DriverRegistrar(DriverLoader loader, @Nullable String jdbcUrl, Path allowedDirectory) {
-        this.loader = loader;
-        this.jdbcUrl = jdbcUrl;
-        this.allowedDirectory = allowedDirectory;
-    }
 
     /**
      * Checks the jar and the class and describes the registration (nothing is stored).

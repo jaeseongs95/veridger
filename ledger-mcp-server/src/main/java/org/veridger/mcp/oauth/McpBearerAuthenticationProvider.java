@@ -3,12 +3,12 @@
 package org.veridger.mcp.oauth;
 
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -32,20 +32,13 @@ import org.veridger.mcp.security.AgentTokenProvider;
  */
 @Component
 @NullMarked
+@Slf4j
+@RequiredArgsConstructor
 public final class McpBearerAuthenticationProvider implements AuthenticationProvider {
-
-    private static final Logger LOG = LoggerFactory.getLogger(McpBearerAuthenticationProvider.class);
 
     private final AgentTokenProvider agentTokens;
     private final OAuthEndpointPolicy policy;
     private final OAuthTokenService oauthTokens;
-
-    public McpBearerAuthenticationProvider(AgentTokenProvider agentTokens, OAuthEndpointPolicy policy,
-            OAuthTokenService oauthTokens) {
-        this.agentTokens = agentTokens;
-        this.policy = policy;
-        this.oauthTokens = oauthTokens;
-    }
 
     @Override
     public Authentication authenticate(Authentication authentication) {

@@ -23,7 +23,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Base64;
@@ -34,15 +33,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthConsentService;
@@ -50,7 +45,6 @@ import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.ProjectGrantSelection;
-import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.attestation.ArgumentsDigest;
@@ -71,7 +65,7 @@ import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.KeyRing;
 import org.veridger.mcp.support.Ledger;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.RawHttp;
@@ -86,39 +80,19 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = {
-    "ledger.test.context=mcp-oauth-flow",
-    "ledger.mcp.max-request-size=4KB",
-    "ledger.mcp.oauth.enabled=true",
-    "ledger.mcp.oauth.dcr-enabled=true",
-    "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
-    "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
-})
+@McpOAuthServerTest
+@RequiredArgsConstructor
 class OAuthServerFlowTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String EXPECTED_RESOURCE = "http://127.0.0.1:8765/mcp";
 
-    @TempDir
-    static Path oauthKeyDir;
-
-    @DynamicPropertySource
-    static void registerOAuthKeyDirectory(DynamicPropertyRegistry registry) {
-        registry.add("ledger.mcp.oauth.key-directory", () -> oauthKeyDir.resolve("keys").toString());
-    }
-
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private JsonMapper json;
-
-    @Autowired
-    private OAuthConsentService consent;
-
-    @Autowired
-    private KeyRing keys;
+    private final JsonMapper json;
+    private final OAuthConsentService consent;
+    private final KeyRing keys;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
             .version(HttpClient.Version.HTTP_1_1)
@@ -347,6 +321,7 @@ class OAuthServerFlowTest {
                 "summary", "Fixed via OAuth session",
                 "attachment_id", begunData.attachmentId(),
                 "mark_done", true,
+                "expected_version", 1,
                 "reason", "Deliverable with chunk-uploaded evidence"), bearer1);
         assertThat(rawHttp.toolResult(delivReply).isError()).isNotEqualTo(Boolean.TRUE);
 
@@ -528,9 +503,9 @@ class OAuthServerFlowTest {
     @DisplayName("OAuth 2.1 caller with project Scope.READ accesses tools, MCP work-rules resource, and prompt for granted project only and is refused on uploads and ungranted projects")
     void oauthReadScopeCoversToolsResourcesAndPromptsWithProjectIsolation(Scenario projA) throws Exception {
         Scenario projB = projA.anotherProject();
-        projA.bean(WorkRuleDraftService.class).saveDraftAsOwner(projA.code(), new DraftInput(null,
+        projA.stageDraft(projA.code(), new DraftInput(null,
                 WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
-                "OAuth read-scoped rule", "Only callers with read on projA see this rule."), OWNER);
+                "OAuth read-scoped rule", "Only callers with read on projA see this rule."));
         projA.bean(WorkRulePublishService.class).publishAsOwner(projA.code(), "Publish for OAuth read check", null,
                 OWNER);
 

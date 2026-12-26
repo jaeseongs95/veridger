@@ -35,12 +35,13 @@ public class CiApiSecurityConfiguration {
 
     @Bean
     @Order(3)
-    SecurityFilterChain ciApiSecurity(HttpSecurity http, TransportOriginAuthorization origin) {
+    SecurityFilterChain ciApiSecurity(HttpSecurity http, TransportOriginAuthorization origin,
+            NoStoredCsrfTokens csrfTokens) {
         return http
                 .securityMatcher("/api/ci/**")
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .csrf(csrf -> csrf
-                        .csrfTokenRepository(new NoStoredCsrfTokens())
+                        .csrfTokenRepository(csrfTokens)
                         .csrfTokenRequestHandler(originBoundCsrf(origin::allows)))
                 .authorizeHttpRequests(requests -> requests
                         .requestMatchers(HttpMethod.POST, OIDC_EXCHANGE_PATH, TESTS_INGEST_PATH, TESTS_RESULTS_PATH,

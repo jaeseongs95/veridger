@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.read;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -16,15 +17,12 @@ import org.veridger.mcp.tool.CommonCode;
 import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.ToolAdapter;
 
-/** MCP read tool {@code ledger_tests}: project-owned test cases, runs, gaps, scopes, and waivers. */
+/** MCP read tool {@code ledger_tests}: project-owned test cases, runs, gaps, and scopes. */
 @Component
+@RequiredArgsConstructor
 public class LedgerTestsTool implements ToolAdapter {
 
     private final McpCatalogReadService reads;
-
-    public LedgerTestsTool(McpCatalogReadService reads) {
-        this.reads = reads;
-    }
 
     @Override
     public String toolName() {
@@ -45,6 +43,7 @@ public class LedgerTestsTool implements ToolAdapter {
             @McpToolParam(description = "param.tc_priority_filter", required = false)
             @Choice(from = TestCasePriority.class) String priority,
             @McpToolParam(description = "param.tc_spec_filter", required = false) String spec_id,
+            @McpToolParam(description = "param.tc_tag_filter", required = false) String tag,
             @McpToolParam(description = "param.tc_without_test", required = false) Boolean without_test,
             @McpToolParam(description = "param.test_contains", required = false) String contains,
             @McpToolParam(description = "param.test_unmet_only", required = false) Boolean unmet_only,
@@ -52,6 +51,7 @@ public class LedgerTestsTool implements ToolAdapter {
             @McpToolParam(description = "param.cursor", required = false) String cursor,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return TestOutputs.of(reads.tests(_hostAttestation, new TestReadService.Query(project, milestone_id, milestone,
-                view, id, kind, state, priority, spec_id, without_test, contains, unmet_only, max_rows, cursor)));
+                view, id, kind, state, priority, spec_id, tag, without_test, contains, unmet_only, max_rows,
+                cursor)));
     }
 }

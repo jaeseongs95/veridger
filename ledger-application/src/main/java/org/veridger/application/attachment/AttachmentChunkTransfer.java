@@ -3,6 +3,7 @@
 package org.veridger.application.attachment;
 
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.domain.error.ConflictCode;
@@ -17,15 +18,11 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentChunkTransfer {
 
     private final AttachmentFlow flow;
     private final AttachmentTransferProperties settings;
-
-    public AttachmentChunkTransfer(AttachmentFlow flow, AttachmentTransferProperties settings) {
-        this.flow = flow;
-        this.settings = settings;
-    }
 
     /**
      * One chunk of a tool call, as {@link AttachmentFlow#chunk(String, String, Long, String, String)} takes it.

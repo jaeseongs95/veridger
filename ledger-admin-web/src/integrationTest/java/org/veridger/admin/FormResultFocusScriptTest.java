@@ -7,11 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.SecureRandom;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -19,31 +16,27 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.application.admin.MilestoneService;
-import org.veridger.application.attachment.AttachmentKeys;
-import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentStore;
-import org.veridger.application.attachment.PrivateFiles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -59,14 +52,11 @@ import tools.jackson.databind.json.JsonMapper;
  * form back to its result, and a refused one to the page whose wrong input takes the focus.
  */
 @VeridgerKind("INT")
-@AdminTest
-class FormResultFocusScriptTest {
+@FullAdminTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
+class FormResultFocusScriptTest extends AttachmentFolders {
 
-    private static final Path BASE = base();
-    private static final Path DIRECTORY = BASE.resolve("attachments");
-    private static final Path ALTERNATE = BASE.resolve("alternate");
-    private static final Path KEY_DIRECTORY = BASE.resolve("keys");
-    private static final String KEY_ID = newKey();
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"afr-results\">(.*?)</pre>", Pattern.DOTALL);
     private static final Pattern APP_SCRIPT = Pattern.compile(
@@ -74,16 +64,12 @@ class FormResultFocusScriptTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** The sizes of the screen the results are measured at. */
+    @RequiredArgsConstructor
     enum Screen {
         DESKTOP(1280, 800), PHONE(390, 844);
 
         final int width;
         final int height;
-
-        Screen(int width, int height) {
-            this.width = width;
-            this.height = height;
-        }
     }
 
     /**
@@ -139,40 +125,14 @@ class FormResultFocusScriptTest {
             };
             """;
 
-    @DynamicPropertySource
-    static void attachments(DynamicPropertyRegistry registry) {
-        registry.add("ledger.attachments.directory", DIRECTORY::toString);
-        registry.add("ledger.attachments.allowed-directories[0]", ALTERNATE::toString);
-        registry.add("ledger.attachments.key-directory", KEY_DIRECTORY::toString);
-        registry.add("ledger.attachments.active-key-id", () -> KEY_ID);
-    }
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final AttachmentStore store;
+    private final MilestoneService milestones;
 
-    private static Path base() {
-        try {
-            return Files.createTempDirectory("ledger-admin-form-results");
-        } catch (IOException failure) {
-            throw new UncheckedIOException(failure);
-        }
-    }
-
-    private static String newKey() {
-        AttachmentProperties properties = new AttachmentProperties(DIRECTORY, KEY_DIRECTORY, "placeholder",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64),
-                Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
-        return new AttachmentKeys(properties, new PrivateFiles(), new SecureRandom()).create();
-    }
-
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private AttachmentStore store;
-    @Autowired
-    private MilestoneService milestones;
-
-    @TempDir
-    private Path work;
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     @BeforeEach
     void folders() throws IOException {
@@ -195,10 +155,12 @@ class FormResultFocusScriptTest {
         String csrf = owner.csrfOf("/attachments");
         String start = page(owner, "/attachments");
         String limit = Integer.toString(currentLimit(start));
-        owner.perform(owner.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf))
+        owner.perform(owner.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
+                    "shown", owner.shown("/attachments", "/attachments/upload-limit")), csrf))
                 .andExpect(redirectedUrl("/attachments#attachment-manifest-limit"));
         Answer refused = new Answer(page(owner, "/attachments"), true);
-        owner.perform(owner.form("/attachments/upload-limit", Form.of("manifestLimit", limit), csrf))
+        owner.perform(owner.form("/attachments/upload-limit", Form.of("manifestLimit", limit,
+                    "shown", owner.shown("/attachments", "/attachments/upload-limit")), csrf))
                 .andExpect(redirectedUrl("/attachments#attachment-limit-message"));
         Answer saved = new Answer(page(owner, "/attachments"), true);
 
@@ -229,10 +191,12 @@ class FormResultFocusScriptTest {
         String start = page(owner, "/attachments");
         String name = "afr-" + screen.name().toLowerCase(Locale.ROOT) + "-" + System.nanoTime();
         try {
-            owner.perform(owner.form("/attachments/storage/new", Form.of("name", "Bad Name"), csrf))
+            owner.perform(owner.form("/attachments/storage/new", Form.of("name", "Bad Name",
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(redirectedUrl("/attachments#attachment-storage-name"));
             Answer refused = new Answer(page(owner, "/attachments"), true);
-            owner.perform(owner.form("/attachments/storage/new", Form.of("name", name), csrf))
+            owner.perform(owner.form("/attachments/storage/new", Form.of("name", name,
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(redirectedUrl("/attachments#attachment-storage-new-message"));
             Answer saved = new Answer(page(owner, "/attachments"), true);
 
@@ -250,7 +214,8 @@ class FormResultFocusScriptTest {
             assertRefused(screen, result.get("refused"), "attachment-storage-name");
             assertSaved(screen, result.get("saved"), "attachment-storage-new-message");
         } finally {
-            owner.perform(owner.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+            owner.perform(owner.form("/attachments/storage", Form.of("directory", DIRECTORY.toString(),
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }
@@ -266,10 +231,12 @@ class FormResultFocusScriptTest {
         String csrf = owner.csrfOf("/attachments");
         String start = page(owner, "/attachments");
         String missing = BASE.resolve("not-prepared").toString();
-        owner.perform(owner.form("/attachments/storage", Form.of("directory", missing), csrf))
+        owner.perform(owner.form("/attachments/storage", Form.of("directory", missing,
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(redirectedUrl("/attachments#attachment-storage-path"));
         Answer refused = new Answer(page(owner, "/attachments"), true);
-        owner.perform(owner.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+        owner.perform(owner.form("/attachments/storage", Form.of("directory", DIRECTORY.toString(),
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf))
                 .andExpect(redirectedUrl("/attachments#attachment-storage-select-message"));
         Answer saved = new Answer(page(owner, "/attachments"), true);
 
@@ -301,18 +268,25 @@ class FormResultFocusScriptTest {
         String limit = Integer.toString(currentLimit(page(owner, "/attachments")));
         String name = "afr-plain-" + screen.name().toLowerCase(Locale.ROOT) + "-" + System.nanoTime();
         try {
-            withoutScripts(screen, owner.form("/attachments/upload-limit", Form.of("manifestLimit", "10241"), csrf),
-                    owner.form("/attachments/upload-limit", Form.of("manifestLimit", limit), csrf), owner,
+            withoutScripts(screen, owner.form("/attachments/upload-limit", Form.of("manifestLimit", "10241",
+                    "shown", owner.shown("/attachments", "/attachments/upload-limit")), csrf),
+                    owner.form("/attachments/upload-limit", Form.of("manifestLimit", limit,
+                    "shown", owner.shown("/attachments", "/attachments/upload-limit")), csrf), owner,
                     "attachment-limit-message", "attachment-manifest-limit");
-            withoutScripts(screen, owner.form("/attachments/storage/new", Form.of("name", "Bad Name"), csrf),
-                    owner.form("/attachments/storage/new", Form.of("name", name), csrf), owner,
+            withoutScripts(screen, owner.form("/attachments/storage/new", Form.of("name", "Bad Name",
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf),
+                    owner.form("/attachments/storage/new", Form.of("name", name,
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf), owner,
                     "attachment-storage-new-message", "attachment-storage-name");
             withoutScripts(screen, owner.form("/attachments/storage", Form.of("directory",
-                    BASE.resolve("not-prepared").toString()), csrf),
-                    owner.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf), owner,
+                    BASE.resolve("not-prepared").toString(),
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf),
+                    owner.form("/attachments/storage", Form.of("directory", DIRECTORY.toString(),
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf), owner,
                     "attachment-storage-select-message", "attachment-storage-path");
         } finally {
-            owner.perform(owner.form("/attachments/storage", Form.of("directory", DIRECTORY.toString()), csrf))
+            owner.perform(owner.form("/attachments/storage", Form.of("directory", DIRECTORY.toString(),
+                    "shown", owner.shown("/attachments", "/attachments/storage/new")), csrf))
                     .andExpect(status().is3xxRedirection());
         }
     }
@@ -331,9 +305,9 @@ class FormResultFocusScriptTest {
                 afr.done({ page: afr.measure("%s", "%s") });
                 """.formatted(result, field);
 
-        JsonNode refusedResult = runWithoutScripts(screen, field + "-refused", refused, "#" + field, measure);
+        JsonNode refusedResult = runWithoutScripts(screen, refused, "#" + field, measure);
         assertRefused(screen, refusedResult.get("page"), field);
-        JsonNode savedResult = runWithoutScripts(screen, field + "-saved", saved, "#" + result, measure);
+        JsonNode savedResult = runWithoutScripts(screen, saved, "#" + result, measure);
         assertSaved(screen, savedResult.get("page"), result);
     }
 
@@ -345,7 +319,8 @@ class FormResultFocusScriptTest {
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf("/sessions");
         String start = page(owner, "/sessions");
-        String refused = owner.perform(owner.form("/sessions/policy", Form.of("ttlValue", "0", "ttlUnit", "days"), csrf))
+        String refused = owner.perform(owner.form("/sessions/policy", Form.of("ttlValue", "0", "ttlUnit", "days",
+                        "shown", owner.shown("/sessions", "/sessions/policy")), csrf))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         assertThat(refused).contains("aria-invalid=\"true\"", "id=\"session-ttl-error\"");
 
@@ -385,14 +360,19 @@ class FormResultFocusScriptTest {
 
         JsonNode result = run(Screen.DESKTOP, start, List.of(new Answer(saved, true)), """
                 const afr = window.afr;
-                afr.q("details.milestone-add-details").open = true;
-                await afr.send("details.milestone-add-details form", (form) => { form.name.value = "afr-added"; });
+                // the body outlives the change of the page, so the window stays where it is unless the script moves it
+                document.body.style.minHeight = "300vh";
+                window.scrollTo(0, document.documentElement.scrollHeight);
+                afr.q("[data-modal-open='modal-milestone-add']").click();
+                const scrolled = window.scrollY;
+                await afr.send("#modal-milestone-add form", (form) => { form.name.value = "afr-added"; });
                 const r = afr.measure("none", "none");
                 r.heading = document.activeElement === afr.q("#main h1");
-                afr.done({ saved: r });
+                afr.done({ scrolled, saved: r });
                 """);
 
         assertSent(result, "/milestones", 1);
+        assertThat(result.get("scrolled").asDouble()).as("the window was scrolled down when the form was sent").isPositive();
         assertThat(result.get("saved").get("heading").asBoolean()).isTrue();
         assertThat(result.get("saved").get("scrollY").asDouble()).isZero();
     }
@@ -449,36 +429,31 @@ class FormResultFocusScriptTest {
         for (Answer answer : answers) {
             pages.add(Map.of("html", answer.html(), "redirected", answer.redirected()));
         }
-        Path folder = prepare("with-scripts", BEFORE + "window.afr.answers = " + JSON.writeValueAsString(pages) + ";\n",
-                scenario);
+        prepare(BEFORE + "window.afr.answers = " + JSON.writeValueAsString(pages) + ";\n", scenario);
         String page = withResources(start).replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
-        return open(screen, folder, page, "");
+        return open(screen, page, "");
     }
 
     /** Opens the page with none of the scripts of the application, only the measuring scenario. */
-    private JsonNode runWithoutScripts(Screen screen, String name, String html, String fragment, String scenario)
-            throws Exception {
-        Path folder = prepare(name, BEFORE + "window.afr.answers = [];\n", scenario);
+    private JsonNode runWithoutScripts(Screen screen, String html, String fragment, String scenario) throws Exception {
+        prepare(BEFORE + "window.afr.answers = [];\n", scenario);
         String page = APP_SCRIPT.matcher(withResources(html)).replaceAll("")
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).doesNotContain("src=\"js/").contains("src=\"before.js\"", "src=\"scenario.js\"");
-        return open(screen, folder, page, fragment);
+        return open(screen, page, fragment);
     }
 
-    private Path prepare(String name, String before, String scenario) throws IOException {
-        Path folder = Files.createDirectories(work.resolve(name));
-        StaticAssets.copy(folder, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(folder.resolve("before.js"), before);
-        Files.writeString(folder.resolve("scenario.js"), "\"use strict\";\n(async () => {\ntry {\n" + scenario + """
+    private void prepare(String before, String scenario) throws IOException {
+        Files.writeString(browser.folder().resolve("before.js"), before);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\n(async () => {\ntry {\n" + scenario + """
                 } catch (failure) {
                   window.afr.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
                 })();
                 """);
-        return folder;
     }
 
     private static String withResources(String html) {
@@ -490,16 +465,16 @@ class FormResultFocusScriptTest {
      * wider than a phone, and a frame of its own around the page); the frame is the window of the page, so the page lays out,
      * scrolls and measures at that size. The scenario hands its results to the window around the frame, which writes them.
      */
-    private JsonNode open(Screen screen, Path folder, String page, String fragment) throws Exception {
-        Files.writeString(folder.resolve("page.html"), page);
-        Path host = folder.resolve("host.html");
+    private JsonNode open(Screen screen, String page, String fragment) throws Exception {
+        Files.writeString(browser.folder().resolve("page.html"), page);
+        Path host = browser.folder().resolve("host.html");
         Files.writeString(host, """
                 <!DOCTYPE html>
                 <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
                 <iframe src="page.html%s" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
                 </body></html>
                 """.formatted(fragment, screen.width, screen.height));
-        Files.writeString(folder.resolve("host.js"), """
+        Files.writeString(browser.folder().resolve("host.js"), """
                 "use strict";
                 window.addEventListener("message", (event) => {
                   const out = document.createElement("pre");
@@ -508,7 +483,7 @@ class FormResultFocusScriptTest {
                   document.body.appendChild(out);
                 });
                 """);
-        JsonNode results = JSON.readTree(results(folder, host.toUri().toString()));
+        JsonNode results = JSON.readTree(results(host.toUri().toString()));
         assertThat(results.path("scenarioError").isMissingNode()).as("the scenario ran to its end: %s",
                 results.path("scenarioError")).isTrue();
         assertThat(results.get("pageErrors").isEmpty()).as("errors of the scripts of the page: %s",
@@ -517,12 +492,9 @@ class FormResultFocusScriptTest {
     }
 
     /**
-     * Opens the page in the headless browser (its own empty profile, no extension, no network resource: every file is on the
-     * disk) and answers the results the scenario handed to the window around its frame.
+     * Opens the page in the headless browser (no extension, no network resource: every file is on the disk) and answers the results the scenario handed to the window around its frame.
      */
-    private String results(Path folder, String uri) throws IOException, InterruptedException {
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(folder, uri, "1400,1000", 10000);
-        return dump.results(RESULTS, "the scenario");
+    private String results(String uri) throws Exception {
+        return browser.get().dumpDom(uri, 1400, 1000, 10000).results(RESULTS, "the scenario");
     }
-
 }

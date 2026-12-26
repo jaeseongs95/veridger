@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -25,11 +27,13 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
+import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.application.write.WriteResult.LinkResult;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.HistoryEntity;
 
 /**
  * Real-database coverage tests for {@code BatchLockPlanner} and {@code CorrectOperation} exercising all entity types,
@@ -40,9 +44,15 @@ import org.veridger.domain.error.ValidationReason;
 @LedgerServiceTest
 class CorrectAndBatchCoverageTest {
 
+    /** The only column of the rows that {@code sql} reads. */
+    private static List<@Nullable String> rows(Scenario s, String sql, Object... params) {
+        return s.ctx().jdbc().sql(sql).params(params).query(String.class).list();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8182")
     @Test
-    @DisplayName("SVC-BAT-20 BatchLockPlanner covers Save/Transition/Deliverable/Case/Link/Correct across all entity types and link kinds")
+    @DisplayName("SVC-BAT-20 a batch does every operation it holds, across all entity types and link kinds: saves, cases, "
+            + "deliverables, links, corrections and transitions; an unknown entity, target or link kind is refused with its path")
     void batchLockPlannerAllOperationsAndLinkKinds(Scenario s) {
         SaveResult issueA = s.newIssue("batch-issue-a");
         SaveResult issueB = s.newIssue("batch-issue-b");
@@ -87,6 +97,24 @@ class CorrectAndBatchCoverageTest {
                 new BatchOpInput.Correct(taskA.historyId(), Scenario.REASON, null),
                 new BatchOpInput.Correct(critA.historyId(), Scenario.REASON, null)));
         assertThat(r1.count()).isEqualTo(22);
+        assertThat(List.of(s.spec(s.specId(3)).title(), s.task(s.taskId(2)).title(), s.issue(issueA.id()).title(),
+                s.spec(specB.id()).title(), s.task(taskA.id()).title())).containsExactly("created-spec-explicit",
+                        "created-task-explicit", "updated-issue-a", "updated-spec-b", "updated-task-a");
+        assertThat(s.criterion("CRIT-BATCH-99").code()).isEqualTo("B-99");
+        assertThat(s.criterion(critA.id()).criterionText()).isEqualTo("updated-crit");
+        assertThat(Objects.requireNonNull(s.spec(specB.id()).parentId()).value()).isEqualTo(specA.id());
+        assertThat(rows(s, "SELECT observation FROM issue_case WHERE issue_id = ?", issueA.id())).containsExactly("obs in batch");
+        assertThat(rows(s, "SELECT summary FROM deliverable WHERE target_id IN (?, ?, ?)", issueA.id(), specA.id(), taskA.id()))
+                .containsExactlyInAnyOrder("issue deliv", "spec deliv", "task deliv");
+        assertThat(rows(s, "SELECT task_id FROM issue_task WHERE issue_id = ?", issueA.id())).containsExactly(taskA.id());
+        assertThat(rows(s, "SELECT spec_id FROM issue_spec WHERE issue_id = ?", issueA.id())).containsExactly(specA.id());
+        assertThat(rows(s, "SELECT task_id FROM spec_task WHERE spec_id = ?", specA.id())).containsExactly(taskA.id());
+        assertThat(rows(s, "SELECT COALESCE(task_id, issue_id, spec_id) FROM criterion_link WHERE criterion_id = ?", critA.id()))
+                .containsExactlyInAnyOrder(taskA.id(), issueA.id(), specA.id());
+        assertThat(rows(s, "SELECT kind FROM issue_relation WHERE a = ? AND b = ?", issueA.id(), issueB.id()))
+                .containsExactly("blocks");
+        assertThat(r1.results().subList(18, 22)).extracting(result -> ((CorrectResult) result).corrects())
+                .containsExactly(issueA.historyId(), specA.historyId(), taskA.historyId(), critA.historyId());
 
         // Batch 2: Transitions across issue (MERGED with mergedInto), spec, task, criterion
         SaveResult issueMergeSrc = s.newIssue("merge-src");
@@ -101,6 +129,11 @@ class CorrectAndBatchCoverageTest {
                 new BatchOpInput.Transition("criterion", critA.id(), s.criterion(critA.id()).version(), "ACTIVE",
                         Scenario.REASON, null, null, null, null)));
         assertThat(r2.count()).isEqualTo(4);
+        assertThat(s.stateOf(HistoryEntity.ISSUE, issueMergeSrc.id())).isEqualTo("MERGED");
+        assertThat(Objects.requireNonNull(s.issue(issueMergeSrc.id()).mergedInto()).value()).isEqualTo(issueMergeDst.id());
+        assertThat(s.stateOf(HistoryEntity.SPEC, specA.id())).isEqualTo("ACTIVE");
+        assertThat(s.stateOf(HistoryEntity.TASK, taskA.id())).isEqualTo("ACTIVE");
+        assertThat(s.stateOf(HistoryEntity.CRITERION, critA.id())).isEqualTo("ACTIVE");
 
         // Batch 3: Invalid entity/targetEntity/link kind hit BatchLockPlanner's defensive discovery/target guards
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
@@ -257,8 +290,8 @@ class CorrectAndBatchCoverageTest {
     }
 
     private static long insertLegacyHistory(Scenario s, String entity, String entityId, String changesJson) {
-        long nextId = s.bean(org.veridger.database.repository.IdAllocator.class)
-                .next(org.veridger.database.repository.Counter.HISTORY);
+        long nextId = s.ctx().tx(() -> s.bean(org.veridger.database.repository.IdAllocator.class)
+                .next(org.veridger.database.repository.Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, operation_key)
                 VALUES (?, CURRENT_TIMESTAMP, ?, 'ledger_app', 'DECLARED', ?, ?, 'LINK', ?, 'legacy test row', ?)

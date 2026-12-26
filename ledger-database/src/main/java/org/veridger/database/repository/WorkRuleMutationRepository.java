@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.time.Instant;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -31,13 +32,10 @@ import org.veridger.domain.workrule.WorkRuleSetState;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class WorkRuleMutationRepository {
 
     private final JdbcClient jdbc;
-
-    public WorkRuleMutationRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     // ---- locks (conditional UPDATEs mutating real columns, TXP-002 compliant) ----
 
@@ -52,7 +50,10 @@ public class WorkRuleMutationRepository {
                 .param("code", setCode).update() == 1;
     }
 
-    /** Acquires a row lock on {@code work_rule_set} for a draft write, incrementing {@code draft_rev} and {@code version}. */
+    /**
+     * Acquires a row lock on {@code work_rule_set} for a change of its drafts (a draft write or a publication, which
+     * clears them), incrementing {@code draft_rev} and {@code version}.
+     */
     public boolean lockSetForDraft(String setCode) {
         return jdbc.sql("UPDATE work_rule_set SET draft_rev = draft_rev + 1, version = version + 1 "
                 + "WHERE set_code = :code")
@@ -60,11 +61,11 @@ public class WorkRuleMutationRepository {
     }
 
     /**
-     * Acquires a row lock on {@code work_rule_set} conditionally on {@code draft_rev = expectedDraftRev}, incrementing
-     * {@code version}. Returns false when another draft edit committed since preview.
+     * {@link #lockSetForDraft} conditionally on {@code draft_rev = expectedDraftRev}. Returns false when another change of the
+     * drafts committed since the preview.
      */
     public boolean lockSetExpectingDraftRev(String setCode, long expectedDraftRev) {
-        return jdbc.sql("UPDATE work_rule_set SET version = version + 1 "
+        return jdbc.sql("UPDATE work_rule_set SET draft_rev = draft_rev + 1, version = version + 1 "
                 + "WHERE set_code = :code AND draft_rev = :expected")
                 .param("code", setCode).param("expected", expectedDraftRev).update() == 1;
     }

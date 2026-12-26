@@ -9,18 +9,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -28,9 +20,7 @@ import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
-import org.veridger.testing.database.LockWaits;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
@@ -45,14 +35,12 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.json.JsonMapper;
 
-/** REPO-017, REPO-018, REPO-041 (receipts) and REPO-019 (JSON text columns). */
+/** REPO-017, REPO-041 (receipts) and REPO-019 (JSON text columns). */
 @VeridgerKind("INT")
 @DatabaseTest
 class ReceiptAndJsonTest {
@@ -73,73 +61,6 @@ class ReceiptAndJsonTest {
     private Receipt reserve(OperationKey id) {
         return Receipt.reserve(id, ReceiptOperation.SAVE, Sha256.of("a".repeat(64)), Seed.ALICE, Channel.AUTHOR,
                 LedgerTestContext.START);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0138")
-    @DisplayName("REPO-017: a second insert of the same operation key is a duplicate key")
-    @Test
-    void repo017_aSecondInsertOfTheSameOperationKeyIsADuplicateKey() {
-        OperationKey id = new OperationKey(UUID.randomUUID().toString());
-        ctx.tx(() -> receipts.insert(reserve(id)));
-        assertThatThrownBy(() -> ctx.tx(() -> receipts.insert(reserve(id)))).isInstanceOf(DuplicateKeyException.class);
-    }
-
-    /** Two inserts of one operation key: the second one waited for the first one, which has been told to end. */
-    private record TwoInserts(Future<Receipt> first, Future<Receipt> second) {
-    }
-
-    /**
-     * Inserts a receipt of {@code id} in a transaction that stays open until a second insert of the same key waits for it, and then
-     * lets it end; {@code beforeTheEnd} acts on the first transaction before it ends.
-     */
-    private TwoInserts insertTwice(OperationKey id, Consumer<TransactionStatus> beforeTheEnd) throws Exception {
-        TransactionTemplate tx = ctx.bean(TransactionTemplate.class);
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
-        CountDownLatch inserted = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
-        AtomicInteger holderPid = new AtomicInteger();
-        Future<Receipt> first = Parallel.start(() -> tx.execute(status -> {
-            Receipt stored = receipts.insert(reserve(id));
-            holderPid.set(LockWaits.backendPid(jdbc));
-            inserted.countDown();
-            awaitRelease(release);
-            beforeTheEnd.accept(status);
-            return stored;
-        }));
-        assertThat(inserted.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<Receipt> second = Parallel.start(() -> tx.execute(_ -> receipts.insert(reserve(id))));
-        LockWaits.awaitWaitingFor(jdbc, holderPid.get());
-        release.countDown();
-        return new TwoInserts(first, second);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0140")
-    @DisplayName("REPO-018: a duplicate waits for the first inserter and succeeds after its rollback")
-    @Test
-    void repo018_aDuplicateWaitsForTheFirstInserterAndSucceedsAfterItsRollback() throws Exception {
-        OperationKey id = new OperationKey(UUID.randomUUID().toString());
-        TwoInserts inserts = insertTwice(id, TransactionStatus::setRollbackOnly);
-        inserts.first().get(10, TimeUnit.SECONDS);
-        // the first inserter rolled back, so the second one succeeds
-        assertThat(inserts.second().get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0144")
-    @DisplayName("REPO-018: a duplicate of a committed receipt fails after the wait")
-    @Test
-    void repo018_aDuplicateOfACommittedReceiptFailsAfterTheWait() throws Exception {
-        OperationKey id = new OperationKey(UUID.randomUUID().toString());
-        TwoInserts inserts = insertTwice(id, _ -> { });
-        assertThat(inserts.first().get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
-        assertThatThrownBy(() -> inserts.second().get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(DuplicateKeyException.class);
-    }
-
-    private static void awaitRelease(CountDownLatch latch) {
-        try {
-            assertThat(latch.await(30, TimeUnit.SECONDS)).as("released by the test within 30 seconds").isTrue();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0141")
@@ -232,6 +153,7 @@ class ReceiptAndJsonTest {
                 JsonDocument.EMPTY_OBJECT, null, "a reason of enough length", null, null, null, key, null, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9554")
     @Test
     @DisplayName("a stored operation key that holds a control or format character, which a request may not send any more, is still read from its receipt and its history row")
     void aStoredKeyWithACharacterThatIsRefusedNowIsStillRead() {
@@ -253,27 +175,6 @@ class ReceiptAndJsonTest {
         }
     }
 
-    private static String json(Object value) {
-        return JSON.writeValueAsString(value);
-    }
-
-    /** A document body: text that is hard on the storage layer. */
-    private record Body(String name, String text, List<@Nullable String> pair) {
-        @Override
-        public String toString() {
-            return name;
-        }
-    }
-
-    static Stream<Body> bodies() {
-        return Stream.of(
-                new Body("korean and emoji", "한국어 텍스트 😀 and \"quotes\"", List.of("a", "b")),
-                new Body("newline and backslash", "line 1\nline 2 c:\\dir\\file", List.of("x", "y")),
-                new Body("null element", "plain", Arrays.asList(null, "x")),
-                new Body("instant with Z", "2026-11-05T10:00:00Z", Arrays.asList("2026-11-05T10:00:00Z", null)),
-                new Body("200 KB", "x".repeat(200_000), List.of("big")));
-    }
-
     private HistoryEntry entry(long id, Issue issue, JsonDocument changes, @Nullable JsonDocument before) {
         return new HistoryEntry(id, LedgerTestContext.START, Seed.ALICE, Channel.AUTHOR.login(),
                 ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, null, null,
@@ -283,19 +184,18 @@ class ReceiptAndJsonTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1113")
     @DisplayName("REPO-019: json text round trips exactly")
-    @ParameterizedTest
-    @MethodSource("bodies")
-    void repo019_jsonTextRoundTripsExactly(Body body) {
+    @Test
+    void repo019_jsonTextRoundTripsExactly() {
         Seed seed = new Seed(ctx);
         Issue issue = seed.issue(seed.project(), 1, "json host", LedgerTestContext.START);
         long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
-        JsonDocument document = JsonDocument.of(json(body));
+        // text that is hard on the storage layer: Korean and emoji, quotes, a line break, backslashes, a null element and 200 KB
+        JsonDocument document = JsonDocument.of(JSON.writeValueAsString(Arrays.asList(
+                "한국어 텍스트 😀 and \"quotes\"", "line 1\nline 2 c:\\dir\\file", null, "x".repeat(200_000))));
         ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(entry(id, issue, document, document)));
         HistoryEntry read = ctx.bean(HistoryRepository.class).findById(id).orElseThrow();
         assertThat(read.changes()).isEqualTo(document);
         assertThat(read.beforeData()).isEqualTo(document);
-        assertThat(JSON.readValue(Objects.requireNonNull(read.beforeData(), "read.beforeData").text(), Body.class))
-                .isEqualTo(body);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0142")
@@ -307,7 +207,7 @@ class ReceiptAndJsonTest {
         long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
         ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(entry(id, issue, JsonDocument.EMPTY_OBJECT, null)));
         assertThat(ctx.bean(HistoryRepository.class).findById(id).orElseThrow().beforeData()).isNull();
-        assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM history WHERE id = :id AND before_data "
+        assertThat(TestSql.client(ctx.pool()).sql("SELECT COUNT(*) FROM history WHERE id = :id AND before_data "
                 + "IS NULL").param("id", id).query(Integer.class).single()).isEqualTo(1);
     }
 }

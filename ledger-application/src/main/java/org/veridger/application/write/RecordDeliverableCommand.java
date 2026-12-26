@@ -7,34 +7,16 @@ import org.jspecify.annotations.Nullable;
 /**
  * Records a deliverable produced for an issue, specification, or task, or amends check evidence on an existing
  * deliverable. New deliverables require a finalized attachment bundle owned by the recording author. With {@code markDone},
- * {@code verificationWaivedReason} and {@code testsWaivedReason} waive the two gates of the completion as a transition does.
+ * {@code testsWaivedReason} says why work that has no test case is complete without one ({@link TestGate}).
+ * {@code expectedVersion} is the version of the target that the author read. A call that amends a deliverable or gives
+ * {@code markDone} needs it, because it writes over what others may have changed since; one that only adds a deliverable does not.
  */
 public record RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
         @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
         @Nullable String checkRef,
         @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
-        @Nullable String attachmentId, @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
-        @Nullable String rulesWaivedReason)
+        @Nullable String attachmentId, @Nullable String testsWaivedReason, @Nullable Long expectedVersion)
         implements WriteCommand {
-
-    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
-            @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
-            @Nullable String checkRef,
-            @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
-            @Nullable String attachmentId, @Nullable String verificationWaivedReason,
-            @Nullable String testsWaivedReason) {
-        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
-                checkResult, checkedAt, markDone, attachmentId, verificationWaivedReason, testsWaivedReason, null);
-    }
-
-    public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
-            @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
-            @Nullable String checkRef,
-            @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
-            @Nullable String attachmentId, @Nullable String verificationWaivedReason) {
-        this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
-                checkResult, checkedAt, markDone, attachmentId, verificationWaivedReason, null, null);
-    }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
             @Nullable String deliverableRef, @Nullable String reason, @Nullable String location, String summary,
@@ -42,7 +24,7 @@ public record RecordDeliverableCommand(String operationKey, String targetEntity,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
             @Nullable String attachmentId) {
         this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
-                checkResult, checkedAt, markDone, attachmentId, null);
+                checkResult, checkedAt, markDone, attachmentId, null, null);
     }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,

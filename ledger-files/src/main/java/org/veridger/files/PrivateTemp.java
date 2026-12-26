@@ -7,6 +7,8 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -17,14 +19,15 @@ import org.jspecify.annotations.Nullable;
  * name of the operating system (rule ARC-033), and no other module makes the permission attribute of a temporary file or folder
  * itself.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PrivateTemp {
 
-    private PrivateTemp() {
-    }
-
-    /** A new empty file in {@code directory}, private to its owner from its first moment. */
+    /**
+     * A new empty file in {@code directory}, private to its owner from its first moment. The directory and every folder above it
+     * must be plain folders ({@link PathGuards#requirePlainDirectories}).
+     */
     public static Path file(Path directory, String prefix, String suffix) throws IOException {
-        PathGuards.requirePlainDirectory(directory);
+        PathGuards.requirePlainDirectories(directory, true);
         FileSystem fileSystem = directory.getFileSystem();
         if (FileKind.of(directory) == FileKind.ACL) {
             FileProtection.Acl protection = ownerOnlyAcl(fileSystem);
@@ -34,9 +37,9 @@ public final class PrivateTemp {
         return Files.createTempFile(directory, prefix, suffix, FileModes.creation(directory, FileModes.PRIVATE));
     }
 
-    /** A new folder in {@code parent}, private to its owner from its first moment. */
+    /** A new folder in {@code parent}, private to its owner from its first moment; the parent as for {@link #file}. */
     public static Path directory(Path parent, String prefix) throws IOException {
-        PathGuards.requirePlainDirectory(parent);
+        PathGuards.requirePlainDirectories(parent, true);
         FileSystem fileSystem = parent.getFileSystem();
         if (FileKind.of(parent) == FileKind.ACL) {
             FileProtection.Acl protection = ownerOnlyAcl(fileSystem);
@@ -49,19 +52,16 @@ public final class PrivateTemp {
 
     /**
      * A new folder in the default temporary folder ({@code java.io.tmpdir}), private to its owner from its first moment; how it is
-     * made private is decided by the volume of that folder.
+     * made private is decided by the volume of that folder. The host may name that folder through a link (macOS does, and so does
+     * a moved folder of Windows), so the new folder is made in, and named by, the folder that the name leads to.
      */
     public static Path directory(String prefix) throws IOException {
-        Path defaultFolder = Path.of(System.getProperty("java.io.tmpdir"));
-        FileSystem fileSystem = defaultFolder.getFileSystem();
-        if (FileKind.of(defaultFolder) == FileKind.ACL) {
-            FileProtection.Acl protection = ownerOnlyAcl(fileSystem);
-            Path created = Files.createTempDirectory(prefix, protection.directoryAttributes());
-            verifyDefaultParent(created);
-            return settleOrDelete(created, protection);
-        }
-        Path created = Files.createTempDirectory(prefix, FileModes.creation(defaultFolder, FileModes.PRIVATE_DIRECTORY));
-        return verifyDefaultParent(created);
+        return directoryInDefault(Path.of(System.getProperty("java.io.tmpdir")), prefix);
+    }
+
+    /** As {@link #directory(String)} where {@code defaultFolder} is the default temporary folder. */
+    static Path directoryInDefault(Path defaultFolder, String prefix) throws IOException {
+        return verifyDefaultParent(directory(defaultFolder.toRealPath(), prefix));
     }
 
     static Path verifyDefaultParent(Path created) throws IOException {
@@ -70,7 +70,7 @@ public final class PrivateTemp {
             if (parent == null) {
                 throw new FileSystemException(created.toString(), null, "temporary directory has no parent");
             }
-            PathGuards.requirePlainDirectory(parent);
+            PathGuards.requirePlainDirectories(parent, true);
             PathGuards.requirePlainDirectory(created);
             cleanup.keep();
             return created;
@@ -106,7 +106,7 @@ public final class PrivateTemp {
         @Override
         public void close() throws IOException {
             if (path != null) {
-                Files.deleteIfExists(path);
+                PinnedDirectory.discard(path);
             }
         }
     }

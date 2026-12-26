@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -24,6 +25,7 @@ import org.veridger.domain.value.AuthorId;
  * Plain ANSI SQL persistence for {@code oauth_token_family} and single-use rotating {@code oauth_refresh_token} rows.
  */
 @Repository
+@RequiredArgsConstructor
 public class OAuthTokenRepository {
 
     public record PruneResult(int deletedFamilies, int deletedTokens) {
@@ -47,11 +49,6 @@ public class OAuthTokenRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public OAuthTokenRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insertFamily(OAuthTokenFamily family) {
         String reason = family.revocationReason() == null ? null : family.revocationReason().name();
@@ -278,9 +275,8 @@ public class OAuthTokenRepository {
     }
 
     public boolean revokeFamily(String familyId, Instant revokedAt, String revokedBy, OAuthRevocationReason reason) {
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE oauth_token_family SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END, "
-                + "revoked_by = :by, "
+        return jdbc.sql("UPDATE oauth_token_family SET " + EndTime.REVOKED_SINCE_CREATED
+                + ", revoked_by = :by, "
                 + "revocation_reason = :reason WHERE family_id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("by", revokedBy)

@@ -56,6 +56,8 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -89,6 +91,7 @@ import org.veridger.testing.ArchitectureRules;
  * That central processing has one fingerprint of its own ({@link #computeSchemaProcessing}), over the sources of the catalog
  * and the reflection packages and the versions of the libraries that generate the base schema.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class ToolDescriptionFingerprints {
 
     static final Path MAIN_JAVA = Path.of("src", "main", "java");
@@ -120,9 +123,6 @@ final class ToolDescriptionFingerprints {
     static final List<String> SCHEMA_LIBRARIES = List.of("springAi", "mcpSdk", "jackson");
 
     private static final Pattern VERSION_LINE = Pattern.compile("([A-Za-z0-9_-]+)\\s*=\\s*\"([^\"]*)\"\\s*(?:#.*)?");
-
-    private ToolDescriptionFingerprints() {
-    }
 
     /** The fingerprints of {@link #RECORDED}, as they were last reviewed. */
     static Properties recorded() throws IOException {
@@ -202,7 +202,6 @@ final class ToolDescriptionFingerprints {
         }
         return versions;
     }
-
 
     /** Review-focused failure diagnostic when the central processing of the served schema changed; never the new hash. */
     static String schemaProcessingMismatchMessage(String key) {
@@ -415,8 +414,15 @@ final class ToolDescriptionFingerprints {
         CommonCode code = element.getAnnotation(CommonCode.class);
         if (code != null) {
             out.append(prefix).append("|codeGroup=").append(code.group().name())
-                    .append("|fixed=").append(Arrays.asList(code.fixed())).append('\n');
+                    .append("|fixed=").append(besides(code)).append('\n');
         }
+    }
+
+    private static List<String> besides(CommonCode code) {
+        Set<String> except = Set.of(code.except());
+        return Arrays.stream(code.from()).<Enum<?>>flatMap(type -> Arrays.stream(type.getEnumConstants()))
+                .filter(constant -> !except.contains(constant.name()))
+                .map(constant -> constant instanceof Token token ? token.token() : constant.name()).toList();
     }
 
     private static List<String> choiceValues(Choice choice) {

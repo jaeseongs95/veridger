@@ -5,6 +5,7 @@ package org.veridger.application.ci;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
@@ -22,17 +23,18 @@ import org.veridger.domain.rule.Scope;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 class CiOidcExchangeSteps {
 
     /** What became of an exchange when it was stored. */
     sealed interface Commit {
 
-        /** The exchange token is stored and the token is used up; the scopes follow the current state of the policy. */
+        /** The exchange token is stored and the token is used up; the scopes are those of the policy. */
         record Issued(List<String> scopes) implements Commit {
         }
 
-        /** The policy was paused, revoked or removed since it verified the token; the token is not used up. */
-        record PolicyInactive() implements Commit {
+        /** The policy is no longer the active one that verified the token; the token is not used up. */
+        record PolicyChanged() implements Commit {
         }
 
         /** The token was exchanged before. */
@@ -45,38 +47,30 @@ class CiOidcExchangeSteps {
     private final OidcJtiRepository jtis;
     private final CiExchangeTokenRepository exchanges;
 
-    CiOidcExchangeSteps(OidcTrustService trustService, OidcTrustRepository trusts,
-            OidcJtiRepository jtis, CiExchangeTokenRepository exchanges) {
-        this.trustService = trustService;
-        this.trusts = trusts;
-        this.jtis = jtis;
-        this.exchanges = exchanges;
-    }
-
     @Transactional(readOnly = true)
     List<OidcTrustPolicy> activePolicies(String projectId, String issuer) {
         return trustService.listActiveByProjectAndIssuer(projectId, issuer);
     }
 
     /**
-     * Atomically re-checks that {@code policyId} is still {@link OidcTrustState#ACTIVE}, consumes {@code jtiHash}
-     * to prevent replay, and persists the short-lived {@code vdc_} exchange token.
+     * Holds {@code policy} while it is {@link OidcTrustState#ACTIVE}, consumes {@code jtiHash} to prevent replay, and persists
+     * the short-lived {@code vdc_} exchange token. A change of the policy waits for the hold, so it revokes this token with the
+     * others; behind a change nothing is stored, as the policy that verified the token is not the one that is stored now.
      */
-    Commit commitExchange(String policyId, String projectId, String exchangeId, String tokenHash,
+    Commit commitExchange(OidcTrustPolicy policy, String exchangeId, String tokenHash,
             VerifiedToken verified, Instant jtiExpiry, Instant issuedAt, Instant expiresAt) {
-        Optional<OidcTrustRepository.PolicyRow> policyOpt = trusts.findById(policyId);
-        if (policyOpt.isEmpty() || policyOpt.orElseThrow().state() != OidcTrustState.ACTIVE) {
-            return new Commit.PolicyInactive();
+        if (!trusts.holdActive(policy.id())
+                || trusts.findById(policy.id()).orElseThrow().version() != policy.version()) {
+            return new Commit.PolicyChanged();
         }
-        OidcTrustRepository.PolicyRow livePolicy = policyOpt.orElseThrow();
-        if (!jtis.consume(policyId, verified.jtiHash(), jtiExpiry, issuedAt)) {
+        if (!jtis.consume(policy.id(), verified.jtiHash(), jtiExpiry, issuedAt)) {
             return new Commit.TokenUsed();
         }
-        boolean allowsSync = livePolicy.allowSyncFlag() == 1;
+        boolean allowsSync = policy.allowsSync();
         String allowedScopes = allowsSync
                 ? CiExchangeToken.UPLOAD_AND_SYNC
                 : CiExchangeToken.UPLOAD_ONLY;
-        CiExchangeToken stored = new CiExchangeToken(exchangeId, policyId, projectId, tokenHash,
+        CiExchangeToken stored = new CiExchangeToken(exchangeId, policy.id(), policy.projectId(), tokenHash,
                 allowedScopes, verified.subject(), verified.ciRef(), verified.ciCommit(), issuedAt, expiresAt, null);
         exchanges.insert(stored);
         List<String> scopes = allowsSync

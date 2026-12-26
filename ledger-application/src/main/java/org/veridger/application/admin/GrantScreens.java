@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -40,6 +41,7 @@ import org.veridger.domain.model.GrantPreset;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class GrantScreens {
 
     /** The rows a page of sessions holds when no size is asked for. */
@@ -115,15 +117,6 @@ public class GrantScreens {
     private final PageSessions pageSessions;
     private final GrantPresetService presets;
 
-    public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
-            PageSessions pageSessions, GrantPresetService presets) {
-        this.grants = grants;
-        this.aliases = aliases;
-        this.choices = choices;
-        this.pageSessions = pageSessions;
-        this.presets = presets;
-    }
-
     /** One page of the sessions, narrowed. */
     @Transactional(readOnly = true)
     public Access page(Narrowing narrowing) {
@@ -131,20 +124,20 @@ public class GrantScreens {
     }
 
     /**
-     * Issues grants to the session of the author as the owner; a name names the session, a blank one keeps the name the
-     * session has (or leaves it without one).
+     * Issues the first grants on a project to the session of the author as the owner; a name names the session, a blank one keeps
+     * the name the session has (or leaves it without one). {@code shownAlias} is the {@link Shown} of the name the form showed.
      */
-    public void grant(GrantCommand command, @Nullable String alias, Narrowing shown, OwnerIdentity actor,
-            FailurePage<Access> failure) {
+    public void grant(GrantCommand command, @Nullable String alias, @Nullable String shownAlias, Narrowing shown,
+            OwnerIdentity actor, FailurePage<Access> failure) {
         failure.show(() -> access(shown, command.author()));
-        aliases.grant(command, alias, actor);
+        aliases.grant(command, alias, shownAlias, actor);
     }
 
-    /** Gives the session of the author another name as the owner. */
-    public void rename(@Nullable String author, @Nullable String alias, Narrowing shown, OwnerIdentity actor,
-            FailurePage<Access> failure) {
+    /** Gives the session of the author another name as the owner; {@code shownAlias} is the {@link Shown} of the one it showed. */
+    public void rename(@Nullable String author, @Nullable String alias, @Nullable String shownAlias, Narrowing shown,
+            OwnerIdentity actor, FailurePage<Access> failure) {
         failure.show(() -> access(shown, author));
-        aliases.rename(author, alias, actor);
+        aliases.rename(author, alias, shownAlias, actor);
     }
 
     /** Makes the live scopes of the session on a project the ones of the command, as the owner, in one transaction. */

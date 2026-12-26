@@ -10,6 +10,8 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.attestation.ArgumentsDigest;
@@ -23,19 +25,18 @@ import org.veridger.testing.TestOwners;
  * the owner does when it registers the public key the hook printed. A bean of the test context, so every server under test
  * has its own host. Every author of the tests is a session of this host, as on a real PC.
  */
+@RequiredArgsConstructor
 public final class KeyRing {
 
     private static final String ATTESTATION = "_hostAttestation";
 
+    /** The key pair of the test host. */
+    @Getter
     private final KeyPair host = newPair();
     private final HostKeyService owner;
+    @Getter
     private final Clock clock;
     private volatile boolean enrolled;
-
-    public KeyRing(HostKeyService owner, Clock clock) {
-        this.owner = owner;
-        this.clock = clock;
-    }
 
     /** A fresh key pair that belongs to nobody. */
     public static KeyPair newPair() {
@@ -44,11 +45,6 @@ public final class KeyRing {
         } catch (NoSuchAlgorithmException failure) {
             throw new IllegalStateException("This JDK has no Ed25519 key pair generator", failure);
         }
-    }
-
-    /** The key pair of the test host. */
-    public KeyPair host() {
-        return host;
     }
 
     /** The public key of the test host in the form the owner registers. */
@@ -88,10 +84,6 @@ public final class KeyRing {
             String argumentsDigest, Instant issuedAt) {
         return AttestationToken.sign(new AttestationClaims(author, tool, operationKey, argumentsDigest,
                 issuedAt.getEpochSecond(), keyId), signer.getPrivate()).text();
-    }
-
-    public Clock clock() {
-        return clock;
     }
 
     /**

@@ -2,8 +2,8 @@
 
 package org.veridger.admin.session;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
@@ -18,17 +18,12 @@ import org.veridger.application.admin.AdminSessionService;
  * database) there is no session service and nothing to do.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public final class SignInChangeSweep implements SmartInitializingSingleton {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SignInChangeSweep.class);
 
     private final ObjectProvider<AdminSessionService> sessions;
     private final SessionSignIn signIn;
-
-    public SignInChangeSweep(ObjectProvider<AdminSessionService> sessions, SessionSignIn signIn) {
-        this.sessions = sessions;
-        this.signIn = signIn;
-    }
 
     @Override
     public void afterSingletonsInstantiated() {

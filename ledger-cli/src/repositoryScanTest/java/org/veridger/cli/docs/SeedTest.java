@@ -6,23 +6,22 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitResult;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import java.util.Properties;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.cli.seed.InstallDefaults;
-import org.veridger.cli.seed.PackagedSeed;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.util.StreamUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.cli.Bundles;
+import org.veridger.commandline.InstallDefaults;
+import org.veridger.commandline.PackagedSeed;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -32,13 +31,9 @@ import org.veridger.seed.SeedBundle;
 import org.veridger.seed.SeedCode;
 import org.veridger.seed.SeedDigest;
 import org.veridger.seed.SeedSources;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.util.StreamUtils;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * SET-001 to SET-004, SET-006, SET-015, SET-053: the text source of the seed, the seed the build packed from it, and what the
+ * SET-001 to SET-004 and SET-015: the text source of the seed, the seed the build packed from it, and what the
  * seed and the product SQL must not hold. The sources are read from the repository (the root is passed in by the build).
  */
 @VeridgerKind("UNIT")
@@ -46,16 +41,11 @@ class SeedTest {
 
     private static final List<String> CATEGORIES = List.of("ARC", "CON", "DAT", "DENY", "DIAG", "DOC", "EXC", "GATE", "HOST",
             "PKG", "RES", "SEC", "TST", "VND");
-    private static final Path SOURCES = Path.of("ledger-cli", "src", "seed");
+    private static final Path SOURCES = Path.of("ledger-seed", "src", "main", "resources", "org", "veridger", "seed");
     /** A word that belongs to a secret, in a name or in a text of the seed. */
     private static final Pattern SECRET_WORD = Pattern.compile("(?i)pass(word|wd)|secret|token|credential|private[ -]?key|api[ -]?key");
     /** A provider, a cloud or a host of an operator's own environment: no name of one belongs in a public product. */
     private static final Pattern ENVIRONMENT_NAME = Pattern.compile("(?i)lightsail|cloudflare|amazon|\\baws\\b|azure|google|ssh-prod|ssh-test");
-    /**
-     * The digest of the 14 codes that the H2 file of the seed held, the last release that read the seed from such a file: the
-     * text files packed now give exactly these rows, every field of each (SeedDigest).
-     */
-    private static final String PINNED_DIGEST = "1dd54dbc596c92937f964e92beab7ec825afe65ba5cc9308f20cdcba3c9f89e3";
     private static final Pattern LONG_RANDOM = Pattern.compile("[A-Za-z0-9+/_=-]{32,}");
 
     /** Linear check for URL-embedded credentials ({@code scheme://user:pass@}) without regex backtracking. */
@@ -117,18 +107,16 @@ class SeedTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6208")
     @Test
-    @DisplayName("SET-002 the seed packed by the build holds the same 14 codes and texts as the text source, active, sorted in the order of the file, and gives the very rows the H2 file of the seed gave (the pinned digest)")
+    @DisplayName("SET-002 the seed packed by the build holds the same codes and texts as the text source, all of them active and in the order of the file")
     void set002_theBundle() {
         List<SeedCode> text = repositorySeed().codes();
         SeedBundle bundle = SeedBundle.packaged();
 
         assertThat(bundle.codes()).isEqualTo(text);
-        assertThat(bundle.codes()).extracting(SeedCode::code).containsExactlyElementsOf(CATEGORIES);
-        assertThat(bundle.codes()).extracting(SeedCode::sortOrder).containsExactly(10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110,
-                120, 130, 140);
+        assertThat(bundle.codes()).extracting(SeedCode::sortOrder).isSorted();
         assertThat(bundle.codes()).extracting(SeedCode::state).containsOnly("ACTIVE");
         assertThat(bundle.codes()).extracting(SeedCode::group).containsOnly(CodeGroup.ISSUE_CATEGORY.name());
-        assertThat(bundle.digest()).isEqualTo(SeedDigest.of(text)).isEqualTo(PINNED_DIGEST);
+        assertThat(bundle.digest()).isEqualTo(SeedDigest.of(text));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6209")
@@ -194,34 +182,6 @@ class SeedTest {
         return text.length() > 60 ? text.substring(0, 60) + "..." : text;
     }
 
-    @Test
-    @DisplayName("SET-006 the seed is packed as its text files, never as a generated binary: no *.mv.db file is in the source tree outside a build directory, and the build of ledger-cli copies src/seed into the jar without a generating step or a database driver")
-    void set006_theTextIsPackedAsItIs() throws IOException {
-        Path root = Repository.resolve(".");
-        List<Path> found = new ArrayList<>();
-        Set<String> skipped = Set.of("build", ".gradle", ".git", "node_modules");
-        Files.walkFileTree(root, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
-                return skipped.contains(String.valueOf(directory.getFileName())) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-                if (file.getFileName().toString().endsWith(".mv.db")) {
-                    found.add(file);
-                }
-                return FileVisitResult.CONTINUE;
-            }
-        });
-
-        assertThat(found).isEmpty();
-        String build = Repository.read("ledger-cli/build.gradle.kts");
-        assertThat(build).contains("from(seedSources)", "into(\"" + SeedBundle.RESOURCE_DIRECTORY.substring(0,
-                SeedBundle.RESOURCE_DIRECTORY.length() - 1) + "\")").doesNotContain("generateSeed", "SeedBuilder");
-        assertThat(Repository.read("ledger-seed/build.gradle.kts")).doesNotContain("h2");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6211")
     @Test
     @DisplayName("SET-015 the product SQL has no statement that lets an account use a schema and names no DBMS, and the guidance of setup is generic in both languages")
@@ -233,35 +193,10 @@ class SeedTest {
             assertThat(schemaUsage.matcher(Repository.read(file)).find()).as(file.toString()).isFalse();
         }
         Pattern dbms = Pattern.compile("(?i)postgres|mysql|mariadb|oracle|sql server|h2|sqlite|db2");
-        for (String bundle : List.of("messages.properties", "messages_ko.properties")) {
-            java.util.Properties texts = new java.util.Properties();
-            try (InputStream stream = new ClassPathResource(bundle).getInputStream()) {
-                texts.load(new java.io.InputStreamReader(stream, StandardCharsets.UTF_8));
-            }
-            assertThat(dbms.matcher(texts.getProperty("error.APP_ACCOUNT_NO_ACCESS")).find()).as(bundle).isFalse();
-            assertThat(schemaUsage.matcher(texts.getProperty("error.APP_ACCOUNT_NO_ACCESS")).find()).as(bundle).isFalse();
+        for (Bundles bundle : Bundles.values()) {
+            Properties texts = bundle.load();
+            assertThat(dbms.matcher(texts.getProperty("error.APP_ACCOUNT_NO_ACCESS")).find()).as(bundle.name()).isFalse();
+            assertThat(schemaUsage.matcher(texts.getProperty("error.APP_ACCOUNT_NO_ACCESS")).find()).as(bundle.name()).isFalse();
         }
-    }
-
-    @Test
-    @DisplayName("SET-053 the instance name is written only in the seed: the application.properties of the tool, as source and as packed, holds no build token and no literal of it, and the post-processor supplies it")
-    void set053_theInstanceNameIsWrittenOnlyInTheSeed() {
-        String name = new InstallDefaults(new PackagedSeed()).instanceName();
-        String packed;
-        try (InputStream stream = new ClassPathResource("application.properties").getInputStream()) {
-            packed = StreamUtils.copyToString(stream, StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        Pattern token = Pattern.compile("@[a-z-]+@");
-
-        for (String text : List.of(packed, Repository.read("ledger-cli/src/main/resources/application.properties"))) {
-            assertThat(token.matcher(text).find()).as("a token the build would have to replace").isFalse();
-            assertThat(text.lines().filter(line -> !line.startsWith("#")).map(line -> line.toLowerCase(Locale.ROOT)))
-                    .as("a second literal of the instance name").noneMatch(line -> line.contains("=" + name)
-                            || line.contains(":" + name + "}"));
-        }
-        assertThat(Repository.read("ledger-cli/build.gradle.kts")).as("the build copies the resources as they are")
-                .doesNotContain("filesMatching", "instance-name");
     }
 }

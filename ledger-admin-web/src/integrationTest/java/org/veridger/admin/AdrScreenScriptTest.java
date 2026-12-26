@@ -10,25 +10,25 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * ADR-34 to ADR-36: the decision record pages in a real browser engine, on the pages the application renders (MockMvc, an owner
@@ -39,11 +39,11 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class AdrScreenScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"adr-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final String BEFORE = """
             "use strict";
@@ -85,15 +85,13 @@ class AdrScreenScriptTest {
             });
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private AdrService adrs;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final AdrService adrs;
 
-    @TempDir
-    private Path work;
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     /** An accepted record that supersedes {@code supersedes} (none when null). */
     private String accepted(Seeded project, String title, @Nullable List<String> supersedes) {
@@ -174,29 +172,27 @@ class AdrScreenScriptTest {
                   near: near.map((li) => li.querySelector(".code").textContent),
                   current: near.filter((li) => li.getAttribute("aria-current") === "true")
                     .map((li) => li.querySelector(".code").tagName),
-                  all: [...document.querySelectorAll("#adr-chain details li")].length,
+                  all: [...document.querySelectorAll("#adr-chain details li .code")].map((id) => id.textContent),
                   warning: adr.q(".adr-superseded").getAttribute("role")
                 });
                 """);
 
         assertThat(texts(result.get("near"))).containsExactly(r1, r2, r3, r4, r5);
         assertThat(texts(result.get("current"))).containsExactly("SPAN");
-        assertThat(result.get("all").asInt()).isEqualTo(6);
+        assertThat(texts(result.get("all"))).as("the whole chain in reading order").containsExactly(r1, r2, r3, r4, r5, r6);
         assertThat(result.get("warning").asString()).isEqualTo("note");
         assertThat(result.get("focused").asBoolean()).isTrue();
         assertThat(result.get("opened").asBoolean()).isTrue();
         assertThat(texts(result.get("tabs"))).containsSubsequence("/adrs/" + r4, "/adrs/" + r1, "/adrs/" + r2,
                 "/adrs/" + r4, "/adrs/" + r5, "SUMMARY").doesNotContain("/adrs/" + r3);
-        assertThat(r6).isNotBlank();
     }
 
     private JsonNode run(String uri, int width, int height, String scenario) throws Exception {
         Browser owner = Browser.signedIn(mvc);
         String html = owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
-        StaticAssets.copy(work, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(work.resolve("before.js"), BEFORE);
-        Files.writeString(work.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
                   window.adr.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
@@ -204,17 +200,17 @@ class AdrScreenScriptTest {
         String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
-        Files.writeString(work.resolve("page.html"), page);
+        Files.writeString(browser.folder().resolve("page.html"), page);
         // The page is shown in a frame of exactly the size of the screen: a window of a headless browser has a minimum
         // width, wider than a phone, so the frame is the window the page lays out and measures in.
-        Path file = work.resolve("host.html");
+        Path file = browser.folder().resolve("host.html");
         Files.writeString(file, """
                 <!DOCTYPE html>
                 <html><head><meta charset="utf-8"><script src="host.js"></script></head><body style="margin:0">
                 <iframe src="page.html" style="display:block;border:0;width:%dpx;height:%dpx"></iframe>
                 </body></html>
                 """.formatted(width, height));
-        Files.writeString(work.resolve("host.js"), """
+        Files.writeString(browser.folder().resolve("host.js"), """
                 "use strict";
                 window.addEventListener("message", (event) => {
                   const out = document.createElement("pre");
@@ -223,12 +219,7 @@ class AdrScreenScriptTest {
                   document.body.appendChild(out);
                 });
                 """);
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(work, file.toUri().toString(), "1400,1000", 5000);
-        JsonNode results = JSON.readTree(dump.results(RESULTS, "the scenario"));
-        assertThat(results.path("scenarioError").isMissingNode()).as("the scenario ran to its end: %s",
-                results.path("scenarioError")).isTrue();
-        assertThat(texts(results.get("pageErrors"))).as("errors of the scripts of the page").isEmpty();
-        return results;
+        return ScenarioResults.of(browser.get(), file, "adr-results", "the scenario", 1400, 1000);
     }
 
 

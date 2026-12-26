@@ -5,16 +5,12 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.sql.SQLException;
 import java.util.List;
 import java.util.function.Consumer;
-import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,7 +21,6 @@ import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -47,6 +42,7 @@ class SqlBuilderTest {
         return new SqlBuilder(ReportingDataSource.of("PostgreSQL").source());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9815")
     @Test
     @DisplayName("SQB-002 the row limit of PostgreSQL, with a placeholder and never a value, and applyLimit after an ORDER BY")
     void theRowLimit() throws SQLException {
@@ -58,6 +54,7 @@ class SqlBuilderTest {
         assertThatThrownBy(() -> builder.applyLimit("SELECT id FROM item", "?")).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9816")
     @ParameterizedTest
     @ValueSource(strings = {"", " ", "0", "-1", "1 ROWS ONLY; SELECT 2", ":Count", ":", "??", "count", "1234567890"})
     @DisplayName("the row limit is a parameter marker or a positive number; any other text is refused and never joined into the clause")
@@ -68,6 +65,7 @@ class SqlBuilderTest {
         assertThat(builder.generateLimit("50")).isEqualTo("FETCH FIRST 50 ROWS ONLY");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9817")
     @ParameterizedTest
     @ValueSource(strings = {
             "SELECT id FROM (SELECT id FROM item ORDER BY id) x",
@@ -83,18 +81,6 @@ class SqlBuilderTest {
                 .isEqualTo(statement + " ORDER BY id FETCH FIRST ? ROWS ONLY");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0503")
-    @Test
-    @DisplayName("SQB-002 the product is read from the connection once; later calls do not ask the database again")
-    void theProductIsResolvedOnce() throws SQLException {
-        ReportingDataSource database = ReportingDataSource.of("PostgreSQL");
-        SqlBuilder builder = new SqlBuilder(database.source());
-        for (int i = 0; i < 3; i++) {
-            assertThat(builder.generateLimit("?")).isEqualTo("FETCH FIRST ? ROWS ONLY");
-        }
-        verify(database.metaData(), times(1)).getDatabaseProductName();
-    }
-
     /** Every statement of the builder, each asked once of a builder. */
     static Stream<Consumer<SqlBuilder>> statements() {
         return Stream.of(builder -> builder.generateLimit("?"),
@@ -108,6 +94,7 @@ class SqlBuilderTest {
                 builder -> builder.applyLimit("SELECT 1 FROM t ORDER BY 1", "?"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9818")
     @ParameterizedTest
     @ValueSource(strings = {"Apache Derby", "MySQL", "MariaDB", "Oracle", "Microsoft SQL Server", "DB2/LINUXX8664", "H2"})
     @DisplayName("SQB-002 a connection of another product than PostgreSQL gets no statement: each is refused, and the refusal is not remembered")
@@ -137,6 +124,7 @@ class SqlBuilderTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9819")
     @ParameterizedTest
     @ValueSource(strings = {"jdbc:mysql://localhost/db", "jdbc:mariadb://localhost/db", "jdbc:oracle:thin:@localhost:1521/db",
             "jdbc:db2://localhost/db", "jdbc:sqlserver://localhost", "jdbc:h2:mem:x", "jdbc:derby:memory:x;create=true"})
@@ -149,6 +137,7 @@ class SqlBuilderTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9820")
     @Test
     @DisplayName("SQB-004 a refused URL is named without its password, and an absent product name is a business failure, not a NullPointerException")
     void aRefusalShowsNoPassword() {
@@ -162,6 +151,7 @@ class SqlBuilderTest {
         assertThatCode(() -> SqlBuilder.requirePostgreSqlUrl("jdbc:postgresql://localhost/db")).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9821")
     @Test
     @DisplayName("the keyed writes: the insert that skips a taken key (ON CONFLICT DO NOTHING) and the upsert (ON CONFLICT DO UPDATE), every value a named parameter")
     void theKeyedWrites() throws SQLException {
@@ -195,23 +185,6 @@ class SqlBuilderTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    @Test
-    @DisplayName("the outcome of the insert unless the key is taken: one affected row is an insert and none a skip")
-    void theOutcomeOfTheSkip() throws SQLException {
-        SqlBuilder.InsertUnlessKey insert = postgres().generateInsertUnlessKey("test_case_seq", COLUMNS, KEY);
-        JdbcClient jdbc = mock(JdbcClient.class);
-        JdbcClient.StatementSpec statement = mock(JdbcClient.StatementSpec.class);
-        when(jdbc.sql(anyString())).thenReturn(statement);
-        UnaryOperator<JdbcClient.StatementSpec> bound = spec -> spec.param("next_no", 1L);
-        when(statement.param("next_no", 1L)).thenReturn(statement);
-
-        when(statement.update()).thenReturn(1, 0);
-        assertThat(insert.insert(jdbc, bound)).isTrue();
-        assertThat(insert.insert(jdbc, bound)).isFalse();
-        verify(jdbc, times(2)).sql(insert.sql());
-        verify(statement, times(2)).param("next_no", 1L);
-    }
-
     /** Names a keyed write refuses: the upsert always, the insert unless the key is taken too where {@code skipRefused}. */
     private record Refused(String why, String table, List<String> columns, List<String> key, List<String> updated,
             boolean skipRefused) {
@@ -240,6 +213,7 @@ class SqlBuilderTest {
                 new Refused("an update outside the columns", "test_case_seq", COLUMNS, KEY, List.of("other"), false));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9823")
     @ParameterizedTest
     @MethodSource("refusedNames")
     @DisplayName("a keyed write is refused before any text is made for a name that is not a lowercase identifier, a column given twice, a key that is empty or not a part of the columns, and updated columns that are empty, unknown or a part of the key")

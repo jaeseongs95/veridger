@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.HostKey;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -16,16 +17,13 @@ import org.springframework.stereotype.Repository;
  * registered again later.
  */
 @Repository
+@RequiredArgsConstructor
 public class HostKeyStateRepository {
 
     private static final String COLUMNS = "id, label, public_key, fingerprint, registered_by, registered_at, "
             + "revoked_at, note, label_key, fingerprint_key";
 
     private final JdbcClient jdbc;
-
-    public HostKeyStateRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /**
      * The live key with this fingerprint, if any. This is the read of every attested call: it is not locked, the
@@ -62,11 +60,10 @@ public class HostKeyStateRepository {
 
     /** Closes one live key; false when it is already closed or does not exist. */
     public boolean close(long id, Instant now) {
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE host_key SET revoked_at = CASE WHEN registered_at > :now THEN registered_at ELSE :now END, "
-                + "label_key = :closed, fingerprint_key = :closed "
+        return jdbc.sql("UPDATE host_key SET " + EndTime.REVOKED_SINCE_REGISTERED
+                + ", label_key = :closed, fingerprint_key = :closed "
                 + "WHERE id = :id AND revoked_at IS NULL")
-                .param("now", UtcTime.toDb(now))
+                .param("at", UtcTime.toDb(now))
                 .param("closed", HostKey.closedKey(id))
                 .param("id", id)
                 .update() == 1;

@@ -13,8 +13,9 @@
 # suites. --variant names the environment of the run when the same tests run in several ones, such as ubuntu and windows.
 # The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
 # veridger-tests profile (pass -Pveridger-tests after --). It deletes the named files before Maven runs and fails when
-# Maven ends without writing them, so a file of an earlier run never passes for this one. A path below a link, a UNC or
-# device path and a path with white space at an edge are refused before anything is deleted, as the adapter refuses them.
+# Maven ends without writing them, so a file of an earlier run never passes for this one. A path that the adapter refuses is
+# refused here before anything is deleted: one below a link or a file, a UNC or device path, one with white space at an edge, a
+# character that changes the direction of text, the name of a device or a colon that names no drive.
 
 set -eu
 
@@ -71,15 +72,80 @@ if [ -z "$MANIFEST_OUT" ] && [ -z "$RESULTS_OUT" ]; then
   exit 2
 fi
 
-# Refuses a path with a link among the folders above its end: what is deleted would be a file behind the link.
-refuse_link_above() {
+refuse() {
+  echo "veridger-maven: $1" >&2
+  exit 2
+}
+
+# Refuses a path with a link or a file among the folders above its end: what is deleted would be a file that the path does not
+# name.
+refuse_link_or_file_above() {
   above="$1"
   while [ "${above%/*}" != "$above" ]; do
     above="${above%/*}"
-    if [ -n "$above" ] && [ -L "$above" ]; then
-      echo "veridger-maven: the output path goes through a link: $above" >&2
-      exit 2
+    if [ -z "$above" ]; then
+      return 0
     fi
+    if [ -L "$above" ]; then
+      refuse "the output path goes through a link: $above"
+    fi
+    if [ -e "$above" ] && [ ! -d "$above" ]; then
+      refuse "the output path goes through a file: $above"
+    fi
+  done
+}
+
+# Refuses the text of a path as the adapter does (givenPaths in adapters/contract/manifest-vectors.json). The characters outside
+# ASCII are compared as the bytes of their UTF-8 form, so that no locale decides what white space is.
+check_text() {
+  # the bytes with one space before, between and after them; od puts them into columns and lines
+  bytes="$(printf ' %s ' "$(printf '%s' "$1" | od -An -v -tx1)" | tr '\n' ' ' | tr -s ' ')"
+  case "$bytes" in
+    " ") refuse "the output path cannot be checked: od gives no bytes" ;;
+    " "[01]?" "* | " 20 "* | " 7f "* | " c2 "[89]?" "* | " c2 a0 "* | " e1 9a 80 "* | " e2 80 8"[0-9a]" "* | \
+      " e2 80 a"[89]" "* | " e2 80 af "* | " e2 81 9f "* | " e3 80 80 "* | " ef bb bf "* | \
+      *" "[01]?" " | *" 20 " | *" 7f " | *" c2 "[89]?" " | *" c2 a0 " | *" e1 9a 80 " | *" e2 80 8"[0-9a]" " | \
+      *" e2 80 a"[89]" " | *" e2 80 af " | *" e2 81 9f " | *" e3 80 80 " | *" ef bb bf ")
+      refuse "white space or a control character at an edge of the output path: '$1'"
+      ;;
+    *" d8 9c "* | *" e2 80 8"[ef]" "* | *" e2 80 a"[a-e]" "* | *" e2 81 a"[6-9]" "*)
+      refuse "a character that changes the direction of text in the output path: $1"
+      ;;
+  esac
+  case "$1" in
+    [\\/][\\/]* | [\\/]'??' | [\\/]'??'[\\/]*)
+      refuse "the output is a UNC or device path: $1"
+      ;;
+  esac
+  rest="$1"
+  case "$rest" in
+    [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]:[\\/]*) rest="${rest#?:}" ;;
+  esac
+  case "$rest" in
+    *:*) refuse "a colon that names no drive, or a path relative to one, in the output path: $1" ;;
+  esac
+  one="$(printf '\302\271')"
+  two="$(printf '\302\262')"
+  three="$(printf '\302\263')"
+  while [ -n "$rest" ]; do
+    name="${rest%%[\\/]*}"
+    case "$rest" in
+      *[\\/]*) rest="${rest#*[\\/]}" ;;
+      *) rest="" ;;
+    esac
+    # Windows leaves out what follows a dot and the spaces before it
+    name="${name%%.*}"
+    while [ "${name% }" != "$name" ]; do
+      name="${name% }"
+    done
+    case "$name" in
+      [Cc][Oo][Nn] | [Pp][Rr][Nn] | [Aa][Uu][Xx] | [Nn][Uu][Ll] | [Cc][Oo][Nn][Ii][Nn]'$' | [Cc][Oo][Nn][Oo][Uu][Tt]'$' | \
+        [Cc][Ll][Oo][Cc][Kk]'$' | [Cc][Oo][Mm][0123456789] | [Ll][Pp][Tt][0123456789] | \
+        [Cc][Oo][Mm]"$one" | [Cc][Oo][Mm]"$two" | [Cc][Oo][Mm]"$three" | \
+        [Ll][Pp][Tt]"$one" | [Ll][Pp][Tt]"$two" | [Ll][Pp][Tt]"$three")
+        refuse "the name of a device in the output path: $1"
+        ;;
+    esac
   done
 }
 
@@ -88,27 +154,17 @@ check_output() {
   if [ -z "$1" ]; then
     return 0
   fi
-  case "$1" in
-    [[:space:][:cntrl:]]* | *[[:space:][:cntrl:]])
-      echo "veridger-maven: white space or a control character at an edge of the output path: '$1'" >&2
-      exit 2
-      ;;
-    [\\/][\\/]* | [\\/]'??' | [\\/]'??'[\\/]*)
-      echo "veridger-maven: the output is a UNC or device path: $1" >&2
-      exit 2
-      ;;
-  esac
+  check_text "$1"
   # the links above the current folder count for a relative path; pwd names the folder as it was entered
   case "$1" in
     [\\/]* | [A-Za-z]:[\\/]*) base="" ;;
     *) base="$(pwd)/" ;;
   esac
-  refuse_link_above "$base$1"
+  refuse_link_or_file_above "$base$1"
   # a shell on Windows takes a backslash as a separator too
-  refuse_link_above "$base$(printf '%s\n' "$1" | tr '\\' '/')"
+  refuse_link_or_file_above "$base$(printf '%s\n' "$1" | tr '\\' '/')"
   if [ -d "$1" ] && [ ! -L "$1" ]; then
-    echo "veridger-maven: the output path is a directory: $1" >&2
-    exit 2
+    refuse "the output path is a directory: $1"
   fi
 }
 check_output "$MANIFEST_OUT"

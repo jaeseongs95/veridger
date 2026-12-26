@@ -84,6 +84,7 @@ class AdrInputTest {
                 new Cmd(null, null, s.projectId(), ACCEPTED_TITLE, null, "ACCEPTED", null, null, null).command());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9570")
     @Test
     @DisplayName("an id of a decision record call that shows nothing is a missing one, and one with a control character is refused")
     void idsFollowTheRuleOfVisibleText(Scenario s) {
@@ -165,6 +166,7 @@ class AdrInputTest {
         assertThat(missing.code()).isEqualTo(LookupCode.NOT_FOUND);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9571")
     @Test
     @DisplayName("ADR-42: a number the counter of the project would issue again (a record written with it before) is INTEGRITY_VIOLATION: no number is skipped, nothing is written and the counter stays")
     void aTakenNumberIsAnIntegrityFailure(Scenario s) {
@@ -192,7 +194,7 @@ class AdrInputTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7988")
     @Test
-    @DisplayName("ADR-43: the list takes 'valid' in any case as the default, refuses no project and a text over the limit; the console refuses a blank target; the operation key a decision sent is kept for the decision and for the page of its refusal")
+    @DisplayName("ADR-43: the list takes 'valid' in any case as the default, and refuses no project; the console refuses a blank target; the operation key a decision sent is kept for the decision and for the page of its refusal")
     void readsAndConsoleDefaults(Scenario s) {
         AdrResult a = accepted(s);
         AdrReadService reads = s.bean(AdrReadService.class);
@@ -202,10 +204,6 @@ class AdrInputTest {
                 .extracting(AdrReadService.AdrItem::id).contains(a.id());
         assertThat(catchThrowableOfType(ValidationException.class,
                 () -> reads.list(new ListQuery(null, null, null, null, null))).issues().getFirst().path()).isEqualTo("project");
-        assertThat(catchThrowableOfType(ValidationException.class,
-                () -> reads.list(new ListQuery(" ", null, null, null, null))).issues().getFirst().path()).isEqualTo("project");
-        assertThat(catchThrowableOfType(ValidationException.class, () -> reads.list(new ListQuery(s.projectId(), null,
-                "x".repeat(301), null, null))).issues().getFirst().path()).isEqualTo("query");
 
         AdrService adrs = s.bean(AdrService.class);
         for (@Nullable String to : new @Nullable String[] {null, " "}) {

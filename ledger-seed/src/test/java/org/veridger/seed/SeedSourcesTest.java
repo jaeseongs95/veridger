@@ -54,6 +54,7 @@ class SeedSourcesTest {
                 new SeedCode("ISSUE_CATEGORY", "SECOND_1", "둘째", "Second", "설명 둘", "Two", 20, "ACTIVE"));
     }
 
+    /** The characters of a text are judged by VisibleText (VisibleTextTest): here is one of each kind, to see that it is asked. */
     static Stream<Arguments> badCategoryFiles() {
         String name = "n".repeat(200);
         String description = "d".repeat(500);
@@ -76,25 +77,16 @@ class SeedSourcesTest {
                 Arguments.of(HEADER + "\nAAA\t" + name + "\t" + name + "\t" + description + "\t" + description + "d", 2,
                         "longer than 500"),
                 Arguments.of(HEADER + "\nAAA\t첫\u001f째\tFirst\t설명\tDescription", 2, "control character"),
-                Arguments.of(HEADER + "\nAAA\t첫째\tFi\u0007rst\t설명\tDescription", 2, "control character"),
-                Arguments.of(HEADER + "\nAAA\t첫째\tFirst\t설\u007f명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\nAAA\t첫째\tFirst\t설명\tDe\u001fscription", 2, "control character"),
-                Arguments.of(HEADER + "\nAAA\t\u00A0첫째\tFirst\t설명\tDescription", 2, "white space"),
-                Arguments.of(HEADER + "\nAAA\t첫째\u202F\tFirst\t설명\tDescription", 2, "white space"),
-                Arguments.of(HEADER + "\nAAA\t\u2007\tFirst\t설명\tDescription", 2, "white space"),
                 Arguments.of(HEADER + "\nAAA\t" + Character.toString(0x3164) + "\tFirst\t설명\tDescription", 2, "white space"),
-                Arguments.of(HEADER + "\nAAA\t" + Character.toString(0x2800) + "\tFirst\t설명\tDescription", 2, "white space"),
                 Arguments.of(HEADER + "\nAAA\t\u0301\tFirst\t설명\tDescription", 2, "white space"),
                 Arguments.of(HEADER + "\nAAA\t\u200B첫째\tFirst\t설명\tDescription", 2, "control character"),
-                Arguments.of(HEADER + "\nAAA\t첫\u202E째\tFirst\t설명\tDescription", 2, "control character"),
-                Arguments.of(HEADER + "\nAAA\t\uFEFF첫째\tFirst\t설명\tDescription", 2, "control character"),
-                Arguments.of(HEADER + "\nAAA\t첫\u2028째\tFirst\t설명\tDescription", 2, "control character"),
-                Arguments.of(HEADER + "\nAAA\t첫\u2029째\tFirst\t설명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\n" + GOOD + "\n\u3000", 3, "found 1"),
                 Arguments.of(HEADER + "\n" + GOOD + "\n\u001C", 3, "found 1"),
                 Arguments.of(HEADER + "\n" + GOOD + "\n\n" + GOOD, 4, "twice"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7138")
     @Test
     @DisplayName("the lengths of the seed count characters (code points): a name of 200 and a description of 500 characters "
             + "outside the basic plane are accepted, one more is refused")
@@ -109,6 +101,7 @@ class SeedSourcesTest {
         assertThat(defaults("instance-name=" + astral.repeat(200))).containsEntry("instance-name", astral.repeat(200));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7139")
     @Test
     @DisplayName("the texts of the seed are read in Unicode NFC, as the ledger stores its texts, and their lengths are counted after it")
     void textsAreReadInNfc() {
@@ -164,15 +157,6 @@ class SeedSourcesTest {
                 Arguments.of("instance-name=" + "v".repeat(201), 1, "longer than 200"),
                 Arguments.of("instance-name=de\u0007mo", 1, "control character"),
                 Arguments.of("instance-name=de\tmo", 1, "control character"),
-                Arguments.of("instance-name=\u00A0demo", 1, "white space"),
-                Arguments.of("instance-name=demo\u202F", 1, "white space"),
-                Arguments.of("instance-name=" + Character.toString(0x3164), 1, "white space"),
-                Arguments.of("instance-name=" + Character.toString(0x2800), 1, "white space"),
-                Arguments.of("instance-name=demo" + Character.toString(0x034F), 1, "white space"),
-                Arguments.of("instance-name=\u0301", 1, "white space"),
-                Arguments.of("instance-name=\u200Bdemo", 1, "control character"),
-                Arguments.of("instance-name=de\u202Emo", 1, "control character"),
-                Arguments.of("instance-name=de\u2028mo", 1, "control character"),
                 Arguments.of("# first\ninstance-name=demo\ninstance-name=other", 3, "twice"));
     }
 

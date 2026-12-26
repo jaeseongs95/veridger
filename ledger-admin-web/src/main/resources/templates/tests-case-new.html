@@ -11,7 +11,7 @@
 <!--/*@thymesVar id="testsEnabled" type="java.lang.Boolean"*/-->
 <head th:replace="~{fragments :: head(#{tests.cases.add})}"><title>Ledger admin</title></head>
 <body>
-<th:block th:replace="~{fragments :: header('verifications')}"></th:block>
+<th:block th:replace="~{fragments :: header('tests')}"></th:block>
 <main id="main" class="record-page">
   <nav class="breadcrumb" th:attr="aria-label=#{tests.cases.title}">
     <a th:href="@{/tests(project=${choice.selected()})}" th:text="#{tests.cases.back}">Back to test cases</a>
@@ -25,8 +25,6 @@
       <p class="hint" th:text="#{tests.cases.addIntro}">Register a project test case with its purpose and link it to zero or more active milestones.</p>
     </div>
   </div>
-
-  <th:block th:replace="~{fragments :: testsNav('cases')}"></th:block>
 
   <section th:if="${!testsEnabled}" id="tests-disabled-state" class="card empty-state">
     <h2 class="empty-state-title" th:text="#{tests.disabled.title}">Test cases are turned off for this project</h2>

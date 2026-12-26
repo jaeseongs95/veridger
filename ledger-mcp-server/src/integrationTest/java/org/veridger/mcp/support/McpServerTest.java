@@ -22,8 +22,9 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
  * built. The
  * tests talk to it with the MCP Java SDK client ({@link McpSession}); nothing is mocked. Spring's test context cache
  * shares the one context (and its database) between the test classes that use the same annotations; every test works in
- * a project of its own ({@link Scenario}), so they do not collide; tests that only read share one seeded project
- * ({@link SharedSeed}).
+ * a project of its own ({@link Scenario}), so they do not collide, also when classes run at the same time; tests that write
+ * nothing share one seeded project ({@link SharedSeed}). A class that looks at more than its project says so
+ * ({@link SharedResources}).
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

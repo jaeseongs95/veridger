@@ -8,6 +8,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.value.Sha256;
 
@@ -20,6 +21,7 @@ class BatchDigestTest {
                 null, null, null, null, null, null, null, null, null, null, null, null, "a reason to save")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7723")
     @Test
     @DisplayName("a new test case with version 0 or a blank id is the same call as one without them; another version, an id, or an id of a control character is another call")
     void aNewCaseMayGiveVersionZeroOrABlankId() {

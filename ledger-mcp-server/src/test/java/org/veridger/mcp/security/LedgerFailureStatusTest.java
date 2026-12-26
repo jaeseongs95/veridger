@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -34,6 +35,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.ci.CiAuthService;
@@ -111,6 +113,7 @@ class LedgerFailureStatusTest {
     private final McpHttpExceptionAdvice advice = new McpHttpExceptionAdvice(
             new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH), UUID::randomUUID);
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6906")
     @Test
     @DisplayName("The CI API (tests results and OIDC exchange) answers each failure with the status of the one mapping")
     void theCiApiAnswersTheOneStatus() throws Exception {
@@ -135,11 +138,12 @@ class LedgerFailureStatusTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6907")
     @Test
     @DisplayName("The chunks of an attachment answer each failure with the status of the one mapping")
     void theAttachmentChunksAnswerTheOneStatus() throws Exception {
         AttachmentFlow flow = mock(AttachmentFlow.class);
-        AttachmentUploadTickets tickets = new AttachmentUploadTickets(CLOCK, JSON);
+        AttachmentUploadTickets tickets = new AttachmentUploadTickets(CLOCK, JSON, new SecureRandom());
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, NOW.plusSeconds(60)).value();
         MockMvc mvc = mvc(new AttachmentChunkController(flow, tickets));
 
@@ -150,11 +154,12 @@ class LedgerFailureStatusTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6908")
     @Test
     @DisplayName("The chunks of a file of test results answer each failure with the status of the one mapping")
     void theTestIngestChunksAnswerTheOneStatus() throws Exception {
         TestIngestFlow flow = mock(TestIngestFlow.class);
-        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JSON);
+        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JSON, new SecureRandom());
         String ticket = tickets.issue(AUTHOR, INGEST, 10L, SHA, NOW.plusSeconds(60)).value();
         MockMvc mvc = mvc(new TestIngestChunkController(flow, tickets));
 
@@ -165,11 +170,12 @@ class LedgerFailureStatusTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6909")
     @Test
     @DisplayName("The download of an original answers each failure with the status of the one mapping, before any byte")
     void theDownloadAnswersTheOneStatus() throws Exception {
         AttachmentFlow flow = mock(AttachmentFlow.class);
-        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(CLOCK, JSON);
+        AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(CLOCK, JSON, new SecureRandom());
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, 0).value();
         MockMvc mvc = mvc(new AttachmentDownloadController(flow, tickets));
 
@@ -181,6 +187,7 @@ class LedgerFailureStatusTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6910")
     @Test
     @DisplayName("The CI API refuses a request without its operation key (missing, blank or longer than 128 characters) with "
             + "400 VALIDATION_FAILED and writes nothing; the key it is given reaches the write unchanged")
@@ -219,6 +226,7 @@ class LedgerFailureStatusTest {
                 .containsExactly(key, key);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6911")
     @Test
     @DisplayName("The one mapping: 401 for a rejected or revoked CI credential, 429 for a rate-limited OIDC exchange, else by category")
     void theMappingIsTheTable() {

@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
@@ -75,6 +76,7 @@ class FileUpdateQueueStagingTest {
         assertThat(request).content().contains("targetVersion=4.3.1").contains("sha256." + JAR + "=" + "a".repeat(64));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7469")
     @Test
     @DisplayName("a second name of another file, where a temporary file could be expected, is not written through")
     void anotherFileIsNotWrittenThrough() throws IOException {
@@ -89,6 +91,7 @@ class FileUpdateQueueStagingTest {
         assertStaged();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7470")
     @Test
     @DisplayName("an update directory whose path steps back over a directory link is refused: its state is unknown, and nothing is staged")
     void aStepBackOverALinkIsRefused() throws IOException {
@@ -104,6 +107,7 @@ class FileUpdateQueueStagingTest {
         assertThat(outside.resolveSibling("update")).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7471")
     @Test
     @DisplayName("a file that takes the path of a staged file right before it is moved is not staged")
     void anotherFileIsNotStaged() {
@@ -120,6 +124,7 @@ class FileUpdateQueueStagingTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7472")
     @Test
     @DisplayName("a request that appears while the jars are staged is kept, and the second one fails")
     void aRequestMadeMeanwhileIsKept() {

@@ -34,6 +34,7 @@ import javax.net.ssl.SSLHandshakeException;
 import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.OidcTrustRepository;
@@ -97,6 +98,7 @@ class HttpOidcKeySourceTlsTest {
                 (uri, addresses, _) -> HttpOidcKeySource.client(uri, addresses, BUSY_MACHINE, tls));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7641")
     @Test
     @DisplayName("the keys of an issuer are read over HTTPS from the address of one lookup: a host whose next answer is another "
             + "address is not looked up again for the second request")
@@ -132,6 +134,7 @@ class HttpOidcKeySourceTlsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7642")
     @Test
     @DisplayName("a trusted certificate that names another host is refused in the handshake, before any request is sent")
     void aCertificateOfAnotherHostIsRefused() throws Exception {
@@ -147,6 +150,7 @@ class HttpOidcKeySourceTlsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7643")
     @Test
     @DisplayName("the transport of the server trusts the certificates of the JVM only: a self-signed one is refused in the "
             + "handshake, although it names the host")

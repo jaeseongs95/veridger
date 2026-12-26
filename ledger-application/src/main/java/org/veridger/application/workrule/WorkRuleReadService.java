@@ -2,6 +2,7 @@
 
 package org.veridger.application.workrule;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -14,12 +15,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.workrule.WorkRuleModels.AckView;
 import org.veridger.application.workrule.WorkRuleModels.CompositionEntry;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleModels.ExportComparison;
 import org.veridger.application.workrule.WorkRuleModels.LinkedSetView;
 import org.veridger.application.workrule.WorkRuleModels.ProposalView;
 import org.veridger.application.workrule.WorkRuleModels.RuleChangePair;
@@ -29,6 +32,7 @@ import org.veridger.application.workrule.WorkRuleModels.RuleItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleNotice;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
 import org.veridger.application.workrule.WorkRuleModels.RuleViolationView;
+import org.veridger.application.workrule.WorkRuleModels.RulesExport;
 import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
 import org.veridger.application.workrule.WorkRuleModels.SetRevView;
 import org.veridger.database.repository.GrantStateRepository;
@@ -74,6 +78,7 @@ import org.veridger.domain.workrule.WorkRuleSetKind;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class WorkRuleReadService {
 
     private final WorkRuleReadRepository read;
@@ -83,18 +88,6 @@ public class WorkRuleReadService {
     private final VerificationRepository verifications;
     private final GrantStateRepository grants;
     private final Clock clock;
-
-    public WorkRuleReadService(WorkRuleReadRepository read, WorkRuleEnforcementPolicy policy,
-            ProjectRepository projects, LinkRepository links, VerificationRepository verifications,
-            GrantStateRepository grants, Clock clock) {
-        this.read = read;
-        this.policy = policy;
-        this.projects = projects;
-        this.links = links;
-        this.verifications = verifications;
-        this.grants = grants;
-        this.clock = clock;
-    }
 
     /**
      * Reads the current published rulebook for {@code projectId} in JSON or deterministic Markdown format.
@@ -157,8 +150,32 @@ public class WorkRuleReadService {
 
     /** Renders deterministic Markdown bytes/text for {@code projectId} and {@code lang} ({@code en} or {@code ko}). */
     public String renderMarkdown(String projectId, @Nullable String lang) {
-        return Objects.requireNonNull(readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(),
-                lang, null).markdown(), "markdown");
+        return exportRules(projectId, lang).content();
+    }
+
+    /** The published rules of {@code projectId} as the document that {@code rules-export} writes, with the revision it shows. */
+    public RulesExport exportRules(String projectId, @Nullable String lang) {
+        RulesSnapshot rules = readRules(projectId, null, null, true, null, WorkRuleFormat.MARKDOWN.token(), lang, null);
+        return new RulesExport(rules.projectId(), rules.rulesRev(), rules.rulesSha256(), WorkRuleMarkdown.parseLang(lang),
+                Objects.requireNonNull(rules.markdown(), "markdown"));
+    }
+
+    /**
+     * Compares {@code document} byte by byte with the export of the published rules of {@code projectId}, in the language that its
+     * header names, or in {@code lang} when it has no such header.
+     */
+    public ExportComparison compareExport(String projectId, byte[] document, @Nullable String lang) {
+        RulesExport expected = exportRules(projectId, WorkRuleMarkdown.headerLang(document).orElse(lang));
+        int line = WorkRuleMarkdown.firstDiffLine(expected.content().getBytes(StandardCharsets.UTF_8), document);
+        return new ExportComparison(expected.projectId(), expected.lang(), line == 0, line);
+    }
+
+    /** {@link #compareExport(String, byte[], String)} for a document that a caller sent as text. */
+    public ExportComparison compareExport(String projectId, @Nullable String document, @Nullable String lang) {
+        if (document == null) {
+            throw ValidationException.invalid("content", ValidationReason.REQUIRED);
+        }
+        return compareExport(projectId, document.getBytes(StandardCharsets.UTF_8), lang);
     }
 
     /**

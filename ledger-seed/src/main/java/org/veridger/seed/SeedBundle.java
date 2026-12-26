@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Supplier;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -21,6 +23,7 @@ import org.jspecify.annotations.Nullable;
  * and then lives in memory; nothing is written. The data is moved into the ledger database, which is always a DBMS that the
  * operator installs, by {@code ledger-cli setup}.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SeedBundle {
 
     /** The class path folder the two files are packed in, with its trailing separator. */
@@ -38,10 +41,6 @@ public final class SeedBundle {
 
     private final Supplier<Content> source;
     private @Nullable Content content;
-
-    private SeedBundle(Supplier<Content> source) {
-        this.source = source;
-    }
 
     /** The seed that is packed with the program: the resources below {@value #RESOURCE_DIRECTORY} of the class path. */
     public static SeedBundle packaged() {

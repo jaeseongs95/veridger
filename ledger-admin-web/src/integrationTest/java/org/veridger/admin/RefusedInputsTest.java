@@ -8,14 +8,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -28,27 +28,25 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * The forms that come back after a refusal: the input to change is marked and names the sentence that tells what is wrong with it.
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class RefusedInputsTest {
 
     private static final String REQUIRED = "Enter a value.";
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private JdbcClient jdbc;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final ProjectAttributeService attributes;
+    private final TestSql jdbc;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9767")
     @Test
     @DisplayName("an edit of a test case with an emptied title or purpose is refused at that input and saves nothing; an optional "
             + "text that is emptied is cleared")
@@ -69,6 +67,7 @@ class RefusedInputsTest {
         assertThat(stored(id)).isEqualTo("Another title/Another purpose/-/1");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9768")
     @Test
     @DisplayName("a specification that a test case cannot be linked to is refused on the page of the case: a text that is no id at "
             + "its input, an unknown id in the alert of the page with the id kept, and so is a link of a milestone")
@@ -84,13 +83,14 @@ class RefusedInputsTest {
                         "must be an id of 1 to 120 characters without whitespace or control characters"));
         assertThat(refused(owner, page, page + "/specs", Form.of("specId", unknown, "operationKey",
                 UUID.randomUUID().toString()), status().isNotFound()))
-                .containsPattern("role=\"alert\">\\s*<div class=\"alert-title\">Could not save the form</div>\\s*<p>[^<]*" + unknown)
+                .containsPattern("role=\"alert\"[^>]*>\\s*<div class=\"alert-title\">Could not save the form</div>\\s*<p>[^<]*" + unknown)
                 .containsPattern("id=\"link-spec\"[^>]*value=\"" + unknown + "\"");
         assertThat(refused(owner, page, page + "/milestones", Form.of("milestoneId", "ms-unknown", "operationKey",
                 UUID.randomUUID().toString()), status().is4xxClientError()))
                 .contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9769")
     @Test
     @DisplayName("a refused edit of a milestone is told on the page of the milestones")
     void aRefusedEditOfAMilestoneIsTold() throws Exception {
@@ -100,10 +100,11 @@ class RefusedInputsTest {
         seeds.milestone(project, "Second");
 
         assertThat(refused(owner, "/milestones?project=" + project.project(), "/milestones/edit", Form.of("project",
-                project.project(), "milestoneId", seeds.milestoneId(project, "Second"), "name", "First"),
+                project.project(), "milestoneId", seeds.milestoneId(project, "Second"), "version", "0", "name", "First"),
                 status().isConflict())).contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9770")
     @Test
     @DisplayName("a refused form is told once and in words: a code with an unknown state is marked at the state, the lifetimes of "
             + "the tokens raise one alert, and revoking without a selected connection asks for one")
@@ -114,7 +115,7 @@ class RefusedInputsTest {
                 "nameKo", "거절", "sortOrder", "1", "state", "NOPE"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("state");
         String lifetimes = refused(owner, "/oauth", "/oauth/token-policy", Form.of("accessTokenTtl", "6h",
-                "refreshTokenTtl", "6h"), status().isBadRequest());
+                "refreshTokenTtl", "6h", "shown", owner.shown("/oauth", "/oauth/token-policy")), status().isBadRequest());
         assertThat(RefusedInput.of(lifetimes)).isNotEmpty();
         assertThat(lifetimes).doesNotContainPattern("class=\"field-error\"[^>]*role=\"alert\"")
                 .containsOnlyOnce("<div class=\"alert-title\">Could not save the form</div>");
@@ -122,6 +123,7 @@ class RefusedInputsTest {
                 status().isBadRequest())).contains("Select at least one connection to revoke.").doesNotContain("family_ids");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9771")
     @Test
     @DisplayName("the dialogs of the grants page mark the input to change: an alias of spaces, an expiry that is no time, a preset "
             + "without a name and one whose name is taken")
@@ -139,7 +141,7 @@ class RefusedInputsTest {
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/sync", Form.of("author", author, "project",
                 project.project(), "scopes", "issue_create", "expiresAt", "soon"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("edit-scopes-expires");
-        assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/author", Form.of("author", author, "alias", "Named",
+        assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/author", Form.of("author", author, "alias", "Named", "shownAlias", Form.UNNAMED,
                 "project", project.project(), "scopes", "task_create", "expiresAt", "soon"), status().isBadRequest())))
                 .extracting(RefusedInput::id).containsExactly("enrolled-expires");
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/presets", Form.of("name", " ", "scopes", "read"),
@@ -149,6 +151,7 @@ class RefusedInputsTest {
                         new RefusedInput("preset-editor-name", "grant_preset " + preset + " already exists."));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9772")
     @Test
     @DisplayName("the code editor marks a code that is not in the format and a Korean name of spaces")
     void theCodeEditorMarksItsInputs() throws Exception {
@@ -160,6 +163,7 @@ class RefusedInputsTest {
                 "nameKo", "  "), status().isBadRequest()))).containsExactly(new RefusedInput("nameKo", REQUIRED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9773")
     @Test
     @DisplayName("a change of state whose reason is too short is marked at the reason")
     void aShortReasonOfAChangeOfStateIsMarked() throws Exception {

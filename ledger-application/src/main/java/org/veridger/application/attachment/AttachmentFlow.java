@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -33,6 +34,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -42,6 +44,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentFlow {
 
     private static final int MAX_BASE64_CHARS = (AttachmentProperties.CHUNK_BYTES + 2) / 3 * 4;
@@ -49,13 +52,6 @@ public class AttachmentFlow {
     private final UploadService service;
     private final AttachmentStore store;
     private final AttachmentLocationRepository locations;
-
-    public AttachmentFlow(UploadService service, AttachmentStore store,
-            AttachmentLocationRepository locations) {
-        this.service = service;
-        this.store = store;
-        this.locations = locations;
-    }
 
     public Begun begin(@Nullable String actor, @Nullable Begin command) {
         return switch (service.planBegin(actor, command)) {
@@ -200,8 +196,8 @@ public class AttachmentFlow {
             throw ValidationException.invalid("uploadId", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "uploadId",
                     "attachmentId");
         }
-        boolean hasUpload = uploadId != null && !uploadId.isBlank();
-        boolean hasAttachment = attachmentId != null && !attachmentId.isBlank();
+        boolean hasUpload = VisibleText.hasVisibleGlyph(uploadId);
+        boolean hasAttachment = VisibleText.hasVisibleGlyph(attachmentId);
         if (hasUpload == hasAttachment) {
             throw ValidationException.invalid("uploadId", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "uploadId",
                     "attachmentId");

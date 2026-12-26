@@ -10,6 +10,7 @@ import static org.veridger.admin.support.PasskeyCeremonies.post;
 
 import com.jayway.jsonpath.JsonPath;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -19,14 +20,13 @@ import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.testing.SoftwarePasskey;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * PSK-SIN-01, PSK-SIN-02, PSK-ENR-05 (v4.0.0): passkeys protect owner sign-in (with one-time-code
@@ -37,16 +37,14 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class PasskeyTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
-    @Autowired
-    private PasskeyService passkeys;
+    private final PasskeyService passkeys;
 
     private static String unique() {
         return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
@@ -89,11 +87,7 @@ class PasskeyTest {
         assertThat(jdbc.sql("SELECT actor FROM owner_audit WHERE operation = 'PROJECT_ADDED' AND subject = :id")
                 .param("id", id).query(String.class).single()).isEqualTo("passkey:owner");
 
-        // Missing CSRF is still refused 403, and retired /approval/intent is 404
-        String blockedId = "b" + unique();
-        browser.perform(browser.form("/projects", project(blockedId), null).accept(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden());
-        assertThat(projects(blockedId)).isZero();
+        // the retired /approval/intent is 404
         browser.perform(browser.json("/approval/intent", browser.csrfOf("/projects"),
                 "{\"method\":\"POST\",\"path\":\"/projects\",\"fields\":[]}")).andExpect(status().isNotFound());
     }

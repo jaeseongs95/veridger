@@ -16,8 +16,10 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.write.Rows;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -42,6 +44,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,9 +60,13 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class GrantService {
 
-    /** Who may do what: author, project, scopes (tokens), optional expiry (ISO-8601 with Z or an offset), note. */
+    /**
+     * Who may do what: author, project, scopes (tokens), optional expiry (ISO-8601 with Z or an offset), note. Only an absent
+     * expiry is a grant without an end; a blank one is refused, so that a value that got lost does not make one.
+     */
     public record GrantCommand(@Nullable String author, @Nullable String project, @Nullable List<String> scopes,
             @Nullable String expiresAt, @Nullable String note) {
     }
@@ -71,9 +78,10 @@ public class GrantService {
     /**
      * Desired scopes for one author on one project; scopes not listed are revoked and newly listed ones are issued. The
      * expiry and the note are those of the edit form: absent leaves those of the scopes that stay, a blank one removes them.
+     * {@code shownGrants} is what the form was filled from ({@link ProjectGrantTerms#grantIds()}); absent is no grant.
      */
     public record SyncCommand(@Nullable String author, @Nullable String project, @Nullable List<String> scopes,
-            @Nullable String expiresAt, @Nullable String note) {
+            @Nullable String expiresAt, @Nullable String note, @Nullable String shownGrants) {
     }
 
     /**
@@ -96,18 +104,6 @@ public class GrantService {
     private final OwnerAuditWriter audit;
     private final Clock clock;
 
-    public GrantService(GrantStateRepository state, SessionGrantRepository grants, LedgerSessionRepository sessions, ProjectRepository projects,
-            ProjectPinner projectPinner, IdAllocator ids, OwnerAuditWriter audit, Clock clock) {
-        this.state = state;
-        this.grants = grants;
-        this.sessions = sessions;
-        this.projects = projects;
-        this.projectPinner = projectPinner;
-        this.ids = ids;
-        this.audit = audit;
-        this.clock = clock;
-    }
-
     /**
      * Issues the grants and returns the id of each, one per scope in the order given; who issued them is recorded in the
      * owner's audit trail in the same transaction. Two grants of one key at the same moment are decided by the unique key
@@ -115,7 +111,27 @@ public class GrantService {
      */
     public List<Long> grant(GrantCommand command, OwnerIdentity actor) {
         Plan plan = plan(command);
-        return issueAll(plan, actor);
+        projectPinner.pin(plan.project());
+        return issueAll(plan, sessions.lockLatest(plan.author()), actor);
+    }
+
+    /**
+     * Issues the first grants of the session on the project. A session that holds live grants there is refused: the form that sends
+     * this never showed them, and issuing them anew would replace their expiry and note. They are changed with
+     * {@link #syncProjectScopes}, whose form shows them.
+     *
+     * @return the latest generation of the session as it was before the grant, locked; null when there was none
+     * @throws ValidationException PROJECT_HAS_GRANTS when the session holds a live grant on the project
+     */
+    public @Nullable LedgerSession grantFirst(GrantCommand command, OwnerIdentity actor) {
+        Plan plan = plan(command);
+        projectPinner.pin(plan.project());
+        LedgerSession latest = sessions.lockLatest(plan.author());
+        if (!state.findLive(plan.author(), plan.project(), plan.now()).isEmpty()) {
+            throw ValidationException.invalid("project", ValidationReason.PROJECT_HAS_GRANTS);
+        }
+        issueAll(plan, latest, actor);
+        return latest;
     }
 
     /** What a grant call asks for, checked: the author, the project, the scopes in the order given, the expiry and the time. */
@@ -135,20 +151,20 @@ public class GrantService {
         }
         Set<Scope> scopes = new LinkedHashSet<>();
         command.scopes().forEach(token -> scopes.add(Tokens.parse("scopes", token, Scope.values())));
-        Instant expiresAt = command.expiresAt() == null || command.expiresAt().isBlank() ? null
+        Instant expiresAt = command.expiresAt() == null ? null
                 : UtcInstant.parse("expires_at", command.expiresAt()).value();
         return new Plan(author, project, List.copyOf(scopes), expiresAt, command.note(), clock.instant());
     }
 
     /**
-     * Pins the project row first (the first lock of the order of the locks, which serializes concurrent multi-scope grants of
-     * one project and keeps the unique key of the live grant from deadlocking with a revocation), then closes the live grants of
-     * the same key in {@link LockOrder} before the number of {@code Counter.SESSION_GRANT} is taken, then inserts the new ones
-     * in the order the caller gave, so that the ids returned keep it.
+     * The caller has pinned the project row first (the first lock of the order of the locks, which serializes concurrent
+     * multi-scope grants of one project and keeps the unique key of the live grant from deadlocking with a revocation) and then
+     * locked the {@code latest} generation of the session. Closes the live grants of the same key in {@link LockOrder} before the
+     * number of {@code Counter.SESSION_GRANT} is taken, then inserts the new ones in the order the caller gave, so that the ids
+     * returned keep it.
      */
-    private List<Long> insertGrants(Plan plan) {
-        projectPinner.pin(plan.project());
-        long sessionNo = activeSession(plan.author(), sessions.lockLatest(plan.author()));
+    private List<Long> insertGrants(Plan plan, @Nullable LedgerSession latest) {
+        long sessionNo = activeSession(plan.author(), latest);
         for (Scope scope : plan.scopes().stream().sorted(LockOrder.SCOPE).toList()) {
             closeLive(plan.author(), plan.project(), scope, plan.now());
         }
@@ -159,8 +175,8 @@ public class GrantService {
         return issued;
     }
 
-    private List<Long> issueAll(Plan plan, OwnerIdentity actor) {
-        List<Long> issued = insertGrants(plan);
+    private List<Long> issueAll(Plan plan, @Nullable LedgerSession latest, OwnerIdentity actor) {
+        List<Long> issued = insertGrants(plan, latest);
         recordIssued(plan.author(), plan.project(), plan.scopes(), expiryText(plan.expiresAt()), issued, actor);
         return issued;
     }
@@ -218,7 +234,9 @@ public class GrantService {
      * Synchronizes an author's live scopes on a single project to match {@code command.scopes()} in one transaction.
      * Removed scopes are revoked and newly requested scopes are issued. A scope that stays keeps its row, unless the command
      * gives another expiry or note than the ones shown for the project ({@link ProjectGrantTerms}): then its row is closed and
-     * a new one is issued with them, as a new grant of a live scope does.
+     * a new one is issued with them, as a new grant of a live scope does. When the live grants are no longer those that the
+     * form showed, nothing is changed and the call ends with VERSION_CONFLICT: the scopes of the form were chosen from the ones
+     * shown, so a scope revoked since then would be granted again.
      * Lock order matches {@link #insertGrants}: project row first, then {@code session_grant} rows in
      * {@link LockOrder#SCOPE}, then counter allocation and audit rows.
      */
@@ -232,7 +250,7 @@ public class GrantService {
         if (command.scopes() != null) {
             command.scopes().forEach(token -> desired.add(Tokens.parse("scopes", token, Scope.values())));
         }
-        Instant expiresAt = command.expiresAt() == null || command.expiresAt().isBlank() ? null
+        Instant expiresAt = VisibleText.isBlank("expires_at", command.expiresAt()) ? null
                 : UtcInstant.parse("expires_at", command.expiresAt()).value();
         Instant now = clock.instant();
         String note = TextRule.GRANT_NOTE.optional(command.note());
@@ -242,6 +260,11 @@ public class GrantService {
         Map<Scope, SessionGrant> current = new TreeMap<>(LockOrder.SCOPE);
         state.findLive(author, project, now).forEach(grant -> current.put(grant.scope(), grant));
         ProjectGrantTerms shown = ProjectGrantTerms.of(current.values());
+        String target = author.value() + "|" + project.value();
+        String shownGrants = Objects.requireNonNullElse(command.shownGrants(), "");
+        if (!Objects.equals(shownGrants, shown.grantIds())) {
+            throw Rows.versionConflict("session_grant", target, listed(shownGrants), listed(shown.grantIds()));
+        }
         boolean newExpiry = command.expiresAt() != null && !Objects.equals(expiresAt, shown.expiresAt());
         boolean newNote = command.note() != null && !Objects.equals(note, shown.note());
         Map<Scope, SessionGrant> changed = new TreeMap<>(LockOrder.SCOPE);
@@ -289,13 +312,17 @@ public class GrantService {
         closed.addAll(removed);
         closed.addAll(changed.keySet());
         if (!closed.isEmpty()) {
-            audit.record(actor, OwnerAction.GRANT_REVOKED, author.value() + "|" + project.value(),
+            audit.record(actor, OwnerAction.GRANT_REVOKED, target,
                     "scope=" + closed.stream().map(Scope::token).collect(Collectors.joining(",")) + " revoked="
                             + closed.size());
         }
         issued.forEach((expiry, ids) -> recordIssued(author, project, ids.keySet(), expiry,
                 List.copyOf(ids.values()), actor));
         return new SyncResult(added.size(), removed.size(), changed.size());
+    }
+
+    private static String listed(String grantIds) {
+        return grantIds.isEmpty() ? "-" : grantIds;
     }
 
     /** Revokes every grant and removes the specified generation from the default management list. */
@@ -320,8 +347,8 @@ public class GrantService {
     /** Revokes the matching live grants, records who did it in the owner's audit trail, and returns how many. */
     public int revoke(RevokeCommand command, OwnerIdentity actor) {
         AuthorId author = Authors.of(command.author());
-        boolean hasProject = command.project() != null && !command.project().isBlank();
-        boolean hasScope = command.scope() != null && !command.scope().isBlank();
+        boolean hasProject = !VisibleText.token(command.project()).isEmpty();
+        boolean hasScope = !VisibleText.token(command.scope()).isEmpty();
         if (hasScope && !hasProject) {
             throw ValidationException.invalid("project", ValidationReason.REQUIRED_WITH_SCOPE);
         }

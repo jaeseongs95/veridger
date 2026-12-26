@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
@@ -19,6 +20,7 @@ import org.veridger.domain.model.OAuthPendingConsent;
 /** Plain ANSI SQL persistence for pending OAuth consent bindings ({@code oauth_pending_consent}). */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class OAuthPendingConsentRepository {
 
     private static final String COLUMNS = "consent_id, client_id, owner_identity, redirect_uri, client_state, "
@@ -26,11 +28,6 @@ public class OAuthPendingConsentRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public OAuthPendingConsentRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insert(@Valid OAuthPendingConsent consent) {
         jdbc.sql("INSERT INTO oauth_pending_consent (" + COLUMNS + ") VALUES (:consentId, :clientId, :ownerIdentity, "
@@ -59,15 +56,6 @@ public class OAuthPendingConsentRepository {
 
     public long countLive(Instant now) {
         return jdbc.sql("SELECT COUNT(*) FROM oauth_pending_consent WHERE consumed_at IS NULL AND expires_at > :now")
-                .param("now", UtcTime.toDb(now))
-                .query(Long.class)
-                .single();
-    }
-
-    public long countLiveByClient(String clientId, Instant now) {
-        return jdbc.sql("SELECT COUNT(*) FROM oauth_pending_consent "
-                + "WHERE client_id = :clientId AND consumed_at IS NULL AND expires_at > :now")
-                .param("clientId", clientId)
                 .param("now", UtcTime.toDb(now))
                 .query(Long.class)
                 .single();

@@ -36,14 +36,14 @@
 | `issue_spec` | `ix_issue_spec_spec` | 한 명세의 이슈 | `LinkRepository.issuesOfSpec` | `spec_id` | `issue_id` (순서) |
 | `issue_task` | `ix_issue_task_task` | 한 작업의 이슈 | `LinkRepository.issuesOfTask`, `IssueQueryRepository.page` | `task_id` | `issue_id` (순서) |
 | `ledger_session` | `ux_ledger_session_author_no` | 한 작성자의 세션, 최신 번호부터 | `LedgerSessionRepository.lockLatest`, `LedgerSessionRepository.findByAuthors` | `author_id` | `session_no` (순서) |
-| `milestone_criterion` | `ix_crit_proj_msid_id` | 한 마일스톤의 기준 | `MilestoneRepository.items`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (범위, 순서) |
+| `milestone_criterion` | `ix_crit_proj_msid_id` | 한 마일스톤의 기준 | `MilestoneRepository.itemPage`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (범위, 순서) |
 | `milestone_criterion` | `ix_crit_proj_stat_id` | 주의가 필요한 상태의 프로젝트 기준 | `AttentionQueryRepository`, `StatsQueryRepository.criteriaByState` | `project_id`, `state` | `id` (범위, 순서) |
 | `milestone_criterion` | `ix_criterion_page` | ID 순서의 프로젝트 기준 | `CriterionQueryRepository.page` | `project_id` | `id` (범위, 순서) |
 | `milestone_item` | `ix_ms_item_by_item` | 한 항목의 마일스톤 | `MilestoneRepository.namesForItems`, `HistoryMilestoneRepository.linkedNow` | `project_id`, `item_kind`, `item_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_client` | 클라이언트에 남은 코드가 있는지 | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_code` | 클라이언트가 교환하는 코드 | `OAuthAuthCodeRepository.findByCodeHash` | `code_hash` | - |
 | `oauth_auth_code` | `ix_oauth_acode_exp` | 정리할 만료 코드 | `OAuthAuthCodeRepository.pruneExpired` | - | `expires_at` (범위, 순서) |
-| `oauth_pending_consent` | `ix_oauth_pend_client` | 한 클라이언트의 대기 요청 | `OAuthPendingConsentRepository.countLiveByClient`, `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
+| `oauth_pending_consent` | `ix_oauth_pend_client` | 한 클라이언트의 대기 요청 | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_pending_consent` | `ix_oauth_pend_exp` | 만료되지 않은 대기 요청과 만료된 요청 | `OAuthPendingConsentRepository.countLive`, `OAuthPendingConsentRepository.pruneExpiredOrConsumed` | - | `expires_at` (범위, 순서) |
 | `oauth_refresh_token` | `ix_oauth_rtok_family` | 한 로그인의 갱신 토큰 | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | 한 클라이언트의 로그인 | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
@@ -68,12 +68,10 @@
 | `test_case` | `ix_test_case_prior` | 17.0 이전 ID를 가졌던 케이스 | `TestCaseRepository.findByPriorId`, `HistoryQueryRepository.equivalentTestCaseIds` | `prior_id` | - |
 | `test_case` | `ix_test_case_proj_state` | 프로젝트의 활성 케이스 | `TestCaseRepository.activeCasesOfProject`, `TestCaseRepository.scopeCandidatesOfMilestone` | `project_id`, `state` | `case_no` (순서) |
 | `test_case_alias` | `ix_tca_new` | 한 케이스의 예전 번호 | `TestCaseRepository.aliasesByCase` | `project_id`, `new_case_id` | - |
-| `test_case_milestone` | `ix_tcm_milestone` | 한 마일스톤의 케이스 | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.unmetCandidatesPage`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (범위, 순서) |
+| `test_case_milestone` | `ix_tcm_milestone` | 한 마일스톤의 케이스 | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.milestoneCasePage`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (범위, 순서) |
 | `test_case_spec` | `ix_tcsp_spec` | 한 명세를 확인하는 케이스 | `TestCaseSpecRepository.casesOfSpec`, `TestCaseSpecRepository.casesOfSpecs` | `spec_id` | `case_id` (순서) |
 | `test_case_tag` | `ix_tctg_tag` | 한 태그가 붙은 케이스 | `TestTagRepository.casesOfTags`, `TestCaseRepository.scopeCandidatesOfRule` | `project_id`, `tag_code` | `case_id` (순서) |
 | `test_case_test` | `ix_tct_suite` | 한 스위트의 시험 | `LinkedTestRepository.ofSuite`, `LinkedTestRepository.replaceSuite` | `project_id`, `suite` | `case_id` (순서) |
-| `test_case_waiver` | `ix_tcw_milestone` | 마일스톤에서 한 케이스의 면제 | `TestWaiverRepository.standing`, `TestWaiverRepository.approvedCasesAmong`, `TestCaseRepository.unmetCandidatesPage` | `milestone_id`, `case_id`, `state` | - |
-| `test_case_waiver` | `ix_tcw_proj_case` | 한 케이스의 면제 | `TestWaiverRepository.ofCase`, `TestWaiverRepository.expireStandingOfCaseInProject` | `project_id`, `case_id` | - |
 | `test_ci_exchange` | `ix_test_ci_exchange_exp` | 정리할 만료 CI 토큰 | `CiExchangeTokenRepository.pruneExpired` | - | `expires_at` (범위, 순서) |
 | `test_ci_exchange` | `ix_test_ci_exchange_trust` | 한 신뢰 정책의 살아 있는 CI 토큰 | `CiExchangeTokenRepository.revokeByTrustId` | `trust_id`, `revoked_at` | - |
 | `test_ci_token` | `ix_test_ci_token_proj` | 프로젝트의 CI 토큰 | `CiTokenRepository.listByProject` | `project_id` | `created_at` (순서) |
@@ -87,7 +85,8 @@
 | `test_run` | `ix_trun_milestone` | 번호 순서의 마일스톤 실행 | `TestRunRepository.runs`, `TestRunRepository.runPage` | `milestone_id` | `run_no` (범위, 순서) |
 | `test_run` | `ix_trun_proj_ms_pub` | 한 마일스톤의 최신 공개 실행 | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (범위, 순서) |
 | `test_run` | `ix_trun_proj_ms_pub_nonci` | CI가 보고하지 않은 최신 공개 실행 | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (범위, 순서) |
-| `test_scope_member` | `ix_tsm_milestone` | 한 마일스톤의 시험 범위 구성원 | `TestScopeRepository.membersOfMilestone`, `TestScopeRepository.ownersOfCaseInMilestone` | `milestone_id`, `case_id` | - |
+| `test_scope_drop` | `ix_tsd_milestone` | 한 마일스톤이나 그 안의 일에서 충족되지 않은 채 빠진 케이스 | `TestScopeDropRepository.casePage`, `TestScopeDropRepository.countOfMilestone`, `TestScopeDropRepository.ofMilestone`, `TestScopeDropRepository.deleteReturned` | `milestone_id`, `case_id` | - |
+| `test_scope_member` | `ix_tsm_milestone` | 한 마일스톤의 시험 범위 구성원 | `TestScopeRepository.membersOfMilestone` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_proj_case` | 한 케이스가 든 시험 범위 | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromProject` | `project_id`, `case_id` | - |
 | `test_selector` | `ix_tsel_milestone` | 한 마일스톤의 시험 범위 규칙 | `TestScopeRepository.selectorsOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (순서) |
 | `upload_staging` | `ix_upload_staging_state_expiry` | 시간이 지난 업로드와 열린 업로드 | `UploadStagingRepository.expired`, `UploadStagingRepository.declaredOpenBytes` | `state` | `expires_at` (범위, 순서) |

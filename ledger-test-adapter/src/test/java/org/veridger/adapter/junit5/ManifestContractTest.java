@@ -32,6 +32,7 @@ class ManifestContractTest {
     @TempDir
     Path tmp;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7262")
     @Test
     @DisplayName("The limits are the ones of the vectors")
     void limits() throws IOException {
@@ -53,6 +54,7 @@ class ManifestContractTest {
         assertThat(ManifestFormat.MAX_ATTEMPTS).isEqualTo(limits.required("maxAttempts").asInt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7263")
     @Test
     @DisplayName("Test case numbers are taken exactly as the server issued them, one or more and none twice")
     void caseIds() throws IOException {
@@ -80,6 +82,7 @@ class ManifestContractTest {
         return numbers;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7264")
     @Test
     @DisplayName("A kind is taken exactly as written")
     void kinds() throws IOException {
@@ -92,6 +95,7 @@ class ManifestContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7265")
     @Test
     @DisplayName("The name of a suite or a variant is checked, and a blank one is none")
     void suites() throws IOException {
@@ -109,6 +113,7 @@ class ManifestContractTest {
         assertThat(ManifestFormat.settingName(null, "suite")).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7266")
     @Test
     @DisplayName("Names, paths and messages are cleaned as the vectors expect")
     void texts() throws IOException {
@@ -126,6 +131,7 @@ class ManifestContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7267")
     @Test
     @DisplayName("The numbers of all tests of a manifest are counted together, up to the count that the vectors take")
     void linkedCases() throws IOException {
@@ -145,6 +151,7 @@ class ManifestContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7268")
     @Test
     @DisplayName("Every combination of the outcomes of the parts gives the outcome of the vectors, in any order")
     void combinations() throws IOException {
@@ -163,6 +170,7 @@ class ManifestContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7269")
     @Test
     @DisplayName("The runs of a test give the result line of the vectors")
     void results() throws IOException {
@@ -184,6 +192,7 @@ class ManifestContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7270")
     @Test
     @DisplayName("The merger joins the results of several files as the vectors expect of the receiver")
     void files() throws IOException {
@@ -218,6 +227,7 @@ class ManifestContractTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7271")
     @Test
     @DisplayName("At most 200 parts are listed, the failed ones first, and all are counted; the message of a part is shorter")
     void manyParts() {
@@ -240,6 +250,7 @@ class ManifestContractTest {
         assertThat(first.required("message").asString()).hasSize(ManifestFormat.MAX_PART_MESSAGE_CHARS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7272")
     @Test
     @DisplayName("The sum of the durations stops at the largest number")
     void durationsSaturate() {
@@ -252,6 +263,7 @@ class ManifestContractTest {
         assertThat(RunResult.join(List.of(untimed.result(), untimed.result())).durationMs()).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7273")
     @Test
     @DisplayName("The header and a test have their fields in one order, and the optional ones are left out")
     void lines() {
@@ -270,6 +282,7 @@ class ManifestContractTest {
         assertThat(escaped.toString()).isEqualTo("\"a\\b\\f\\n\\r\\t\\u0001\\\\z\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7274")
     @Test
     @DisplayName("A framework name set by a build is short and plain")
     void frameworks() {

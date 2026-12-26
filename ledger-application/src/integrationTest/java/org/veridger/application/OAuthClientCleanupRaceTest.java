@@ -22,9 +22,9 @@ import org.veridger.application.oauth.OAuthConsentService.ApprovalHandoff;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
 import org.veridger.application.oauth.OAuthPruner;
 import org.veridger.application.support.HeldTransaction;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
@@ -49,9 +49,9 @@ class OAuthClientCleanupRaceTest {
     private static final Duration DEADLINE = Duration.ofSeconds(30);
 
     /** A dynamically registered client that nothing used, registered two hours ago (before the cutoff of the cleanup). */
-    private static String unusedOldClient(Scenario s) {
-        String clientId = OAuthFlows.dynamicPublicClient(s, REDIRECT);
-        TestClock clock = s.bean(TestClock.class);
+    private static String unusedOldClient(LedgerAppContext ctx) {
+        String clientId = OAuthFlows.dynamicPublicClient(ctx, REDIRECT);
+        TestClock clock = ctx.bean(TestClock.class);
         clock.set(clock.instant().plus(Duration.ofHours(2)));
         return clientId;
     }
@@ -61,16 +61,16 @@ class OAuthClientCleanupRaceTest {
                 "oauth:cleanup-" + UUID.randomUUID().toString().substring(0, 8), List.of(), null);
     }
 
-    private static long count(Scenario s, String sql, String clientId) {
-        return s.ctx().jdbc().sql(sql).param("id", clientId).query(Long.class).single();
+    private static long count(LedgerAppContext ctx, String sql, String clientId) {
+        return ctx.jdbc().sql(sql).param("id", clientId).query(Long.class).single();
     }
 
-    private static long codesOf(Scenario s, String clientId) {
-        return count(s, "SELECT COUNT(*) FROM oauth_auth_code WHERE client_id = :id", clientId);
+    private static long codesOf(LedgerAppContext ctx, String clientId) {
+        return count(ctx, "SELECT COUNT(*) FROM oauth_auth_code WHERE client_id = :id", clientId);
     }
 
-    private static long grantAudits(Scenario s, String clientId) {
-        return count(s, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_GRANT_ISSUED' AND subject LIKE '%|' || :id",
+    private static long grantAudits(LedgerAppContext ctx, String clientId) {
+        return count(ctx, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_GRANT_ISSUED' AND subject LIKE '%|' || :id",
                 clientId);
     }
 
@@ -82,90 +82,90 @@ class OAuthClientCleanupRaceTest {
         }
     }
 
-    private static int waiterFor(Scenario s, int holder) {
-        LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        return s.ctx().jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+    private static int waiterFor(LedgerAppContext ctx, int holder) {
+        LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
+        return ctx.jdbc().sql("SELECT pid FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
                 + "AND :holder = ANY (pg_blocking_pids(pid))").param("holder", holder).query(Integer.class).single();
     }
 
     /** Waits until the operation ended or waits for a lock that {@code holder} holds. */
-    private static void awaitDoneOrWaitingFor(Scenario s, Future<?> operation, int holder) {
+    private static void awaitDoneOrWaitingFor(LedgerAppContext ctx, Future<?> operation, int holder) {
         await().atMost(DEADLINE).pollInterval(Duration.ofMillis(10))
-                .until(() -> operation.isDone() || LockWaits.waitingFor(s.ctx().jdbc(), holder) > 0);
+                .until(() -> operation.isDone() || LockWaits.waitingFor(ctx.jdbc(), holder) > 0);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8400")
     @Test
     @DisplayName("LKO-04: a consent for a client that the cleanup is deleting waits for the cleanup and is refused as NOT_FOUND oauth_client: no code, no audit row and no database error are left, and the client is gone")
-    void consentBehindTheCleanupIsRefusedCleanly(Scenario s) throws Exception {
-        String clientId = unusedOldClient(s);
-        Instant cutoff = s.bean(TestClock.class).instant().minus(RETENTION);
-        HeldTransaction<Integer> cleanup = HeldTransaction.start(s.ctx(),
-                () -> s.bean(OAuthClientRepository.class).deleteUnusedDynamic(cutoff, 1000));
+    void consentBehindTheCleanupIsRefusedCleanly(LedgerAppContext ctx) throws Exception {
+        String clientId = unusedOldClient(ctx);
+        Instant cutoff = ctx.bean(TestClock.class).instant().minus(RETENTION);
+        HeldTransaction<Integer> cleanup = HeldTransaction.start(ctx,
+                () -> ctx.bean(OAuthClientRepository.class).deleteUnusedDynamic(cutoff, 1000));
         int holder = cleanup.awaitHeld();
-        Future<ApprovalHandoff> consent = Parallel.start(() -> s.bean(OAuthConsentService.class)
+        Future<ApprovalHandoff> consent = Parallel.start(() -> ctx.bean(OAuthConsentService.class)
                 .approve(consentFor(clientId), OAuthFlows.OWNER));
-        awaitDoneOrWaitingFor(s, consent, holder);
+        awaitDoneOrWaitingFor(ctx, consent, holder);
         assertThat(cleanup.release()).as("the cleanup deleted the client").isPositive();
 
         assertThat(outcome(consent)).isInstanceOfSatisfying(LookupException.class, refused -> {
             assertThat(refused.code()).isEqualTo(LookupCode.NOT_FOUND);
             assertThat(refused.args()).containsExactly("oauth_client", clientId);
         });
-        assertThat(s.bean(OAuthClientRepository.class).findByClientId(clientId)).isEmpty();
-        assertThat(codesOf(s, clientId)).isZero();
-        assertThat(grantAudits(s, clientId)).isZero();
+        assertThat(ctx.bean(OAuthClientRepository.class).findByClientId(clientId)).isEmpty();
+        assertThat(codesOf(ctx, clientId)).isZero();
+        assertThat(grantAudits(ctx, clientId)).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8401")
     @Test
     @DisplayName("LKO-05: a cleanup that meets a consent for the same client still open waits for it and keeps the client the consent used: the cleanup ends without an error, the consent's code and audit row stay")
-    void cleanupBehindAConsentKeepsTheClient(Scenario s) throws Exception {
-        String clientId = unusedOldClient(s);
-        HeldTransaction<ApprovalHandoff> consent = HeldTransaction.start(s.ctx(), () -> s.bean(OAuthConsentService.class)
+    void cleanupBehindAConsentKeepsTheClient(LedgerAppContext ctx) throws Exception {
+        String clientId = unusedOldClient(ctx);
+        HeldTransaction<ApprovalHandoff> consent = HeldTransaction.start(ctx, () -> ctx.bean(OAuthConsentService.class)
                 .approve(consentFor(clientId), OAuthFlows.OWNER));
         int holder = consent.awaitHeld();
-        Future<OAuthPruner.Run> cleanup = Parallel.start(() -> s.bean(OAuthPruner.class).prune(RETENTION));
-        awaitDoneOrWaitingFor(s, cleanup, holder);
+        Future<OAuthPruner.Run> cleanup = Parallel.start(() -> ctx.bean(OAuthPruner.class).prune(RETENTION));
+        awaitDoneOrWaitingFor(ctx, cleanup, holder);
         assertThat(consent.release().rawHandoff()).isNotBlank();
 
         assertThat(outcome(cleanup)).as("the cleanup ends").isInstanceOf(OAuthPruner.Run.class);
-        assertThat(s.bean(OAuthClientRepository.class).findByClientId(clientId)).isPresent();
-        assertThat(codesOf(s, clientId)).isEqualTo(1L);
-        assertThat(grantAudits(s, clientId)).isEqualTo(1L);
+        assertThat(ctx.bean(OAuthClientRepository.class).findByClientId(clientId)).isPresent();
+        assertThat(codesOf(ctx, clientId)).isEqualTo(1L);
+        assertThat(grantAudits(ctx, clientId)).isEqualTo(1L);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8402")
     @Test
     @DisplayName("LKO-06: a cleanup that removes the last expired family of a client and then the client, and a revocation of that client, never deadlock: both end, the family and the client are removed, and the revocation writes its audit row")
-    void cleanupAndClientRevocationNeverDeadlock(Scenario s) throws Exception {
-        String clientId = unusedOldClient(s);
-        Instant now = s.bean(TestClock.class).instant();
+    void cleanupAndClientRevocationNeverDeadlock(LedgerAppContext ctx) throws Exception {
+        String clientId = unusedOldClient(ctx);
+        Instant now = ctx.bean(TestClock.class).instant();
         String familyId = UUID.randomUUID().toString();
         Instant expired = now.minus(Duration.ofMinutes(90));
-        s.bean(OAuthTokenRepository.class).insertFamily(new OAuthTokenFamily(familyId, clientId,
+        ctx.txVoid(() -> ctx.bean(OAuthTokenRepository.class).insertFamily(new OAuthTokenFamily(familyId, clientId,
                 AuthorId.of("oauth:cleanup-race"), OAuthFlows.RESOURCE_URI, "mcp:tools offline_access",
                 OAuthFlows.OWNER.value(), expired.minus(Duration.ofDays(1)), expired.minus(Duration.ofDays(1)), expired,
-                null, null, null));
-        long revokedRows = count(s, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_REVOKED' "
+                null, null, null)));
+        long revokedRows = count(ctx, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_REVOKED' "
                 + "AND subject = :id", clientId);
 
-        HeldTransaction<Integer> clientRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+        HeldTransaction<Integer> clientRow = HeldTransaction.start(ctx, () -> ctx.jdbc()
                 .sql("SELECT client_id FROM oauth_client WHERE client_id = :id FOR UPDATE")
                 .param("id", clientId).query(String.class).list().size());
         int holder = clientRow.awaitHeld();
-        Future<Integer> revocation = Parallel.start(() -> s.bean(OAuthAdminService.class)
+        Future<Integer> revocation = Parallel.start(() -> ctx.bean(OAuthAdminService.class)
                 .revokeClient(clientId, OAuthFlows.OWNER));
-        int revoking = waiterFor(s, holder);
-        Future<OAuthPruner.Run> cleanup = Parallel.start(() -> s.bean(OAuthPruner.class).prune(RETENTION));
-        awaitDoneOrWaitingFor(s, cleanup, revoking);
+        int revoking = waiterFor(ctx, holder);
+        Future<OAuthPruner.Run> cleanup = Parallel.start(() -> ctx.bean(OAuthPruner.class).prune(RETENTION));
+        awaitDoneOrWaitingFor(ctx, cleanup, revoking);
         clientRow.release();
 
         assertThat(outcome(cleanup)).as("the cleanup ends").isInstanceOf(OAuthPruner.Run.class);
         assertThat(outcome(revocation)).as("the cleanup removed the family first").isEqualTo(0);
-        assertThat(s.bean(OAuthTokenRepository.class).findFamily(familyId)).isEmpty();
-        assertThat(s.bean(OAuthClientRepository.class).findByClientId(clientId)).isEmpty();
-        assertThat(count(s, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_REVOKED' "
+        assertThat(ctx.bean(OAuthTokenRepository.class).findFamily(familyId)).isEmpty();
+        assertThat(ctx.bean(OAuthClientRepository.class).findByClientId(clientId)).isEmpty();
+        assertThat(count(ctx, "SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_REVOKED' "
                 + "AND subject = :id", clientId)).isEqualTo(revokedRows + 1);
     }
 }

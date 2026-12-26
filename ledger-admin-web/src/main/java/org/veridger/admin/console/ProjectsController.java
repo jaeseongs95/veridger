@@ -4,23 +4,25 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.admin.ProjectScreens;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.DefaultCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
+import org.veridger.application.admin.ProjectService.VerificationCommand;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /** The projects: the list and the form that adds one (stamped {@code user:owner} by the service, recorded with the signed-in owner). */
 @Controller
+@RequiredArgsConstructor
 public class ProjectsController {
 
     /** The inputs of the add form by the wire path of the failure that names them (the domain values and the constraints of the command). */
@@ -33,11 +35,6 @@ public class ProjectsController {
 
     private final ProjectScreens screens;
     private final Pages pages;
-
-    public ProjectsController(ProjectScreens screens, Pages pages) {
-        this.screens = screens;
-        this.pages = pages;
-    }
 
     @GetMapping("/projects")
     ModelAndView page() {
@@ -67,9 +64,9 @@ public class ProjectsController {
 
     /** Turns on or off the rule that completions of the project need a passing verification record. */
     @PostMapping("/projects/verification")
-    String setVerificationRequired(@RequestParam("id") String id, @RequestParam("required") boolean required,
-            OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        screens.setVerificationRequired(id, required, actor, pages.failure(request, "projects"));
+    String setVerificationRequired(@ModelAttribute VerificationCommand command, OwnerIdentity actor, HttpServletRequest request,
+            RedirectAttributes flash) {
+        screens.setVerificationRequired(command, actor, pages.failure(request, "projects"));
         return FlashKeys.redirect(flash, "flash.projectEdited", "/projects");
     }
 

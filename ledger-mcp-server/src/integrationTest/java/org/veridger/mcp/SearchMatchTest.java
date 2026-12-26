@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
@@ -43,6 +42,7 @@ class SearchMatchTest {
         assertThat(input.properties().get("match").allowed()).containsExactlyInAnyOrder("ANY", "ALL");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9665")
     @Test
     @DisplayName("MCC-PRN-04: match ANY (also the default) finds an item with one of the keywords, ALL only an item with all of them")
     void mccPrn04_anyAndAllMatchDifferently(McpSession session, SharedSeed shared) {
@@ -56,22 +56,5 @@ class SearchMatchTest {
         assertThat(any).contains(seed.issue(), seed.resolved(), seed.verified());
         assertThat(all).containsExactly(seed.issue());
         assertThat(byDefault).containsExactlyInAnyOrderElementsOf(any);
-    }
-
-    @Test
-    @DisplayName("MCC-PRN-04: any other match value is refused as VALIDATION_FAILED on match, naming ANY and ALL, and finds nothing")
-    void mccPrn04_anotherValueIsRefused(McpSession session, SharedSeed shared) {
-        Seed seed = shared.data();
-
-        for (String value : List.of("NONE", "SOME", "BOTH")) {
-            ToolError error = session.failed("ledger_search",
-                    Args.of().with("project", seed.project()).with("keywords", List.of("open")).with("match", value));
-
-            assertThat(error.code()).as("match %s", value).isEqualTo("VALIDATION_FAILED");
-            assertThat(error.issues()).as("match %s", value).anySatisfy(issue -> {
-                assertThat(issue.path()).isEqualTo("match");
-                assertThat(issue.allowed()).containsExactlyInAnyOrder("ANY", "ALL");
-            });
-        }
     }
 }

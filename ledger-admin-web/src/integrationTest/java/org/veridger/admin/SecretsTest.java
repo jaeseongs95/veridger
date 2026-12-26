@@ -10,6 +10,7 @@ import java.util.function.LongSupplier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,7 +24,6 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.FailureText;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -45,10 +45,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @AdminTest
 @ExtendWith(OutputCaptureExtension.class)
+@RequiredArgsConstructor
 class SecretsTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
+    private final LedgerAdminProperties properties;
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7865")
     @Test
@@ -84,7 +85,7 @@ class SecretsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7866")
     @Test
     @DisplayName("ADM-037: the settings print without the tokens")
-    void adm037_propertiesDoNotPrintTheTokens(@Autowired LedgerAdminProperties properties) {
+    void adm037_propertiesDoNotPrintTheTokens() {
         assertThat(properties.toString()).doesNotContain(AdminTestSettings.TOKEN).doesNotContain(AdminTestSettings.AGENT_TOKEN)
                 .contains("token=<hidden>");
     }

@@ -24,11 +24,13 @@ import org.springframework.core.Ordered;
 public final class RemoteAddressProbe implements Filter {
 
     private final List<String> seen = new CopyOnWriteArrayList<>();
+    private final List<Boolean> secure = new CopyOnWriteArrayList<>();
 
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
         if (request instanceof HttpServletRequest http && http.getRequestURI().endsWith("/api/session")) {
             seen.add(http.getRemoteAddr());
+            secure.add(http.isSecure());
         }
         chain.doFilter(request, response);
     }
@@ -36,6 +38,11 @@ public final class RemoteAddressProbe implements Filter {
     /** The addresses seen so far, in the order of the requests. */
     public List<String> seen() {
         return List.copyOf(seen);
+    }
+
+    /** Whether the application took each of those requests as one over HTTPS, in the same order. */
+    public List<Boolean> secure() {
+        return List.copyOf(secure);
     }
 
     /** Registers the probe in front of everything else. */

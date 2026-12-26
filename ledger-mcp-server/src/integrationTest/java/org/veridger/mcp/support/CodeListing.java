@@ -10,16 +10,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 
 /**
  * The common codes of a group as the {@code ledger_codes} tool reports them, and the compact line that the schema of a
  * tool shows for a code: {@code CODE (name_en)} (plus direction for {@code RELATION_KIND}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CodeListing {
-
-    private CodeListing() {
-    }
 
     /** The codes of the group that the tool lists for the reader, an author with a grant to read some project. */
     public static List<CodeRow> listed(McpSession session, String reader, String group) {

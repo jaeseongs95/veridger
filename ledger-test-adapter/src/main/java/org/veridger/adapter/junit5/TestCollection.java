@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -14,6 +15,7 @@ import org.jspecify.annotations.Nullable;
  * them are told at once, and then nothing is written. The listener, the discovery, the merger and the static scan of
  * {@code ledger-cli} collect their tests here, so all of them judge the same tests alike.
  */
+@RequiredArgsConstructor
 public final class TestCollection {
 
     private final int maxTests;
@@ -25,10 +27,6 @@ public final class TestCollection {
 
     public TestCollection() {
         this(ManifestFormat.MAX_TESTS);
-    }
-
-    public TestCollection(int maxTests) {
-        this.maxTests = maxTests;
     }
 
     /** The tests in the order they came first. */
@@ -80,11 +78,11 @@ public final class TestCollection {
             claimNumbers(found);
             return found;
         }
-        if (!known.caseIds().equals(found.caseIds())) {
+        if (!Objects.equals(known.caseIds(), found.caseIds())) {
             addProblem("two tests with different test case numbers have the name " + found.name()
                     + ": give them different names");
         }
-        if (known.caseKind() != null && found.caseKind() != null && !known.caseKind().equals(found.caseKind())) {
+        if (known.caseKind() != null && found.caseKind() != null && !Objects.equals(known.caseKind(), found.caseKind())) {
             addKindProblem(found.name() + " runs in classes of different kinds, " + known.caseKind() + " and " + found.caseKind()
                     + ": a test has one kind");
         }

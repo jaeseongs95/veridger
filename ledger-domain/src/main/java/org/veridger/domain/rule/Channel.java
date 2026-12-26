@@ -2,20 +2,17 @@
 
 package org.veridger.domain.rule;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /** Through which tool family a change arrives; only the reviewer channel may record verifications. */
+@RequiredArgsConstructor
 public enum Channel {
     AUTHOR("ledger_author"), REVIEWER("ledger_reviewer"), ADMIN("ledger_admin");
 
-    private final String login;
-
-    Channel(String login) {
-        this.login = login;
-    }
-
     /** The value recorded in the {@code login} column of history and receipts. */
-    public String login() {
-        return login;
-    }
+    @Getter
+    private final String login;
 
     /** Whether a change through this channel may record a verification. */
     public boolean mayVerify() {

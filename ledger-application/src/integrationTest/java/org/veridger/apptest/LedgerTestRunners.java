@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Clock;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
 import org.veridger.application.support.LedgerAppContext;
@@ -28,10 +30,8 @@ import org.springframework.transaction.PlatformTransactionManager;
  * of its own (a copy of the migrated template, a bean of {@link ClonedDataSourceConfiguration} whose schema
  * {@link ClonedDatabaseInitializer} names) drops it then.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LedgerTestRunners {
-
-    private LedgerTestRunners() {
-    }
 
     private static ApplicationContextRunner application(String... properties) {
         return new ApplicationContextRunner().withUserConfiguration(TestApplication.class)

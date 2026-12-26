@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
@@ -21,7 +22,6 @@ import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
 
 /**
@@ -73,7 +73,7 @@ class MilestoneSummaryLockOrderTest {
 
     private static BatchOpInput completion(Scenario s, String actor, String task) {
         return new BatchOpInput.Transition("task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
-                Scenario.EVIDENCE, null, null, s.archivedAttachment(actor), null, null);
+                Scenario.EVIDENCE, null, null, s.archivedAttachment(actor));
     }
 
     private static BatchResult batch(Scenario s, String actor, List<BatchOpInput> ops) {
@@ -83,14 +83,13 @@ class MilestoneSummaryLockOrderTest {
     /** Holds the first summary, queues a batch of the author and then one of {@code other} for it, and lets it go. */
     private static HeldTransaction.Met<BatchResult, BatchResult> meet(Scenario s, Milestones of,
             List<BatchOpInput> ofAuthor, String other, List<BatchOpInput> ofOther) throws Exception {
-        TestMilestonePin pin = s.bean(TestMilestonePin.class);
-        HeldTransaction<Boolean> held = HeldTransaction.start(s.ctx(), () -> {
-            pin.pin(s.projectId(), of.low().id());
-            return true;
-        });
+        HeldTransaction<String> held = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
+                .sql("SELECT milestone_id FROM test_ms_summary WHERE project_id = :project AND milestone_id = :milestone FOR UPDATE")
+                .param("project", s.projectId()).param("milestone", of.low().id()).query(String.class).single());
         return held.commitBeforeBoth(() -> batch(s, Scenario.AUTHOR, ofAuthor), () -> batch(s, other, ofOther));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9881")
     @Test
     @DisplayName("two batches that complete tasks of the same two milestones in opposite orders wait for each other's summaries in one order, and both commit")
     void twoBatchesOfCompletionsDoNotDeadlock(Scenario s) throws Exception {
@@ -108,6 +107,7 @@ class MilestoneSummaryLockOrderTest {
                 task -> assertThat(s.task(task).state().name()).isEqualTo("COMPLETED"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9882")
     @Test
     @DisplayName("a batch that scopes tasks without naming their milestones, in the opposite order of a batch that completes tasks of these milestones, waits for the summaries in the same order, and both commit")
     void scopesWithoutAMilestoneAndCompletionsDoNotDeadlock(Scenario s) throws Exception {

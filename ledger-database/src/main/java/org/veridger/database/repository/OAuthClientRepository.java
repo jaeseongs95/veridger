@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -31,6 +32,7 @@ import org.veridger.domain.value.JsonDocument;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class OAuthClientRepository {
 
     /** Database row of {@code oauth_client}; {@code redirectUrisJson} is parsed/written by the application's JSON mapper. */
@@ -77,11 +79,6 @@ public class OAuthClientRepository {
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
-
-    public OAuthClientRepository(JdbcClient jdbc, SqlBuilder sql) {
-        this.jdbc = jdbc;
-        this.sql = sql;
-    }
 
     public void insert(@Valid ClientRow client) {
         jdbc.sql("INSERT INTO oauth_client (" + COLUMNS + ") VALUES (:clientId, :secretHash, :clientName, "
@@ -243,8 +240,8 @@ public class OAuthClientRepository {
     }
 
     public boolean revoke(String clientId, Instant revokedAt, String revokedBy) {
-        // the end is never before the beginning: the clock may have been set back in between
-        return jdbc.sql("UPDATE oauth_client SET revoked_at = CASE WHEN created_at > :at THEN created_at ELSE :at END, revoked_by = :by "
+        return jdbc.sql("UPDATE oauth_client SET " + EndTime.REVOKED_SINCE_CREATED
+                + ", revoked_by = :by "
                 + "WHERE client_id = :id AND revoked_at IS NULL")
                 .param("at", UtcTime.toDb(revokedAt))
                 .param("by", revokedBy)

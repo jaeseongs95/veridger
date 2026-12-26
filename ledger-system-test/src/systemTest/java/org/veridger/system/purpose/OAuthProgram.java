@@ -17,53 +17,67 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A program without a hook: the owner registers it and lets each of its sessions in on the consent page of the admin web. */
-record OAuthProgram(Ledger ledger, String client) {
+/** A program without a hook: it registers itself, and the owner lets each of its sessions in on the consent page of the admin web. */
+public record OAuthProgram(InstalledProduct product, Owner owner, String client) {
 
     private static final String CALLBACK = "http://127.0.0.1:58901/callback";
-    private static final Pattern CLIENT = Pattern.compile("\\boc_[\\w-]+");
     private static final Pattern CONSENT = Pattern.compile("name=\"consentId\"\\s+value=\"([^\"]+)\"");
 
-    static OAuthProgram register(Ledger ledger) {
-        String printed = ledger.product().cli("oauth-client-add", "Cloud agent", CALLBACK, "--auth-method=none");
-        return new OAuthProgram(ledger, first(CLIENT, printed));
+    static OAuthProgram register(InstalledProduct product, Owner owner) {
+        JsonNode registered = post(product, "/oauth/register", "application/json", JsonMapper.builder().build().writeValueAsString(
+                Map.of("client_name", "Cloud agent", "redirect_uris", List.of(CALLBACK), "grant_types",
+                        List.of("authorization_code", "refresh_token"), "response_types", List.of("code"),
+                        "token_endpoint_auth_method", "none")));
+        return new OAuthProgram(product, owner, registered.path("client_id").asString());
     }
 
     /** The session {@code id} after the owner consented to the permissions on the project and the program fetched its token. */
-    Session consentedTo(String id, String project, List<String> scopes) throws IOException, InterruptedException {
+    Session consentedTo(String id, String project, List<String> scopes) {
         String verifier = "verifier-" + UUID.randomUUID() + UUID.randomUUID();
-        String resource = ledger.product().mcpAddress().toString();
+        String resource = product.mcpAddress().toString();
         String query = form(List.of(new Input("client_id", client), new Input("redirect_uri", CALLBACK),
                 new Input("response_type", "code"), new Input("state", "cart"), new Input("code_challenge", challenge(verifier)),
                 new Input("code_challenge_method", "S256"), new Input("resource", resource), new Input("scope", "mcp:tools")));
-        String page = "/oauth/authorize/consent?" + query;
+        String page = owner.page("/oauth/authorize/consent?" + query);
         List<Input> consent = new ArrayList<>(List.of(new Input("clientId", client), new Input("redirectUri", CALLBACK),
                 new Input("responseType", "code"), new Input("state", "cart"), new Input("codeChallenge", challenge(verifier)),
                 new Input("codeChallengeMethod", "S256"), new Input("resource", resource), new Input("scope", "mcp:tools"),
-                new Input("consentId", first(CONSENT, ledger.owner().page(page))), new Input("author", OAUTH + ":" + id),
-                new Input("decision", "approve")));
+                new Input("consentId", consentId(page)), new Input("author", OAUTH + ":" + id), new Input("decision", "approve")));
         scopes.forEach(scope -> consent.add(new Input("projectScopes", project + ":" + scope)));
-        String callback = ledger.owner().follow(ledger.owner().send(page, "/oauth/authorize/consent", consent));
+        String callback = owner.follow(owner.sendFrom(page, "/oauth/authorize/consent", consent));
         assertThat(callback).startsWith(CALLBACK + "?");
 
-        String token = form(List.of(new Input("grant_type", "authorization_code"), new Input("code", code(callback)),
-                new Input("redirect_uri", CALLBACK), new Input("client_id", client), new Input("code_verifier", verifier),
-                new Input("resource", resource)));
+        JsonNode tokens = post(product, "/oauth/token", "application/x-www-form-urlencoded",
+                form(List.of(new Input("grant_type", "authorization_code"), new Input("code", code(callback)),
+                        new Input("redirect_uri", CALLBACK), new Input("client_id", client), new Input("code_verifier", verifier),
+                        new Input("resource", resource))));
+        product.connect(id, tokens.path("access_token").asString());
+        return new Session(product, OAUTH, id, project);
+    }
+
+    private static JsonNode post(InstalledProduct product, String path, String mediaType, String body) {
         try (HttpClient http = HttpClient.newHttpClient()) {
-            HttpResponse<String> response = http.send(HttpRequest.newBuilder(ledger.product().mcpAddress().resolve("/oauth/token"))
-                    .header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(token))
-                    .build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
-            ledger.product().connect(id, JsonMapper.builder().build().readTree(response.body()).path("access_token").asString());
+            HttpResponse<String> response = http.send(HttpRequest.newBuilder(product.mcpAddress().resolve(path))
+                    .header("Content-Type", mediaType).POST(HttpRequest.BodyPublishers.ofString(body)).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).as("%s answered %s", path, response.body()).isIn(200, 201);
+            return JsonMapper.builder().build().readTree(response.body());
+        } catch (IOException failure) {
+            throw new IllegalStateException("the server did not answer " + path, failure);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted while the server answered " + path, interrupted);
         }
-        return new Session(ledger.product(), OAUTH, id, project);
     }
 
     /** The code that the address the browser was sent back to gives the program. */
@@ -78,10 +92,10 @@ record OAuthProgram(Ledger ledger, String client) {
                 .map(input -> input.name() + "=" + URLEncoder.encode(input.value(), StandardCharsets.UTF_8)).toList());
     }
 
-    private static String first(Pattern pattern, String text) {
-        Matcher found = pattern.matcher(text);
-        assertThat(found.find()).as("%s in:\n%s", pattern, text).isTrue();
-        return found.group(found.groupCount());
+    private static String consentId(String page) {
+        Matcher found = CONSENT.matcher(page);
+        assertThat(found.find()).as("the consent page has its form:\n%s", page).isTrue();
+        return found.group(1);
     }
 
     private static String challenge(String verifier) {

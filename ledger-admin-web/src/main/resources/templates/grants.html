@@ -16,6 +16,7 @@
 <!--/*@thymesVar id="knownHosts" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="matchingCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="noAliasShown" type="java.lang.String"*/-->
 <!--/*@thymesVar id="noneCount" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="noneHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
@@ -177,14 +178,15 @@
             <tr th:each="row : ${rows}" class="session-row" th:classappend="${row.selected()} ? 'is-selected'"
                 th:attr="data-session-id=${row.author()},aria-current=${row.selected()} ? 'true'">
               <th scope="row" class="session-cell">
-                <div class="session-cell-row">
-                  <a th:href="${row.href()}" class="session-link" data-session-link
-                     th:attr="data-author=${row.author()}">
-                    <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
-                    <span th:if="${row.alias() != null}" class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
-                  </a>
-                  <span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span>
-                </div>
+                <a th:href="${row.href()}" class="session-link" data-session-link
+                   th:attr="data-author=${row.author()}">
+                  <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
+                  <!--/* the name of a session without an alias is its ID, which starts with its host */-->
+                  <span th:if="${row.alias() != null}" class="session-origin">
+                    <span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span>
+                    <span class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
+                  </span>
+                </a>
               </th>
               <td class="num" th:text="${row.card().projectCount()}">2</td>
               <td class="col-expiry">
@@ -237,7 +239,7 @@
             <button type="button" class="ghost btn-sm" th:attr="data-copy=${author},aria-label=#{grants.detail.copyId}"
                     th:text="#{common.copy}">Copy</button>
             <button type="button" id="session-alias-edit" class="secondary btn-sm" data-modal-open="modal-session-alias"
-                    th:attr="data-author=${author},data-author-label=${label},data-alias=${sessionDetail.session().alias() ?: ''},data-form-result=${focusTarget == 'session-alias-edit'} ? 'true',data-grants-focus=${focusTarget == 'session-alias-edit'} ? 'true'"
+                    th:attr="data-author=${author},data-author-label=${label},data-alias=${sessionDetail.session().alias() ?: ''},data-shown-alias=${sessionDetail.shownAlias()},data-form-result=${focusTarget == 'session-alias-edit'} ? 'true',data-grants-focus=${focusTarget == 'session-alias-edit'} ? 'true'"
                     th:text="#{grants.session.editAlias}">Edit alias</button>
           </div>
           <dl class="facts session-facts">
@@ -260,7 +262,7 @@
           <h3 id="session-projects-title" th:text="#{grants.detail.projects}">Permissions by project</h3>
           <button th:if="${!#lists.isEmpty(card.availableProjects())}" type="button" class="secondary btn-sm"
                   data-modal-open="modal-add-project" data-grant-mode="session"
-                  th:attr="data-author=${author},data-alias=${sessionDetail.session().alias() ?: ''},data-author-label=${label},data-available-projects=${card.availableProjectsCsv()}"
+                  th:attr="data-author=${author},data-alias=${sessionDetail.session().alias() ?: ''},data-shown-alias=${sessionDetail.shownAlias()},data-author-label=${label},data-available-projects=${card.availableProjectsCsv()}"
                   th:text="#{grants.session.addProject}">+ Project</button>
         </div>
         <p th:if="${#lists.isEmpty(card.projects())}" class="muted" th:text="#{grants.session.noProjects}">No project permissions yet.</p>
@@ -312,7 +314,7 @@
                 <td>
                   <button type="button" class="secondary btn-sm" data-modal-open="modal-edit-scopes"
                           th:id="${'edit-scopes-' + p.project()}"
-                          th:attr="data-author=${author},data-author-label=${label},data-project=${p.project()},data-project-label=${projectName},data-scopes=${p.initialScopesCsv()},data-scope-count=${p.scopeCount()},data-expires=${p.expiresAtIso()},data-note=${p.note() != null ? p.note() : ''},aria-label=#{grants.project.editScopesFor(${projectName})},data-form-result=${focusTarget == 'edit-scopes-' + p.project()} ? 'true',data-grants-focus=${focusTarget == 'edit-scopes-' + p.project()} ? 'true'"
+                          th:attr="data-author=${author},data-author-label=${label},data-project=${p.project()},data-project-label=${projectName},data-grants=${p.grantIds()},data-scopes=${p.initialScopesCsv()},data-scope-count=${p.scopeCount()},data-expires=${p.expiresAtIso()},data-note=${p.note() != null ? p.note() : ''},aria-label=#{grants.project.editScopesFor(${projectName})},data-form-result=${focusTarget == 'edit-scopes-' + p.project()} ? 'true',data-grants-focus=${focusTarget == 'edit-scopes-' + p.project()} ? 'true'"
                           th:text="#{grants.project.editScopes}">Edit</button>
                 </td>
               </tr>
@@ -358,10 +360,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${syncForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${syncForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <div class="modal-summary-box">
@@ -374,13 +375,14 @@
         </dl>
       </div>
 
+      <th:block th:with="stored=${syncForm != null and sessionDetail != null ? sessionDetail.card().on(syncForm.project()) : null}">
+      <!--/*@thymesVar id="stored" type="org.veridger.admin.console.SessionAccessView.ProjectGrantRow"*/-->
       <form id="edit-scopes-form" method="post" th:action="@{/grants/sync}" class="form-wide scope-matrix-form"
             data-scope-matrix
-            th:with="stored=${syncForm != null and sessionDetail != null ? sessionDetail.card().on(syncForm.project()) : null}"
             th:attr="data-initial-scopes=${stored != null ? stored.initialScopesCsv() : ''},data-initial-expires=${stored != null ? stored.expiresAtIso() : ''},data-initial-note=${stored != null ? stored.note() : ''},data-msg-unchanged=#{grants.matrix.unchanged},data-msg-changed=#{grants.matrix.changed},data-msg-added=#{grants.matrix.added},data-msg-removed=#{grants.matrix.removed},data-msg-terms=#{grants.matrix.terms}">
-        <!--/*@thymesVar id="stored" type="org.veridger.admin.console.SessionAccessView.ProjectGrantRow"*/-->
         <input type="hidden" name="author" id="edit-scopes-author" th:value="${syncForm != null} ? ${syncForm.author()}">
         <input type="hidden" name="project" id="edit-scopes-project" th:value="${syncForm != null} ? ${syncForm.project()}">
+        <input type="hidden" name="shownGrants" id="edit-scopes-shown" th:value="${syncForm != null} ? ${syncForm.shownGrants()}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
 
         <div th:replace="~{preset-fragments :: picker('edit-scopes-expires', true)}"></div>
@@ -404,7 +406,7 @@
         <div class="scope-chip-grid" role="group" th:attr="aria-label=#{grants.scopes}">
           <div th:each="sc : ${scopes}"
                  class="scope-chip"
-                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'"
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'"
                  th:with="token=${sc.token()},selected=${syncForm != null and syncForm.scopes() != null and syncForm.scopes().contains(token)}"
                  th:attr="data-scope-chip=${sc.token()}">
             <label th:fragment="scopeChipControl(token, selected)" class="scope-chip-control">
@@ -469,6 +471,7 @@
           </div>
         </div>
       </form>
+      </th:block>
     </div>
   </dialog>
 
@@ -490,16 +493,18 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${authorGrantForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${authorGrantForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
-      <form id="add-project-form" method="post" th:action="@{/grants/author}" class="form-wide" data-scope-picker>
+      <form id="add-project-form" method="post" th:action="@{/grants/author}" class="form-wide" data-scope-picker
+            th:attr="data-refused-session=${authorGrantForm != null and authorGrantForm.sessionId() == null ? authorGrantForm.author() : null}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
         <input id="enrolled-author" name="author" type="hidden"
                th:value="${authorGrantForm != null ? authorGrantForm.resolvedAuthor() : ''}">
+        <input id="enrolled-shown-alias" name="shownAlias" type="hidden" th:attr="data-none=${noAliasShown}"
+               th:value="${authorGrantForm != null ? authorGrantForm.shownAlias() : noAliasShown}">
         <div class="form-grid" th:with="split=${authorGrantForm?.split(knownHosts)}">
           <!--/*@thymesVar id="split" type="org.veridger.admin.console.SessionAuthorInput.Split"*/-->
           <div class="form-field">
@@ -536,11 +541,14 @@
           </div>
           <div class="form-field">
             <label for="enrolled-project" th:text="#{common.project}">Project</label>
-            <select id="enrolled-project" name="project" required>
+            <select id="enrolled-project" name="project" required
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorProject')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorProject')} ? 'enrolled-project-error'">
               <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
                       th:text="${p.displayName()}"
                       th:selected="${authorGrantForm != null and p.id() == authorGrantForm.project()}">p1</option>
             </select>
+            <p th:replace="~{fragments :: inputError('authorProject', 'enrolled-project-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="enrolled-expires" th:text="#{grants.expires.short}">Expires (UTC, empty: never)</label>
@@ -579,7 +587,7 @@
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
-                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
               <label th:replace="~{::scopeChipControl(${sc.token()}, ${authorGrantForm != null and authorGrantForm.scopes() != null and authorGrantForm.scopes().contains(sc.token())})}"></label>
               <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
             </div>
@@ -621,10 +629,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${revokeGrantForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${revokeGrantForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="modal-confirm-revoke-impact"
@@ -670,12 +677,15 @@
       </button>
     </div>
     <div class="modal-body">
-      <p th:if="${aliasForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert"
-         th:text="${formErrorDetail}">Validation failed.</p>
+      <th:block th:if="${aliasForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form method="post" th:action="@{/grants/alias}" class="form-wide">
         <input type="hidden" id="session-alias-author" name="author"
                th:value="${aliasForm != null ? aliasForm.author() : ''}">
+        <input type="hidden" id="session-alias-shown" name="shownAlias"
+               th:value="${aliasForm != null ? aliasForm.shownAlias() : ''}">
         <input type="hidden" name="returnTo" th:value="${returnTo}">
         <div class="form-field">
           <label for="session-alias-name" th:text="#{grants.session.alias}">Session alias</label>
@@ -710,10 +720,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${deleteSessionForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${deleteSessionForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="delete-session-impact" th:text="#{grants.session.deleteHelp}">Revoke all permissions and remove the session from this list. Its alias stays in the ledger history.</p>
@@ -832,10 +841,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${presetForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${presetForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form id="preset-editor-form" method="post" class="form-wide" data-scope-picker
@@ -891,7 +899,7 @@
           <div th:replace="~{::scopeGroupPicker}"></div>
           <div class="scope-chip-grid">
             <div th:each="sc : ${scopes}" class="scope-chip"
-                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'test_review' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
+                 th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'">
               <label th:replace="~{::scopeChipControl(${sc.token()}, ${presetForm != null and presetForm.scopes() != null and presetForm.scopes().contains(sc.token())})}"></label>
               <details th:replace="~{::scopeChipHelp(${sc.token()})}"></details>
             </div>
@@ -933,10 +941,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <div th:if="${deletePresetForm != null and formErrorDetail != null}" class="alert alert-danger" role="alert">
-        <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
-        <p th:text="${formErrorDetail}">Validation failed.</p>
-      </div>
+      <th:block th:if="${deletePresetForm != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(@{${returnTo}})}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <div class="modal-summary-box is-danger">
         <p id="modal-delete-preset-impact" th:text="#{grants.presets.delete.impact}">Existing session grants are not modified or revoked when a preset is deleted.</p>

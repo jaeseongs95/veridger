@@ -49,10 +49,10 @@ class NativeAccessJarTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0008")
     @Test
-    @DisplayName("the jars of the command line tool, the MCP server, the admin web, the light hook client and the resident hook program carry Enable-Native-Access: ALL-UNNAMED")
+    @DisplayName("the jars of the command line tool, the server tool, the MCP server, the admin web, the light hook client and the resident hook program carry Enable-Native-Access: ALL-UNNAMED")
     void theManifestsAllowNativeAccessWhereTheCallIs() throws IOException {
         for (String property : new String[] {
-                "ledger.cli.jar", "ledger.mcp.jar", "ledger.admin.jar", "ledger.hook.jar" }) {
+                "ledger.cli.jar", "ledger.server-tool.jar", "ledger.mcp.jar", "ledger.admin.jar", "ledger.hook.jar" }) {
             assertThat(attribute(jar(property))).as(property).isEqualTo("ALL-UNNAMED");
         }
         Path residentJar = jar("ledger.hook.jar").resolveSibling("ledger-hook-resident.jar");

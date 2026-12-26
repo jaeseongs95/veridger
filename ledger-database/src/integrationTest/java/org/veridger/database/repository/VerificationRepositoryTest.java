@@ -54,7 +54,7 @@ class VerificationRepositoryTest {
         ctx = context;
         verifications = ctx.bean(VerificationRepository.class);
         ids = ctx.bean(IdAllocator.class);
-        jdbc = ctx.bean(JdbcClient.class);
+        jdbc = ctx.jdbc();
         Seed seed = new Seed(ctx);
         project = seed.project();
         issue = seed.issue(project, 1, "an issue", T0).id().value();
@@ -137,8 +137,8 @@ class VerificationRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7488")
     @Test
-    @DisplayName("the latest standing record of a target is the newest one written that is neither retracted nor excluded; a target "
-            + "without one has none")
+    @DisplayName("the latest standing record of a target is the newest one written, without retracted passes, also those that "
+            + "the caller names; a target without one has none")
     void theLatestStandingRecord() {
         Stored first = record(T0, onIssue());
         history("VERIFICATION", first.id(), "CREATE", null, null, Channel.REVIEWER.login());

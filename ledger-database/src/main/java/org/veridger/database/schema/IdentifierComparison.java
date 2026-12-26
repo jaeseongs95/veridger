@@ -3,6 +3,8 @@
 package org.veridger.database.schema;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -18,10 +20,8 @@ import org.veridger.domain.error.InfrastructureException;
  * columns of the schema have a nondeterministic collation (the catalog of every table, not one column), so a column whose collation
  * the operator changed is refused as well.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class IdentifierComparison {
-
-    private IdentifierComparison() {
-    }
 
     /** Refuses the database when its default collation or the collation of a column of the schema does not compare exactly. */
     public static void require(SchemaHistoryRepository history) {

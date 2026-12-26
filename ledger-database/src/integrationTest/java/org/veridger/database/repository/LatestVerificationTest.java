@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.VerificationQueryRepository.Counts;
 import org.veridger.database.repository.VerificationQueryRepository.Filter;
@@ -79,7 +80,7 @@ class LatestVerificationTest {
         verifications = ctx.bean(VerificationRepository.class);
         queries = ctx.bean(VerificationQueryRepository.class);
         // a filter may span every project, so the records of the other tests have to go
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
+        JdbcClient jdbc = ctx.jdbc();
         for (String part : List.of("retraction", "target", "item", "evidence")) {
             jdbc.sql("DELETE FROM verification_" + part + " WHERE verification_id IN (SELECT id FROM verification)").update();
         }
@@ -204,12 +205,14 @@ class LatestVerificationTest {
         return out;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9946")
     @ParameterizedTest
     @ValueSource(longs = {1, 2, 3})
     @DisplayName("under any filters the list, its pages and the counts hold the records that match; those of the latest records only hold the ones that a completion of a target is decided on")
     void theListIsWhatACompletionIsDecidedOn(long seed) {
         Random random = new Random(seed);
-        List<Kept> all = records(random);
+        // one transaction: the records are read when all of them are there
+        List<Kept> all = ctx.tx(() -> records(random));
         Map<Target, String> decidedOn = decidedOn();
         assertThat(decidedOn).isNotEmpty();
         for (int n = 0; n < 200; n++) {
@@ -230,6 +233,7 @@ class LatestVerificationTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9947")
     @Test
     @DisplayName("a record is not the latest when a later one exists outside the filter: after the end of the period, in another project, or by another author")
     void aLaterRecordOutsideTheFilterCounts() {
@@ -245,7 +249,7 @@ class LatestVerificationTest {
         assertThat(filters).allSatisfy(filter -> assertThat(idsOf(queries.page(filter, ALL, null).rows()))
                 .containsExactly(early.stored().id()));
 
-        Kept later = record(projects.get(1), VerificationVerdict.FAIL, BOB, T0.plusSeconds(800), List.of(task));
+        Kept later = record(projects.get(1), VerificationVerdict.PASS, BOB, T0.plusSeconds(800), List.of(task));
         history(later, HistoryOp.CREATE);
 
         assertThat(filters).allSatisfy(filter -> {
@@ -256,6 +260,7 @@ class LatestVerificationTest {
         assertThat(filters).allSatisfy(filter -> assertThat(queries.counts(filter)).isEqualTo(new Counts(1, 0, 0, 0)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9948")
     @Test
     @DisplayName("the record that was written last is the latest, also when its time is earlier than that of the one before it")
     void theOrderOfWritingDecides() {
@@ -271,6 +276,7 @@ class LatestVerificationTest {
                 .containsExactly(writtenLast.stored().id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9949")
     @Test
     @DisplayName("projects of more than one statement each narrow the list and the counts of the latest records")
     void manyAllowedProjects() {

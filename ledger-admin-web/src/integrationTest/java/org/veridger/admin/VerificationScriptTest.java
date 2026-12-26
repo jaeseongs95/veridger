@@ -5,26 +5,26 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
-import org.veridger.admin.support.HeadlessBrowser;
+import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -36,7 +36,6 @@ import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * VER-34 and VER-35: the verification screens in a real browser engine (as {@link MilestoneDialogScriptTest}): the page the application
@@ -45,11 +44,11 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @VeridgerKind("INT")
 @AdminTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class VerificationScriptTest {
 
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"awm-results\">(.*?)</pre>", Pattern.DOTALL);
-    private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String BEFORE = """
             "use strict";
             window.awm = { posts: [], errors: [] };
@@ -80,23 +79,17 @@ class VerificationScriptTest {
             };
             """;
 
-    @Autowired
-    private MockMvc mvc;
-    @Autowired
-    private Seeds seeds;
-    @Autowired
-    private GrantService grants;
-    @Autowired
-    private RecordVerificationService records;
-    @Autowired
-    private ProjectAttributeService attributes;
-    @Autowired
-    private MilestoneService milestones;
-    @Autowired
-    private BatchService batch;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final GrantService grants;
+    private final RecordVerificationService records;
+    private final ProjectAttributeService attributes;
+    private final MilestoneService milestones;
+    private final BatchService batch;
 
-    @TempDir
-    private Path work;
+    /** Its folder holds the scripts and styles of the console and the page of the test that runs, which each test writes anew. */
+    @RegisterExtension
+    private final TestBrowser browser = TestBrowser.ofFiles(SCRIPTS);
 
     private Seeds.Seeded project() {
         Seeds.Seeded project = seeds.project();
@@ -331,11 +324,8 @@ class VerificationScriptTest {
     }
 
     private JsonNode runHtml(String html, String scenario) throws Exception {
-        // every page of a test gets its own directory: a second page must not meet the files of the first
-        Path dir = Files.createTempDirectory(work, "page");
-        StaticAssets.copy(dir, SCRIPTS, StaticAssets.STYLES);
-        Files.writeString(dir.resolve("before.js"), BEFORE);
-        Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
+        Files.writeString(browser.folder().resolve("before.js"), BEFORE);
+        Files.writeString(browser.folder().resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
@@ -344,25 +334,10 @@ class VerificationScriptTest {
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("type=\"module\" src=\"js/admin/main.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
-        Path file = dir.resolve("page.html");
+        Path file = browser.folder().resolve("page.html");
         Files.writeString(file, page);
-        JsonNode results = JSON.readTree(results(dir, file));
-        assertThat(results.path("scenarioError").isMissingNode()).as("the scenario ran to its end: %s",
-                results.path("scenarioError")).isTrue();
-        assertThat(texts(results.get("pageErrors"))).as("errors of the scripts of the page").isEmpty();
-        return results;
+        return ScenarioResults.of(browser.get(), file, "awm-results", "the scenario", 1280, 800);
     }
-
-    /**
-     * Opens the page in the headless browser (its own empty profile in the temporary directory, no extension, no network
-     * resource: every file is on the disk) and answers the text of the results the scenario wrote into the page. The run
-     * stops the processes of the browser and removes the profile whatever its outcome ({@link HeadlessBrowser#dumpDom}).
-     */
-    private String results(Path dir, Path page) throws IOException, InterruptedException {
-        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), null, 5000);
-        return dump.results(RESULTS, "the scenario");
-    }
-
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();

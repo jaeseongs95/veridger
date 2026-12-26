@@ -2,6 +2,7 @@
 
 package org.veridger.adapter.junit5;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,6 +17,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,6 +28,7 @@ import org.jspecify.annotations.Nullable;
  * dropped), UTF-8 strictly, RFC 8259 JSON within the same bounds (line length, nesting, string, name and number length).
  * Duplicate fields and project fields are refused; every refusal names the line.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class StrictNdjson {
 
     private static final Set<String> FORBIDDEN_PROJECT_FIELDS = Set.of(
@@ -43,9 +49,6 @@ final class StrictNdjson {
     /** The most digits of a number, those of its fraction and its exponent included. */
     static final int MAX_JSON_NUMBER = 40;
 
-    private StrictNdjson() {
-    }
-
     /** An object inside a line, by its fields. */
     record JsonObject(Map<String, @Nullable Object> fields) {
     }
@@ -62,21 +65,21 @@ final class StrictNdjson {
         return obj;
     }
 
-    /** The lines of a file as the server reads them: split at LF, one CR before it dropped, strict UTF-8, bounded. */
+    /**
+     * The lines of a file as the server reads them: split at LF, one CR before it dropped, strict UTF-8, bounded. It looks at each
+     * byte, so it takes them from a buffer: the stream of a file would ask the system for each of them.
+     */
     static final class Lines {
         private final InputStream in;
         private final ByteArrayOutputStream buffer = new ByteArrayOutputStream(256);
         private final CharsetDecoder utf8 = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
+        @Getter(AccessLevel.PACKAGE)
         private long number;
         private boolean eof;
 
-        Lines(InputStream in) {
-            this.in = in;
-        }
-
-        long number() {
-            return number;
+        Lines(InputStream content) {
+            this.in = new BufferedInputStream(content);
         }
 
         @Nullable String next() throws IOException {
@@ -117,16 +120,12 @@ final class StrictNdjson {
         }
     }
 
+    @RequiredArgsConstructor
     private static final class JsonCursor {
 
         private final String s;
         private final long lineNo;
         private int pos;
-
-        JsonCursor(String s, long lineNo) {
-            this.s = s;
-            this.lineNo = lineNo;
-        }
 
         boolean eof() {
             return pos >= s.length();

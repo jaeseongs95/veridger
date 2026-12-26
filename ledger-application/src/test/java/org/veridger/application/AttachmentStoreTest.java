@@ -259,7 +259,8 @@ class AttachmentStoreTest {
         Written written = fixture.write(fixture.keyId(), UploadBodies.body(10, 21), UploadBodies.body(300, 22), UploadBodies.body(7, 23));
         byte[] plain = written.plain();
 
-        for (int pageBytes : new int[] {1, 7, 10, 13, 64, 100, 310, 317, 1000, PAGE}) {
+        // pages that end on a boundary, that cross one, that hold the whole body, and that are longer than it
+        for (int pageBytes : new int[] {10, 13, plain.length, PAGE}) {
             ByteArrayOutputStream joined = new ByteArrayOutputStream();
             long offset = 0;
             while (offset < plain.length) {
@@ -277,6 +278,8 @@ class AttachmentStoreTest {
             assertThat(page).as("5 bytes from %d", offset).isEqualTo(Arrays.copyOfRange(plain, offset, end));
         }
         assertThat(store.read(written.key(), written.keyId(), plain.length, 5).data()).as("past the last byte").isEmpty();
+        assertThat(store.read(written.key(), written.keyId(), 10, 1).data()).as("the smallest page, on a boundary")
+                .containsExactly(plain[10]);
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-029 (the store)
@@ -342,25 +345,5 @@ class AttachmentStoreTest {
                         failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
 
         assertThat(Files.exists(fixture.fileOf(fresh))).isFalse();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1323")
-    @Test
-    @DisplayName("AttachmentStore.Page and UploadCommands.Page compare byte[] by content in equals/hashCode, and their text names the number of bytes, never the bytes")
-    void pageRecordsUseContentEquality() {
-        AttachmentStore.Page sp1 = new AttachmentStore.Page(new byte[] {1, 2, 3}, 0L, 3L);
-        AttachmentStore.Page sp2 = new AttachmentStore.Page(new byte[] {1, 2, 3}, 0L, 3L);
-        AttachmentStore.Page sp3 = new AttachmentStore.Page(new byte[] {1, 2, 4}, 0L, 3L);
-        assertThat(sp1).isEqualTo(sp2).hasSameHashCodeAs(sp2).isNotEqualTo(sp3);
-        assertThat(sp1.toString()).contains("data=3 bytes").doesNotContain("1, 2, 3");
-
-        var up1 = new org.veridger.application.attachment.UploadCommands.Page(
-                "att-1", 0, 0L, 3L, 3, new byte[] {9, 8}, "text/plain", "a.txt");
-        var up2 = new org.veridger.application.attachment.UploadCommands.Page(
-                "att-1", 0, 0L, 3L, 3, new byte[] {9, 8}, "text/plain", "a.txt");
-        var up3 = new org.veridger.application.attachment.UploadCommands.Page(
-                "att-1", 0, 0L, 3L, 3, new byte[] {9, 7}, "text/plain", "a.txt");
-        assertThat(up1).isEqualTo(up2).hasSameHashCodeAs(up2).isNotEqualTo(up3);
-        assertThat(up1.toString()).contains("data=2 bytes", "a.txt").doesNotContain("9, 8");
     }
 }

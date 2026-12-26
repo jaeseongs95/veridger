@@ -14,16 +14,16 @@ import java.security.MessageDigest;
 import java.security.Signature;
 import java.security.interfaces.EdECPublicKey;
 import java.util.Base64;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Makes OpenSSH signatures ({@code PROTOCOL.sshsig}) with a key of the test, for the tests of the release signature.
  * The real vectors, made by {@code ssh-keygen -Y sign}, are the resources of {@code ReleaseSignatureVerifierTest}; this
  * class makes the many variants of a signature (another key, another namespace, a wrong field) that the tests refuse.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestSshSignatures {
-
-    private TestSshSignatures() {
-    }
 
     /** A new Ed25519 key pair. */
     public static KeyPair newKey() {

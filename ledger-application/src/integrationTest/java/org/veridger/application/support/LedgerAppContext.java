@@ -4,7 +4,10 @@ package org.veridger.application.support;
 
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import lombok.RequiredArgsConstructor;
+import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.apptest.TestKeyRing;
+import org.veridger.testplatform.database.TestSql;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -16,13 +19,10 @@ import org.springframework.transaction.support.TransactionTemplate;
  * class assembles nothing. Every test works in its own project (see {@link Scenario}), so tests that share a
  * context do not collide.
  */
+@RequiredArgsConstructor
 public final class LedgerAppContext {
 
     private final ApplicationContext context;
-
-    public LedgerAppContext(ApplicationContext context) {
-        this.context = context;
-    }
 
     /** The data source of the context, which records every SQL text that passes through it. */
     public RecordingDataSource spy() {
@@ -38,8 +38,9 @@ public final class LedgerAppContext {
         return context.getBean(TestKeyRing.class);
     }
 
+    /** The statements of the test itself (see {@link TestSql}). */
     public JdbcClient jdbc() {
-        return context.getBean(JdbcClient.class);
+        return context.getBean(TestSql.class).client();
     }
 
     public <T> T bean(Class<T> type) {
@@ -49,6 +50,22 @@ public final class LedgerAppContext {
     /** Runs the work in a transaction of its own that the services join. */
     public <T> T tx(Supplier<T> work) {
         return bean(TransactionTemplate.class).execute(_ -> work.get());
+    }
+
+    /**
+     * The state that every test starts in: the clock at its start, and the host key that signs the plain authors registered. The
+     * key is registered here, outside any service call: registered on the first call instead, the first of several concurrent calls
+     * would ask for a second connection (the transaction of its own) while it held the connection of its call, and the others would
+     * wait for it holding theirs, so a small pool ran dry.
+     */
+    void ready() {
+        clock().set(TestClock.START);
+        bean(SigningAttestationVerifier.class).enroll();
+    }
+
+    /** The same for work without a result: a write through a repository, which opens no transaction itself. */
+    public void txVoid(Runnable work) {
+        bean(TransactionTemplate.class).executeWithoutResult(_ -> work.run());
     }
 
     /** Builds a fixture the first time it is asked for and returns the same one afterward (for a whole test class). */

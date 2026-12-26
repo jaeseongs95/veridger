@@ -6,6 +6,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
@@ -27,6 +29,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestIngestReaper {
 
     /** The files handled in one run of the reaper; the next run takes the rest. */
@@ -36,13 +39,6 @@ public class TestIngestReaper {
     private final TestIngestStore store;
     private final TestIngestProperties limits;
     private final Clock clock;
-
-    TestIngestReaper(TestIngestSteps steps, TestIngestStore store, TestIngestProperties limits, Clock clock) {
-        this.steps = steps;
-        this.store = store;
-        this.limits = limits;
-        this.clock = clock;
-    }
 
     /** Purges the files that are due and deletes chunk files without a row; answers how many files were purged. */
     public int reap() {

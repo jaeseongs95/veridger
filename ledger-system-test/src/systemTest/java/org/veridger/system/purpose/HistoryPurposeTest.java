@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.veridger.system.purpose.Session.operation;
 import static org.veridger.system.purpose.Session.with;
 
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -18,8 +17,10 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.system.InstalledProduct;
 import org.veridger.system.purpose.Owner.Input;
 import tools.jackson.databind.JsonNode;
 
@@ -27,22 +28,24 @@ import tools.jackson.databind.JsonNode;
 @VeridgerKind("E2E")
 @ShowsPurpose(Purpose.HISTORY)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(SharedInstallation.class)
 class HistoryPurposeTest {
 
     private static final Pattern SENDING_FORM = Pattern.compile("<form method=\"post\" action=\"([^\"]+)\"");
     @AutoClose
     private final Ledger ledger;
 
-    HistoryPurposeTest(@TempDir Path work) throws Exception {
-        ledger = Ledger.install(work);
+    HistoryPurposeTest(InstalledProduct product) {
+        ledger = Ledger.of(product);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0057")
     @Test
     @DisplayName("each change tells who made it, when and why, and what was there before and after")
     void eachChangeIsTold() {
         String project = project("told");
-        Session writer = agent(project);
-        Session editor = agent(project);
+        Session writer = ledger.hooked(project, Ledger.WORK);
+        Session editor = ledger.hooked(project, Ledger.WORK);
         String task = writer.creates(Unit.TASK);
         String title = "Subtract every discount";
         Instant before = Instant.now();
@@ -60,11 +63,12 @@ class HistoryPurposeTest {
         assertThat(edit.path("changes").path("title")).extracting(JsonNode::asString)
                 .containsExactly(Unit.TASK.fields().get("title").toString(), title);
         assertThat(edit.path("before_data").path("title").asString()).isEqualTo(Unit.TASK.fields().get("title"));
-        JsonNode report = entries.stream().filter(entry -> entry.path("op").asString().equals("TRANSITION")).toList().getLast();
+        JsonNode report = entries.stream().filter(entry -> "TRANSITION".equals(entry.path("op").asString())).toList().getLast();
         assertThat(report.path("author_id").asString()).isEqualTo(writer.author());
         assertThat(report.path("to_state").asString()).isEqualTo(Unit.TASK.reported());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0058")
     @Test
     @DisplayName("a correction is an entry of its own and leaves the corrected one as it was")
     void aCorrectionReplacesNothing() {
@@ -83,6 +87,7 @@ class HistoryPurposeTest {
         assertThat(after.getLast().path("corrects_id").asLong()).isEqualTo(wrong);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0059")
     @Test
     @DisplayName("nothing that agents and the owner do afterwards changes an entry that is written")
     void writtenEntriesStay() {
@@ -103,12 +108,13 @@ class HistoryPurposeTest {
         agent.does("ledger_correct", Map.of("history_id", check, "reason", "The wrong cart was opened"));
         agent.edits(Unit.TASK, task, Map.of("title", "Another title"));
         agent.batch(List.of(operation("milestone", Map.of("project_id", project, "milestone_id", milestone, "name", "Summer",
-                "unlink_items", Map.of("task", List.of(task)))))).data();
+                "expected_version", agent.milestoneVersion("Spring"), "unlink_items", Map.of("task", List.of(task)))))).data();
         ledger.owner().send("/grants", "/grants/revoke", List.of(new Input("author", reviewer.author())));
 
         assertThat(everything(agent)).startsWith(written.toArray(JsonNode[]::new)).hasSizeGreaterThan(written.size());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0060")
     @Test
     @DisplayName("no tool takes an entry of the history but the two that add a correction")
     void noToolChangesAnEntry() {
@@ -121,6 +127,7 @@ class HistoryPurposeTest {
                 .as("what the page of the history can send").contains("/logout").noneMatch(target -> target.contains("history"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0061")
     @Test
     @DisplayName("the history shows a milestone under the name that it had at that time")
     void aRenamedMilestoneKeepsItsOldName() {
@@ -131,7 +138,8 @@ class HistoryPurposeTest {
                 "reason", Session.REASON))).path("id").asString();
 
         ledger.owner().send("/milestones?project=" + project, "/milestones/edit", List.of(new Input("project", project),
-                new Input("milestoneId", milestone), new Input("name", "Summer"), new Input("description", "")));
+                new Input("milestoneId", milestone), new Input("version", String.valueOf(agent.milestoneVersion("Spring"))),
+                new Input("name", "Summer"), new Input("description", "")));
         agent.edits(Unit.TASK, task, Map.of("title", "Subtract every discount"));
 
         assertThat(agent.reads(Unit.TASK, task).path("milestones").get(0).path("name").asString()).isEqualTo("Summer");
@@ -142,6 +150,7 @@ class HistoryPurposeTest {
         assertThat(ledger.owner().page(shown + "EDIT")).contains("Summer");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0062")
     @Test
     @DisplayName("the same request sent twice is done and told once, and a refused one is not told")
     void aRepeatedRequestIsToldOnce() {
@@ -162,6 +171,7 @@ class HistoryPurposeTest {
                 .containsExactly(first.path("id").asString());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0063")
     @Test
     @DisplayName("a list that does not show everything says so and leads to the rest")
     void aCutListSaysSo() {

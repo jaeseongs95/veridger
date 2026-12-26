@@ -14,6 +14,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.MilestoneService.ItemRef;
 import org.veridger.application.gate.Target;
@@ -56,6 +57,7 @@ import org.springframework.stereotype.Component;
  * test_ms_summary (Tier 9, milestone_id asc)}.
  */
 @Component
+@RequiredArgsConstructor
 class BatchLockPlanner {
 
     private static final HistoryEntity[] STATEFUL = {
@@ -85,21 +87,6 @@ class BatchLockPlanner {
             int byProject = projectId.compareTo(other.projectId);
             return byProject != 0 ? byProject : milestoneId.compareTo(other.milestoneId);
         }
-    }
-
-    BatchLockPlanner(Rows rows, ProjectRepository projects, CorrectOperation correctOperation, WriteGate gate,
-            CommonCodeRepository codes, EntityLookupRepository lookup, TestCaseRepository testCases,
-            TestScopeRepository testScopes, MilestoneRepository milestoneRows, TestMilestonePin milestonePin) {
-        this.rows = rows;
-        this.projects = projects;
-        this.correctOperation = correctOperation;
-        this.gate = gate;
-        this.codes = codes;
-        this.lookup = lookup;
-        this.testCases = testCases;
-        this.testScopes = testScopes;
-        this.milestoneRows = milestoneRows;
-        this.milestonePin = milestonePin;
     }
 
     /**
@@ -268,8 +255,6 @@ class BatchLockPlanner {
                     addNamedMilestone(p, s.milestoneId(), s.milestone(), keys);
                 }
             });
-            case BatchOpInput.TestWaiver w -> projectId(w.projectId())
-                    .ifPresent(p -> addNamedMilestone(p, w.milestoneId(), w.milestone(), keys));
             // A milestone whose items an op links or unlinks: a later op of the batch (a test scope without a milestone, a
             // completion) reads the milestones of those items, which this op changes before it runs. A milestone that an op
             // renames: a later op may name it by its new name, which no lookup before the batch can find.
@@ -390,9 +375,8 @@ class BatchLockPlanner {
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
             });
             case BatchOpInput.RecordVerification v -> discoverVerification(v, projectIds, issueIds, specIds, taskIds);
-            // a test scope, waiver, tag, or case save writes under the row of its project
+            // a test scope, tag, or case save writes under the row of its project
             case BatchOpInput.TestScope t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
-            case BatchOpInput.TestWaiver w -> projectId(w.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestTag t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestCaseSave tc -> {
                 projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
@@ -652,8 +636,6 @@ class BatchLockPlanner {
                 case BatchOpInput.RecordVerification v -> projectId(v.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.VERIFICATION_REC)));
                 case BatchOpInput.TestScope t -> projectId(t.projectId())
-                        .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
-                case BatchOpInput.TestWaiver w -> projectId(w.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
                 case BatchOpInput.TestTag t -> projectId(t.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));

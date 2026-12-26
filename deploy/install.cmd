@@ -4,7 +4,7 @@ rem Uses native system tools only: makes a private staging directory, refuses ar
 rem would treat as more than text, validates the Java path, optionally downloads release JARs over HTTPS, verifies Ed25519
 rem SSHSIG on SHA256SUMS with the pinned key and line 1 ("# veridger-release vX.Y.Z"), stages files without following
 rem reparse points, verifies SHA-256 of JARs, updater, and WinSW 2.12.0 inside that directory, then hands off to
-rem ledger-cli.jar install.
+rem ledger-server-tool.jar install.
 rem Secret folders (common, admin, mcp) belong to the installing user with read for LocalService; nothing is handed over. Run it again as the same user.
 setlocal EnableExtensions DisableDelayedExpansion
 set "__APPDIR__=" & set "CD=" & set "ERRORLEVEL=" & set "RANDOM="
@@ -122,7 +122,7 @@ goto :done
 
 :parsed
 set "VI_VER=%VI_VERSION%"
-if "%VI_VER%"=="" set "VI_VER=v18.0.0"
+if "%VI_VER%"=="" set "VI_VER=v18.1.0"
 if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& goto :done)
 call :check_java || goto :done
 set "VI_CHK=%VI_REPO%"
@@ -141,7 +141,9 @@ if defined VI_DRIVER-JAR set "VI_CMD_ARGS=%VI_CMD_ARGS% --driver-jar="%VI_STAGE%
 if exist "%VI_STAGE%\veridger-updater.cmd" set "VI_CMD_ARGS=%VI_CMD_ARGS% --updater="%VI_STAGE%\veridger-updater.cmd""
 if not defined VI_RESOLVED_TAG if defined VI_VERSION set "VI_RESOLVED_TAG=%VI_VERSION%"
 if defined VI_RESOLVED_TAG set "VI_CMD_ARGS=%VI_CMD_ARGS% --version="%VI_RESOLVED_TAG%""
-"%VI_JAVA%" %JVMOPTS% -jar "%VI_STAGE%\ledger-cli.jar" %VI_CMD_ARGS%%VI_FORWARD%
+set "VI_PROGRAM=ledger-server-tool.jar"
+if not exist "%VI_STAGE%\ledger-server-tool.jar" set "VI_PROGRAM=ledger-cli.jar"
+"%VI_JAVA%" %JVMOPTS% -jar "%VI_STAGE%\%VI_PROGRAM%" %VI_CMD_ARGS%%VI_FORWARD%
 set "VI_RC=%ERRORLEVEL%"
 :done
 if exist "%VI_OUTER%" rmdir /s /q "%VI_OUTER%" >nul 2>&1
@@ -185,6 +187,8 @@ call :fetch SHA256SUMS || exit /b 1
 call :fetch SHA256SUMS.sig || exit /b 1
 call :verify_sig_and_tag "%VI_VER%" || exit /b 1
 for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :fetch "%%F" || exit /b 1 & call :verify_staged_hash "%%F" || exit /b 1)
+rem A release before 18.1.0 has no ledger-server-tool.jar, and its SHA256SUMS does not name it.
+"%VI_FINDSTR%" /b /l /c:"VI_SUM_ledger-server-tool.jar=" "%VI_STAGE%\sums" >nul && (call :fetch ledger-server-tool.jar || exit /b 1 & call :verify_staged_hash ledger-server-tool.jar || exit /b 1)
 "%VI_FINDSTR%" /b /l /c:"VI_SUM_veridger-updater.cmd=" "%VI_STAGE%\sums" >nul || exit /b 0
 call :fetch veridger-updater.cmd || exit /b 1
 call :verify_staged_hash veridger-updater.cmd
@@ -194,7 +198,7 @@ exit /b %ERRORLEVEL%
 set "VI_CHK=%VI_JARS%"
 call :check_path "jars directory" || exit /b 1
 for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (set "VI_CHK=%VI_JARS%\%%F" & call :copy_plain "%%F" || exit /b 1)
-for %%F in (SHA256SUMS SHA256SUMS.sig) do if exist "%VI_JARS%\%%F" (set "VI_CHK=%VI_JARS%\%%F" & call :copy_plain "%%F" || exit /b 1)
+for %%F in (ledger-server-tool.jar SHA256SUMS SHA256SUMS.sig) do if exist "%VI_JARS%\%%F" (set "VI_CHK=%VI_JARS%\%%F" & call :copy_plain "%%F" || exit /b 1)
 if not defined VI_UPDATER for %%U in ("%SCRIPT_DIR%veridger-updater.cmd" "%VI_JARS%\veridger-updater.cmd") do if exist "%%~U" set "VI_UPDATER=%%~U"
 set "VI_CHK=%VI_UPDATER%"
 if defined VI_UPDATER call :copy_plain veridger-updater.cmd || exit /b 1
@@ -205,6 +209,8 @@ set "VI_EXP_TAG=latest"
 if defined VI_VERSION set "VI_EXP_TAG=%VI_VER%"
 call :verify_sig_and_tag "%VI_EXP_TAG%" || exit /b 1
 for %%F in (ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar) do (call :verify_staged_hash "%%F" || exit /b 1)
+"%VI_FINDSTR%" /b /l /c:"VI_SUM_ledger-server-tool.jar=" "%VI_STAGE%\sums" >nul && if not exist "%VI_STAGE%\ledger-server-tool.jar" (echo install.cmd: ledger-server-tool.jar is missing& exit /b 1)
+if exist "%VI_STAGE%\ledger-server-tool.jar" call :verify_staged_hash ledger-server-tool.jar || exit /b 1
 if exist "%VI_STAGE%\veridger-updater.cmd" call :verify_staged_hash veridger-updater.cmd || exit /b 1
 exit /b 0
 

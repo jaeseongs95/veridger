@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.LinkedTestRepository.Conflict;
 import org.veridger.database.repository.LinkedTestRepository.LinkedTest;
@@ -39,7 +40,7 @@ class LinkedTestRepositoryTest {
     @BeforeEach
     void setUp(LedgerTestContext context) {
         ctx = context;
-        jdbc = context.bean(JdbcClient.class);
+        jdbc = context.jdbc();
         tests = context.bean(LinkedTestRepository.class);
         Project created = new Seed(context).project();
         project = created.id().value();
@@ -54,6 +55,7 @@ class LinkedTestRepositoryTest {
         return ctx.tx(() -> tests.replaceSuite(project, suite, List.of(wanted), "claude:a", T0));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9950")
     @Test
     @DisplayName("a sync replaces the tests of its own suite and leaves those of the others; one method may check several cases")
     void aSuiteIsReplaced() {
@@ -72,6 +74,7 @@ class LinkedTestRepositoryTest {
         assertThat(tests.ofSuite(project, "e2e")).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9951")
     @Test
     @DisplayName("a case that another suite gave another method is a conflict, before the sync and in it; the same method moves to the new suite")
     void anotherMethodIsAConflict() {
@@ -88,6 +91,7 @@ class LinkedTestRepositoryTest {
         assertThat(tests.ofCases(project, ids)).containsOnly(Map.entry(ids.get(0), held), Map.entry(ids.get(1), same));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9952")
     @Test
     @DisplayName("two methods for one case in one sync are a conflict; the same method twice is not")
     void twoMethodsInOneSync() {
@@ -99,6 +103,7 @@ class LinkedTestRepositoryTest {
         assertThat(tests.ofSuite(project, "unit")).containsExactly(first);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9953")
     @Test
     @DisplayName("a sync that meets a link another suite is writing waits for it and then finds the conflict")
     void twoSuitesAtTheSameTime() throws Exception {

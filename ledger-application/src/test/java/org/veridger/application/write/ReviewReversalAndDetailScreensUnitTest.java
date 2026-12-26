@@ -212,8 +212,8 @@ class ReviewReversalAndDetailScreensUnitTest {
                 mock(org.veridger.application.read.VerificationReadService.class),
                 attributes,
                 mock(org.veridger.database.repository.TestScopeRepository.class),
+                mock(org.veridger.database.repository.TestScopeDropRepository.class),
                 mock(org.veridger.database.repository.TestCaseRepository.class),
-                mock(org.veridger.application.tests.TestStandings.class),
                 mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
                 mock(org.veridger.application.write.TestGate.class),
                 mock(org.veridger.database.repository.MilestoneRepository.class));

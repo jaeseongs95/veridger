@@ -36,9 +36,11 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
 import javax.tools.ToolProvider;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -100,18 +102,13 @@ class ErrorTextArgumentsTest {
         return new Found(places, tooFew);
     }
 
+    @RequiredArgsConstructor
     private static final class Counter extends TreePathScanner<@Nullable Void, @Nullable Void> {
 
         private final Trees trees;
         private final CompilationUnitTree unit;
         private final List<String> tooFew;
         private int places;
-
-        Counter(Trees trees, CompilationUnitTree unit, List<String> tooFew) {
-            this.trees = trees;
-            this.unit = unit;
-            this.tooFew = tooFew;
-        }
 
         @Override
         public @Nullable Void visitNewClass(NewClassTree made, @Nullable Void unused) {
@@ -215,6 +212,7 @@ class ErrorTextArgumentsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7017")
     @Test
     @DisplayName("every place that throws an error of the ledger gives its text the arguments that the text shows")
     void everyTextGetsItsArguments() throws IOException {
@@ -240,6 +238,7 @@ class ErrorTextArgumentsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7018")
     @Test
     @DisplayName("a text that gets too few arguments is found in an exception, an issue and a refusal of a field, and a cause or a list of allowed values is no argument")
     void tooFewArgumentsAreFound() throws IOException {
@@ -252,6 +251,7 @@ class ErrorTextArgumentsTest {
                 ":13 MUST_MATCH shows 1 argument(s) and gets 0");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7019")
     @Test
     @DisplayName("an English text and its Korean one show the same number of arguments")
     void bothLanguagesShowTheSameArguments() {

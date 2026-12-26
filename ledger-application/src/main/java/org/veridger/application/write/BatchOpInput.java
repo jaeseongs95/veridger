@@ -25,7 +25,6 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.Milestone.class, name = "milestone"),
     @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification"),
     @JsonSubTypes.Type(value = BatchOpInput.TestScope.class, name = "test_scope"),
-    @JsonSubTypes.Type(value = BatchOpInput.TestWaiver.class, name = "test_waiver"),
     @JsonSubTypes.Type(value = BatchOpInput.TestTag.class, name = "test_tag"),
     @JsonSubTypes.Type(value = BatchOpInput.TestCaseSave.class, name = "test_case_save")
 })
@@ -51,23 +50,7 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable Long expectedVersion,
             @NotNull(message = REQUIRED) @Nullable String to,
             @NotNull(message = REQUIRED) @Nullable String reason, @Nullable String evidenceUri, @Nullable String evidenceSha256,
-            @Nullable String mergedInto, @Nullable String attachmentId, @Nullable String verificationWaivedReason,
-            @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) implements BatchOpInput {
-
-        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
-                @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
-                @Nullable String attachmentId, @Nullable String verificationWaivedReason,
-                @Nullable String testsWaivedReason) {
-            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
-                    verificationWaivedReason, testsWaivedReason, null);
-        }
-
-        public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
-                @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
-                @Nullable String attachmentId, @Nullable String verificationWaivedReason) {
-            this(entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
-                    verificationWaivedReason, null, null);
-        }
+            @Nullable String mergedInto, @Nullable String attachmentId, @Nullable String testsWaivedReason) implements BatchOpInput {
 
         public Transition(String entity, String id, @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason,
                 @Nullable String evidenceUri, @Nullable String evidenceSha256, @Nullable String mergedInto,
@@ -81,33 +64,16 @@ public sealed interface BatchOpInput {
             @NotNull(message = REQUIRED) @Nullable String deliverableRef, @NotNull(message = REQUIRED) @Nullable String reason,
             @Nullable String location, @NotNull(message = REQUIRED) String summary, @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
-            @Nullable String attachmentId, @Nullable String verificationWaivedReason,
-            @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) implements BatchOpInput {
+            @Nullable String attachmentId, @Nullable String testsWaivedReason, @Nullable Long expectedVersion)
+            implements BatchOpInput {
 
-        public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
-                @Nullable String reason,
-                @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
-                @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId,
-                @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason) {
-            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult,
-                    checkedAt, markDone, attachmentId, verificationWaivedReason, testsWaivedReason, null);
-        }
-
-        public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
-                @Nullable String reason,
-                @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
-                @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId,
-                @Nullable String verificationWaivedReason) {
-            this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult,
-                    checkedAt, markDone, attachmentId, verificationWaivedReason, null, null);
-        }
-
+        /** A deliverable that is new or changes nothing, for work that keeps its state. */
         public RecordDeliverable(String targetEntity, String targetId, String kind, @Nullable String deliverableRef,
                 @Nullable String reason,
                 @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
                 @Nullable String checkedAt, @Nullable Boolean markDone, @Nullable String attachmentId) {
             this(targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef, checkResult, checkedAt,
-                    markDone, attachmentId, null);
+                    markDone, attachmentId, null, null);
         }
     }
 
@@ -130,19 +96,21 @@ public sealed interface BatchOpInput {
      * A change of one milestone: {@code create} makes it (last in the order of its project); otherwise it is the milestone of
      * {@code milestoneId}, whose name becomes {@code name} when one is given, or else the milestone named {@code name}. At
      * most one of {@code moveBeforeId}, {@code moveAfterId} (milestone ids of the project) and {@code moveTo}
-     * ({@code first} or {@code last}) moves it in that order.
+     * ({@code first} or {@code last}) moves it in that order. {@code expectedVersion} is the version that the author read,
+     * which a change of the name, the description or the place needs.
      */
     record Milestone(@NotNull(message = REQUIRED) String projectId, @Nullable String name,
             @NotNull(message = REQUIRED) @Nullable String reason, @Nullable Boolean create, @Nullable String milestoneId,
             @Nullable String description, @Nullable MilestoneItems linkItems, @Nullable MilestoneItems unlinkItems,
-            @Nullable String moveBeforeId, @Nullable String moveAfterId, @Nullable String moveTo)
+            @Nullable String moveBeforeId, @Nullable String moveAfterId, @Nullable String moveTo,
+            @Nullable Long expectedVersion)
             implements BatchOpInput {
 
-        /** A creation, a change by name or a change of links, without a milestone id and without a move. */
+        /** A creation or a change of links by name, without a milestone id, a move or a version. */
         public Milestone(String projectId, @Nullable String name, @Nullable String reason, @Nullable Boolean create,
                 @Nullable String description, @Nullable MilestoneItems linkItems,
                 @Nullable MilestoneItems unlinkItems) {
-            this(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null);
+            this(projectId, name, reason, create, null, description, linkItems, unlinkItems, null, null, null, null);
         }
     }
 
@@ -162,13 +130,6 @@ public sealed interface BatchOpInput {
             @Nullable String milestoneId, @Nullable String milestone, @Nullable String mode, @Nullable String kind,
             @Nullable String pattern, @Nullable Integer selectorNo,
             @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
-    }
-
-    /** A waiver of a test case asked or taken back ({@link TestWaiverCommand}). */
-    record TestWaiver(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
-            @Nullable String milestoneId, @Nullable String milestone, @Nullable String caseId,
-            @Nullable String kind, @Nullable String waiverId,
-            @Nullable Long expectedVersion, @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 
     /** A tag of the test cases of a project made or changed ({@link TestTagCommand}). */

@@ -73,6 +73,8 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.Issue;
+import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.value.JsonDocument;
@@ -567,6 +569,10 @@ class ReadQueryTest {
         childSpec.put("priority", "P1");
         childSpec.put("owner_actor_id", "codex:owner1");
         SaveResult savedChild = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, childSpec));
+        var sameWithoutParent = s.specFields("no parent");
+        sameWithoutParent.put("priority", "P1");
+        sameWithoutParent.put("owner_actor_id", "codex:owner1");
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, sameWithoutParent));
 
         var owned = s.taskFields("owned");
         owned.put("owner_actor_id", "codex:owner1");
@@ -783,21 +789,22 @@ class ReadQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8620")
     @Test
-    @DisplayName("E-31 / MCR-010: reading changes nothing, needs no attestation and no grant")
+    @DisplayName("E-31 / MCR-010: reading records, their details, the history and a search changes no record and writes no history")
     void mcr010_readsAreReadOnly(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        s.newTask("t");
-        long before = s.ctx().jdbc().sql("SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?")
-                .param(s.projectId()).query(Long.class).single();
+        String issueId = s.newIssue("i").id();
+        String taskId = s.newTask("t").id();
+        Issue issue = s.issue(issueId);
+        Task task = s.task(taskId);
         long history = s.historyCount();
-        IntStream.range(0, 100).forEach(_ -> {
-            s.bean(GetService.class).get(List.of(i.id()));
-            s.bean(DetailService.class).issue(i.id());
-            rows(s);
-            search(s, List.of("i"), null);
-        });
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?")
-                .param(s.projectId()).query(Long.class).single()).isEqualTo(before);
+
+        s.bean(GetService.class).get(List.of(issueId, taskId));
+        s.bean(DetailService.class).issue(issueId);
+        s.bean(DetailService.class).task(taskId);
+        rows(s);
+        search(s, List.of("i"), null);
+
+        assertThat(s.issue(issueId)).isEqualTo(issue);
+        assertThat(s.task(taskId)).isEqualTo(task);
         assertThat(s.historyCount()).isEqualTo(history);
     }
 

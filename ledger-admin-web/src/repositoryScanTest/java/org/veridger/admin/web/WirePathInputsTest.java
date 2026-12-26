@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.util.JdkIdGenerator;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -78,10 +79,11 @@ class WirePathInputsTest {
                         Set.of("ci_token", "oidc_trust")),
                 Arguments.of("TestsController", List.of("CASE_INPUTS"), List.of("tests-case-new", "tests-case", "fragments"), List.of(write + "TestCaseSaveOperation"),
                         Set.of("milestones", "spec_ids")),
-                Arguments.of("MilestonesController", List.of(), List.of("milestones"), List.of(admin + "MilestoneService"),
+                Arguments.of("MilestonesController", List.of(), List.of("milestones", "milestone-parts"), List.of(admin + "MilestoneService"),
                         Set.of("entity", "id", "move_after_id", "move_before_id", "move_to")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7084")
     @ParameterizedTest
     @MethodSource("forms")
     @DisplayName("every wire path that the checks behind a form can name is an input that the page marks, or has a label or a "

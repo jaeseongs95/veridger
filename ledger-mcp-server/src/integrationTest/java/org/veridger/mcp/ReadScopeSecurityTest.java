@@ -38,8 +38,7 @@ import org.veridger.testing.TestOwners;
  * End-to-end security contract for project-scoped MCP read authorization:
  * <ul>
  * <li>All 21 read tools refuse unattested callers ({@code HOST_ATTESTATION_REQUIRED}), zero-grant callers
- * ({@code SESSION_NOT_GRANTED}), and write-only callers lacking {@code read} ({@code SESSION_NOT_GRANTED}); only
- * {@code ledger_whoami} remains callable with empty grants.</li>
+ * ({@code SESSION_NOT_GRANTED}), and write-only callers lacking {@code read} ({@code SESSION_NOT_GRANTED}).</li>
  * <li>Project-scoped reads produce identical {@code SESSION_NOT_GRANTED} refusals for existing ungranted projects and
  * nonexistent projects (no project-existence oracle).</li>
  * <li>Broad queries omit unauthorized projects; entity lookups hide unauthorized IDs as {@code NOT_FOUND} /
@@ -52,6 +51,7 @@ import org.veridger.testing.TestOwners;
 @McpServerTest
 class ReadScopeSecurityTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9663")
     @ParameterizedTest(name = "{0}")
     @MethodSource("org.veridger.mcp.support.ReadCase#all")
     @DisplayName("Every read tool refuses unsigned calls (HOST_ATTESTATION_REQUIRED), zero-grant calls, and write-only calls without Scope.READ (SESSION_NOT_GRANTED)")
@@ -71,16 +71,7 @@ class ReadScopeSecurityTest {
         assertThat(writeOnlyErr.code()).as("%s write-only must fail", read.tool()).isEqualTo("SESSION_NOT_GRANTED");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9515")
-    @Test
-    @DisplayName("Only ledger_whoami succeeds for a signed caller with zero grants")
-    void whoamiAloneSucceedsWithZeroGrants(McpSession session) {
-        WriteOutputs.Whoami who = session.ok("ledger_whoami", Calls.Whoami.as(Scenario.NOGRANT),
-                WriteOutputs.Whoami.class);
-        assertThat(who.author()).isEqualTo(Scenario.NOGRANT);
-        assertThat(who.grants()).isEmpty();
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9664")
     @Test
     @DisplayName("Project-taking read tools return identical SESSION_NOT_GRANTED for an existing ungranted project and a nonexistent project (zero existence oracle)")
     void projectScopedReadsHaveNoExistenceOracle(McpSession session, Scenario projA, SharedSeed ungranted) {

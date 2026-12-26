@@ -3,6 +3,8 @@
 package org.veridger.application.workrule;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.Target;
@@ -32,6 +34,7 @@ import org.veridger.domain.workrule.WorkRuleText;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class RuleDraftsService {
 
     private final WriteGate gate;
@@ -39,15 +42,6 @@ public class RuleDraftsService {
     private final WorkRuleReadRepository read;
     private final WorkRulePlanner planner;
     private final WorkRuleReadService readService;
-
-    RuleDraftsService(WriteGate gate, ProjectRepository projects, WorkRuleReadRepository read,
-            WorkRulePlanner planner, WorkRuleReadService readService) {
-        this.gate = gate;
-        this.projects = projects;
-        this.read = read;
-        this.planner = planner;
-        this.readService = readService;
-    }
 
     public RuleDraftsView drafts(String actor, String rawProjectId) {
         AuthorId author = gate.verifyAuthor(actor, "");

@@ -66,7 +66,7 @@ class BatchTest {
         var create = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, true,
                 "First milestone", null, null);
         var edit = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false,
-                "Updated description", null, null);
+                null, "Updated description", null, null, null, null, null, 0L);
         var link = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null,
                 new BatchOpInput.MilestoneItems(null, List.of(spec), null), null);
 
@@ -111,8 +111,9 @@ class BatchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8109")
     @Test
-    @DisplayName("SVC-BAT-06: missing required key in later operation rolls earlier operations back")
-    void bat06_missingKeyRollback(Scenario s) {
+    @DisplayName("SVC-BAT-06: a required value that is missing in any operation refuses the whole batch before the first "
+            + "operation runs: no issue, no receipt")
+    void bat06_aMissingRequiredValueRefusesTheBatch(Scenario s) {
         SaveResult i = s.newIssue("i");
         assertRefused(s, List.of(new BatchOpInput.Transition("issue", i.id(), null, "DISPUTED", Scenario.REASON, null,
                 null, null, null)), "ops[0].expected_version");

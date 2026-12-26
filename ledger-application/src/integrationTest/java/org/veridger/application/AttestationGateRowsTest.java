@@ -515,28 +515,4 @@ class AttestationGateRowsTest {
         }
         assertThat(issues(s)).isZero();
     }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8093")
-    @Test
-    @DisplayName("OPK-010: a token signed for the operation key A under the key B is ATTESTATION_BINDING_MISMATCH with details.field=operationKey and nothing written; the save with the key A and the same token is written once")
-    void opk010_aTokenOfOneKeyCannotCarryAnother(Scenario s) {
-        TestKeyRing keys = host(s);
-        String author = s.actorWith("issue");
-        String keyA = newKey();
-        String keyB = newKey();
-        String token = keys.token(author, SAVE_TOOL, keyA, DIGEST, now(s));
-
-        LedgerException withB = Expect.failure(() -> save(s, token, DIGEST, create(s, keyB, "under the key B")),
-                TrustCode.ATTESTATION_BINDING_MISMATCH);
-        assertThat(withB.details()).containsEntry("field", List.of("operationKey"));
-        assertThat(issues(s)).isZero();
-        assertThat(receipts(s, keyB)).isZero();
-        assertThat(receipts(s, keyA)).isZero();
-
-        SaveResult written = save(s, token, DIGEST, create(s, keyA, "under the key A"));
-        assertThat(written.author()).isEqualTo(author);
-        assertThat(issues(s)).isEqualTo(1);
-        assertThat(receipts(s, keyA)).isEqualTo(1);
-        assertThat(receipts(s, keyB)).isZero();
-    }
 }

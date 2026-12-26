@@ -4,12 +4,15 @@ package org.veridger.database.repository;
 
 import jakarta.validation.Valid;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CodeCatalog;
@@ -36,6 +39,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class CommonCodeRepository {
 
     private static final String COLUMNS = "code_group, code, name_ko, name_en, description_ko, description_en, "
@@ -50,10 +54,6 @@ public class CommonCodeRepository {
 
     private final JdbcClient jdbc;
     private final AtomicReference<@Nullable Snapshot> cache = new AtomicReference<>();
-
-    public CommonCodeRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public CodeCatalog catalog(CodeGroup group) {
         if (inReadWriteTransaction()) {
@@ -116,6 +116,30 @@ public class CommonCodeRepository {
     private static boolean inReadWriteTransaction() {
         return TransactionSynchronizationManager.isActualTransactionActive()
                 && !TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+    }
+
+    /**
+     * The versions of the rows of every code, by {@code <group>/<code>}. A page that shows the codes reads them before the codes
+     * themselves: a change in between then leaves a version that is older than the values, which refuses the save, and never a
+     * version that is newer than what the page shows.
+     */
+    public Map<String, Long> versions() {
+        Map<String, Long> versions = new HashMap<>();
+        jdbc.sql("SELECT code_group, code, version FROM common_code").query(rs -> {
+            versions.put(rs.getString("code_group") + "/" + rs.getString("code"), rs.getLong("version"));
+        });
+        return versions;
+    }
+
+    /**
+     * Every code of the groups with the version of its row, in the order of {@link #catalog}. The code and its
+     * version come from one statement, so a version never belongs to other values than the ones beside it.
+     */
+    public List<VersionedCode> versioned(Collection<CodeGroup> groups) {
+        return jdbc.sql("SELECT " + COLUMNS + ", version FROM common_code WHERE code_group IN (:groups) "
+                + "ORDER BY sort_order, code").param("groups", groups.stream().map(CodeGroup::name).toList())
+                .query((rs, _) -> new VersionedCode(read(rs), rs.getLong("version")))
+                .list();
     }
 
     /** The code with the version of its row, for a change that must not overwrite another one ({@link #update}). */

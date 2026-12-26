@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 
@@ -23,6 +25,7 @@ import org.veridger.domain.error.TrustException;
  * <p>Every read and change, and the instant it is made at, happens under one lock, so neither the limit of a policy nor the
  * number of tracked policies is ever exceeded. Nothing under the lock waits for the database or the network.
  */
+@RequiredArgsConstructor
 final class ExchangeRateLimiter {
 
     private static final Duration WINDOW = Duration.ofMinutes(1);
@@ -44,14 +47,10 @@ final class ExchangeRateLimiter {
     }
 
     /** The place of one exchange in the limit of its policy: closing it gives the place back unless the exchange was issued. */
+    @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     final class Place implements AutoCloseable {
         private final String policyId;
         private final String jtiHash;
-
-        private Place(String policyId, String jtiHash) {
-            this.policyId = policyId;
-            this.jtiHash = jtiHash;
-        }
 
         /** The exchange was issued: it counts for the minute that starts now. */
         void issued() {
@@ -81,12 +80,6 @@ final class ExchangeRateLimiter {
     private final int perMinute;
     private final int maxPolicies;
     private final Map<String, Usage> usages = new HashMap<>();
-
-    ExchangeRateLimiter(Clock clock, int perMinute, int maxPolicies) {
-        this.clock = clock;
-        this.perMinute = perMinute;
-        this.maxPolicies = maxPolicies;
-    }
 
     /**
      * Takes a place in the limit of the policy for the exchange of one token, or refuses with {@code CI_OIDC_RATE_LIMITED};

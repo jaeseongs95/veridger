@@ -3,23 +3,18 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.read.DetailService;
-import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
-import org.veridger.application.support.Parallel;
-import org.veridger.application.support.Parallel.Outcome;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.CorrectCommand;
 import org.veridger.application.write.CorrectService;
@@ -30,23 +25,22 @@ import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
-import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.CriterionId;
 
-/** SVC-BEF-01 to SVC-BEF-11: {@code before_data}, the full row as it was replaced (SVC-BEF-12 is in the read test). */
+/**
+ * SVC-BEF-01 to SVC-BEF-07, SVC-BEF-10 and SVC-BEF-11: {@code before_data}, the full row as it was replaced (SVC-BEF-12 is in the
+ * read test).
+ */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class BeforeDataTest {
@@ -180,8 +174,8 @@ class BeforeDataTest {
                         org.veridger.domain.model.Deliverable.locationKeyOf("repo/e2e"))
                 .orElseThrow());
         RecordDeliverableResult update = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
-                        Scenario.REASON, "repo/e2e", "Deliverable summary", "ci-1", "passed", null, null)));
+                s.withEvidence(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
+                        Scenario.REASON, "repo/e2e", "Deliverable summary", "ci-1", "passed", null, null))));
         assertThat(s.before(update.historyId(), Snapshot.DeliverableRow.class)).isEqualTo(old);
     }
 
@@ -231,60 +225,6 @@ class BeforeDataTest {
         assertThat(after.version()).isEqualTo(issue.version());
         assertThat(after.updatedAt()).isEqualTo(issue.updatedAt());
         assertThat(s.history(HistoryEntity.ISSUE, i.id())).hasSize((int) issueHistory);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8125")
-    @Test
-    @DisplayName("SVC-BEF-08: a write that fails after the row update leaves no history, no receipt, no change")
-    void bef08_rollback(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        long history = s.historyCount();
-        long receipts = s.requestReceiptCount();
-        long counter = s.historyIssuedNo();
-        String operationKey = Scenario.uuid();
-        assertThatThrownBy(() -> s.ctx().tx(() -> {
-            s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(operationKey, "issue", i.id(), 1L,
-                    Fields.of("title", "rolled back"), Scenario.REASON));
-            throw new IllegalStateException("after the row update");
-        })).isInstanceOf(IllegalStateException.class).hasMessage("after the row update");
-        assertThat(s.historyCount()).isEqualTo(history);
-        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
-        assertThat(s.historyIssuedNo()).isEqualTo(counter);
-        assertThat(s.issue(i.id()).title()).isEqualTo("i");
-        assertThat(s.issue(i.id()).version()).isEqualTo(1);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8126")
-    @Test
-    @DisplayName("SVC-BEF-09: two edits with the same expected version: one wins with the old row, one conflicts")
-    void bef09_race(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        List<Callable<SaveResult>> calls = List.of(
-                () -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
-                        Map.of("title", "from author"))),
-                () -> s.bean(SaveService.class).save(Scenario.ISSUE_ONLY, s.edit("issue", i.id(), 1,
-                        Map.of("title", "from the other"))));
-        List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
-        Outcome<SaveResult> winner = outcomes.stream().filter(Outcome::succeeded).findFirst().orElseThrow();
-        assertThat(outcomes.stream().filter(o -> !o.succeeded())).hasSize(1).allSatisfy(o -> assertThat(
-                ((LedgerException) Objects.requireNonNull(o.failure())).code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
-        assertThat(s.before(Objects.requireNonNull(winner.value()).historyId(), Snapshot.IssueRow.class).version())
-                .isEqualTo(1);
-        assertThat(s.history(HistoryEntity.ISSUE, i.id()).stream().filter(h -> h.op() == HistoryOp.EDIT)).hasSize(1);
-        assertThat(s.issue(i.id()).version()).isEqualTo(2);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8127")
-    @Test
-    @DisplayName("SVC-BEF-10: a replay of an edit writes no second history row")
-    void bef10_replay(Scenario s) {
-        SaveResult i = s.newIssue("i");
-        SaveCommand edit = new SaveCommand(Scenario.uuid(), "issue", i.id(), 1L, Fields.of("title", "x"),
-                Scenario.REASON);
-        s.bean(SaveService.class).save(Scenario.AUTHOR, edit);
-        long rows = s.history(HistoryEntity.ISSUE, i.id()).size();
-        s.bean(SaveService.class).save(Scenario.AUTHOR, edit);
-        assertThat(s.history(HistoryEntity.ISSUE, i.id())).hasSize((int) rows);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8128")

@@ -25,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.OwnerAuditWriter;
-import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Resolution;
@@ -53,7 +52,6 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ValidationException;
@@ -61,7 +59,6 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
-import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CheckOutcome;
@@ -70,10 +67,8 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.Scope;
-import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
-import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
@@ -84,13 +79,12 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
-import org.veridger.domain.value.TaskId;
 import org.veridger.domain.workrule.RulesEnforce;
 
 /**
  * Unit boundary tests for the helpers and operations that write: {@link BatchBuffer}, {@link BatchOpInput},
  * {@link IngestFileReader}, {@link ConsoleTransitionService}, {@link BatchLockPlanner}, {@link CorrectOperation},
- * {@link LinkOperation}, {@link RecordVerificationOperation}, and {@link TransitionOperation}.
+ * {@link LinkOperation}, and {@link RecordVerificationOperation}.
  */
 @VeridgerKind("UNIT")
 class WriteOpsBoundaryTest {
@@ -150,13 +144,6 @@ class WriteOpsBoundaryTest {
         List<WriteResult> flushed = buffer.flush(mock(IdAllocator.class), mock(IssueCaseRepository.class),
                 historyWriter, receipts);
         assertThat(flushed).containsExactly(caseSaveRes, syncRes, runRes, propRes, ackRes, decRes, pubRes);
-
-        // BatchOpInput.RecordDeliverable 14-arg constructor defaults rulesWaivedReason to null
-        BatchOpInput.RecordDeliverable rd = new BatchOpInput.RecordDeliverable(
-                "issue", "P1-I-1", "CODE_PATCH", "ref-1", "reason", null, "summary", null, null, null,
-                true, null, null, "tests-waived");
-        assertThat(rd.rulesWaivedReason()).isNull();
-        assertThat(rd.testsWaivedReason()).isEqualTo("tests-waived");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1061")
@@ -199,12 +186,12 @@ class WriteOpsBoundaryTest {
         var specStatus = service.rulesCheckStatus("spec", "P1-S-1");
         assertThat(specStatus.hasMissing()).isFalse();
 
-        // Unknown entity in change() passes null warning and delegates to TransitionOperation.runAsConsole
+        // Unknown entity in change() passes null warning and delegates to TransitionOperation.answerAsConsole
         ValidationException unknownEntity = ValidationException.invalid("entity",
                 ValidationReason.MUST_BE_EXACTLY_ONE_OF, "issue");
-        when(op.runAsConsole(any())).thenThrow(unknownEntity);
+        when(op.answerAsConsole(any())).thenThrow(unknownEntity);
         assertThatThrownBy(() -> service.change(OwnerIdentity.of("token:owner"), "op-1", "not_stateful",
-                "X-1", 1L, "DONE", "reason", null, null))
+                "X-1", 1L, "DONE", "reason", null, null, null))
                 .isSameAs(unknownEntity);
     }
 
@@ -257,10 +244,9 @@ class WriteOpsBoundaryTest {
         LinkOperation linkOp = new LinkOperation(gate, mock(ReceiptService.class), rows, codes,
                 mock(LinkRepository.class), mock(MilestoneRepository.class), workRules, ackGate, historyRows,
                 mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestCaseSpecs.class),
-                mock(TestRunRepository.class),
-                mock(TestWaiverRepository.class), mock(TestMilestonePin.class), mock(TestMilestones.class),
+                mock(TestRunRepository.class),  mock(TestMilestonePin.class), mock(TestMilestones.class),
                 mock(TestScopes.class), mock(TestTags.class), mock(TestStandings.class),
-                mock(ProjectAttributeService.class), FIXED_CLOCK);
+                FIXED_CLOCK);
         WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
                 new Reason("linking issue to work rule"), new OperationKey("op-l"),
                 new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(), Set.of(),
@@ -273,7 +259,8 @@ class WriteOpsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1064")
     @Test
-    @DisplayName("RecordVerificationOperation validates blank ruleId, NA without actual, head rev 0, non-rule items, and inapplicable rules")
+    @DisplayName("RecordVerificationOperation validates blank ruleId, NA without actual, head rev 0, non-rule items, and "
+            + "inapplicable rules, and stores the version of an applicable rule with its item")
     void recordVerificationOperationCoversRuleValidationAndStampingBranches() {
         WriteGate gate = mock(WriteGate.class);
         Rows rows = mock(Rows.class);
@@ -334,85 +321,9 @@ class WriteOpsBoundaryTest {
                 new Reason("verified with active rule"), new OperationKey("op-v3"));
         WriteResult.RecordVerificationResult recorded = op.prepare(mixedInapplicable).execute().apply(ctxRev2);
         assertThat(recorded.result()).isEqualTo("PASS");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1062")
-    @Test
-    @DisplayName("TransitionOperation records test and work-rule waivers for both issue and task completions")
-    void transitionOperationRecordsTestAndRuleWaiversOnIssueAndTask() {
-        WriteGate gate = mock(WriteGate.class);
-        Rows rows = mock(Rows.class);
-        MilestoneRepository milestones = mock(MilestoneRepository.class);
-        HistoryRepository historyRows = mock(HistoryRepository.class);
-        HistoryWriter history = mock(HistoryWriter.class);
-        AttachmentLinks attachments = mock(AttachmentLinks.class);
-        ReviewReversals reversals = mock(ReviewReversals.class);
-        VerificationGate verificationGate = mock(VerificationGate.class);
-        TestGate testGate = mock(TestGate.class);
-        WorkRuleCheckGate workRuleCheckGate = mock(WorkRuleCheckGate.class);
-        WorkParticipants participants = mock(WorkParticipants.class);
-
-        TransitionOperation op = new TransitionOperation(
-                gate, mock(ReceiptService.class), rows, milestones, historyRows, history, attachments, reversals,
-                participants, verificationGate, testGate, workRuleCheckGate, FIXED_CLOCK);
-
-        // 1. Issue transition OPEN -> RESOLVED with BOTH testsWaived and rulesWaived
-        IssueId issueId = IssueId.of("P1-I-0001");
-        Issue openIssue = new Issue(issueId, P1, "Issue 1", CodeValue.of("BUG"), CodeValue.of("HIGH"),
-                IssueStatus.OPEN, null, null, null, AUTHOR, 0, 1L, T0, T0, AUTHOR);
-        Issue resolvedIssue = openIssue.transitioned(IssueStatus.RESOLVED, null, T0);
-        when(rows.issue(issueId)).thenReturn(openIssue);
-        when(rows.issueForWrite(issueId, 1L)).thenReturn(openIssue);
-        when(rows.pinIssue(issueId)).thenReturn(true);
-        when(rows.saveIssue(any())).thenReturn(resolvedIssue);
-        when(participants.deliverableContributors(DeliverableTarget.ISSUE, issueId.value()))
-                .thenReturn(List.of(AUTHOR.sessionKey()));
-        when(verificationGate.requireForCompletion(any(), eq(HistoryEntity.ISSUE), eq(issueId.value()), eq(P1),
-                eq(IssueStatus.RESOLVED), any())).thenReturn(Optional.empty());
-        TestGate.Status testWaiverStatus = new TestGate.Status(true, "m-1",
-                new TestTally(2, 1, 0, 0, 1, 0, 0, 0));
-        when(testGate.waiverOf(HistoryEntity.ISSUE, issueId.value(), P1, IssueStatus.RESOLVED, "test-waive"))
-                .thenReturn(testWaiverStatus);
-        WorkRuleCheckGate.WaiverPlan ruleWaiverPlan = new WorkRuleCheckGate.WaiverPlan(1L, "R-1@v1", "rule-waive");
-        when(workRuleCheckGate.waiverOf(any(), eq(HistoryEntity.ISSUE), eq(issueId.value()), eq(P1),
-                eq(IssueStatus.RESOLVED), eq("rule-waive"))).thenReturn(ruleWaiverPlan);
-        when(history.append(any(), any())).thenReturn(701L);
-
-        WriteContext issueCtx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
-                new Reason("resolving issue with waivers"), new OperationKey("op-ti"));
-        TransitionCommand issueCmd = new TransitionCommand("op-ti", "issue", issueId.value(), 1L, "RESOLVED",
-                "resolving issue with waivers", null, null, null, null, null, "test-waive", "rule-waive");
-        WriteResult.TransitionResult issueRes = op.prepare(issueCmd).execute().apply(issueCtx);
-        assertThat(issueRes.to()).isEqualTo("RESOLVED");
-        verify(testGate).recordWaiver(issueCtx, 701L, HistoryEntity.ISSUE, issueId.value(), P1, "RESOLVED",
-                "test-waive", testWaiverStatus);
-        verify(workRuleCheckGate).recordWaiver(issueCtx, 701L, HistoryEntity.ISSUE, issueId.value(), P1, "RESOLVED",
-                ruleWaiverPlan);
-
-        // 2. Task transition ACTIVE -> COMPLETED with rulesWaived
-        TaskId taskId = TaskId.of("P1-T-0001");
-        Task activeTask = new Task(taskId, P1, "Task 1", "p", "s", TaskState.ACTIVE, AUTHOR, null, null, 1L, T0, T0,
-                AUTHOR, null);
-        Task completedTask = activeTask.transitioned(TaskState.COMPLETED, T0);
-        when(rows.task(taskId)).thenReturn(activeTask);
-        when(rows.taskForWrite(taskId, 1L)).thenReturn(activeTask);
-        when(rows.pinTask(taskId)).thenReturn(P1);
-        when(rows.saveTask(any())).thenReturn(completedTask);
-        when(verificationGate.requireForCompletion(any(), eq(HistoryEntity.TASK), eq(taskId.value()), eq(P1),
-                eq(TaskState.COMPLETED), any())).thenReturn(Optional.empty());
-        when(testGate.waiverOf(HistoryEntity.TASK, taskId.value(), P1, TaskState.COMPLETED, null)).thenReturn(null);
-        when(workRuleCheckGate.waiverOf(any(), eq(HistoryEntity.TASK), eq(taskId.value()), eq(P1),
-                eq(TaskState.COMPLETED), eq("rule-waive"))).thenReturn(ruleWaiverPlan);
-        when(history.append(any(), any())).thenReturn(702L);
-
-        WriteContext taskCtx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR), new Reason("completing"),
-                new OperationKey("op-tt"));
-        TransitionCommand taskCmd = new TransitionCommand("op-tt", "task", taskId.value(), 1L, "COMPLETED",
-                "completing task with rule waiver", null, null, null, "00000000-0000-0000-0000-000000000001", null,
-                null, "rule-waive");
-        WriteResult.TransitionResult taskRes = op.prepare(taskCmd).execute().apply(taskCtx);
-        assertThat(taskRes.to()).isEqualTo("COMPLETED");
-        verify(workRuleCheckGate).recordWaiver(taskCtx, 702L, HistoryEntity.TASK, taskId.value(), P1, "COMPLETED",
-                ruleWaiverPlan);
+        verify(verifications).insert(any(), any(), eq(List.of(
+                new VerificationRepository.Item(1, "general check", null, null, "ok", CheckOutcome.PASS, null, null),
+                new VerificationRepository.Item(2, "rule check", null, null, "n/a reason", CheckOutcome.NA, "CORE-R-0001", 3L))),
+                any());
     }
 }

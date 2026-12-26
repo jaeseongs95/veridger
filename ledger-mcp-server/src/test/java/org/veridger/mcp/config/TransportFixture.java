@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -33,6 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code ON} with an existing-token lifetime of {@link #RETENTION_WINDOW}. Registered as an extension of the test, it
  * closes every transport of the test after it.
  */
+@RequiredArgsConstructor
 final class TransportFixture implements AfterEachCallback {
 
     /** The static agent token of the settings, which the key of the recoverable session IDs is derived from. */
@@ -46,10 +49,6 @@ final class TransportFixture implements AfterEachCallback {
     private final Map<BoundedStreamableServerTransportProvider, AtomicReference<Predicate<String>>> checks =
             new ConcurrentHashMap<>();
     private final List<BoundedStreamableServerTransportProvider> opened = new ArrayList<>();
-
-    TransportFixture(JsonMapper mapper) {
-        this.mapper = mapper;
-    }
 
     /** Creates a transport whose session IDs are signed with the key of {@link #SECRET}. */
     BoundedStreamableServerTransportProvider create(boolean disallowDelete, @Nullable Duration keepAlive,
@@ -68,7 +67,7 @@ final class TransportFixture implements AfterEachCallback {
         when(tokens.isFamilyLive(anyString(), any())).thenAnswer(call -> check.get().test(call.getArgument(0)));
         BoundedStreamableServerTransportProvider transport = closedAfterTest(
                 new BoundedStreamableServerTransportProvider(mapper, streamable(disallowDelete, keepAlive),
-                        settings(secret, sessionIdleTimeout, maxSessions), clock, tokens, oauthOn()));
+                        settings(secret, sessionIdleTimeout, maxSessions), clock, tokens, oauthOn(), new SecureRandom()));
         checks.put(transport, check);
         return transport;
     }

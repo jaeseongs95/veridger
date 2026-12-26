@@ -31,6 +31,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.gate.GateSession;
@@ -38,13 +39,13 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.tests.ingest.IngestFormatException;
-import org.veridger.application.tests.ingest.IngestProblem;
-import org.veridger.application.tests.ingest.ResultMessage;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
+import org.veridger.testformat.ResultMessage;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
-import org.veridger.application.tests.ingest.TestNames;
-import org.veridger.application.tests.ingest.TestRecord;
+import org.veridger.testformat.TestNames;
+import org.veridger.testformat.TestRecord;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
@@ -192,6 +193,7 @@ class TestResultRowsTest {
         verify(runs, never()).addShard(anyString(), any(), any(), anyString(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7747")
     @Test
     @DisplayName("TRR-01: the same results sent inline and as a file become the same rows, in the order of their case ids, with the outcome, flakiness, attempts, duration, message and parts as reported")
     void theSameResultsBecomeTheSameRowsEitherWay() {
@@ -216,6 +218,7 @@ class TestResultRowsTest {
                         "results"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7748")
     @ParameterizedTest(name = "{0}")
     @MethodSource("refused")
     @DisplayName("TRR-02: a result that one way refuses the other way refuses too, at the same result: the file with its problem at the line, inline with its reason at its place in results; nothing is written")
@@ -230,6 +233,7 @@ class TestResultRowsTest {
         refusedInline(input(pass(caseId)), path, reason, caseId);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7749")
     @Test
     @DisplayName("TRR-03: the digest of an inline run length-prefixes the environment, the count and each field of a result and of its parts, in order; the run and its one shard carry it")
     void theDigestOfAnInlineRunLengthPrefixesItsFields() {
@@ -248,6 +252,7 @@ class TestResultRowsTest {
                 eq(NOW));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7750")
     @Test
     @DisplayName("the run is published as it stands after its results were added, not as it was inserted")
     void theRunIsPublishedAsItStandsAfterItsShard() {
@@ -257,6 +262,7 @@ class TestResultRowsTest {
         verify(runs).applyRun(eq("P1"), eq("M1"), eq(openRun), anyLong(), eq(NOW));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7751")
     @Test
     @DisplayName("TRR-04: the digest of a shard of a file length-prefixes its row count and each field of a row and of its parts in order, without the environment")
     void theDigestOfAShardLengthPrefixesItsFields() {
@@ -264,6 +270,7 @@ class TestResultRowsTest {
                 .isEqualTo("d6728cff447e1768c7a17b4e8565b680d67e35f464b1e7afe46477702e4d793e");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7752")
     @Test
     @DisplayName("Two texts that differ only in which half of a surrogate pair stands alone have different run and shard digests")
     void runAndShardDigestsTellLoneSurrogatesApart() {
@@ -280,6 +287,7 @@ class TestResultRowsTest {
         return new CaseResult(A, TestCaseResult.single(null, TestOutcome.PASS, false, 1, null, message));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7753")
     @Test
     @DisplayName("An inline message is fitted by the rule of the files: ids masked, clipped to the limit of a result or of a part, what cannot be stored replaced; it is never refused")
     void anInlineMessageFollowsTheRuleOfTheFiles() {
@@ -292,6 +300,7 @@ class TestResultRowsTest {
         assertThat(kept.parts().getFirst().message()).startsWith("\ufffdsee [id] x").hasSize(ResultMessage.MAX_PART_CHARS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7754")
     @Test
     @DisplayName("TRR-05: the digests tell apart what a text without lengths would join: a message or an environment that imitates another row, a missing text and an empty one, and the parts of two results")
     void runAndShardDigestsPreventDelimiterCollisions() {
@@ -318,6 +327,7 @@ class TestResultRowsTest {
                 List.of(new TestResultPart(variant, name, TestOutcome.PASS, false, null, null))));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7755")
     @Test
     @DisplayName("an inline result with a wrong field is refused at its place: no case number, a wrong one, a flaky failure, attempts and times out of range")
     void aWrongInlineResultIsRefusedAtItsPlace() {
@@ -333,6 +343,7 @@ class TestResultRowsTest {
                 ValidationReason.OUT_OF_RANGE, "0", Long.toString(Long.MAX_VALUE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7756")
     @Test
     @DisplayName("the parts of an inline result are refused at their place: a wrong environment, a flaky failure, one given twice, one graver than the result, and more than a result may have")
     void wrongPartsOfAnInlineResultAreRefusedAtTheirPlace() {
@@ -354,6 +365,7 @@ class TestResultRowsTest {
         refusedInline(new ResultInput(B, outcome, null, null, null, null, parts), path, reason, args);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7788")
     @Test
     @DisplayName("results sent again under the run key of a run that release 17 stored are refused as another run, since the digest is made in another way now; nothing is written")
     void aRunOfTheEarlierDigestIsNotTheSameRun() {
@@ -368,6 +380,7 @@ class TestResultRowsTest {
         verify(runs, never()).addShard(anyString(), any(), any(), anyString(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7789")
     @Test
     @DisplayName("a run key, a milestone, a case number or a variant of a control character is refused for that character, not taken for one that was left out")
     void aControlCharacterIsNoMissingField() {

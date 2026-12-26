@@ -199,7 +199,7 @@ class OAuthApplicationFlowTest {
         OAuthTokenService tokenService = s.bean(OAuthTokenService.class);
         OAuthPruner pruner = s.bean(OAuthPruner.class);
         TestClock clock = s.bean(TestClock.class);
-        OAuthFlows.installKey(s, tempDir.resolve("oauth-keys-2"));
+        OAuthFlows.installKey(s.ctx(), tempDir.resolve("oauth-keys-2"));
 
         RegisteredClient confidential = admin.registerManualClient(
                 new ManualClientCommand("Confidential Remote App", List.of("https://client.example.test/cb"),
@@ -236,9 +236,9 @@ class OAuthApplicationFlowTest {
 
         // Owner revocations take Counter.OWNER_AUDIT first: while they wait for it, they hold neither the row of the
         // client nor that of a family, so a third connection can lock both without waiting
-        String client = OAuthFlows.publicClient(s, LOCK_ORDER_REDIRECT);
+        String client = OAuthFlows.publicClient(s.ctx(), LOCK_ORDER_REDIRECT);
         String firstFamily = liveFamilyAfterExchange(s, client);
-        HeldTransaction<Integer> counterHold = OwnerAuditRows.holdCounter(s);
+        HeldTransaction<Integer> counterHold = OwnerAuditRows.holdCounter(s.ctx());
         int holder = counterHold.awaitHeld();
         var familyRevocation = Parallel.start(() -> admin.revokeTokenFamily(firstFamily, OWNER));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
@@ -250,7 +250,7 @@ class OAuthApplicationFlowTest {
                 .isEqualTo(OAuthRevocationReason.OWNER_REVOKED);
 
         String secondFamily = liveFamilyAfterExchange(s, client);
-        counterHold = OwnerAuditRows.holdCounter(s);
+        counterHold = OwnerAuditRows.holdCounter(s.ctx());
         holder = counterHold.awaitHeld();
         var clientRevocation = Parallel.start(() -> admin.revokeClient(client, OWNER));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
@@ -275,8 +275,8 @@ class OAuthApplicationFlowTest {
     }
 
     private static String liveFamilyAfterExchange(Scenario s, String clientId) {
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, LOCK_ORDER_REDIRECT, null));
-        assertThat(OAuthFlows.exchange(s, clientId, code, LOCK_ORDER_REDIRECT, OAuthFlows.VERIFIER, null))
+        String code = OAuthFlows.approvedCode(s.ctx(), OAuthFlows.query(clientId, LOCK_ORDER_REDIRECT, null));
+        assertThat(OAuthFlows.exchange(s.ctx(), clientId, code, LOCK_ORDER_REDIRECT, OAuthFlows.VERIFIER, null))
                 .isInstanceOf(TokenOutcome.Issued.class);
         return tokenRepo(s).findLiveFamilies(s.bean(TestClock.class).instant()).stream()
                 .filter(family -> family.clientId().equals(clientId))

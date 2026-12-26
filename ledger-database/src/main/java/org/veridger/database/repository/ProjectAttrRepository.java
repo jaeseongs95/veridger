@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -35,6 +36,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class ProjectAttrRepository {
 
     private static final String DEF_COLUMNS = "attr_name, name_ko, name_en, val_type, code_group, multi_use, main_use, "
@@ -42,10 +44,6 @@ public class ProjectAttrRepository {
     private static final String VALUE_COLUMNS = "project_id, attr_name, val_key, val_group, val_code, val_text, main_flag";
 
     private final JdbcClient jdbc;
-
-    public ProjectAttrRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Every definition, in the order of display (sort order, then name). */
     public List<ProjectAttrDef> definitions() {
@@ -79,6 +77,21 @@ public class ProjectAttrRepository {
                 + "AND version = :expected"), def)
                 .param("expected", expectedVersion)
                 .update() == 1;
+    }
+
+    /**
+     * Locks the definition until the transaction ends without changing it: a change of its default waits, and a default that is
+     * read behind the lock stays in effect until then.
+     */
+    public void holdDefinition(String name) {
+        jdbc.sql("UPDATE project_attr_def SET version = version WHERE attr_name = :name").param("name", name).update();
+    }
+
+    /** The projects that store no value of the attribute, so its default is in effect for them. */
+    public List<ProjectId> projectsFollowingDefault(String name) {
+        return jdbc.sql("SELECT p.id FROM project p WHERE NOT EXISTS (SELECT 1 FROM project_attr a "
+                + "WHERE a.project_id = p.id AND a.attr_name = :name) ORDER BY p.id")
+                .param("name", name).query((rs, _) -> ProjectId.of(rs.getString("id"))).list();
     }
 
     /** Whether any project holds a value of the attribute. */

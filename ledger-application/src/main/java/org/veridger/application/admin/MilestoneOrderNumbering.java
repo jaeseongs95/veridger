@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +51,7 @@ import org.veridger.domain.value.ProjectId;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class MilestoneOrderNumbering {
 
     private record Placed(MilestoneRepository.Placement milestone, @Nullable Instant madeAt) {
@@ -65,14 +67,6 @@ public class MilestoneOrderNumbering {
     private final MilestoneEvidenceRepository evidence;
     private final ProjectPinner projectPinner;
     private final LedgerJson json;
-
-    public MilestoneOrderNumbering(MilestoneRepository milestones, MilestoneEvidenceRepository evidence,
-            ProjectPinner projectPinner, LedgerJson json) {
-        this.milestones = milestones;
-        this.evidence = evidence;
-        this.projectPinner = projectPinner;
-        this.json = json;
-    }
 
     /** The projects with a milestone that is not numbered yet, in the order of their ids. */
     public List<String> projectsToNumber() {

@@ -105,7 +105,7 @@
               </div>
               <div class="scope-chip-grid oauth-scope-grid">
                 <div th:each="s : ${scopes}" class="scope-chip"
-                     th:data-sensitive="${s.token() == 'verify' or s.token() == 'test_review' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? 'true'">
+                     th:data-sensitive="${s.token() == 'verify' or s.token() == 'rule_publish' or s.token() == 'rule_propose'} ? 'true'">
                   <label class="scope-chip-control">
                     <input type="checkbox" name="projectScopes"
                            th:value="${p.id() + ':' + s.token()}"
@@ -160,8 +160,9 @@
       </button>
     </div>
     <div class="modal-body">
-      <p th:if="${consentPreset != null and formErrorDetail != null}" class="alert alert-danger" role="alert"
-         th:text="${formErrorDetail}">Validation failed.</p>
+      <th:block th:if="${consentPreset != null and formErrorDetail != null}">
+        <div th:replace="~{fragments :: refusal(null)}"></div>
+      </th:block>
       <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form id="consent-preset-form" method="post" th:action="@{/oauth/authorize/consent}" class="form-wide">
         <input type="hidden" name="decision" value="preset">

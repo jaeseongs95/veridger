@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.repository.GrantPresetRepository;
+import org.veridger.database.support.SchemaCopy;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.model.GrantPreset;
+import org.veridger.domain.rule.Scope;
+import org.veridger.testplatform.database.TestSql;
+
+/**
+ * {@link GrantPresetRepository} on a new installation: what it writes and reads, the version that a
+ * change names, and the scopes that go with their preset.
+ */
+@VeridgerKind("INT")
+class GrantPresetRepositoryTest {
+
+    private static final Instant T0 = Instant.parse("2026-12-15T00:00:00Z");
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9472")
+    @Test
+    @DisplayName("grant presets are written, read, changed and deleted: names are found without regard to case, a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
+    void presetsAreWrittenReadChangedAndDeleted() {
+        try (SchemaCopy schema = SchemaCopy.latest()) {
+            JdbcClient jdbc = TestSql.client(schema.dataSource());
+            jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'One', 1, 'user:owner')")
+                    .update();
+            jdbc.sql("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, active_key, session_no) "
+                    + "VALUES (1, 'claude:live', 'P1', 'READ', 'user:owner', :ts, 'claude:live|P1|read', 1)")
+                    .param("ts", UtcTime.toDb(T0)).update();
+
+            // Repository CRUD + single-query LEFT JOIN ordering + optimistic locking + cascade delete
+            GrantPresetRepository repo = new GrantPresetRepository(jdbc);
+            assertThat(repo.findAll()).isEmpty();
+            assertThat(repo.findById("missing")).isEmpty();
+
+            GrantPreset p1 = new GrantPreset("gp-1", "구현 에이전트", "표준 개발 권한",
+                    List.of(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE), 30, 1L, T0, T0);
+            GrantPreset p2 = new GrantPreset("gp-2", "Audit Reviewer", null,
+                    List.of(Scope.READ, Scope.VERIFY), null, 1L, T0, T0);
+            repo.insert(p1, GrantPreset.normalizeNameKey(p1.name()));
+            repo.insert(p2, GrantPreset.normalizeNameKey(p2.name()));
+
+            assertThat(repo.count()).isEqualTo(2);
+            assertThat(repo.existsByNameKey("audit reviewer", null)).isTrue();
+            assertThat(repo.existsByNameKey("audit reviewer", "gp-2")).isFalse();
+            assertThat(repo.existsByNameKey("audit reviewer", "gp-1")).isTrue();
+            List<GrantPreset> listed = repo.findAll();
+            assertThat(listed).extracting(GrantPreset::id).containsExactly("gp-2", "gp-1");
+            assertThat(listed.get(0).scopes()).containsExactly(Scope.READ, Scope.VERIFY);
+            assertThat(listed.get(1).scopes()).containsExactly(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE);
+            assertThat(repo.findById("gp-1")).get().satisfies(found -> {
+                assertThat(found.name()).isEqualTo("구현 에이전트");
+                assertThat(found.description()).isEqualTo("표준 개발 권한");
+                assertThat(found.defaultExpiryDays()).isEqualTo(30);
+                assertThat(found.scopes()).containsExactly(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE);
+                assertThat(found.version()).isEqualTo(1L);
+            });
+
+            // LEFT JOIN handles a header row with no scope rows cleanly without failing
+            jdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, version, created_at, updated_at) "
+                    + "VALUES ('gp-empty', 'Empty Scope Header', 'empty scope header', 1, :ts, :ts)")
+                    .param("ts", UtcTime.toDb(T0)).update();
+            try {
+                assertThat(repo.findById("gp-empty")).get().satisfies(empty -> assertThat(empty.scopes()).isEmpty());
+                assertThat(repo.findAll()).extracting(GrantPreset::id).containsExactly("gp-2", "gp-empty", "gp-1");
+            } finally {
+                assertThat(repo.delete("gp-empty", 1L)).isTrue();
+            }
+
+            // Optimistic lock mismatch rejects update & delete
+            assertThat(repo.update("gp-1", "Changed", "changed", null, 7, List.of(Scope.READ), 99L, T0.plusSeconds(5)))
+                    .isFalse();
+            assertThat(repo.delete("gp-1", 99L)).isFalse();
+
+            // Matching version updates header + replaces scopes + increments version
+            assertThat(repo.update("gp-1", "구현 에이전트 v2", "구현 에이전트 v2", "업데이트됨", 14,
+                    List.of(Scope.READ, Scope.SPEC_UPDATE), 1L, T0.plusSeconds(10))).isTrue();
+            assertThat(repo.findById("gp-1")).get().satisfies(updated -> {
+                assertThat(updated.version()).isEqualTo(2L);
+                assertThat(updated.defaultExpiryDays()).isEqualTo(14);
+                assertThat(updated.scopes()).containsExactly(Scope.READ, Scope.SPEC_UPDATE);
+            });
+
+            // Cascade delete removes child scope rows without affecting session_grant
+            assertThat(repo.delete("gp-1", 2L)).isTrue();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM grant_preset_scope WHERE preset_id = 'gp-1'")
+                    .query(Integer.class).single()).isZero();
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM session_grant WHERE author_id = 'claude:live'")
+                    .query(Integer.class).single()).isEqualTo(1);
+        }
+    }
+}

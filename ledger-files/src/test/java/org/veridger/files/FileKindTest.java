@@ -75,6 +75,7 @@ class FileKindTest {
         assertThat(files.node(target)).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7196")
     @Test
     @DisplayName("a store that cannot be read, or a path of which no part exists, is an error: the kind and the DOS view are never "
             + "taken from the file system as a whole, whatever views it has")
@@ -111,6 +112,7 @@ class FileKindTest {
         assertThat(FileKind.hasDosView(existing(dosVolume, "/v").resolve("not-yet"))).isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7197")
     @Test
     @DisplayName("a part of the path that cannot be read is an error, not a missing part: the volume of a folder above it is never "
             + "taken in its place")

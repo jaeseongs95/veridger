@@ -3,6 +3,7 @@
 package org.veridger.admin.passkey;
 
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.PasskeyUser;
@@ -20,16 +21,13 @@ import org.springframework.stereotype.Component;
  * not used (see {@link LedgerUserCredentialRepository}).
  */
 @Component
+@RequiredArgsConstructor
 public class LedgerPublicKeyCredentialUserEntityRepository implements PublicKeyCredentialUserEntityRepository {
 
     /** The username of the one owner. */
     public static final String OWNER = "owner";
 
     private final PasskeyService passkeys;
-
-    public LedgerPublicKeyCredentialUserEntityRepository(PasskeyService passkeys) {
-        this.passkeys = passkeys;
-    }
 
     @Override
     public @Nullable PublicKeyCredentialUserEntity findById(Bytes id) {

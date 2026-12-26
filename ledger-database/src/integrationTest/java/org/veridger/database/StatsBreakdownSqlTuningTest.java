@@ -8,7 +8,6 @@ import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.IssueRepository;
@@ -34,7 +33,7 @@ class StatsBreakdownSqlTuningTest {
     }
 
     private void severity(String id, String severity) {
-        ctx.tx(() -> ctx.bean(JdbcClient.class).sql("UPDATE issue SET severity = :s WHERE id = :id")
+        ctx.tx(() -> ctx.jdbc().sql("UPDATE issue SET severity = :s WHERE id = :id")
                 .param("s", severity).param("id", id).update());
     }
 

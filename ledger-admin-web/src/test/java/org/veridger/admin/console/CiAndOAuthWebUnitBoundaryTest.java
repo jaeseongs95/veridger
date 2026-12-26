@@ -119,6 +119,7 @@ class CiAndOAuthWebUnitBoundaryTest {
                 eq("https://mcp.example/mcp"), eq(ACTOR), eq(VERIFIED), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7300")
     @Test
     @DisplayName("the page of a refused CI or OAuth action reads the step-up state when it is rendered: an action that spent the "
             + "proof and was refused after it shows the session as not verified, never the state the request started with")
@@ -142,7 +143,7 @@ class CiAndOAuthWebUnitBoundaryTest {
                 new OAuthCeiling(new OAuthUiProperties(true, "https://mcp.example/mcp"),
                         new McpOAuthProperties(true, true, null, null)),
                 new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp")), pages, stepUps)
-                .updateSetting(new OAuthClientsController.SettingForm("RUNNING", null, null, null, null, null), ACTOR,
+                .updateSetting(new OAuthClientsController.SettingForm("RUNNING", null, null, null, null, null, null), ACTOR,
                         VERIFIED, request, new RedirectAttributesModelMap());
         assertThat(oauthPage.getValue().apply(screen).attributes()).containsEntry("stepUpVerified", false);
     }

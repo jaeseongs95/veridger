@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +41,7 @@ import org.veridger.domain.value.VisibleText;
  */
 @Service
 @Transactional(readOnly = true)
+@RequiredArgsConstructor
 public class AdrReadService {
 
     /** The value of the status filter that keeps the records in force and the proposed ones (the default). */
@@ -97,14 +99,6 @@ public class AdrReadService {
     private final MilestoneRepository milestones;
     private final HistoryQueryRepository history;
     private final Cursors cursors;
-
-    public AdrReadService(AdrRepository adrs, MilestoneRepository milestones, HistoryQueryRepository history,
-            Cursors cursors) {
-        this.adrs = adrs;
-        this.milestones = milestones;
-        this.history = history;
-        this.cursors = cursors;
-    }
 
     /** One page of the records of a project, newest number first, with the number of the records the filter holds. */
     public Page<AdrItem> list(ListQuery q) {

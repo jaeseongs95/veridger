@@ -7,12 +7,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -20,6 +19,7 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * CVL-31: the criterion page of the admin web shows the archived 12.x links of the criterion to other versions in a card of
@@ -28,16 +28,14 @@ import org.veridger.admin.support.Seeds.Seeded;
  */
 @VeridgerKind("INT")
 @AdminTest
+@RequiredArgsConstructor
 class CriterionArchivedLinksPageTest {
 
-    @Autowired
-    private MockMvc mvc;
+    private final MockMvc mvc;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final TestSql jdbc;
 
     private void archive(Seeded project, String criterion, String name, String milestoneId, String source,
             @Nullable Long history) {

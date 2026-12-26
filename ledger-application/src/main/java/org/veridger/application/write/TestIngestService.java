@@ -4,18 +4,20 @@ package org.veridger.application.write;
 
 import java.util.ArrayList;
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiCaller;
-import org.veridger.application.tests.ingest.IngestFormatException;
-import org.veridger.application.tests.ingest.IngestProblem;
-import org.veridger.application.tests.ingest.JUnitXmlReader;
-import org.veridger.application.tests.ingest.TestFileSyntax;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
+import org.veridger.testformat.JUnitXmlReader;
+import org.veridger.testformat.TestFileSyntax;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
-import org.veridger.application.tests.ingest.TestNdjsonReader;
-import org.veridger.application.tests.ingest.TestRecord;
-import org.veridger.application.tests.ingest.XmlCaseMerger;
+import org.veridger.testformat.TestNdjsonReader;
+import org.veridger.testformat.TestRecord;
+import org.veridger.testformat.XmlCaseMerger;
 import org.veridger.application.write.TestIngestSteps.Start;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.TestIngestRepository;
@@ -41,20 +43,13 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestIngestService {
 
     private final TestIngestSteps steps;
     private final TestIngestStore store;
     private final TestIngestProperties limits;
     private final TestSyncService publisher;
-
-    TestIngestService(TestIngestSteps steps, TestIngestStore store, TestIngestProperties limits,
-            TestSyncService publisher) {
-        this.steps = steps;
-        this.store = store;
-        this.limits = limits;
-        this.publisher = publisher;
-    }
 
     /** Reads the file of {@code command.ingestId()} into its run if it was not read yet, then publishes the run. */
     public TestResultsResult publish(@Nullable String actor, TestResultsCommand command) {

@@ -16,8 +16,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthPruner;
 import org.veridger.application.oauth.OAuthTokenService;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthRefreshToken;
@@ -44,34 +44,34 @@ class OAuthStoredConnectionEndTest {
     }
 
     /** Three connections of one client, last issued an hour after the clock's start, all expiring after 30 days. */
-    private static Stored store(Scenario s) {
-        TestClock clock = s.ctx().clock();
+    private static Stored store(LedgerAppContext ctx) {
+        TestClock clock = ctx.clock();
         Instant created = clock.instant();
         Instant refreshed = created.plus(Duration.ofHours(1));
-        String clientId = OAuthFlows.publicClient(s, REDIRECT);
-        OAuthTokenRepository tokens = s.bean(OAuthTokenRepository.class);
+        String clientId = OAuthFlows.publicClient(ctx, REDIRECT);
+        OAuthTokenRepository tokens = ctx.bean(OAuthTokenRepository.class);
         Stored stored = new Stored(UUID.randomUUID().toString(), UUID.randomUUID().toString(),
                 UUID.randomUUID().toString(), refreshed);
         for (String familyId : new String[] {stored.withoutRefresh(), stored.rotatedOnly(), stored.refreshable()}) {
-            tokens.insertFamily(new OAuthTokenFamily(familyId, clientId,
+            ctx.txVoid(() -> tokens.insertFamily(new OAuthTokenFamily(familyId, clientId,
                     AuthorId.of("oauth:stored-" + familyId.substring(0, 8)), OAuthFlows.RESOURCE_URI,
                     familyId.equals(stored.withoutRefresh()) ? "mcp:tools" : "mcp:tools offline_access",
-                    "passkey:owner", created, refreshed, created.plus(REFRESH), null, null, null));
+                    "passkey:owner", created, refreshed, created.plus(REFRESH), null, null, null)));
         }
-        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("rotated-" + UUID.randomUUID()).hex(),
-                stored.rotatedOnly(), created, refreshed));
-        tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("unused-" + UUID.randomUUID()).hex(),
-                stored.refreshable(), refreshed, null));
+        ctx.txVoid(() -> tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("rotated-" + UUID.randomUUID()).hex(),
+                stored.rotatedOnly(), created, refreshed)));
+        ctx.txVoid(() -> tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("unused-" + UUID.randomUUID()).hex(),
+                stored.refreshable(), refreshed, null)));
         return stored;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8451")
     @Test
     @DisplayName("MSC-09: the family check ends a stored connection without an unused refresh token when its last access token expires; one with an unused refresh token stays live")
-    void theFamilyCheckEndsAStoredConnectionWithItsLastAccessToken(Scenario s) {
-        Stored stored = store(s);
-        OAuthTokenService service = s.bean(OAuthTokenService.class);
-        TestClock clock = s.ctx().clock();
+    void theFamilyCheckEndsAStoredConnectionWithItsLastAccessToken(LedgerAppContext ctx) {
+        Stored stored = store(ctx);
+        OAuthTokenService service = ctx.bean(OAuthTokenService.class);
+        TestClock clock = ctx.clock();
 
         clock.set(stored.refreshedAt().plus(ACCESS).minusSeconds(1));
         assertThat(service.isFamilyLive(stored.withoutRefresh(), ACCESS)).isTrue();
@@ -87,12 +87,12 @@ class OAuthStoredConnectionEndTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8452")
     @Test
     @DisplayName("MSC-09: the cleanup run stores the end of a stored connection without an unused refresh token as its expiry, so the live connection list drops it then; it leaves one with an unused refresh token as it is")
-    void theCleanupStoresTheEndAsTheExpiry(Scenario s) {
-        Stored stored = store(s);
-        OAuthPruner pruner = s.bean(OAuthPruner.class);
-        OAuthTokenRepository tokens = s.bean(OAuthTokenRepository.class);
-        OAuthAdminService admin = s.bean(OAuthAdminService.class);
-        TestClock clock = s.ctx().clock();
+    void theCleanupStoresTheEndAsTheExpiry(LedgerAppContext ctx) {
+        Stored stored = store(ctx);
+        OAuthPruner pruner = ctx.bean(OAuthPruner.class);
+        OAuthTokenRepository tokens = ctx.bean(OAuthTokenRepository.class);
+        OAuthAdminService admin = ctx.bean(OAuthAdminService.class);
+        TestClock clock = ctx.clock();
         Instant end = stored.refreshedAt().plus(ACCESS);
 
         clock.set(end.minusSeconds(1));
@@ -118,8 +118,8 @@ class OAuthStoredConnectionEndTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8453")
     @Test
     @DisplayName("MSC-09: the cleanup run refuses an access-token lifetime that is missing, zero or negative")
-    void anAccessTokenLifetimeMustBePositive(Scenario s) {
-        OAuthPruner pruner = s.bean(OAuthPruner.class);
+    void anAccessTokenLifetimeMustBePositive(LedgerAppContext ctx) {
+        OAuthPruner pruner = ctx.bean(OAuthPruner.class);
         for (@Nullable Duration wrong : new @Nullable Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
             assertThatThrownBy(() -> pruner.endConnectionsWithoutRefreshToken(wrong))
                     .isInstanceOf(IllegalArgumentException.class).hasMessage("accessTokenTtl must be positive");

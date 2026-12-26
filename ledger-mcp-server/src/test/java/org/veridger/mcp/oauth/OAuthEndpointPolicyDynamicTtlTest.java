@@ -145,6 +145,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6898")
     @Test
     @DisplayName("OAuthEndpointPolicy.tokenPolicy() keeps the cached policy until just before the cache period ends and reads it again when it ends")
     void tokenPolicyIsReadAgainWhenTheCachePeriodEnds() {
@@ -206,12 +207,23 @@ class OAuthEndpointPolicyDynamicTtlTest {
             entryPoint.commence(badStaticTokenReq, new MockHttpServletResponse(),
                     new BadCredentialsException("bad static token"));
 
+            // 5. A token without the scope that is needed -> 403 insufficient_scope
+            MockHttpServletRequest forbiddenReq = new MockHttpServletRequest("POST", "/mcp");
+            forbiddenReq.addHeader(HttpHeaders.AUTHORIZATION, "Bearer narrow-token");
+            MockHttpServletResponse forbiddenResp = new MockHttpServletResponse();
+            entryPoint.commence(forbiddenReq, forbiddenResp, new OAuth2AuthenticationException(
+                    new BearerTokenError("insufficient_scope", HttpStatus.FORBIDDEN, "scope required", null)));
+            assertThat(forbiddenResp.getStatus()).isEqualTo(403);
+
             List<String> logs = appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
             assertThat(logs).contains(
                     "mcp bearer challenge: status=401 method=POST reason=missing_bearer_token",
                     "mcp bearer challenge: status=401 method=GET reason=missing_bearer_token",
                     "mcp bearer challenge: status=401 method=POST reason=invalid_token",
-                    "mcp bearer challenge: status=401 method=POST reason=authentication_failed");
+                    "mcp bearer challenge: status=401 method=POST reason=authentication_failed",
+                    "mcp bearer challenge: status=403 method=POST reason=insufficient_scope");
+            assertThat(logs).noneMatch(line -> line.contains("expired-jwt") || line.contains("wrong-static")
+                    || line.contains("narrow-token"));
         } finally {
             logger.detachAppender(appender);
             logger.setLevel(previousLevel);
@@ -229,6 +241,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                 .doesNotContain("https://mcp.example.com/.well-known/oauth-protected-resource");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6899")
     @Test
     @DisplayName("OAuthBearerEntryPoint names no resource_metadata while OAuth is turned off at run time, and keeps the error of the challenge")
     void bearerEntryPointNamesNoMetadataWhileOAuthIsOff() {

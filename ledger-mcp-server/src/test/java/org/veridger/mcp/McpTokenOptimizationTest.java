@@ -132,7 +132,7 @@ class McpTokenOptimizationTest {
                 new WriteResult.RecordCaseResult(WriteStatus.COMMITTED, "issue_case", "P-I-0001|1", 1L, "P-I-0001", 13L, "gemini:s1", "ledger_author"),
                 new WriteResult.LinkResult(WriteStatus.COMMITTED, "issue_task", "P-I-0001|P-T-0001", false, 14L, "gemini:s1", "ledger_author"),
                 new WriteResult.CorrectResult(WriteStatus.COMMITTED, 10L, 15L, "gemini:s1", "ledger_author"),
-                new WriteResult.MilestoneResult("P", "m-uuid", "14.0.0", true, 3L, 1, 0, "gemini:s1", "reason")));
+                new WriteResult.MilestoneResult("P", "m-uuid", "14.0.0", true, 3L, 0L, 1, 0, "gemini:s1", "reason")));
 
         JsonNode data = MAPPER.valueToTree(WriteOutputs.of(mixed));
         assertThat(data.path("status").asString()).isEqualTo("COMMITTED");
@@ -147,19 +147,21 @@ class McpTokenOptimizationTest {
         }
         assertThat(data.path("results").get(2).has("transition_history_id")).isFalse();
         assertThat(data.path("results").get(6).path("sort_order").asLong()).isEqualTo(3L);
+        assertThat(data.path("results").get(6).path("version").asLong(-1)).isZero();
 
         // Milestone-only batch hoists author and omits null login
         BatchResult milestoneOnly = new BatchResult(WriteStatus.COMMITTED, 1, List.of(
-                new WriteResult.MilestoneResult("P", "m-uuid", "14.0.0", false, null, 1, 0, "gemini:s1", "reason")));
+                new WriteResult.MilestoneResult("P", "m-uuid", "14.0.0", false, null, null, 1, 0, "gemini:s1", "reason")));
         JsonNode msData = MAPPER.valueToTree(WriteOutputs.of(milestoneOnly));
         assertThat(msData.path("author").asString()).isEqualTo("gemini:s1");
         assertThat(msData.has("login")).isFalse();
-        // an answer stored before the sort order was answered (replayed after the upgrade) has none
+        // an answer stored before the sort order and the version were answered (replayed after the upgrade) has none
         assertThat(msData.path("results").get(0).has("sort_order")).isFalse();
+        assertThat(msData.path("results").get(0).has("version")).isFalse();
 
         // Mixed batch starting with MilestoneResult (null login) followed by LinkResult hoists author from first and login from second
         BatchResult milestoneThenLink = new BatchResult(WriteStatus.COMMITTED, 2, List.of(
-                new WriteResult.MilestoneResult("P", "m-uuid", "14.0.0", false, null, 1, 0, "gemini:s1", "reason"),
+                new WriteResult.MilestoneResult("P", "m-uuid", "14.0.0", false, null, null, 1, 0, "gemini:s1", "reason"),
                 new WriteResult.LinkResult(WriteStatus.COMMITTED, "task", "P-T-0001", false, 21L, "gemini:s1",
                         "ledger_author")));
         JsonNode mixedData = MAPPER.valueToTree(WriteOutputs.of(milestoneThenLink));
@@ -229,19 +231,21 @@ class McpTokenOptimizationTest {
         JsonNode distinctTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
                 new CatalogService.ProjectView("P", "P", "Project description", "Sennard", 1L),
                 List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0))));
+                        0, 0, 7L))));
         assertThat(distinctTitle.path("display_name").asString()).isEqualTo("Sennard");
         assertThat(distinctTitle.path("title").asString()).isEqualTo("Project description");
         assertThat(distinctTitle.path("milestones").get(0).path("open_issues").asLong()).isZero();
         assertThat(distinctTitle.path("milestones").get(0).path("total_issues").asLong()).isZero();
         assertThat(distinctTitle.path("milestones").get(0).path("milestone_id").asString()).isEqualTo("m-1");
         assertThat(distinctTitle.path("milestones").get(0).path("sort_order").asLong()).isEqualTo(1L);
+        assertThat(distinctTitle.path("milestones").get(0).path("version").asLong()).isEqualTo(7L);
 
         JsonNode begun = MAPPER.valueToTree(new AttachmentOutputs.Begun(
                 "att-1", List.of(), 262144L, Instant.parse("2026-12-04T00:00:00Z"), null));
         assertThat(begun.has("transferUrl")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6875")
     @Test
     @DisplayName("The server instructions map how the tools relate")
     void serverInstructionsMapToolRelationships() {

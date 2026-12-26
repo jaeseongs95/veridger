@@ -8,6 +8,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -29,12 +31,10 @@ import org.springframework.security.web.csrf.DefaultCsrfToken;
  * a request (a custom header makes it subject to a CORS preflight), so a forged request carries no token.
  */
 @NullMarked
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class TransferTicketCsrf {
 
     private static final String PARAMETER_NAME = "_csrf";
-
-    private TransferTicketCsrf() {
-    }
 
     /** The repository that holds no token: the expected token is the valid ticket of the request, if there is one. */
     static CsrfTokenRepository repository(String header, Predicate<String> valid) {

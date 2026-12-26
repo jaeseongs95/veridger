@@ -4,11 +4,6 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,19 +14,19 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.cli.CliCommand;
+import org.veridger.cli.Bundles;
+import org.veridger.servertool.ServerCommand;
 
 /**
- * The thin updaters call {@code host-update apply} of {@code ledger-cli.jar} with the named options listed in the
+ * The thin updaters call {@code host-update apply} of {@code ledger-server-tool.jar} with the named options listed in the
  * usage line of {@code host-update} (never positional words), and the thin installers delegate directly to
- * {@code ledger-cli.jar install} rather than invoking {@code host-update} sub-operations directly.
+ * {@code ledger-server-tool.jar install} rather than invoking {@code host-update} sub-operations directly.
  */
 @VeridgerKind("UNIT")
 class HostUpdateCallsTest {
@@ -49,15 +44,10 @@ class HostUpdateCallsTest {
     private record OperationOptions(Set<String> required, Set<String> optional) {
     }
 
-    /** The required and optional valued options of each operation, read from usage.host-update in messages.properties. */
+    /** The required and optional valued options of each operation, read from usage.host-update of the messages. */
     private static Map<String, OperationOptions> operations() {
-        Properties bundle = new Properties();
-        try (InputStream stream = new ClassPathResource("messages.properties").getInputStream()) {
-            bundle.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            throw new UncheckedIOException("messages.properties cannot be read", e);
-        }
-        String usage = bundle.getProperty(CliCommand.HOST_UPDATE.usageKey());
+        Properties bundle = Bundles.ENGLISH.load();
+        String usage = bundle.getProperty(ServerCommand.HOST_UPDATE.usageKey());
         String syntax = usage.substring("host-update ".length(), usage.indexOf("   "));
         Map<String, OperationOptions> operations = new LinkedHashMap<>();
         for (String form : syntax.split(" \\| ")) {
@@ -99,6 +89,7 @@ class HostUpdateCallsTest {
         return result;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7154")
     @ParameterizedTest
     @ValueSource(strings = {"deploy/veridger-updater.sh", "deploy/veridger-updater.cmd"})
     @DisplayName("every host-update call of the thin updaters invokes apply with all required named options, only known optional options, and no positional value")
@@ -133,9 +124,10 @@ class HostUpdateCallsTest {
         assertThat(calls).as("host-update calls of %s", script).isNotEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7155")
     @ParameterizedTest
     @ValueSource(strings = {"deploy/install.sh", "deploy/install.cmd"})
-    @DisplayName("the thin installers delegate directly to ledger-cli.jar install and make no direct host-update calls")
+    @DisplayName("the thin installers delegate directly to ledger-server-tool.jar install and make no direct host-update calls")
     void installersDelegateDirectlyToInstallCommand(String script) {
         List<String> code = logicalLines(Repository.read(script)).stream()
                 .map(String::strip)
@@ -143,19 +135,20 @@ class HostUpdateCallsTest {
                         && !line.toLowerCase(java.util.Locale.ROOT).startsWith("rem "))
                 .toList();
         assertThat(code).noneMatch(line -> CALL.matcher(line).find());
-        assertThat(code).anyMatch(line -> line.contains("ledger-cli.jar"));
+        assertThat(code).anyMatch(line -> line.contains("ledger-server-tool.jar"));
         assertThat(code).anyMatch(line -> line.contains("--jars="));
-        assertThat(code).anyMatch(line -> line.contains("ledger-cli.jar\" install") || line.contains("install --jars="));
+        assertThat(code).anyMatch(line -> line.contains("-jar \"$program\" install") || line.contains("install --jars="));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7156")
     @Test
-    @DisplayName("the Linux updater hands off via exec to ledger-cli.jar host-update apply with a health-ceiling option")
+    @DisplayName("the Linux updater hands off via exec to ledger-server-tool.jar host-update apply with a health-ceiling option")
     void theLinuxUpdaterDelegatesViaExec() {
         List<String> calls = logicalLines(Repository.read("deploy/veridger-updater.sh")).stream()
                 .map(String::strip)
                 .filter(line -> line.startsWith("exec ") && line.contains("host-update apply"))
                 .toList();
         assertThat(calls).hasSize(2)
-                .allSatisfy(line -> assertThat(line).contains("\"$LIB/ledger-cli.jar\"").contains("--health-ceiling="));
+                .allSatisfy(line -> assertThat(line).contains("\"$PROGRAM\"").contains("--health-ceiling="));
     }
 }

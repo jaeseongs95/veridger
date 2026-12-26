@@ -25,10 +25,10 @@ import org.veridger.database.repository.WorkRuleReadRepository.ProposalRow;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.repository.WorkRuleReadRepository.SetRow;
 import org.veridger.database.repository.WorkRuleReadRepository.WaiverRow;
-import org.veridger.database.schema.WorkRuleFill;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Project;
@@ -48,6 +48,7 @@ import org.veridger.domain.workrule.WorkRuleProposalTarget;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Direct PostgreSQL boundary tests for {@link WorkRuleReadRepository} and {@link WorkRuleMutationRepository},
@@ -68,13 +69,13 @@ class WorkRuleRepositoryBoundaryTest {
         WorkRuleMutationRepository mut = ctx.bean(WorkRuleMutationRepository.class);
         WorkRuleAckRepository ackRepo = ctx.bean(WorkRuleAckRepository.class);
         HistoryRepository history = ctx.bean(HistoryRepository.class);
-        JdbcClient jdbc = JdbcClient.create(ctx.pool());
+        JdbcClient jdbc = TestSql.client(ctx.pool());
 
         Seed seed = new Seed(ctx);
         Project project = seed.project();
         String projectId = project.id().value();
         String setCode = project.code().value();
-        for (String sql : WorkRuleFill.statements()) {
+        for (String sql : SchemaFiles.statements("__work_rules.sql", "wrf_src")) {
             jdbc.sql(sql).update();
         }
 

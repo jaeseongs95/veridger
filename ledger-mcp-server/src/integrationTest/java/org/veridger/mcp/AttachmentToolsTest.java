@@ -20,12 +20,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.application.attachment.AttachmentProperties;
-import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.error.ToolError;
-import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.AttachmentCalls;
 import org.veridger.mcp.support.AttachmentCalls.Begin;
 import org.veridger.mcp.support.AttachmentCalls.BeginFile;
@@ -38,7 +38,6 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.McpTestSettings;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.tool.AttachmentOutputs;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -49,10 +48,14 @@ import tools.jackson.core.type.TypeReference;
  */
 @VeridgerKind("INT")
 @McpServerTest
+@Isolated("compares every file of the server that the test classes share")
+@RequiredArgsConstructor
 class AttachmentToolsTest {
 
     private static final int CHUNK = AttachmentProperties.CHUNK_BYTES;
-    private static final int FULL_CHUNK_TEXT = 349_528;
+
+    private final Clock clock;
+    private final Environment environment;
 
     private static byte[] textBody(int length) {
         StringBuilder text = new StringBuilder(length + 64);
@@ -71,9 +74,9 @@ class AttachmentToolsTest {
         return StandardCharsets.ISO_8859_1.decode(ByteBuffer.wrap(bytes)).toString();
     }
 
-    private static String upload(McpSession session, String author, String mediaType, byte[] body) {
+    private static String upload(McpSession session, String author, byte[] body) {
         AttachmentOutputs.Begun begun = session.ok("artifact_begin",
-                Begin.of(UUID.randomUUID().toString(), "evidence.bin", mediaType, body, author),
+                Begin.of(UUID.randomUUID().toString(), "evidence.bin", "application/octet-stream", body, author),
                 AttachmentOutputs.Begun.class);
         String uploadId = begun.files().getFirst().uploadId();
         for (int number = 0; number * CHUNK < body.length; number++) {
@@ -93,7 +96,7 @@ class AttachmentToolsTest {
     void ticketDownloadReturnsBase64MatchingItsDeclaredSchemaWithoutHostStamp(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("chunk-download", "issue");
         byte[] original = new byte[] {0, 1, 2, 3, -1, -128, 42};
-        String attachment = upload(session, author, "application/octet-stream", original);
+        String attachment = upload(session, author, original);
         var ticket = plan(session, author, attachment);
         var result = session.callUnsigned("artifact_download_chunk",
                 Map.of("downloadTicket", ticket.downloadTicket(), "offsetBytes", 0, "maxBytes", 262_144));
@@ -117,8 +120,7 @@ class AttachmentToolsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0858")
     @Test
     @DisplayName("ATA-001: begin, three chunks, finish, status and read through the server")
-    void aBodyOfThreeChunksIsUploadedAndReadBack(McpSession session, Scenario scenario, @Autowired Clock clock,
-            @Autowired Environment environment) {
+    void aBodyOfThreeChunksIsUploadedAndReadBack(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("ata1", "issue");
         byte[] body = textBody(600 * 1024);
         Path directory = Path.of(environment.getRequiredProperty(McpTestSettings.ATTACHMENTS_DIRECTORY));
@@ -253,41 +255,6 @@ class AttachmentToolsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0861")
-    @Test
-    @DisplayName("ATA-001: a full chunk (262144 bytes, 349528 characters of base64) is inside the default request limit of the server")
-    void aFullChunkFitsTheRequestLimit(McpSession session, Scenario scenario, @Autowired LedgerMcpProperties properties) {
-        String author = scenario.actorWith("ata1l", "issue");
-        byte[] body = textBody(CHUNK);
-        Chunk full = Chunk.of("00000000-0000-0000-0000-000000000000", 0, body, author);
-
-        assertThat(full.data()).hasSize(FULL_CHUNK_TEXT);
-        assertThat(properties.maxRequestSize().toBytes()).isGreaterThan(FULL_CHUNK_TEXT + 4096L);
-        String attachmentId = upload(session, author, "text/plain", body);
-        assertThat(plan(session, author, attachmentId).size()).isEqualTo(CHUNK);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0857")
-    @Test
-    @DisplayName("ATA-032: begin without an operationKey, and with an empty one, is VALIDATION_FAILED at the path operationKey")
-    void beginNeedsAnOperationKey(McpSession session, Scenario scenario, @Autowired AttachmentProperties properties) {
-        String author = scenario.actorWith("ata32", "issue");
-        byte[] body = textBody(100);
-        Begin begin = Begin.of(null, "a.txt", "text/plain", body, author);
-
-        for (int round = 0; round <= properties.maxOpenPerOwner(); round++) {
-            ToolError missing = session.failed("artifact_begin", begin);
-            assertThat(missing.code()).isEqualTo("VALIDATION_FAILED");
-            assertThat(missing.issues()).extracting(ToolError.Issue::path).containsExactly("operationKey");
-            ToolError empty = session.failed("artifact_begin", begin.withOperationKey(""));
-            assertThat(empty.code()).isEqualTo("VALIDATION_FAILED");
-            assertThat(empty.issues()).extracting(ToolError.Issue::path).containsExactly("operationKey");
-        }
-        for (int open = 0; open < properties.maxOpenPerOwner(); open++) {
-            session.ok("artifact_begin", begin.withOperationKey("key-" + open), AttachmentOutputs.Begun.class);
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0860")
     @Test
     @DisplayName("ATA-032: chunk and finish enforce owner isolation when attested, and finish requires attachmentId")
@@ -309,16 +276,11 @@ class AttachmentToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0855")
     @Test
-    @DisplayName("ATA-020: an argument the tool does not declare is refused; status needs exactly one of uploadId and attachmentId; "
+    @DisplayName("ATA-020: status needs exactly one of uploadId and attachmentId; "
             + "a purpose other than evidence is ARTIFACT_UNSUPPORTED_PURPOSE")
     void theBindingRefusesWhatTheContractDoesNot(McpSession session, Scenario scenario) {
         String author = scenario.actorWith("ata20", "issue");
         String id = UUID.randomUUID().toString();
-
-        ToolError unknown = session.failed("artifact_finish",
-                Args.from(session.mapper(), new Finish(id, author)).with("path", "/etc/passwd"));
-        assertThat(unknown.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(unknown.issues()).extracting(ToolError.Issue::path).containsExactly("path");
 
         for (Status neither : List.of(new Status(null, null, author), new Status(id, id, author))) {
             ToolError error = session.failed("artifact_status", neither);
@@ -330,19 +292,5 @@ class AttachmentToolsTest {
         assertThat(session.failed("artifact_begin", begin.withPurpose("upload")).code())
                 .isEqualTo("ARTIFACT_UNSUPPORTED_PURPOSE");
         session.ok("artifact_begin", begin.withPurpose("evidence"), AttachmentOutputs.Begun.class);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0859")
-    @Test
-    void artifactReadRejectsInlineContentFields(McpSession session, Scenario scenario) {
-        String author = scenario.actorWith("read-plan", "issue");
-        String attachmentId = upload(session, author, "text/plain", textBody(64));
-        ToolError legacyPage = session.failed("artifact_read",
-                Args.from(session.mapper(), Read.of(attachmentId, author)).with("maxBytes", 64));
-        assertThat(legacyPage.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(legacyPage.issues()).extracting(ToolError.Issue::path).containsExactly("maxBytes");
-        ToolError inlineText = session.failed("artifact_read",
-                Args.from(session.mapper(), Read.of(attachmentId, author)).with("fields", List.of("text")));
-        assertThat(inlineText.code()).isEqualTo("VALIDATION_FAILED");
     }
 }

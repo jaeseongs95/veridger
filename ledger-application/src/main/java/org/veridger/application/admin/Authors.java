@@ -3,6 +3,8 @@
 package org.veridger.application.admin;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
@@ -11,10 +13,8 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AuthorId;
 
 /** The session author an owner operation names: the one reading of it, for the grants. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Authors {
-
-    private Authors() {
-    }
 
     /**
      * The session author of the text the owner gave: a missing text is a missing {@code author} (REQUIRED), and the

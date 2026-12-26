@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -33,9 +34,10 @@ class TestMcpUploadBoundaryTest {
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final String SHA = Sha256.ofText("chunk").hex();
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6919")
     @Test
     void testIngestTicketToStringRedactsToken() {
-        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build());
+        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom());
         TestIngestTickets.Ticket issued = tickets.issue("codex:a", "ing-1", 10L, SHA, NOW.plusSeconds(60));
         assertThat(issued.toString()).contains("expiresAt=").doesNotContain(issued.value());
     }
@@ -43,7 +45,7 @@ class TestMcpUploadBoundaryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6778")
     @Test
     void testUploadAnswersCoversClosedRunNullStagedUntilExpiredTicketAndMissingTransferProperties() {
-        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build());
+        TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom());
         ObjectProvider<TestIngestTickets> ticketProvider = new org.springframework.beans.factory.support.StaticListableBeanFactory(
                 java.util.Map.of("tickets", tickets)).getBeanProvider(TestIngestTickets.class);
         ObjectProvider<AttachmentTransferProperties> transferProvider = new org.springframework.beans.factory.support.StaticListableBeanFactory()

@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,6 +22,7 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.ReceiptRepository;
+import org.veridger.database.repository.ReceiptReservationRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.repository.SessionTokenRepository;
 import org.veridger.database.repository.SpecRepository;
@@ -60,7 +62,6 @@ import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -71,49 +72,38 @@ import org.veridger.adapter.junit5.VeridgerKind;
  */
 @VeridgerKind("INT")
 @LedgerDataJdbcTest
+@RequiredArgsConstructor
 class AggregateRepositoryTest {
 
-    @Autowired
-    private ApplicationContext context;
+    private final ApplicationContext context;
 
-    @Autowired
-    private RecordingDataSource spy;
+    private final RecordingDataSource spy;
 
-    @Autowired
-    private ProjectRepository projects;
+    private final ProjectRepository projects;
 
-    @Autowired
-    private IssueRepository issues;
+    private final IssueRepository issues;
 
-    @Autowired
-    private SpecRepository specs;
+    private final SpecRepository specs;
 
-    @Autowired
-    private TaskRepository tasks;
+    private final TaskRepository tasks;
 
-    @Autowired
-    private CriterionRepository criteria;
+    private final CriterionRepository criteria;
 
-    @Autowired
-    private DeliverableRepository deliverables;
+    private final DeliverableRepository deliverables;
 
-    @Autowired
-    private IssueCaseRepository cases;
+    private final IssueCaseRepository cases;
 
-    @Autowired
-    private HistoryRepository history;
+    private final HistoryRepository history;
 
-    @Autowired
-    private ReceiptRepository receipts;
+    private final ReceiptRepository receipts;
 
-    @Autowired
-    private SessionGrantRepository grants;
+    private final ReceiptReservationRepository reservations;
 
-    @Autowired
-    private SessionTokenRepository tokens;
+    private final SessionGrantRepository grants;
 
-    @Autowired
-    private IdAllocator ids;
+    private final SessionTokenRepository tokens;
+
+    private final IdAllocator ids;
 
     private Seed seed;
 
@@ -263,5 +253,27 @@ class AggregateRepositoryTest {
                 LedgerTestContext.START, LedgerTestContext.START.plusSeconds(3600), "http client"));
         assertThat(tokens.findById(token.id())).hasValue(token);
         assertThat(tokens.findByTokenHash("a".repeat(64))).hasValue(token);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10092")
+    @Test
+    @DisplayName("an operation key is reserved once per author and read back as it was reserved; the same key is free for another author")
+    void anOperationKeyIsReservedOncePerAuthor() {
+        OperationKey key = new OperationKey(UUID.randomUUID().toString());
+        Receipt first = Receipt.reserve(key, ReceiptOperation.SAVE, Sha256.ofText("payload"), Seed.ALICE, Channel.AUTHOR,
+                Instant.parse("2026-12-19T09:30:00.123456789Z"));
+        Receipt again = Receipt.reserve(key, ReceiptOperation.LINK, Sha256.ofText("another"), Seed.ALICE, Channel.AUTHOR,
+                Instant.parse("2026-12-19T09:31:00Z"));
+        Receipt ofBob = Receipt.reserve(key, ReceiptOperation.SAVE, Sha256.ofText("payload"), Seed.BOB, Channel.AUTHOR,
+                Instant.parse("2026-12-19T09:32:00Z"));
+
+        assertThat(reservations.reserve(first)).isTrue();
+        assertThat(reservations.reserve(again)).as("the key is taken").isFalse();
+        assertThat(reservations.reserve(ofBob)).as("another author").isTrue();
+
+        assertThat(receipts.findByAuthorIdAndOperationKey(Seed.ALICE, key)).as("the first reservation, to the microsecond")
+                .hasValue(Receipt.reserve(key, ReceiptOperation.SAVE, Sha256.ofText("payload"), Seed.ALICE, Channel.AUTHOR,
+                        Instant.parse("2026-12-19T09:30:00.123456Z")));
+        assertThat(receipts.findByAuthorIdAndOperationKey(Seed.BOB, key)).hasValue(ofBob);
     }
 }

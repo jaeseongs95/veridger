@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -15,6 +16,9 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -64,6 +68,40 @@ public sealed interface PinnedDirectory extends AutoCloseable
                     "PinnedDirectory requires SecureDirectoryStream or Win32 kernel32 handle pinning");
         }
         return WindowsPinnedDirectory.open(absolute);
+    }
+
+    /**
+     * Deletes the file or the empty folder at {@code path}, which the caller has made and gives up, if it is still there. It is
+     * deleted in the folder of the path only, which is pinned for it: a link or a junction that has taken the place of that folder,
+     * or of one above it, is refused, and an entry of the same name behind it stays. A caller whose folder may be reached through a
+     * link names it by its real path, read before the file is made ({@link #real}).
+     *
+     * <p>Where nothing can be pinned (another file system than the one of the host, or a host without the capability) the folders are
+     * looked at right before the entry is deleted by its path.
+     */
+    static void discard(Path path) throws IOException {
+        Path absolute = path.toAbsolutePath();
+        if (!Objects.equals(absolute.getFileSystem(), FileSystems.getDefault())) {
+            discardByPath(absolute);
+            return;
+        }
+        try (PinnedDirectory folder = open(absolute.getParent())) {
+            folder.deleteIfExists(absolute.getFileName().toString());
+        } catch (UnsupportedOperationException nothingToPinWith) {
+            discardByPath(absolute);
+        }
+    }
+
+    private static void discardByPath(Path path) throws IOException {
+        PathGuards.requireNoLinkAncestors(path);
+        Files.deleteIfExists(path);
+    }
+
+    /** {@code path} below the real path of its folder, which goes through no link; the entry itself need not be there. */
+    static Path real(Path path) throws IOException {
+        Path absolute = path.toAbsolutePath();
+        Path folder = absolute.getParent();
+        return folder == null ? absolute : folder.toRealPath().resolve(absolute.getFileName());
     }
 
     /**
@@ -138,6 +176,8 @@ public sealed interface PinnedDirectory extends AutoCloseable
     }
 
     /** Who may read a new file where the file system has POSIX permissions; elsewhere the file inherits those of the directory. */
+    @RequiredArgsConstructor
+    @Getter(AccessLevel.PACKAGE)
     enum NewFileMode {
         /** Its owner alone. */
         PRIVATE(FileModes.PRIVATE, false),
@@ -154,21 +194,8 @@ public sealed interface PinnedDirectory extends AutoCloseable
         WORLD_READABLE_AS_MASKED(FileModes.WORLD_READABLE, false);
 
         private final String permissions;
-        private final boolean exact;
-
-        NewFileMode(String permissions, boolean exact) {
-            this.permissions = permissions;
-            this.exact = exact;
-        }
-
-        String permissions() {
-            return permissions;
-        }
-
         /** Whether the file is given the permissions once more, because the umask may have taken some of them. */
-        boolean exact() {
-            return exact;
-        }
+        private final boolean exact;
     }
 
     /**

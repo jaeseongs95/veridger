@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -21,7 +23,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * A call of a host whose input is empty or blank: the answer of the hook is silence, and the light client gives it without the
- * resident program (it starts none and asks none).
+ * resident program (it starts none and asks none). A command that a person types has no input, and the client asks for none.
  */
 @VeridgerKind("CLI")
 class ClientCommandEmptyInputTest {
@@ -60,13 +62,15 @@ class ClientCommandEmptyInputTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1405")
+    @Tag("timed")
     @Test
     @DisplayName("HEI-06 the light client answers an empty or blank call of each host with exit 0 and not one byte on stdout or stderr, and starts no resident program for it (no state, no log, no copy of the program); the same client with an input that is not blank does start the program")
     void aBlankCallStartsNoProgram(@TempDir Path dir) throws Exception {
         ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, StartRecordingStub.class));
         Path home = setup.home();
         StateFolder state = setup.state();
-        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()));
+        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()),
+                new AgentProgram(setup.environment()), Wire.MAX_STDIN_BYTES, System::nanoTime);
         try {
             for (String host : HookCall.HOST_WORDS) {
                 for (String blank : BLANK) {
@@ -92,6 +96,33 @@ class ClientCommandEmptyInputTest {
             assertThat(state.directory().resolve(StartRecordingStub.MARKER)).as("the program was started").isRegularFile();
         } finally {
             ResidentLauncherLifecycleTest.awaitRuntimeCleanup(home);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1625")
+    @Tag("timed")
+    @Test
+    @DisplayName("host-key typed in a terminal goes to the resident program without waiting for input")
+    void hostKeyWaitsForNoInput(@TempDir Path dir) throws Exception {
+        ClientSetup setup = ClientSetup.in(dir, StubJar.create(dir, StartRecordingStub.class));
+        ClientCommand command = new ClientCommand(HookClient.of(setup.environment()),
+                new AgentProgram(setup.environment()), Wire.MAX_STDIN_BYTES, System::nanoTime);
+        // the input of a terminal does not end by itself: a read would wait for the person, so here it fails at once
+        InputStream terminal = new InputStream() {
+            @Override
+            public int read() {
+                throw new AssertionError("host-key waits for input that nobody was asked for");
+            }
+        };
+        try {
+            command.run(new String[] {"host-key", "ledger"}, terminal,
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+
+            assertThat(setup.state().directory().resolve(StartRecordingStub.MARKER)).as("the program was started")
+                    .isRegularFile();
+        } finally {
+            ResidentLauncherLifecycleTest.awaitRuntimeCleanup(setup.home());
         }
     }
 

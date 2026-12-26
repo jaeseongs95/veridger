@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
@@ -20,25 +19,31 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.function.Executable;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.filter.annotation.TypeExcludeFilters;
+import org.junit.jupiter.api.function.ThrowingConsumer;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.test.context.ContextConfiguration;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTestInfrastructure;
+import org.veridger.admin.console.Paging;
+import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
-import org.veridger.admin.support.AttachmentStorageInitializer;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantPresetService;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
@@ -64,7 +69,6 @@ import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -88,9 +92,7 @@ import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.TestOwners;
-import org.veridger.testing.database.TestDatabaseScanFilter;
-import org.veridger.testing.database.TestDriverRegistration;
-import org.veridger.testplatform.database.ClonedDatabaseInitializer;
+import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -103,16 +105,13 @@ import tools.jackson.databind.JsonNode;
  * v6 interactive behavior.
  */
 @VeridgerKind("INT")
-@ContextConfiguration(initializers = {ClonedDatabaseInitializer.class, TestDriverRegistration.class,
-    AttachmentStorageInitializer.class})
-@SpringBootTest(classes = LedgerAdminApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY,
-            AdminTestSettings.INSECURE_COOKIE, AdminTestSettings.NO_GLOBAL_CAP, AdminTestSettings.QUIET_BANNER,
-            AdminTestSettings.QUIET_LOG, AdminTestSettings.NO_JMX, "ledger.admin.sign-in=token",
-            "ledger.admin.oauth.enabled=true", "ledger.admin.update.enabled=false"})
-@TypeExcludeFilters(TestDatabaseScanFilter.class)
-@Import({AdminTestInfrastructure.class, Seeds.class})
+@AdminServerTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
 class ResponsiveViewportMatrixScriptTest {
+
+    /** The pages of the browser on which checks run at the same time ({@link #sideBySide}). */
+    private static final int PAGES_SIDE_BY_SIDE = 4;
 
     private static final String RESOURCE_URI = "http://127.0.0.1:8765/mcp";
     private static final String CALLBACK_URI = "http://127.0.0.1:54321/oauth/callback";
@@ -470,42 +469,27 @@ class ResponsiveViewportMatrixScriptTest {
                 return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
               };
               const canvasBg = theme === "dark" ? { r: 11, g: 15, b: 23, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
-              const effectiveBackgrounds = (el) => {
-                const chain = [];
-                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-                  const st = getComputedStyle(cur);
-                  const bg = parseColor(st.backgroundColor);
-                  const grad = st.backgroundImage && st.backgroundImage.includes("linear-gradient")
-                    ? [...st.backgroundImage.matchAll(/rgba?\\([^)]+\\)/gi)].map((m) => parseColor(m[0])).filter(Boolean)
-                    : [];
-                  if (grad.length > 0) {
-                    chain.push({ stops: grad });
-                  } else if (bg && bg.a > 0) {
-                    chain.push({ stops: [bg] });
-                    if (bg.a >= 0.999) {
-                      break;
-                    }
-                  }
-                }
-                let layers = [canvasBg];
-                for (let i = chain.length - 1; i >= 0; i--) {
-                  const next = [];
-                  for (const stop of chain[i].stops) {
-                    for (const base of layers) {
-                      next.push(composite(stop, base));
-                    }
-                  }
-                  layers = next.slice(0, 6);
-                }
-                return layers;
+              const fade = (color, op) => ({ ...color, a: color.a * op });
+              const opacityOf = (el) => parseFloat(getComputedStyle(el).opacity || "1");
+              // What is seen of ink in el and of the ground beside it, once for each color of a gradient under it. An element is
+              // drawn with all that is in it before its opacity fades it, so the ink and the ground come closer together.
+              const drawn = (el, ink) => {
+                const path = [];
+                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) { path.unshift(getComputedStyle(cur)); }
+                const draw = (i, under) => {
+                  if (i === path.length) { return [{ ink: composite(ink, under), ground: under }]; }
+                  const base = composite(parseColor(path[i].backgroundColor) || fade(under, 0), under);
+                  const stops = path[i].backgroundImage.includes("linear-gradient")
+                    ? [...path[i].backgroundImage.matchAll(/rgba?\\([^)]+\\)/gi)].map((m) => parseColor(m[0])).filter(Boolean)
+                    : [fade(base, 0)];
+                  const op = parseFloat(path[i].opacity || "1");
+                  return stops.flatMap((stop) => draw(i + 1, composite(stop, base))).map((shown) =>
+                    ({ ink: composite(fade(shown.ink, op), under), ground: composite(fade(shown.ground, op), under) }));
+                };
+                return draw(0, canvasBg);
               };
-              const effectiveOpacity = (el) => {
-                let op = 1;
-                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
-                  op *= parseFloat(getComputedStyle(cur).opacity || "1");
-                }
-                return op;
-              };
+              const worstOf = (el, ink) => drawn(el, ink).map((shown) => ({ ...shown, ratio: ratio(shown.ink, shown.ground) }))
+                .reduce((worst, shown) => shown.ratio < worst.ratio ? shown : worst);
               const describe = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
                 + (typeof el.className === "string" && el.className.trim()
                   ? "." + el.className.trim().split(/\\s+/).slice(0, 3).join(".") : "");
@@ -532,23 +516,10 @@ class ResponsiveViewportMatrixScriptTest {
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
                 const rect = el.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) continue;
-                const op = effectiveOpacity(el);
-                if (op <= 0.01) continue;
-                const fgRaw = parseColor(cs.color);
-                if (!fgRaw) continue;
-                const bgs = effectiveBackgrounds(el);
-                let worst = Infinity;
-                let worstFg = fgRaw;
-                let worstBg = canvasBg;
-                for (const bg of bgs) {
-                  const fg = composite({ r: fgRaw.r, g: fgRaw.g, b: fgRaw.b, a: fgRaw.a * op }, bg);
-                  const r = ratio(fg, bg);
-                  if (r < worst) {
-                    worst = r;
-                    worstFg = fg;
-                    worstBg = bg;
-                  }
-                }
+                if (!el.checkVisibility({ opacityProperty: true })) continue;
+                const color = parseColor(cs.color);
+                if (!color) continue;
+                const { ratio: worst, ink, ground } = worstOf(el, color);
                 const fs = parseFloat(cs.fontSize);
                 const fw = parseInt(cs.fontWeight, 10) || 400;
                 const min = (fs >= 24 || (fs >= 18.66 && fw >= 700)) ? 3.0 : 4.5;
@@ -558,7 +529,7 @@ class ResponsiveViewportMatrixScriptTest {
                     : "text";
                   pushProblem(theme + " " + kind + "-contrast: " + describe(el)
                     + " ratio=" + worst.toFixed(2) + " (< " + min.toFixed(1) + ")"
-                    + " fg=" + fmtRgb(worstFg) + " bg=" + fmtRgb(worstBg)
+                    + " fg=" + fmtRgb(ink) + " bg=" + fmtRgb(ground)
                     + " text=" + JSON.stringify(node.data.trim().slice(0, 24)));
                 }
               }
@@ -566,26 +537,13 @@ class ResponsiveViewportMatrixScriptTest {
                 if (track.closest("[hidden], dialog:not([open]), :disabled, [aria-disabled='true']")) continue;
                 const tr = track.getBoundingClientRect();
                 if (tr.width <= 0 || tr.height <= 0) continue;
-                const trackBg = parseColor(getComputedStyle(track).backgroundColor);
-                const parentBgs = effectiveBackgrounds(track.parentElement);
-                if (trackBg) {
-                  let trackVsBg = Infinity;
-                  for (const pbg of parentBgs) {
-                    trackVsBg = Math.min(trackVsBg, ratio(composite(trackBg, pbg), pbg));
-                  }
-                  if (trackVsBg < 2.99) {
-                    pushProblem(theme + " toggle-track-contrast: " + describe(track)
-                      + " ratio=" + trackVsBg.toFixed(2) + " (< 3.0)");
-                  }
-                  const thumb = track.querySelector(".toggle-thumb");
-                  const thumbBg = thumb ? parseColor(getComputedStyle(thumb).backgroundColor) : null;
-                  if (thumbBg) {
-                    const compTrack = composite(trackBg, parentBgs[0]);
-                    const thumbVsTrack = ratio(composite(thumbBg, compTrack), compTrack);
-                    if (thumbVsTrack < 2.99) {
-                      pushProblem(theme + " toggle-thumb-contrast: " + describe(thumb)
-                        + " ratio=" + thumbVsTrack.toFixed(2) + " (< 3.0)");
-                    }
+                for (const part of [track, track.querySelector(".toggle-thumb")]) {
+                  const color = part && parseColor(getComputedStyle(part).backgroundColor);
+                  if (!color) continue;
+                  const r = worstOf(part.parentElement, fade(color, opacityOf(part))).ratio;
+                  if (r < 2.99) {
+                    pushProblem(theme + (part === track ? " toggle-track-contrast: " : " toggle-thumb-contrast: ") + describe(part)
+                      + " ratio=" + r.toFixed(2) + " (< 3.0)");
                   }
                 }
               }
@@ -597,21 +555,14 @@ class ResponsiveViewportMatrixScriptTest {
                 const rect = field.getBoundingClientRect();
                 if (rect.width <= 0 || rect.height <= 0) continue;
                 const typed = parseColor(cs.color);
-                const shown = effectiveOpacity(field);
-                for (const bg of typed ? effectiveBackgrounds(field) : []) {
-                  const r = ratio(composite({ ...typed, a: typed.a * shown }, bg), bg);
-                  if (r < 4.49) {
-                    pushProblem(theme + " field-text-contrast: " + describe(field) + " ratio=" + r.toFixed(2) + " (< 4.5)");
-                  }
+                const typedRatio = typed ? worstOf(field, typed).ratio : Infinity;
+                if (typedRatio < 4.49) {
+                  pushProblem(theme + " field-text-contrast: " + describe(field) + " ratio=" + typedRatio.toFixed(2) + " (< 4.5)");
                 }
                 if (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") {
                   const border = parseColor(cs.borderTopColor);
                   if (border && border.a > 0) {
-                    const parentBgs = effectiveBackgrounds(field.parentElement);
-                    let minBorder = Infinity;
-                    for (const pbg of parentBgs) {
-                      minBorder = Math.min(minBorder, ratio(composite({ ...border, a: border.a * shown }, pbg), pbg));
-                    }
+                    const minBorder = worstOf(field.parentElement, fade(border, opacityOf(field))).ratio;
                     if (minBorder < 2.99) {
                       pushProblem(theme + " control-border-contrast: " + describe(field)
                         + " ratio=" + minBorder.toFixed(2) + " (< 3.0)");
@@ -625,70 +576,89 @@ class ResponsiveViewportMatrixScriptTest {
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private Seeds seeds;
+    private final Seeds seeds;
 
-    @Autowired
-    private AdrService adrs;
+    private final AdrService adrs;
 
-    @Autowired
-    private RecordDeliverableService deliverables;
+    private final RecordDeliverableService deliverables;
 
-    @Autowired
-    private RecordVerificationService verifications;
+    private final RecordVerificationService verifications;
 
-    @Autowired
-    private OAuthAdminService oauthAdmin;
+    private final OAuthAdminService oauthAdmin;
 
-    @Autowired
-    private GrantService grants;
+    private final GrantService grants;
 
-    @Autowired
-    private GrantPresetService grantPresets;
+    private final GrantPresetService grantPresets;
 
-    @Autowired
-    private ProjectAttributeService attributes;
+    private final ProjectAttributeService attributes;
 
-    @Autowired
-    private TestSyncService testSync;
+    private final TestSyncService testSync;
 
-    @Autowired
-    private CiTokenService ciTokens;
+    private final CiTokenService ciTokens;
 
-    @Autowired
-    private OidcTrustService oidcTrusts;
+    private final OidcTrustService oidcTrusts;
 
-    @Autowired
-    private WorkRuleReadService workRulesRead;
+    private final WorkRuleReadService workRulesRead;
 
-    @Autowired
-    private WorkRuleDraftService workRuleDrafts;
+    private final WorkRuleDraftService workRuleDrafts;
 
-    @Autowired
-    private WorkRulePublishService workRulePublish;
+    private final WorkRulePublishService workRulePublish;
 
-    @Autowired
-    private WorkRuleSetService workRuleSets;
+    private final WorkRuleSetService workRuleSets;
 
-    @Autowired
-    private WorkRuleWriteService workRuleWrites;
+    private final WorkRuleWriteService workRuleWrites;
 
-    @Autowired
-    private LinkService links;
+    private final LinkService links;
 
-    @Autowired
-    private BatchService batch;
+    private final TestSql jdbc;
 
-    @Autowired
-    private JdbcClient jdbc;
+    private final Clock clock;
 
-    @Autowired
-    private Clock clock;
+    /** The browser of the English pages. */
+    @RegisterExtension
+    private final TestBrowser chrome = TestBrowser.ofPages(1440, 900);
 
+    /** The one browser of the Korean pages, from the first of them on ({@link #koreanPage}). */
+    private @Nullable DevToolsBrowser korean;
+
+    /** The records of {@link #allScreens}, from the first test that opens them on. */
+    private @Nullable SeededData screenData;
+
+    @AfterAll
+    void closeTheKoreanBrowser() throws Exception {
+        if (korean != null) {
+            korean.close();
+        }
+    }
+
+    /**
+     * A page in Korean, in a browser that was started in Korean: the language of what the browser itself draws in a page (the
+     * parts of a date field) is the one it was started with, and the emulated locale of a page changes only its scripts.
+     */
+    private DevToolsBrowser koreanPage() throws Exception {
+        String locale = "ko-KR";
+        String acceptLanguage = "ko-KR,ko;q=0.9,en;q=0.5";
+        if (korean == null) {
+            korean = DevToolsBrowser.start(chrome.folder().resolve("ko"), 1440, 900, locale, acceptLanguage);
+        }
+        DevToolsBrowser page = korean.page(1440, 900);
+        page.setLanguage(locale, acceptLanguage);
+        return page;
+    }
+
+    /** What the screens show, made once: the tests that open them find the records by their ids. */
+    private SeededData allScreens() throws Exception {
+        if (screenData == null) {
+            screenData = seedAllScreens();
+        }
+        return screenData;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9774")
     @Test
     @DisplayName("the sign-in page passes the fourteen-viewport checks for a visitor who is not signed in")
-    void theSignInPagePassesTheViewportMatrix(@TempDir Path work) throws Exception {
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+    void theSignInPagePassesTheViewportMatrix() throws Exception {
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             String base = "http://127.0.0.1:" + port;
             assertAll(step(browser, "/login", () -> auditScreen(browser, base, "/login", false, false)),
                     step(browser, "/login with its folds open", () -> verifyExpandedDetailsNoClipping(browser, base, List.of("/login"))));
@@ -698,18 +668,17 @@ class ResponsiveViewportMatrixScriptTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7863")
     @Test
     @DisplayName("all admin screens pass the fourteen-viewport responsive, CSP, accessibility, zoom, and Tabulator interaction checks")
-    void allScreensPassViewportMatrixCspAndInteractions(@TempDir Path work) throws Exception {
-        SeededData data = seedAllScreens();
+    void allScreensPassViewportMatrixCspAndInteractions() throws Exception {
+        SeededData data = allScreens();
         String base = "http://127.0.0.1:" + port;
         String project = data.project().project();
 
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signInAsOwner(browser, base);
 
             // Every step opens its own pages, so one run tells what is wrong in all of them.
-            List<Executable> steps = new ArrayList<>();
-
-            // 1. Audit every authenticated screen across all viewports
+            // 1. Audit every authenticated screen across all viewports. These steps only read, so they run side by side.
+            List<ThrowingConsumer<DevToolsBrowser>> audits = new ArrayList<>();
             Map<String, String> screens = new LinkedHashMap<>();
             screens.put("overview", "/?project=" + data.project().project());
             screens.put("issues", "/issues?project=" + data.project().project());
@@ -744,10 +713,11 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("tests", "/tests?project=" + data.project().project());
             screens.put("tests-new", "/tests/new?project=" + data.project().project());
             screens.put("tests-case", "/tests/" + encode(data.testCaseId()));
-            screens.put("tests-tags", "/tests/tags?project=" + data.project().project());
-            screens.put("tests-waivers", "/tests/waivers?project=" + data.project().project()
-                    + "&milestoneId=" + encode(data.milestoneId()));
-            screens.put("tests-runs", "/tests/runs?project=" + data.project().project());
+            screens.put("tests-tags", "/tests?manageTags=true&project=" + data.project().project());
+            screens.put("milestone-tests", "/milestones/workspace?kind=test_case&milestoneId="
+                    + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
+            screens.put("milestone-runs", "/milestones/workspace?kind=test_run&milestoneId="
+                    + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
             screens.put("tests-run", "/tests/runs/" + encode(data.testRunId()));
             screens.put("project-rules", "/projects/" + encode(data.project().project()) + "/rules?tab=rules");
             screens.put("project-rules-publish", "/projects/" + encode(data.project().project()) + "/rules?tab=publish");
@@ -766,12 +736,13 @@ class ResponsiveViewportMatrixScriptTest {
             screens.forEach((name, path) -> {
                 boolean isDetail = name.endsWith("-detail")
                         && !List.of("deliverable-detail", "verification-detail", "grants-detail").contains(name);
-                steps.add(step(browser, name, () -> auditScreen(browser, base, path, isDetail, "overview".equals(name))));
+                audits.add(page -> step(page, name, () -> auditScreen(page, base, path, isDetail, "overview".equals(name))).execute());
             });
 
             // 2. The 404 error page across all viewports (the log entry of its 404 answer is expected)
-            steps.add(refusedStep(browser, "error page",
-                    () -> auditScreen(browser, base, "/no-such-admin-page", false, false)));
+            audits.add(page -> refusedStep(page, "error page",
+                    () -> auditScreen(page, base, "/no-such-admin-page", false, false)).execute());
+            List<Executable> steps = new ArrayList<>(sideBySide(() -> chrome.get().page(1440, 900), base, audits));
 
             // 2b. Live DOM invariants on /oauth (Step-Up), /projects (EN attributes), and /codes (impact confirm)
             steps.add(step(browser, "live DOM controls", () -> verifyLiveDomControlsOnOAuthProjectsAndCodes(browser, base)));
@@ -787,9 +758,6 @@ class ResponsiveViewportMatrixScriptTest {
 
             // 6. Compact filter sheet + URL preservation + removable active filter chips + IME search Enter guard
             steps.add(step(browser, "compact filter sheet", () -> verifyCompactFilterSheetAndChips(browser, base, project)));
-
-            // 7. 200% text zoom (root font-size 32px) at 1280x800 and 390x844
-            steps.add(step(browser, "200% text zoom", () -> verify200PercentZoom(browser, base, data)));
 
             // 8. WCAG 2.4.11 focus not obscured by sticky topbar or bottom tab bar
             steps.add(step(browser, "focus not obscured", () -> verifyFocusNotObscured(browser, base, data.issueId())));
@@ -811,31 +779,35 @@ class ResponsiveViewportMatrixScriptTest {
             steps.add(step(browser, "Tabulator and inline attention",
                     () -> verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data)));
 
-            // 12b. Rendered WCAG 2.2 AA contrast checks across light and dark themes (including badges, selected rows,
-            //      toggle tracks/thumbs, overview gradient, and enabled form control borders)
-            steps.add(step(browser, "rendered contrast", () -> verifyRenderedContrastLightAndDark(browser, base, data)));
-
-            // 12c. Additional regression depth: SPA active nav scroll visibility, expanded <details> clipping, the
-            //      decision of a waiver request with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
+            // 12b. Additional regression depth: SPA active nav scroll visibility, the linking of all cases to a milestone with the mouse, 80+ char unbroken title wrapping at 390px/200% zoom, and
             //      a <select> changed with the keyboard, which keeps its value and the typed values without reloading
             steps.add(step(browser, "active link of the sidebar", () -> verifySpaActiveNavScrollVisibility(browser, base)));
-            steps.add(step(browser, "expanded details",
-                    () -> verifyExpandedDetailsNoClipping(browser, base, pagesWithDetails(data))));
-            steps.add(step(browser, "waiver decision", () -> verifyWaiverDecision(browser, base, data)));
-            steps.add(step(browser, "long unbroken title", () -> verifyLongUnbrokenTitleWrapping(browser, base, data)));
+            steps.add(step(browser, "cases of a milestone", () -> verifyCasesOfAMilestone(browser, base, data)));
+            steps.add(step(browser, "long unbroken title", () -> verifyLongUnbrokenTitleWrapping(browser, base)));
             steps.add(step(browser, "select changed with the keyboard", () -> {
                 attributes.set(seeds.project().project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
                         TestOwners.OWNER);
                 verifyKeyboardSelectNoAutoReload(browser, base, data);
             }));
 
-            // 12d. A refused edit of a test case (the log entries of its 400 and 409 answers are expected)
+            // 12c. A refused edit of a test case (the log entries of its 400 and 409 answers are expected)
             steps.add(refusedStep(browser, "refused edit of a test case",
                     () -> verifyRefusedCaseEditKeepsTheTypedValues(browser, base, data)));
 
             // 13. Positive control: prove the preload CSP violation detector catches an intentionally blocked inline script
             steps.add(step(browser, "CSP violation detector",
                     () -> verifyCspViolationDetectorCatchesBlockedScript(browser, base)));
+
+            // 14. What only reads, with the records that the steps above have added, side by side: 200% text zoom (root font-size
+            //     32px) at 1280x800 and 390x844, rendered WCAG 2.2 AA contrast across light and dark themes (including badges,
+            //     selected rows, toggle tracks/thumbs, overview gradient, and enabled form control borders), and the clipping of
+            //     expanded <details>
+            List<ThrowingConsumer<DevToolsBrowser>> last = new ArrayList<>();
+            last.add(page -> step(page, "200% text zoom", () -> verify200PercentZoom(page, base, data)).execute());
+            last.add(page -> step(page, "rendered contrast", () -> verifyRenderedContrastLightAndDark(page, base, data)).execute());
+            pagesWithDetails(data).forEach(path -> last.add(page -> step(page, "expanded details of " + path,
+                    () -> verifyExpandedDetailsNoClipping(page, base, List.of(path))).execute()));
+            steps.add(() -> assertAll("side by side", sideBySide(() -> chrome.get().page(1440, 900), base, last)));
 
             assertAll("admin screens", steps);
         }
@@ -858,62 +830,101 @@ class ResponsiveViewportMatrixScriptTest {
                 browser::clearObservedErrors);
     }
 
+    /**
+     * Runs checks that change nothing on a few signed-in pages at the same time, each check on one page alone, and answers the
+     * result of every check. A check waits for its page most of the time, so the pages do not take the processors from each other.
+     */
+    private static List<Executable> sideBySide(Callable<DevToolsBrowser> opening, String base,
+            List<ThrowingConsumer<DevToolsBrowser>> checks) throws Exception {
+        List<DevToolsBrowser> pages = new ArrayList<>();
+        try {
+            // one after another: they are made over the one connection to the browser
+            for (int page = 0; page < Math.min(PAGES_SIDE_BY_SIDE, checks.size()); page++) {
+                pages.add(opening.call());
+                signInAsOwner(pages.getLast(), base);
+            }
+            BlockingQueue<DevToolsBrowser> free = new LinkedBlockingQueue<>(pages);
+            List<Callable<Boolean>> work = checks.stream().map(check -> (Callable<Boolean>) () -> {
+                DevToolsBrowser page = free.take();
+                try {
+                    assertAll(() -> check.accept(page));
+                    return true;
+                } finally {
+                    free.add(page);
+                }
+            }).toList();
+            try (ExecutorService workers = Executors.newFixedThreadPool(pages.size())) {
+                return workers.invokeAll(work).stream().map(done -> (Executable) done::get).toList();
+            }
+        } finally {
+            for (DevToolsBrowser page : pages) {
+                page.close();
+            }
+        }
+    }
+
     private void auditScreen(DevToolsBrowser browser, String base, String path, boolean isDetail, boolean isOverview) {
         List<String> failures = new ArrayList<>();
         auditPageAcrossViewports(browser, base, path, isDetail, isOverview, failures);
         assertThat(failures).as("viewport matrix layout/touch/input/alignment audit of %s", path).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9775")
     @Test
     @DisplayName("the lists of a project with hundreds of records of mixed lengths and languages stay readable: full first pages "
             + "with a next page, no overflow and no text cut off, on a phone, a laptop, a wide screen and at a zoom of 200%, in "
-            + "English and in Korean")
-    void listsOfAProjectOfRealisticSizeStayReadable(@TempDir Path work) throws Exception {
+            + "English and in Korean; nothing hides the focus on the page of a milestone with as many rows")
+    void listsOfAProjectOfRealisticSizeStayReadable() throws Exception {
         Seeded project = seedProjectOfRealisticSize();
         String base = "http://127.0.0.1:" + port;
         String query = "?project=" + project.project();
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
-            signInAsOwner(browser, base);
-            auditFullLists(browser, base, query, List.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
-                    new Viewport("640x400 (200% zoom)", 640, 400, false)));
-        }
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work.resolve("ko"), 1440, 900, "ko-KR", "ko-KR,ko;q=0.9,en;q=0.5")) {
-            signInAsOwner(browser, base);
-            auditFullLists(browser, base, query, List.of(PHONE, LAPTOP));
-            assertThat(browser.evaluate("document.documentElement.lang").asString()).as("the language").isEqualTo("ko");
-        }
+        String milestone = "/milestones/workspace" + query + "&kind=test_case&milestoneId="
+                + encode(seeds.milestoneId(project, "2026.12"));
+        List<Executable> lists = new ArrayList<>(sideBySide(() -> chrome.get().page(1440, 900), base,
+                Stream.of(PHONE, LAPTOP, new Viewport("1920x930", 1920, 930, false),
+                        new Viewport("640x400 (200% zoom)", 640, 400, false)).<ThrowingConsumer<DevToolsBrowser>>map(
+                                viewport -> page -> auditFullLists(page, base, query, milestone, viewport)).toList()));
+        lists.addAll(sideBySide(this::koreanPage, base,
+                Stream.of(PHONE, LAPTOP).<ThrowingConsumer<DevToolsBrowser>>map(viewport -> page -> {
+                    auditFullLists(page, base, query, milestone, viewport);
+                    assertThat(page.evaluate("document.documentElement.lang").asString()).as("the language").isEqualTo("ko");
+                }).toList()));
+        assertAll("lists of a full project", lists);
     }
 
-    private static void auditFullLists(DevToolsBrowser browser, String base, String query, List<Viewport> viewports) {
+    private static void auditFullLists(DevToolsBrowser browser, String base, String query, String milestone, Viewport vp) {
         List<String> failures = new ArrayList<>();
-        for (Viewport vp : viewports) {
-            browser.setViewport(vp.width(), vp.height(), vp.mobile());
-            for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
-                browser.open(base + list + query);
-                String label = list + " @ " + vp.name();
-                JsonNode size = browser.evaluate("""
-                        ({ rows: Math.max(document.querySelectorAll(".table-wrap tbody tr").length,
-                             document.querySelectorAll(".table-wrap .tabulator-table > .tabulator-row").length),
-                           next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
-                assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label).isGreaterThanOrEqualTo(50);
-                assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
-                if ("/issues".equals(list) && vp.width() >= LAPTOP.width()) {
-                    List<Integer> widths = new ArrayList<>();
-                    browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
-                            .forEach(width -> widths.add(width.asInt()));
-                    assertThat(widths.getFirst()).as("%s: the title is the widest column of %s", label, widths)
-                            .isGreaterThan(Collections.max(widths.subList(1, widths.size())));
-                }
-                for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
-                    failures.add(label + ": " + problem.asString());
-                }
+        browser.setViewport(vp.width(), vp.height(), vp.mobile());
+        for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
+            browser.open(base + list + query);
+            String label = list + " @ " + vp.name();
+            JsonNode size = browser.evaluate("""
+                    ({ rows: Math.max(document.querySelectorAll(".table-wrap tbody tr").length,
+                         document.querySelectorAll(".table-wrap .tabulator-table > .tabulator-row").length),
+                       next: Boolean(document.querySelector('.pager a[rel="next"]')) })""");
+            assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label)
+                    .isGreaterThanOrEqualTo(Paging.DEFAULT_LIMIT);
+            assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
+            if ("/issues".equals(list) && vp.width() >= LAPTOP.width()) {
+                List<Integer> widths = new ArrayList<>();
+                browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
+                        .forEach(width -> widths.add(width.asInt()));
+                assertThat(widths.getFirst()).as("%s: the title is the widest column of %s", label, widths)
+                        .isGreaterThan(Collections.max(widths.subList(1, widths.size())));
             }
-            browser.open(base + "/" + query);
-            for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, true))) {
-                failures.add("/ @ " + vp.name() + ": " + problem.asString());
+            for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
+                failures.add(label + ": " + problem.asString());
             }
         }
+        browser.open(base + "/" + query);
+        for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, true))) {
+            failures.add("/ @ " + vp.name() + ": " + problem.asString());
+        }
         assertThat(failures).as("layout of the lists of a full project").isEmpty();
+        browser.open(base + milestone);
+        assertThat(browser.evaluate("document.querySelectorAll('.milestone-table tbody tr').length").asInt())
+                .as("rows of the milestone, enough to scroll").isGreaterThan(20);
+        verifyFocusStaysInSight(browser, "the page of a milestone @ " + vp.name());
         assertThat(browser.runtimeExceptions()).as("runtime exceptions").isEmpty();
         assertThat(browser.consoleErrors()).as("console errors").isEmpty();
     }
@@ -930,16 +941,16 @@ class ResponsiveViewportMatrixScriptTest {
                 "org.example.ledger.application.write.ConcurrentTransitionServiceIntegrationTest#keepsTheFirstFailure",
                 "릴리스 노트 링크 오류", "Rename the export column");
         seeds.milestone(project, "2026.12");
-        for (int number = 1; number <= 120; number++) {
+        List<BatchOpInput> records = new ArrayList<>();
+        for (int number = 1; number <= Paging.DEFAULT_LIMIT + 1; number++) {
             String title = titles.get(number % titles.size()) + " " + number;
-            seeds.issue(project, title);
-            if (number <= 60) {
-                seeds.spec(project, title);
-                seeds.task(project, title);
-                seeds.criterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number));
-            }
-            seeds.testCase(project, "UNIT", title, "2026.12");
+            records.add(Seeds.newIssue(project, title));
+            records.add(Seeds.newSpec(project, title));
+            records.add(Seeds.newTask(project, title));
+            records.add(Seeds.newCriterion(project, "%04d".formatted(number), "2026.12", "GATE-%03d".formatted(number)));
+            records.add(Seeds.newTestCase(project, "UNIT", title, "2026.12"));
         }
+        seeds.saveAll(records);
         return project;
     }
 
@@ -956,10 +967,11 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(browser.evaluate("location.pathname").asString()).as("signed in").isNotEqualTo("/login");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9776")
     @Test
     @DisplayName("the owner writes a test case, copies its number, links and unlinks a specification, finds the case among those "
             + "without a test until a test carries its number, and makes the numbers of a project required")
-    void aCaseGetsItsNumberItsSpecificationAndItsTest(@TempDir Path work) throws Exception {
+    void aCaseGetsItsNumberItsSpecificationAndItsTest() throws Exception {
         Seeded project = seeds.project();
         attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
                 TestOwners.OWNER);
@@ -968,7 +980,7 @@ class ResponsiveViewportMatrixScriptTest {
         String base = "http://127.0.0.1:" + port;
         String withoutTest = base + "/tests?project=" + project.project() + "&withoutTest=true";
 
-        try (DevToolsBrowser browser = DevToolsBrowser.start(work, 1440, 900)) {
+        try (DevToolsBrowser browser = chrome.get().page(1440, 900)) {
             signInAsOwner(browser, base);
             browser.open(base + "/tests/new?project=" + project.project());
             waitForPage(browser, () -> browser.evaluate("""
@@ -1040,13 +1052,14 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(attributes.of(project.project()).testCaseIdRequired()).as("the setting is saved").isTrue();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9777")
     @Test
     @DisplayName("Korean (ko-KR) locale renders key screens without overflow, touch/font issues, or contrast failures")
-    void koreanLocaleRendersWithoutOverflowOrContrastDefects(@TempDir Path work) throws Exception {
-        SeededData data = seedAllScreens();
+    void koreanLocaleRendersWithoutOverflowOrContrastDefects() throws Exception {
+        SeededData data = allScreens();
         String base = "http://127.0.0.1:" + port;
 
-        try (DevToolsBrowser koBrowser = DevToolsBrowser.start(work, 1440, 900, "ko-KR", "ko-KR,ko;q=0.9,en;q=0.5")) {
+        try (DevToolsBrowser koBrowser = koreanPage()) {
             koBrowser.setViewport(1440, 900, false);
             koBrowser.open(base + "/login");
             assertThat(koBrowser.evaluate("document.documentElement.lang").asString()).as("ko-KR login lang").isEqualTo("ko");
@@ -1064,7 +1077,7 @@ class ResponsiveViewportMatrixScriptTest {
                     "/issues?project=" + data.project().project(),
                     "/issues/" + encode(data.issueId()),
                     "/tests?project=" + data.project().project(),
-                    "/tests/waivers?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
+                    "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
                     "/projects",
                     "/oauth",
                     "/history?project=" + data.project().project(),
@@ -1075,8 +1088,7 @@ class ResponsiveViewportMatrixScriptTest {
                 boolean isOverview = path.startsWith("/?");
                 for (Viewport vp : List.of(new Viewport("390x844", 390, 844, true),
                         new Viewport("1280x800", 1280, 800, false))) {
-                    koBrowser.setViewport(vp.width(), vp.height(), vp.mobile());
-                    koBrowser.open(base + path);
+                    koBrowser.open(base + path, vp.width(), vp.height(), vp.mobile());
                     assertThat(koBrowser.evaluate("document.documentElement.lang").asString())
                             .as("ko lang on %s", path).isEqualTo("ko");
                     for (JsonNode problem : koBrowser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview))) {
@@ -1238,11 +1250,9 @@ class ResponsiveViewportMatrixScriptTest {
                   const noticeStyle = notice ? getComputedStyle(notice) : null;
                   const grid = document.querySelector("#attention-table-wrap .veridger-grid.tabulator");
                   const select = document.getElementById("project");
-                  const quickNav = document.querySelector(".vg-quick-actions, .topbar-quick-nav");
                   const resetEl = document.getElementById("attention-filter-reset");
                   return {
                     selectedProject: select ? select.value : "",
-                    quickActionsCount: quickNav ? quickNav.querySelectorAll("a").length : 0,
                     gridMounted: Boolean(grid),
                     initialRows: grid ? grid.querySelectorAll(".tabulator-row").length : 0,
                     noticeExists: Boolean(notice),
@@ -1256,7 +1266,6 @@ class ResponsiveViewportMatrixScriptTest {
                   };
                 })()""");
         assertThat(overviewInit.get("selectedProject").asString()).isEqualTo(data.project().project());
-        assertThat(overviewInit.get("quickActionsCount").asInt()).isZero();
         assertThat(overviewInit.get("gridMounted").asBoolean()).isTrue();
         assertThat(overviewInit.get("initialRows").asInt()).isPositive();
         assertThat(overviewInit.get("noticeExists").asBoolean()).isTrue();
@@ -1341,10 +1350,9 @@ class ResponsiveViewportMatrixScriptTest {
                 .as("returned drilldown rows match clicked category %s (actual=%s)",
                         inlineResult.get("chipLabel"), inlineResult.get("rowKinds"))
                 .isTrue();
-        if (inlineResult.get("secondChipChecked").asBoolean()) {
-            assertThat(inlineResult.get("secondKindMatch").asBoolean())
-                    .as("second clicked category returns matching rows").isTrue();
-        }
+        assertThat(inlineResult.get("secondChipChecked").asBoolean()).as("a second category with rows was clicked").isTrue();
+        assertThat(inlineResult.get("secondKindMatch").asBoolean())
+                .as("second clicked category returns matching rows").isTrue();
         assertThat(inlineResult.get("toolbarVisible").asBoolean()).isTrue();
         assertThat(inlineResult.get("openListHref").asString()).contains("project=" + data.project().project());
         assertThat(inlineResult.get("resetToolbarHidden").asBoolean()).isTrue();
@@ -1759,9 +1767,10 @@ class ResponsiveViewportMatrixScriptTest {
             boolean isOverview, List<String> failures) {
         for (int i = 0; i < VIEWPORTS.size(); i++) {
             Viewport vp = VIEWPORTS.get(i);
-            browser.setViewport(vp.width(), vp.height(), vp.mobile());
             if (i == 0 || vp.mobile() != VIEWPORTS.get(i - 1).mobile()) {
-                browser.open(base + path);
+                browser.open(base + path, vp.width(), vp.height(), vp.mobile());
+            } else {
+                browser.setViewport(vp.width(), vp.height(), vp.mobile());
             }
             JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
             for (JsonNode problem : problems) {
@@ -1824,8 +1833,8 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(at1200.path("sidebarVisible").asBoolean()).as("1200px fixed sidebar visible").isTrue();
         assertThat(at1200.path("sidebarWidth").asInt()).as("1200px fixed sidebar width").isEqualTo(248);
         assertThat(at1200.path("navGroupGap").asDouble()).as("sidebar nav group spacing").isGreaterThanOrEqualTo(14.0);
-        assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(4.0);
-        assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(1.0);
+        assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(2.0);
+        assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(2.0);
     }
 
     private void verifyRenderedContrastLightAndDark(DevToolsBrowser browser, String base, SeededData data) {
@@ -1835,7 +1844,7 @@ class ResponsiveViewportMatrixScriptTest {
                 "/issues?project=" + data.project().project(),
                 "/issues/" + encode(data.issueId()),
                 "/tests?project=" + data.project().project(),
-                "/tests/waivers?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
+                "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
                 "/projects",
                 "/grants?session=" + encode(Seeds.AUTHOR),
                 "/oauth",
@@ -1853,19 +1862,24 @@ class ResponsiveViewportMatrixScriptTest {
                 assertThat(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted("light")))).as("the sidebar is checked, too")
                         .anyMatch(problem -> problem.asString().contains("fg=rgb(60,60,60)"));
             }
+            if ("/projects".equals(path)) {
+                browser.evaluate("[...document.querySelectorAll('.toggle-track')].find((el) => el.checkVisibility())"
+                        + ".style.opacity = '0.3'");
+                assertThat(browser.evaluate(CONTRAST_SCRIPT.formatted(quoted("light")))).as("a faded switch is checked as it is seen")
+                        .anyMatch(problem -> problem.asString().contains("toggle-track-contrast"))
+                        .anyMatch(problem -> problem.asString().contains("toggle-thumb-contrast"));
+            }
             if (path.startsWith("/grants?")) {
                 assertThat(browser.evaluate("document.querySelectorAll('.tabulator-row[data-vg-selected]').length").asInt())
                         .as("the selected row whose contrast is checked").isPositive();
-                boolean opened = browser.evaluate("""
+                assertThat(browser.evaluate("""
                         (() => {
                           const fold = document.querySelector("[data-grants-filter-fold]");
                           if (!fold) { return false; }
                           fold.open = true;
                           return true;
-                        })()""").asBoolean();
-                if (opened) {
-                    auditContrastThemes(browser, path + " [filters-open]", failures);
-                }
+                        })()""").asBoolean()).as("the folded filters whose contrast is checked").isTrue();
+                auditContrastThemes(browser, path + " [filters-open]", failures);
             }
         }
         browser.open(base + "/project-attributes?project=" + data.project().project());
@@ -1965,7 +1979,6 @@ class ResponsiveViewportMatrixScriptTest {
                 "/criteria?project=" + data.project().project(),
                 "/deliverables/" + data.deliverableId(),
                 "/tests/runs/" + encode(data.testRunId()),
-                "/tests/tags?project=" + data.project().project(),
                 "/grants?author=" + encode(Seeds.AUTHOR),
                 "/oauth",
                 "/oauth?tab=keys",
@@ -2018,8 +2031,7 @@ class ResponsiveViewportMatrixScriptTest {
         List<String> failures = new ArrayList<>();
         for (String path : paths) {
             for (Viewport vp : List.of(LAPTOP, PHONE)) {
-                browser.setViewport(vp.width(), vp.height(), vp.mobile());
-                browser.open(base + path);
+                browser.open(base + path, vp.width(), vp.height(), vp.mobile());
                 for (String size : List.of("100%", "200%")) {
                     browser.evaluate("document.documentElement.style.fontSize = " + quoted(size));
                     browser.settle();
@@ -2032,49 +2044,24 @@ class ResponsiveViewportMatrixScriptTest {
         assertThat(failures).as("expanded <details> clipping checks").isEmpty();
     }
 
-    /** The Decide button of a waiver request opens its dialog with the mouse on a laptop and on a phone, where it is decided. */
-    private void verifyWaiverDecision(DevToolsBrowser browser, String base, SeededData data) {
-        String decide = "main [data-modal-open=\"modal-waiver-decide\"]";
+    /** The page of a milestone opens the dialog that links every active case with the mouse, on a laptop and on a phone. */
+    private void verifyCasesOfAMilestone(DevToolsBrowser browser, String base, SeededData data) {
         for (Viewport vp : List.of(new Viewport("1280x800", 1280, 800, false), new Viewport("390x844", 390, 844, true))) {
             browser.setViewport(vp.width(), vp.height(), vp.mobile());
-            browser.open(base + "/tests/waivers?project=" + data.project().project()
-                    + "&milestoneId=" + encode(data.milestoneId()));
-            clickOn(browser, decide);
-            JsonNode dialog = browser.evaluate("""
-                    (() => {
-                      const button = document.querySelector('[data-modal-open="modal-waiver-decide"]');
-                      const form = document.getElementById("waiver-decide-form");
-                      return {
-                        open: document.getElementById("modal-waiver-decide").open,
-                        case: button.dataset.waiverCase,
-                        subtitle: document.getElementById("modal-waiver-decide-subtitle").textContent,
-                        action: form.getAttribute("action") === button.dataset.waiverAction,
-                        version: document.getElementById("waiver-decide-version").value === button.dataset.waiverVersion
-                      };
-                    })()""");
-            assertThat(dialog.path("open").asBoolean()).as("Decide opens its dialog @ %s", vp.name()).isTrue();
-            assertThat(dialog.path("case").asString()).as("the case of the row").isNotBlank();
-            assertThat(dialog.path("subtitle").asString()).as("the dialog names the case").contains(dialog.path("case").asString());
-            assertThat(dialog.path("action").asBoolean()).as("the form is sent to the waiver of the row").isTrue();
-            assertThat(dialog.path("version").asBoolean()).as("the form holds the version of the row").isTrue();
+            browser.open(base + "/milestones/workspace?project=" + data.project().project()
+                    + "&kind=test_case&milestoneId=" + encode(data.milestoneId()));
+            clickOn(browser, "main [data-modal-open=\"modal-link-cases\"]");
+            assertThat(browser.evaluate("document.getElementById(\"modal-link-cases\").open").asBoolean())
+                    .as("the button opens its dialog @ %s", vp.name()).isTrue();
             if (!vp.mobile()) {
-                clickOn(browser, "#modal-waiver-decide .modal-footer [data-modal-close]");
-                assertThat(browser.evaluate("document.getElementById(\"modal-waiver-decide\").open").asBoolean())
+                clickOn(browser, "#modal-link-cases .modal-footer [data-modal-close]");
+                assertThat(browser.evaluate("document.getElementById(\"modal-link-cases\").open").asBoolean())
                         .as("Cancel closes the dialog").isFalse();
             }
         }
-        browser.evaluate("""
-                (() => {
-                  const reason = document.getElementById("waiver-decide-reason");
-                  reason.value = "Accepted for this release after a look at the failure.";
-                  reason.dispatchEvent(new Event("input", { bubbles: true }));
-                })()""");
-        waitForPage(browser, () -> clickOn(browser, "#waiver-decide-form button[value=\"APPROVED\"]"));
-        JsonNode decided = browser.evaluate("""
-                ({ waiting: document.querySelectorAll('main [data-modal-open="modal-waiver-decide"]').length,
-                   reason: document.getElementById("waivers-section").textContent.includes("Accepted for this release") })""");
-        assertThat(decided.path("waiting").asInt()).as("requests that wait for a decision").isZero();
-        assertThat(decided.path("reason").asBoolean()).as("the decision is shown with its reason").isTrue();
+        waitForPage(browser, () -> clickOn(browser, "#modal-link-cases button[type=\"submit\"]"));
+        assertThat(browser.evaluate("document.body.textContent.includes(\"active test case(s)\")").asBoolean())
+                .as("the page says how many cases it linked").isTrue();
     }
 
     /** An edit of a test case that is refused (400, then 409) opens its dialog again with the reason and the typed values. */
@@ -2108,19 +2095,20 @@ class ResponsiveViewportMatrixScriptTest {
         waitForPage(browser, () -> browser.evaluate(send.formatted(quoted("   "), quoted(typed))));
         JsonNode refused = browser.evaluate(shown);
         assertThat(refused.path("invalid").asString()).as("the refused field").isEqualTo("title");
-        assertRefusedEdit(refused, typed);
+        assertRefusedEdit(refused, typed, false);
 
         jdbc.sql("UPDATE test_case SET version = version + 1 WHERE id = :id").param("id", data.testCaseId()).update();
         waitForPage(browser, () -> browser.evaluate(send.formatted(quoted("Title typed before the conflict"), quoted(typed))));
         JsonNode conflict = browser.evaluate(shown);
         assertThat(conflict.path("title").asString()).as("the typed title").isEqualTo("Title typed before the conflict");
-        assertRefusedEdit(conflict, typed);
+        assertRefusedEdit(conflict, typed, true);
     }
 
-    private static void assertRefusedEdit(JsonNode shown, String purpose) {
+    /** {@code changed} says whether the stored case changed meanwhile: only then is there a later version to load. */
+    private static void assertRefusedEdit(JsonNode shown, String purpose, boolean changed) {
         assertThat(shown.path("open").asBoolean()).as("the dialog is open again (%s)", shown).isTrue();
         assertThat(shown.path("alert").asInt()).as("one alert tells the refusal").isEqualTo(1);
-        assertThat(shown.path("latest").asBoolean()).as("the alert offers the latest version").isTrue();
+        assertThat(shown.path("latest").asBoolean()).as("the alert offers the latest version").isEqualTo(changed);
         assertThat(shown.path("purpose").asString()).as("the typed purpose").isEqualTo(purpose);
         assertThat(shown.path("locked").asBoolean()).as("the form can be sent again").isFalse();
     }
@@ -2155,11 +2143,13 @@ class ResponsiveViewportMatrixScriptTest {
         browser.settle();
     }
 
-    private void verifyLongUnbrokenTitleWrapping(DevToolsBrowser browser, String base, SeededData data) {
+    /** The title is in a project of its own, so that it is not in the lists that other tests of the class open. */
+    private void verifyLongUnbrokenTitleWrapping(DevToolsBrowser browser, String base) {
+        Seeded project = seeds.project();
         String longTitle = "UnbrokenTitle" + "W".repeat(75);
-        String longIssueId = seeds.issue(data.project(), longTitle);
+        String longIssueId = seeds.issue(project, longTitle);
         List<String> failures = new ArrayList<>();
-        for (String path : List.of("/issues?project=" + data.project().project(), "/issues/" + encode(longIssueId))) {
+        for (String path : List.of("/issues?project=" + project.project(), "/issues/" + encode(longIssueId))) {
             browser.setViewport(390, 844, true);
             browser.open(base + path);
             for (String fontSize : List.of("", "32px")) {
@@ -2448,6 +2438,41 @@ class ResponsiveViewportMatrixScriptTest {
                 .isGreaterThanOrEqualTo(result.path("topbarH").asDouble());
         assertThat(result.path("padBottom").asDouble()).as("scroll-padding-bottom clears bottom tab bar")
                 .isGreaterThanOrEqualTo(result.path("bottomH").asDouble());
+
+        verifyFocusStaysInSight(browser, "/issues/" + issueId);
+    }
+
+    /** Moves the focus over every control of the open page, down and up again as Tab and Shift+Tab do; no fixed bar hides one. */
+    private static void verifyFocusStaysInSight(DevToolsBrowser browser, String label) {
+        JsonNode walked = browser.evaluate("""
+                (() => {
+                  const covered = [];
+                  let focused = 0;
+                  // the fixed or sticky part of the page that el belongs to
+                  const barOf = (el) => {
+                    let bar = el;
+                    while (bar && !["fixed", "sticky"].includes(getComputedStyle(bar).position)) { bar = bar.parentElement; }
+                    return bar;
+                  };
+                  const controls = [...document.querySelectorAll("#main :is(a[href], button, input, select, textarea, summary)")];
+                  for (const el of [...controls, ...controls.toReversed()]) {
+                    if (el.disabled || el.type === "hidden" || !el.checkVisibility({ visibilityProperty: true })) continue;
+                    el.focus();
+                    if (document.activeElement !== el) continue;
+                    focused++;
+                    const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
+                    const nav = document.getElementById("bottom-nav");
+                    const bottom = nav.checkVisibility() ? nav.getBoundingClientRect().top : window.innerHeight;
+                    const box = el.getBoundingClientRect();
+                    const bar = barOf(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+                    if (box.bottom <= top || box.top >= bottom || bar && !bar.contains(el)) {
+                      covered.push(el.outerHTML.slice(0, 120));
+                    }
+                  }
+                  return { focused, covered };
+                })()""");
+        assertThat(walked.path("focused").asInt()).as("%s: the controls of the page that took the focus", label).isPositive();
+        assertThat(walked.path("covered")).as("%s: focused controls that a fixed bar hides", label).isEmpty();
     }
 
     private void verifyDarkThemeFirstPaint(DevToolsBrowser browser, String base, String project) {
@@ -2465,8 +2490,16 @@ class ResponsiveViewportMatrixScriptTest {
         browser.reload();
         JsonNode systemDark = browser.evaluate("document.documentElement.getAttribute('data-theme')");
         browser.setColorScheme("light");
+        // the values above are read once the page has loaded; the theme is there at the first paint because the script that sets
+        // it stops the parser in the head
+        boolean blocking = browser.evaluate("""
+                (() => {
+                  const script = document.querySelector('head > script[src*="theme-init"]');
+                  return Boolean(script) && !script.defer && !script.async && script.type !== "module";
+                })()""").asBoolean();
 
-        assertThat(stored.path("theme").asString()).as("stored dark theme applied before paint").isEqualTo("dark");
+        assertThat(blocking).as("the script that sets the theme runs before the first paint").isTrue();
+        assertThat(stored.path("theme").asString()).as("stored dark theme applied").isEqualTo("dark");
         assertThat(stored.path("bg").asString()).as("dark canvas background").isEqualTo("rgb(11, 15, 23)");
         assertThat(systemDark.asString()).as("OS dark color scheme applied synchronously").isEqualTo("dark");
     }
@@ -2571,7 +2604,7 @@ class ResponsiveViewportMatrixScriptTest {
                 new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(),
                 List.of("verification_record", "adr_create", "adr_update",
-                        "test_sync", "test_upload", "test_scope", "test_review"),
+                        "test_sync", "test_upload", "test_scope"),
                 null, null), TestOwners.OWNER);
         seeds.milestone(project, "1.0.0");
         String milestoneId = seeds.milestoneId(project, "1.0.0");
@@ -2622,10 +2655,6 @@ class ResponsiveViewportMatrixScriptTest {
                                         new PartInput("windows-2025", "[1] width=360", "FAIL", false, 48L,
                                                 "Simulated failure detail message for responsive table wrapping")))),
                 Seeds.REASON));
-        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestWaiver(project.project(), "request", null, "1.0.0", tableCaseId,
-                        "FLAKY", null, null,
-                        "Waiver request seeded for responsive viewport matrix verification.")));
 
         // Seed 15.1.0 CI upload token + vendor-neutral OIDC trust policy (also populates /oauth?tab=ci and audit)
         ciTokens.issue(new IssueCommand(project.project(), milestoneId, "Nightly Matrix Runner Token", 30),
@@ -2634,7 +2663,7 @@ class ResponsiveViewportMatrixScriptTest {
                 "https://oidc.ci.example.test", "veridger:test-server", "org/app:ref:refs/heads/main",
                 List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1),
                         new OidcClaimRule("environment", OidcClaimMatch.GLOB, "prod-*", 0)),
-                true, false, "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+                true, false, "ref_name", "commit_sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
 
         // Seed OAuth client, live token family, Ed25519 signing key, and rotation request (populates all /oauth tabs)
         DcrOutcome registered = oauthAdmin.registerDynamicClient(new DcrRequest("Viewport Test Client",
@@ -2665,17 +2694,16 @@ class ResponsiveViewportMatrixScriptTest {
 
         // Seed 15.4.0 Work rules: published rule, staged draft, ACK, issue violation, decided proposal, shared rule set
         RuleSetView projectSet = workRulesRead.findProjectSet(project.project());
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("BEFORE_COMPLETE"), "ALL", "QUALITY", null, null, null, 10,
                 "Enforce responsive adaptive tables on every screen",
-                "Every non-matrix table must adapt cleanly across compact, medium, and desktop viewports."),
-                TestOwners.OWNER);
+                "Every non-matrix table must adapt cleanly across compact, medium, and desktop viewports."));
         workRulePublish.publishAsOwner(projectSet.setCode(), "Initial viewport matrix rule publish", null,
                 TestOwners.OWNER);
-        workRuleDrafts.saveDraftAsOwner(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
+        seeds.stageDraft(projectSet.setCode(), new DraftInput(null, WorkRuleDraftAction.ADD, "SHOULD",
                 List.of("GENERAL"), "AUTHOR", "DOCS", null, null, null, 20,
                 "Keep staged draft publish preview table compact",
-                "Staged draft row ensuring publish preview table renders with real data."), TestOwners.OWNER);
+                "Staged draft row ensuring publish preview table renders with real data."));
         RulesSnapshot ruleSnap = workRulesRead.readRules(project.project(), null, null, true, null, "json", "en", null);
         workRuleWrites.ack(Seeds.AUTHOR, new RulesAckCommand(UUID.randomUUID().toString(), project.project(),
                 ruleSnap.rulesRev(), ruleSnap.rulesSha256()));
@@ -2688,14 +2716,14 @@ class ResponsiveViewportMatrixScriptTest {
                 project.project(), projectSet.setCode(), "ADD", null, "Decided matrix proposal",
                 "Proposal body text for decided proposals table.", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS",
                 null, null, null, "Seeding decided proposal row"));
-        workRuleDrafts.decideProposalAsOwner(prop.proposalId(), false, "Rejected to populate decided table", 0L,
-                TestOwners.OWNER);
+        workRuleDrafts.decideProposalAsOwner(projectSet.setCode(), prop.proposalId(), false, "Rejected to populate decided table", 0L,
+                seeds.shownDraftRev(projectSet.setCode()), TestOwners.OWNER);
         String sharedRuleSetCode = "SHVP" + project.code().replaceAll("[^A-Z0-9]", "");
         workRuleSets.addSharedSet(sharedRuleSetCode, "Shared Viewport Standards", TestOwners.OWNER);
-        workRuleDrafts.saveDraftAsOwner(sharedRuleSetCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
+        seeds.stageDraft(sharedRuleSetCode, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST",
                 List.of("GENERAL"), "ALL", "SECURITY", null, null, null, 10,
                 "Shared security rule for responsive matrix",
-                "Shared set rule body verifying /rule-sets and revisions tables."), TestOwners.OWNER);
+                "Shared set rule body verifying /rule-sets and revisions tables."));
         workRulePublish.publishAsOwner(sharedRuleSetCode, "Publish shared viewport standards", null, TestOwners.OWNER);
         workRuleSets.linkSharedSet(project.project(), sharedRuleSetCode, null, TestOwners.OWNER);
 

@@ -4,6 +4,8 @@ package org.veridger.domain.value;
 
 import java.util.Locale;
 import java.util.Objects;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -19,6 +21,7 @@ import org.veridger.domain.error.ValidationReason;
  * Hangul fillers, combining marks only) is blank. A field of one line also refuses line breaks and tabs; a field of many lines
  * keeps LF and TAB and stores CR LF and CR as LF.
  */
+@RequiredArgsConstructor
 public enum TextRule {
     TITLE(300, false, Lines.ONE),
     SYMPTOM(4000, false, Lines.MANY),
@@ -79,26 +82,14 @@ public enum TextRule {
         ONE, MANY
     }
 
+    @Getter
     private final int max;
     private final boolean trimmed;
+    @Getter
     private final Lines lines;
-
-    TextRule(int max, boolean trimmed, Lines lines) {
-        this.max = max;
-        this.trimmed = trimmed;
-        this.lines = lines;
-    }
-
-    public Lines lines() {
-        return lines;
-    }
 
     public String path() {
         return name().toLowerCase(Locale.ROOT);
-    }
-
-    public int max() {
-        return max;
     }
 
     /** The value, or a validation failure when it is blank or too long. */
@@ -153,14 +144,22 @@ public enum TextRule {
         return VisibleText.text(fieldPath, raw, multiLine(), trimmed, max);
     }
 
+    /** As {@link #optional(String, String)} for a text that may be something else: {@code null} when it is too long for this field. */
+    public @Nullable String fitting(String fieldPath, @Nullable String raw) {
+        String value = normalized(raw);
+        return value == null || value.codePointCount(0, value.length()) > max ? null : optional(fieldPath, raw);
+    }
+
     /**
-     * The value as {@link #optional} stores it, without the checks of its characters and length: {@code null} when it is absent or
+     * What {@link #isNormalized} compares a stored value with. It checks nothing, so no other package can call it: a text that comes in
+     * goes through {@link #required} or {@link #optional}.
+     *
+     * <p>The value as {@link #optional} stores it, without the checks of its characters and length: {@code null} when it is absent or
      * has no visible glyph ({@link VisibleText#hasVisibleGlyph}), else in Unicode NFC with CR LF and CR as LF in a field of many
      * lines, and stripped of invisible edge characters ({@link VisibleText#stripEdges}: white space such as U+3000, Hangul
      * fillers) when the field is trimmed.
-     * For a caller that only looks a stored value up by it; a value that is too long matches no stored value.
      */
-    public @Nullable String normalized(@Nullable String raw) {
+    @Nullable String normalized(@Nullable String raw) {
         if (raw == null) {
             return null;
         }

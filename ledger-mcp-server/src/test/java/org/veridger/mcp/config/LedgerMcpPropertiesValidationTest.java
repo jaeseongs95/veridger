@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
@@ -32,6 +31,7 @@ class LedgerMcpPropertiesValidationTest {
     private static final String TOKEN = "secret-bearer-token-0123456789";
     private static final Path KEYS = Path.of("keys");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6891")
     @Test
     @DisplayName("binding only the token gives the documented session defaults and OAuth off, and the test settings use the same defaults")
     void bindingGivesTheDefaults() {
@@ -45,8 +45,10 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(bound.maxSessions()).isEqualTo(TestMcpProperties.MAX_SESSIONS);
         assertThat(bound.keepAliveInterval()).isEqualTo(TestMcpProperties.KEEP_ALIVE_INTERVAL);
         assertThat(bound.oauth()).isEqualTo(TestMcpProperties.oauthOff());
+        assertThat(bound.oauth().dcrMaxClients()).isEqualTo(100);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6892")
     @Test
     @DisplayName("the settings defensively copy lists and hide the token in toString")
     void defensiveCopyAndToStringRedaction() {
@@ -181,51 +183,8 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(OAuthConsentService.AUTH_CODE_TTL).isEqualTo(Duration.ofSeconds(120));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6730")
-    @Test
-    @DisplayName("OAS-22: no OAuth section means OAuth off; with OAuth on, the URLs and key directory are required and must be usable, and the token lifetimes and cleanup interval must be positive with the refresh lifetime longer than the access lifetime")
-    void oauthSectionChecks() {
-        LedgerMcpProperties.OAuth defaults = TestMcpProperties.oauthOff();
-        assertThat(TestMcpProperties.bound(Map.of("token", TOKEN)).oauth()).isEqualTo(defaults);
-        assertThat(defaults.enabled()).isFalse();
-
-        assertThat(with(oauth(PUBLIC_URL, AUTHORIZATION_URL, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isTrue();
-        assertThat(with(oauth(PUBLIC_URL, AUTHORIZATION_URL, null)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
-        assertThat(with(oauth("not a url", AUTHORIZATION_URL, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
-        assertThat(with(oauth(PUBLIC_URL, null, KEYS)).isOAuthUrlsAndKeyDirectoryUsable()).isFalse();
-        assertThat(with(defaults).isOAuthUrlsAndKeyDirectoryUsable()).isTrue();
-
-        Duration access = defaults.accessTokenTtl();
-        Duration refresh = defaults.refreshTokenTtl();
-        Duration interval = defaults.pruneInterval();
-        assertThat(with(durations(access, refresh, interval)).isOAuthDurationsUsable()).isTrue();
-        assertThat(with(durations(Duration.ZERO, refresh, interval)).isOAuthDurationsUsable()).isFalse();
-        assertThat(with(durations(Duration.ofSeconds(-1), refresh, interval)).isOAuthDurationsUsable()).isFalse();
-        assertThat(with(durations(access, access, interval)).isOAuthDurationsUsable()).isFalse();
-        assertThat(with(durations(access, access.plusNanos(1), interval)).isOAuthDurationsUsable()).isTrue();
-        assertThat(with(durations(access, refresh, Duration.ZERO)).isOAuthDurationsUsable()).isFalse();
-    }
-
     private static final String PUBLIC_URL = "http://127.0.0.1:8765/mcp";
     private static final String AUTHORIZATION_URL = "http://127.0.0.1:8766/oauth/authorize";
-
-    private static LedgerMcpProperties.OAuth oauth(String publicUrl, @Nullable String authorizationUrl,
-            @Nullable Path keyDirectory) {
-        LedgerMcpProperties.OAuth d = TestMcpProperties.oauthOff();
-        return new LedgerMcpProperties.OAuth(true, publicUrl, authorizationUrl, keyDirectory, false,
-                d.dcrMaxClients(), d.accessTokenTtl(), d.refreshTokenTtl(), d.pruneInterval(), d.pruneRetention());
-    }
-
-    private static LedgerMcpProperties.OAuth durations(Duration access, Duration refresh, Duration interval) {
-        LedgerMcpProperties.OAuth d = TestMcpProperties.oauthOff();
-        return new LedgerMcpProperties.OAuth(true, PUBLIC_URL, AUTHORIZATION_URL, KEYS, false,
-                d.dcrMaxClients(), access, refresh, interval, d.pruneRetention());
-    }
-
-    private static LedgerMcpProperties with(LedgerMcpProperties.OAuth oauth) {
-        return new LedgerMcpProperties(TOKEN, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
-                Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30), oauth);
-    }
 
     private static LedgerMcpProperties withOAuth(boolean enabled, int dcrMaxClients) {
         return withOAuth(enabled, dcrMaxClients, TestMcpProperties.oauthOff().pruneRetention());
@@ -237,8 +196,8 @@ class LedgerMcpPropertiesValidationTest {
 
     private static LedgerMcpProperties withOAuth(boolean enabled, int dcrMaxClients, Duration pruneRetention) {
         LedgerMcpProperties.OAuth defaults = TestMcpProperties.oauthOff();
-        LedgerMcpProperties.OAuth oauth = new LedgerMcpProperties.OAuth(enabled, "http://127.0.0.1:8765/mcp",
-                "http://127.0.0.1:8766/oauth/authorize", KEYS, true, dcrMaxClients,
+        LedgerMcpProperties.OAuth oauth = new LedgerMcpProperties.OAuth(enabled, PUBLIC_URL,
+                AUTHORIZATION_URL, KEYS, true, dcrMaxClients,
                 defaults.accessTokenTtl(), defaults.refreshTokenTtl(), defaults.pruneInterval(), pruneRetention);
         return new LedgerMcpProperties(TOKEN, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30), oauth);

@@ -35,6 +35,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthKeyStore;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
 import org.veridger.application.support.OwnerOnly;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 import org.veridger.domain.error.InfrastructureCode;
@@ -98,7 +99,7 @@ class OAuthKeyStoreFaultTest {
     /** A key directory with one valid key, prepared on the host without faults. */
     private Path directoryWithAKey() {
         Path keys = temp.resolve("keys");
-        assertThat(new OAuthKeyStore().prepareOnDisk(keys)).hasSize(1);
+        assertThat(new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(keys)).hasSize(1);
         return keys;
     }
 
@@ -109,7 +110,7 @@ class OAuthKeyStoreFaultTest {
         // the folder the link points at: seen through the link, the store must not use it
         Path keys = OwnerOnly.directory(temp.resolve("keys"));
         fs.links(path -> path.equals(keys));
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
         refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key directory must not be a symbolic link");
@@ -123,7 +124,7 @@ class OAuthKeyStoreFaultTest {
     void aKeyDirectoryThatCannotBeMadeIsAnIoError() {
         Path keys = temp.resolve("keys");
         fs.failing(Operation.CREATE_DIRECTORY, path -> path.equals(keys));
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
         refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "IOException");
         assertThat(fs.calls()).containsExactly("CREATE_DIRECTORY keys");
@@ -139,7 +140,7 @@ class OAuthKeyStoreFaultTest {
         List<String> before = filesIn(keys);
         String keyText = Files.readString(keys.resolve(before.getFirst()), StandardCharsets.UTF_8);
         fs.failing(Operation.LIST, path -> path.equals(keys));
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
         refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "IOException");
         assertThat(filesIn(keys)).isEqualTo(before);
@@ -153,7 +154,7 @@ class OAuthKeyStoreFaultTest {
     void aLinkedKeyFileIsUnsafe() {
         Path keys = directoryWithAKey();
         fs.links(named(".ed25519")).failing(Operation.READ, named(".ed25519"));
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
         refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key file must not be a symbolic link");
@@ -168,7 +169,7 @@ class OAuthKeyStoreFaultTest {
         Path keys = directoryWithAKey();
         List<String> before = filesIn(keys);
         fs.failing(Operation.READ, named(".ed25519"));
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
         refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR, "IOException");
         assertThat(filesIn(keys)).isEqualTo(before);
@@ -188,7 +189,7 @@ class OAuthKeyStoreFaultTest {
             // owner-only like the folders the store makes, so that the fault and not the folder is what is refused
             Path keys = OwnerOnly.directory(temp.resolve(operation.name()));
             FaultFileSystem failing = new FaultFileSystem(FileSystems.getDefault()).failing(operation, named(".tmp"));
-            OAuthKeyStore store = new OAuthKeyStore();
+            OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
             refused(() -> store.prepareOnDisk(failing.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     "IOException");
@@ -199,6 +200,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7094")
     @Test
     @DisplayName("a file of another account that takes the path of the new key file, before it is written or before it is moved, neither gets the key nor becomes the key file")
     void anotherFileIsNeverTheKeyFile() throws IOException {
@@ -211,12 +213,12 @@ class OAuthKeyStoreFaultTest {
             }
             return false;
         });
-        assertThat(new OAuthKeyStore().prepareOnDisk(fs.wrap(written))).hasSize(1);
+        assertThat(new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(fs.wrap(written))).hasSize(1);
         assertThat(foreign).hasContent("of another account");
 
         Path moved = OwnerOnly.directory(temp.resolve("moved"));
         FaultFileSystem swapping = new FaultFileSystem(FileSystems.getDefault()).swapsBeforeMove("of another account");
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         if (ACL_HOST) {
             // the open handle keeps every other file out
             assertThat(store.prepareOnDisk(swapping.wrap(moved))).hasSize(1);
@@ -243,7 +245,7 @@ class OAuthKeyStoreFaultTest {
         // the folder is private, so the only exposure is the one of the new file
         Path keys = OwnerOnly.directory(temp.resolve("exposed-file"));
         fs.exposed(named(".tmp"));
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
         refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "newly created oauth key file is exposed");
@@ -257,7 +259,7 @@ class OAuthKeyStoreFaultTest {
     void anExposedKeyDirectory() throws IOException {
         Path keys = OwnerOnly.directory(temp.resolve("exposed-directory"));
         fs.exposed(path -> path.equals(keys));
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
         refused(() -> store.prepareOnDisk(fs.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key directory permissions are exposed");
@@ -267,7 +269,7 @@ class OAuthKeyStoreFaultTest {
         if (ACL_HOST) {
             Path fixable = Files.createDirectory(temp.resolve("tightened-directory"));
             grantReadToEveryone(fixable);
-            OAuthKeyStore tightened = new OAuthKeyStore();
+            OAuthKeyStore tightened = new OAuthKeyStore(ServiceAccounts.DEFAULT);
             List<LoadedKey> loaded = tightened.prepareOnDisk(fixable);
             assertThat(loaded).hasSize(1);
             assertThat(filesIn(fixable)).containsExactly(loaded.getFirst().keyId() + ".ed25519");
@@ -284,7 +286,7 @@ class OAuthKeyStoreFaultTest {
         Path linkedDir = temp.resolve("linked-keys");
         createDirectoryLink(linkedDir, outsideTarget);
         try {
-            OAuthKeyStore targetStore = new OAuthKeyStore();
+            OAuthKeyStore targetStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
             refused(() -> targetStore.prepareOnDisk(linkedDir), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                     "oauth key directory must not be a symbolic link");
             assertThat(filesIn(outsideTarget)).isEmpty();
@@ -293,7 +295,7 @@ class OAuthKeyStoreFaultTest {
                 assertThat(AclAccess.read(outsideTarget)).isEqualTo(aclBefore);
             }
 
-            OAuthKeyStore ancestorStore = new OAuthKeyStore();
+            OAuthKeyStore ancestorStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
             Path nestedBelowLink = linkedDir.resolve("nested").resolve("keys");
             refused(() -> ancestorStore.prepareOnDisk(nestedBelowLink), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                     "oauth key directory must not traverse a symbolic link");
@@ -304,6 +306,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7095")
     @Test
     @DisplayName("a key directory whose path steps back over a directory link is OAUTH_KEY_STORAGE_UNSAFE, and no key is made on either "
             + "side of the link")
@@ -311,7 +314,7 @@ class OAuthKeyStoreFaultTest {
         Path outside = Files.createDirectories(temp.resolve("outside").resolve("deep"));
         Path link = temp.resolve("link");
         createDirectoryLink(link, outside);
-        OAuthKeyStore store = new OAuthKeyStore();
+        OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
 
         refused(() -> store.prepareOnDisk(link.resolve("..").resolve("keys")), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key directory must not traverse a symbolic link");
@@ -333,14 +336,14 @@ class OAuthKeyStoreFaultTest {
             Files.setPosixFilePermissions(keyFile, PosixFilePermissions.fromString("rw-r--r--"));
         }
 
-        OAuthKeyStore exposedStore = new OAuthKeyStore();
+        OAuthKeyStore exposedStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         refused(() -> exposedStore.prepareOnDisk(keys), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key file permissions are exposed");
         nothingSigns(exposedStore);
 
         Path dirWithSubdirKey = OwnerOnly.directory(temp.resolve("subdir-key"));
         Files.createDirectory(dirWithSubdirKey.resolve("fake.ed25519"));
-        OAuthKeyStore nonRegularStore = new OAuthKeyStore();
+        OAuthKeyStore nonRegularStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         refused(() -> nonRegularStore.prepareOnDisk(dirWithSubdirKey), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key file must be a regular file");
         nothingSigns(nonRegularStore);
@@ -382,7 +385,7 @@ class OAuthKeyStoreFaultTest {
         for (Case each : cases) {
             Path keys = temp.resolve(each.directory());
             FaultFileSystem lookups = new FaultFileSystem(FileSystems.getDefault()).lookups(each.lookup());
-            OAuthKeyStore store = new OAuthKeyStore();
+            OAuthKeyStore store = new OAuthKeyStore(ServiceAccounts.DEFAULT);
             if (ACL_HOST) {
                 assertThatThrownBy(() -> store.prepareOnDisk(lookups.wrap(keys)))
                         .isInstanceOfSatisfying(InfrastructureException.class, ex -> {
@@ -408,16 +411,16 @@ class OAuthKeyStoreFaultTest {
     void prepareOnDiskCreatesMissingParentsAndRejectsNonDirectoryOtherAndCanonicalMismatches() throws IOException {
         // 1. Missing nested parent directory is created automatically and non-.ed25519 files are ignored
         Path nestedKeys = temp.resolve("deep").resolve("nested").resolve("keys");
-        OAuthKeyStore nestedStore = new OAuthKeyStore();
+        OAuthKeyStore nestedStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         List<LoadedKey> created = nestedStore.prepareOnDisk(nestedKeys);
         assertThat(created).hasSize(1);
         Files.writeString(nestedKeys.resolve("README.txt"), "unrelated", StandardCharsets.UTF_8);
-        OAuthKeyStore reloadStore = new OAuthKeyStore();
+        OAuthKeyStore reloadStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         assertThat(reloadStore.prepareOnDisk(nestedKeys)).containsExactlyElementsOf(created);
 
         // 2. Existing regular file at key directory path is refused as not a directory
         Path fileAsDir = Files.writeString(temp.resolve("keys-as-file"), "plain", StandardCharsets.UTF_8);
-        OAuthKeyStore fileStore = new OAuthKeyStore();
+        OAuthKeyStore fileStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         refused(() -> fileStore.prepareOnDisk(fileAsDir), InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key path is not a directory");
         nothingSigns(fileStore);
@@ -426,7 +429,7 @@ class OAuthKeyStoreFaultTest {
         Path otherTarget = OwnerOnly.directory(temp.resolve("other-target"));
         FaultFileSystem otherTargetFs = new FaultFileSystem(FileSystems.getDefault())
                 .others(p -> p.equals(otherTarget));
-        OAuthKeyStore otherTargetStore = new OAuthKeyStore();
+        OAuthKeyStore otherTargetStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         refused(() -> otherTargetStore.prepareOnDisk(otherTargetFs.wrap(otherTarget)),
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key directory must not be a symbolic link");
         nothingSigns(otherTargetStore);
@@ -434,7 +437,7 @@ class OAuthKeyStoreFaultTest {
         Path otherAncestor = Files.createDirectory(temp.resolve("other-ancestor"));
         FaultFileSystem otherAncestorFs = new FaultFileSystem(FileSystems.getDefault())
                 .others(p -> p.equals(otherAncestor));
-        OAuthKeyStore otherAncestorStore = new OAuthKeyStore();
+        OAuthKeyStore otherAncestorStore = new OAuthKeyStore(ServiceAccounts.DEFAULT);
         refused(() -> otherAncestorStore.prepareOnDisk(otherAncestorFs.wrap(otherAncestor.resolve("keys"))),
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key directory must not traverse a symbolic link");
@@ -445,39 +448,39 @@ class OAuthKeyStoreFaultTest {
         Path settledLink = temp.resolve("settled-link");
         FaultFileSystem settledLinkFs = new FaultFileSystem(FileSystems.getDefault())
                 .links(FaultFileSystem.nth(settledReadCall, p -> p.equals(settledLink)));
-        refused(() -> new OAuthKeyStore().prepareOnDisk(settledLinkFs.wrap(settledLink)),
+        refused(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(settledLinkFs.wrap(settledLink)),
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key directory must not be a symbolic link");
 
         Path settledOther = temp.resolve("settled-other");
         FaultFileSystem settledOtherFs = new FaultFileSystem(FileSystems.getDefault())
                 .others(FaultFileSystem.nth(settledReadCall, p -> p.equals(settledOther)));
-        refused(() -> new OAuthKeyStore().prepareOnDisk(settledOtherFs.wrap(settledOther)),
+        refused(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(settledOtherFs.wrap(settledOther)),
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key directory must not be a symbolic link");
 
         Path settledNonDir = temp.resolve("settled-nondir");
         FaultFileSystem settledNonDirFs = new FaultFileSystem(FileSystems.getDefault())
                 .nonDirectories(FaultFileSystem.nth(settledReadCall, p -> p.equals(settledNonDir)));
-        refused(() -> new OAuthKeyStore().prepareOnDisk(settledNonDirFs.wrap(settledNonDir)),
+        refused(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(settledNonDirFs.wrap(settledNonDir)),
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key path is not a directory");
 
         Path outsideDir = Files.createDirectory(temp.resolve("outside-canonical"));
         Path settledCanonical = OwnerOnly.directory(temp.resolve("settled-canonical"));
         FaultFileSystem settledCanonicalFs = new FaultFileSystem(FileSystems.getDefault())
                 .realPaths((p, opts) -> p.equals(settledCanonical) && opts.length == 0 ? outsideDir : null);
-        refused(() -> new OAuthKeyStore().prepareOnDisk(settledCanonicalFs.wrap(settledCanonical)),
+        refused(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(settledCanonicalFs.wrap(settledCanonical)),
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE,
                 "oauth key directory must not traverse a symbolic link");
 
         // 5. Key file reported as reparse/other or resolving to a different canonical path is refused
         Path keysWithFile = directoryWithAKey();
         FaultFileSystem otherFileFs = new FaultFileSystem(FileSystems.getDefault()).others(named(".ed25519"));
-        refused(() -> new OAuthKeyStore().prepareOnDisk(otherFileFs.wrap(keysWithFile)),
+        refused(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(otherFileFs.wrap(keysWithFile)),
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key file must not be a symbolic link");
 
         FaultFileSystem canonicalFileFs = new FaultFileSystem(FileSystems.getDefault())
                 .realPaths((p, opts) -> p.getFileName() != null && p.getFileName().toString().endsWith(".ed25519")
                         && opts.length == 0 ? outsideDir.resolve("decoy.ed25519") : null);
-        refused(() -> new OAuthKeyStore().prepareOnDisk(canonicalFileFs.wrap(keysWithFile)),
+        refused(() -> new OAuthKeyStore(ServiceAccounts.DEFAULT).prepareOnDisk(canonicalFileFs.wrap(keysWithFile)),
                 InfrastructureCode.OAUTH_KEY_STORAGE_UNSAFE, "oauth key file must not be a symbolic link");
     }
 }

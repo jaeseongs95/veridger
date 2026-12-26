@@ -60,6 +60,7 @@ class DriverProductCheckTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9533")
     @ParameterizedTest
     @ValueSource(ints = {9, 16, 17})
     @DisplayName("a PostgreSQL server older than version 18 is refused with its version and the version that is needed")
@@ -72,6 +73,7 @@ class DriverProductCheckTest {
                 });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9534")
     @ParameterizedTest
     @ValueSource(ints = {18, 19, 20})
     @DisplayName("PostgreSQL 18 and every later version is accepted")

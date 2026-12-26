@@ -9,10 +9,12 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
+import org.veridger.application.admin.Shown;
 import org.veridger.database.repository.OAuthTokenPolicyRepository;
 import org.veridger.database.repository.OAuthTokenPolicyRepository.PolicyRow;
 import org.veridger.domain.error.ValidationException;
@@ -34,6 +36,7 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class OAuthTokenPolicyService {
 
     public static final Duration DEFAULT_ACCESS_TTL = Duration.ofMinutes(15);
@@ -48,6 +51,11 @@ public class OAuthTokenPolicyService {
         public boolean overridden() {
             return accessTokenTtl != null && refreshTokenTtl != null;
         }
+
+        /** The {@link Shown} of the two lifetimes, for the forms that change or clear them. */
+        public String shown() {
+            return Shown.of(accessTokenTtl, refreshTokenTtl);
+        }
     }
 
     /** Effective policy resolved from the database override with fallback to {@code local.yaml} / built-in defaults. */
@@ -58,12 +66,6 @@ public class OAuthTokenPolicyService {
     private final OAuthTokenPolicyRepository repository;
     private final OwnerAuditWriter audit;
     private final Clock clock;
-
-    public OAuthTokenPolicyService(OAuthTokenPolicyRepository repository, OwnerAuditWriter audit, Clock clock) {
-        this.repository = repository;
-        this.audit = audit;
-        this.clock = clock;
-    }
 
     @Transactional(readOnly = true)
     public StoredTokenPolicy currentStoredPolicy() {
@@ -86,9 +88,11 @@ public class OAuthTokenPolicyService {
 
     /**
      * Validates and saves new OAuth access and refresh token lifetimes, recording the previous and new values in
-     * {@code owner_audit} ({@link OwnerAction#OAUTH_TTL_SET}).
+     * {@code owner_audit} ({@link OwnerAction#OAUTH_TTL_SET}). The stored policy has to be the one that the page showed
+     * ({@code shown}, see {@link StoredTokenPolicy#shown}).
      */
-    public StoredTokenPolicy updatePolicy(@Nullable String accessTtlText, @Nullable String refreshTtlText, OwnerIdentity actor) {
+    public StoredTokenPolicy updatePolicy(@Nullable String accessTtlText, @Nullable String refreshTtlText,
+            @Nullable String shown, OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor must not be null");
         Duration accessTtl = parseDuration("accessTokenTtl", accessTtlText);
         Duration refreshTtl = parseDuration("refreshTokenTtl", refreshTtlText);
@@ -98,6 +102,7 @@ public class OAuthTokenPolicyService {
         Instant now = clock.instant();
         return audit.recordFirst(actor, OwnerAction.OAUTH_TTL_SET, "oauth-token-policy", () -> {
             PolicyRow before = repository.readPolicy();
+            Shown.require(shown, toStored(before).shown(), "oauth-token-policy", "1");
             repository.updatePolicy(new OAuthTokenLifetimes(accessTtl, refreshTtl), actor.value(), now);
             return new ChangeOutcome(before, new StoredTokenPolicy(accessTtl, refreshTtl, actor.value(), now));
         }, outcome -> "old=" + formatPair(outcome.before()) + " new=" + newLabel).saved();
@@ -105,13 +110,14 @@ public class OAuthTokenPolicyService {
 
     /**
      * Clears the database override so the MCP server falls back to {@code local.yaml} / built-in defaults, recording
-     * the change in {@code owner_audit}.
+     * the change in {@code owner_audit}. The stored policy has to be the one that the page showed, as for {@link #updatePolicy}.
      */
-    public StoredTokenPolicy resetPolicy(OwnerIdentity actor) {
+    public StoredTokenPolicy resetPolicy(@Nullable String shown, OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor must not be null");
         Instant now = clock.instant();
         return audit.recordFirst(actor, OwnerAction.OAUTH_TTL_SET, "oauth-token-policy", () -> {
             PolicyRow before = repository.readPolicy();
+            Shown.require(shown, toStored(before).shown(), "oauth-token-policy", "1");
             repository.updatePolicy(null, actor.value(), now);
             return new ChangeOutcome(before, new StoredTokenPolicy(null, null, actor.value(), now));
         }, outcome -> "old=" + formatPair(outcome.before()) + " new=config-default").saved();

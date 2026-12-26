@@ -2,7 +2,7 @@
 
 [한국어](docker.ko.md) · [Documentation index](guide.md)
 
-Use this guide to build the Veridger container image and run `mcp-server`, `admin-web`, `migrate`, and `cli` alongside PostgreSQL 18 on a Linux host. Both servers bind to `127.0.0.1` only inside the JVM (there is no setting to change this), so `deploy/docker/compose.yaml` uses host networking for the Veridger containers and publishes PostgreSQL on `127.0.0.1` only. For non-container Linux and Windows host installations, see [installation and configuration](installation.md).
+Use this guide to build the Veridger container image and run `mcp-server`, `admin-web`, `migrate`, `server-tool`, and `cli` alongside PostgreSQL 18 on a Linux host. Both servers bind to `127.0.0.1` only inside the JVM (there is no setting to change this), so `deploy/docker/compose.yaml` uses host networking for the Veridger containers and publishes PostgreSQL on `127.0.0.1` only. For non-container Linux and Windows host installations, see [installation and configuration](installation.md).
 
 ## Before you begin
 
@@ -13,34 +13,47 @@ Use this guide to build the Veridger container image and run `mcp-server`, `admi
 
 ## 1. Build the container image
 
-The root `Dockerfile` builds `ledger-mcp-server.jar`, `ledger-admin-web.jar`, and `ledger-cli.jar` in a multi-stage build and copies them into a minimal runtime image running as non-root UID/GID `10001`.
+The root `Dockerfile` builds `ledger-mcp-server.jar`, `ledger-admin-web.jar`, `ledger-server-tool.jar`, and `ledger-cli.jar` in a multi-stage build and copies them into a minimal runtime image running as non-root UID/GID `10001`.
 
 ```sh
 docker build \
-  --build-arg VERIDGER_VERSION=18.0.0 \
+  --build-arg VERIDGER_VERSION=18.1.0 \
   --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
   --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  -t veridger:18.0.0 .
+  -t veridger:18.1.0 .
 ```
 
 The `Dockerfile` pins the digest of both base images, so the same commit always builds on the same layers. To take a newer patch of a base image, read its current digest with `docker buildx imagetools inspect eclipse-temurin:25-jre-noble` and replace the default in the `Dockerfile`, or pass it for one build with `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`.
 
-**Check:** confirm the image user is `10001:10001` and all three JARs are present and read-only (`0444`).
+The build downloads the packages of Gradle from the public repositories. To take them from a Nexus mirror of your own, set the variables below in your shell and pass them as build secrets, which no layer and no history of the image holds. Gradle uses the repositories `maven-public` and `gradle-plugins` of the mirror. Add `--build-arg NEXUS_MIRROR_REQUIRED=true` to stop a build that would go around the mirror. The base images and the Gradle distribution do not come from the mirror.
 
 ```sh
-docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/lib'
+docker build \
+  --build-arg VERIDGER_VERSION=18.1.0 \
+  --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
+  --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --secret id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
+  --secret id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
+  --secret id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
+  -t veridger:18.1.0 .
+```
+
+**Check:** confirm the image user is `10001:10001` and all four JARs are present and read-only (`0444`).
+
+```sh
+docker run --rm --entrypoint sh veridger:18.1.0 -c 'id && ls -l /opt/veridger/lib'
 ```
 
 ## 2. Prepare directories, configuration, and file-based secrets
 
-Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`. `ledger-cli` refuses secrets on the command line, and Compose mounts secrets strictly as files under `/run/secrets/`. Each service imports only the secret trees it needs:
+Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`. `ledger-server-tool` and `ledger-cli` refuse secrets on the command line, and Compose mounts secrets strictly as files under `/run/secrets/`. Each service imports only the secret trees it needs:
 
 | Secret file in `./secrets` | Mounted target | Read by |
 |---|---|---|
 | `postgres_password` | `/run/secrets/postgres_password` | `postgres` |
 | `db_owner_password` | `/run/secrets/db_owner_password` | `migrate` (via stdin) |
-| `ledger.jdbc.password` | `/run/secrets/common/ledger.jdbc.password` | `migrate`, `mcp-server`, `admin-web`, `cli` |
-| `ledger.mcp.token` | `/run/secrets/mcp/ledger.mcp.token` | `mcp-server`, `cli` |
+| `ledger.jdbc.password` | `/run/secrets/common/ledger.jdbc.password` | `migrate`, `mcp-server`, `admin-web`, `server-tool`, `cli` |
+| `ledger.mcp.token` | `/run/secrets/mcp/ledger.mcp.token` | `mcp-server`, `server-tool`, `cli` |
 | `ledger.admin.token` | `/run/secrets/admin/ledger.admin.token` | `admin-web` |
 | `ledger.admin.agent-token` | `/run/secrets/admin/ledger.admin.agent-token` | `admin-web` (must equal `ledger.mcp.token` and differ from `ledger.admin.token`) |
 
@@ -55,12 +68,12 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
 
    The containers run as UID/GID `10001` and read `config` as other users of the host, so both folders are open for reading. They hold no secret; the secrets stay in `secrets`, which is closed.
 
-   Edit `.env` to set `VERIDGER_IMAGE=veridger:18.0.0` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`. Compose stops when `VERIDGER_IMAGE` is not set. The published tags `latest` and `<major>.<minor>` move only to a newer release, so pin the full version with its digest in production.
+   Edit `.env` to set `VERIDGER_IMAGE=veridger:18.1.0` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`. Compose stops when `VERIDGER_IMAGE` is not set. The published tags `latest` and `<major>.<minor>` move only to a newer release, so pin the full version with its digest in production.
 
    Before you use a published image, check that the release workflow of this repository built it. The signed provenance is stored in the registry beside the image, so `--bundle-from-oci` reads it from there:
 
    ```sh
-   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.0.0 --repo jaeseongs95/veridger --bundle-from-oci
+   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.1.0 --repo jaeseongs95/veridger --bundle-from-oci
    ```
 
 2. Place your JDBC driver JAR in `config/drivers/` (for example `config/drivers/postgresql.jar`) and verify its SHA-256 against your publisher's digest. Make it readable for the containers: `chmod 0644 config/drivers/*.jar`.
@@ -145,7 +158,7 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
 3. Register the JDBC driver JAR into the `veridger-driver-state` volume:
 
    ```sh
-   docker compose --profile cli run --rm cli \
+   docker compose --profile server-tool run --rm server-tool \
      driver-register \
      --jar=/etc/veridger/drivers/postgresql.jar \
      --class=org.postgresql.Driver
@@ -154,16 +167,18 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
 4. Run `setup` once on a fresh database to apply migrations, grant table privileges, seed the 14 default issue categories, and generate the initial attachment key inside `veridger-keys`. Mount `config/local.yaml` or run `attachments-key-create` and write the printed key ID into `config/local.yaml`:
 
    ```sh
-   docker compose --profile cli run --rm \
+   docker compose --profile server-tool run --rm \
      -v "$(pwd)/secrets/db_owner_password:/run/secrets/db_owner_password:ro" \
      -e VERIDGER_CLI_STDIN_FILE=/run/secrets/db_owner_password \
-     cli setup \
+     server-tool setup \
      --owner-account=veridger_owner \
      --app-account=veridger_app \
      --stdin
    ```
 
    If `setup` stops because `config/local.yaml` is mounted read-only when recording `ledger.attachments.active-key-id`, copy the printed key ID into `config/local.yaml` as `ledger.attachments.active-key-id: '<key-id>'` and re-run the command to verify.
+
+The service `server-tool` runs the commands of the server, and `cli` the ones of the client, such as `mcp-check`. Through 18.x, `cli` still runs the commands of the server as well and prints a deprecation warning.
 
 **Check:** confirm `driver-register` printed the registered SHA-256 and `setup` exited with status `0`.
 
@@ -203,7 +218,7 @@ Record the image digest, schema version, and `ledger.attachments.active-key-id` 
 After rotating keys with `attachments-key-create`, copy the new file from `veridger-keys` to the separate key backup before updating `ledger.attachments.active-key-id` in `config/local.yaml`. After restoring both parts into an isolated stack, run:
 
 ```sh
-docker compose --profile cli run --rm cli attachments-check
+docker compose --profile server-tool run --rm server-tool attachments-check
 ```
 
 **Check:** `attachments-check` reports zero missing or damaged attachments.
@@ -238,7 +253,7 @@ To roll back a failed update that did not apply irreversible schema changes, res
 | `migrate`, `mcp-server`, or `admin-web` cannot read `/run/secrets/*` | On standalone Docker Compose on Linux, confirm host secret files are owned by UID/GID `10001:10001` with mode `0400` and parent directories allow traversal. |
 | Container stops with `ARTIFACT_KEY_MISSING` | Confirm `config/local.yaml` sets `ledger.attachments.active-key-id` and the matching 32-byte key file exists in `veridger-keys`. |
 | MCP server stops with `OAUTH_KEY_STORAGE_UNSAFE` | Confirm `/var/lib/veridger/oauth-keys` is a regular directory (no symbolic links) owned by `10001:10001` with mode `0700`. |
-| `driver-register` fails or servers report missing driver | Confirm that the JAR is in `config/drivers/`, that `config` and `config/drivers` have mode `0755` and the JAR has mode `0644`, and that `veridger-driver-state` is mounted read-write on `admin-web` and `cli`. |
+| `driver-register` fails or servers report missing driver | Confirm that the JAR is in `config/drivers/`, that `config` and `config/drivers` have mode `0755` and the JAR has mode `0644`, and that `veridger-driver-state` is mounted read-write on `admin-web` and `server-tool`. |
 | Cannot connect to `127.0.0.1:8765` or `8865` from the host | Confirm Compose runs on a native Linux host with `network_mode: host`, because both servers bind strictly to `127.0.0.1`. |
 | `config/local.yaml` appears as a directory | Stop the stack, remove the auto-created empty directory, create a regular file with `touch config/local.yaml`, and start again. |
 | `VERIDGER_CLI_STDIN_FILE` rejected by entrypoint | Mount the file directly under `/run/secrets/` as a readable regular file (not a symbolic link). |

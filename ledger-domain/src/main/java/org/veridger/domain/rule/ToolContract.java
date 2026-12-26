@@ -4,11 +4,14 @@ package org.veridger.domain.rule;
 
 import java.util.List;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * The canonical snake_case tool names of the ledger MCP server, aligned with Sennard {@code ApiResult.v1} and
  * {@code artifact_*} contracts. Checked by both server tests and {@code ledger-cli mcp-check}.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ToolContract {
 
     public static final List<String> WRITE = List.of(
@@ -38,9 +41,6 @@ public final class ToolContract {
             "ledger_history", "ledger_search", "ledger_issues", "ledger_specs", "ledger_tasks",
             "ledger_criteria", "ledger_attention", "ledger_stats", "ledger_projects", "ledger_codes", "ledger_adr",
             "ledger_adrs", "ledger_verifications", "ledger_verification", "ledger_tests", "ledger_rules");
-
-    private ToolContract() {
-    }
 
     /** Every tool name: write tools, attachment tools, download tools, and read tools. */
     public static List<String> all() {

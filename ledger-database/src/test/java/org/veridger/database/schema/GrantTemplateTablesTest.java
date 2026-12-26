@@ -54,6 +54,7 @@ class GrantTemplateTablesTest {
         assertThat(twice.tables()).isUnmodifiable();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7584")
     @Test
     @DisplayName("a grant of MAINTAIN is a plain grant of the template, alone or with the other rights; a right the template has no use for is not")
     void maintainIsAPlainGrant() {
@@ -143,7 +144,7 @@ class GrantTemplateTablesTest {
 
     private static SchemaVerifier verifier(Path directory, Session history) {
         return new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(directory.toUri().toString(), true, "ledger"), GrantTemplate.packaged());
+                new SchemaProperties(directory.toUri().toString(), true, "ledger"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6530")

@@ -5,6 +5,7 @@ package org.veridger.mcp.oauth;
 import java.io.Serial;
 import java.util.List;
 import java.util.Objects;
+import lombok.Getter;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -24,7 +25,9 @@ public final class OAuthCallerAuthentication extends AbstractAuthenticationToken
     public static final String TRANSPORT_AUTHOR_KEY = "veridger.oauth.author";
 
     private final String authorValue;
+    @Getter
     private final String clientId;
+    @Getter
     private final String familyId;
 
     public OAuthCallerAuthentication(AuthenticatedOAuthCaller caller) {
@@ -38,14 +41,6 @@ public final class OAuthCallerAuthentication extends AbstractAuthenticationToken
 
     public AuthorId authorId() {
         return AuthorId.of(authorValue);
-    }
-
-    public String clientId() {
-        return clientId;
-    }
-
-    public String familyId() {
-        return familyId;
     }
 
     /**

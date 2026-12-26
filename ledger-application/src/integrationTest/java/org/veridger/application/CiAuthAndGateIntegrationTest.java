@@ -12,7 +12,6 @@ import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.apptest.StubOidcKeys;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.ProjectService;
@@ -34,12 +34,12 @@ import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.ci.CiOidcExchangeService;
 import org.veridger.application.ci.CiTokenService;
-import org.veridger.application.ci.OidcJwtVerifier;
 import org.veridger.application.ci.OidcKeySource;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
@@ -55,13 +55,15 @@ import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
+import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
@@ -72,13 +74,15 @@ import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.Sha256;
 import org.veridger.testing.TestOwners;
 
 /**
  * End-to-end PG18 tests for project CI upload tokens, vendor-neutral OIDC trust policies, RS256/ES256 JWT exchange,
- * jti replay refusal, per-policy 60/min rate limit, and test_ci_gate=N/Y test gate enforcement.
+ * jti replay refusal, and test_ci_gate=N/Y test gate enforcement.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -189,10 +193,113 @@ class CiAuthAndGateIntegrationTest {
                 Scenario.REASON)), TrustCode.CI_CREDENTIAL_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10083")
+    @Test
+    @DisplayName("a CI write that meets the revocation of its upload token or of its trust policy writes nothing once the revocation "
+            + "is done")
+    void aCiWriteBehindTheRevocationOfItsCredentialWritesNothing(Scenario s) throws Exception {
+        s.bean(ProjectAttributeService.class).set(s.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
+                null, TestOwners.OWNER);
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync");
+        s.ensureMilestone("ci-race");
+        String milestone = s.bean(MilestoneRepository.class).readiness(s.projectId(), true).getFirst().id();
+        TestRuns.sync(s, "ci-race", "suite::case1");
+
+        CiTokenService tokens = s.bean(CiTokenService.class);
+        CiTokenService.IssuedToken issued = tokens.issue(
+                new CiTokenService.IssueCommand(s.projectId(), milestone, "runner", 30), TestOwners.OWNER);
+        CiCaller uploader = s.bean(CiAuthService.class).authenticateBearer(issued.rawToken()).orElseThrow();
+        refusedBehind(s, uploader, milestone, () -> tokens.revoke(issued.token().id(), TestOwners.OWNER));
+
+        OidcTrustService policies = s.bean(OidcTrustService.class);
+        OidcTrustPolicy policy = policies.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline",
+                "https://oidc-race.example.test", "veridger:race-test", "job:build-*", List.of(), false, false, null, null,
+                OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
+        // the policy accepts another subject: the token issued for the old one ends, and a new label ends nothing
+        CiCaller first = exchanged(s, policy);
+        OidcTrustPolicy renamed = policies.update(policy.id(), new OidcTrustService.SavePolicyCommand(s.projectId(), "renamed",
+                policy.issuer(), policy.audience(), policy.subjectPattern(), List.of(), false, false, null, null, null),
+                policy.version(), TestOwners.OWNER, () -> { });
+        s.bean(CiAuthService.class).requireLive(first.authorId(), first.credentialId(), s.projectId(), milestone, Scope.TEST_UPLOAD);
+        refusedBehind(s, first, milestone, () -> policies.update(policy.id(), new OidcTrustService.SavePolicyCommand(s.projectId(),
+                "renamed", policy.issuer(), policy.audience(), "job:release-*", List.of(), false, false, null, null, null),
+                renamed.version(), TestOwners.OWNER, () -> { }));
+
+        CiCaller second = exchanged(s, policy);
+        refusedBehind(s, second, milestone, () -> policies.setState(policy.id(), OidcTrustState.REVOKED, renamed.version() + 1,
+                TestOwners.OWNER, () -> { }));
+    }
+
+    /** The caller of a new live exchange token of {@code policy}. */
+    private static CiCaller exchanged(Scenario s, OidcTrustPolicy policy) {
+        Instant now = s.bean(Clock.class).instant();
+        String id = "cx_" + Scenario.uuid();
+        CiExchangeToken exchanged = new CiExchangeToken(id, policy.id(), s.projectId(), Sha256.ofText(id).hex(),
+                CiExchangeToken.UPLOAD_ONLY, "job:build-1", null, null, now, now.plusSeconds(900), null);
+        s.ctx().txVoid(() -> s.bean(CiExchangeTokenRepository.class).insert(exchanged));
+        return new CiCaller(exchanged.authorId(), exchanged.id(), s.projectId(), null, false, "job:build-1", null, null, true);
+    }
+
+    /** An upload of {@code caller} that starts while {@code revocation} is done and not committed yet leaves nothing behind. */
+    private static void refusedBehind(Scenario s, CiCaller caller, String milestone, Runnable revocation) throws Exception {
+        String key = Scenario.uuid();
+        HeldTransaction<Boolean> revoked = HeldTransaction.start(s.ctx(), () -> {
+            revocation.run();
+            return true;
+        });
+        assertThat(revoked.commitAgainst(() -> s.bean(TestSyncService.class).resultsAsCi(caller, new TestResultsCommand(key,
+                s.projectId(), milestone, null, key, "ci-env", List.of(TestRuns.result(s, "suite::case1", "PASS")),
+                Scenario.REASON)))).as(caller.authorId().value()).contains(TrustCode.CI_CREDENTIAL_INVALID);
+        assertThat(s.testRunCountInProject()).isZero();
+        assertThat(s.requestReceiptCountForKey(key)).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10259")
+    @Test
+    @DisplayName("an exchange that meets the pause or a narrower version of its trust policy issues no token, so none is live afterwards")
+    void anExchangeBehindThePauseOfItsPolicyIssuesNothing(Scenario s) throws Exception {
+        String issuer = "https://oidc-pause.example.test";
+        OidcTrustService policies = s.bean(OidcTrustService.class);
+        OidcTrustPolicy policy = policies.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline", issuer,
+                "veridger:pause", "job:build-*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp256r1"));
+        KeyPair keys = generator.generateKeyPair();
+        s.bean(StubOidcKeys.class).put(issuer,
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("ec-p1", "ES256", keys.getPublic())));
+        Instant now = s.bean(Clock.class).instant();
+        String jwt = signJwt(s.bean(LedgerJson.class), "ES256", "ec-p1", keys.getPrivate(), Map.of("iss", issuer, "aud",
+                "veridger:pause", "sub", "job:build-1", "iat", now.getEpochSecond(), "exp",
+                now.plusSeconds(300).getEpochSecond(), "jti", "j-pause-1"));
+
+        HeldTransaction<OidcTrustPolicy> pause = HeldTransaction.start(s.ctx(),
+                () -> policies.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER, () -> { }));
+        assertThat(pause.commitAgainst(() -> s.bean(CiOidcExchangeService.class).exchange(s.projectId(), jwt, null)))
+                .contains(TrustCode.CI_OIDC_REJECTED);
+        assertThat(exchangesOf(s, policy)).isZero();
+
+        // the same for a policy that stays active and accepts another subject from now on
+        OidcTrustPolicy again = policies.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER,
+                () -> { });
+        HeldTransaction<OidcTrustPolicy> narrowed = HeldTransaction.start(s.ctx(),
+                () -> policies.update(policy.id(), new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline", issuer,
+                        "veridger:pause", "job:release-*", List.of(), false, false, null, null, null), again.version(),
+                        TestOwners.OWNER, () -> { }));
+        assertThat(narrowed.commitAgainst(() -> s.bean(CiOidcExchangeService.class).exchange(s.projectId(), jwt, null)))
+                .contains(TrustCode.CI_OIDC_REJECTED);
+        assertThat(exchangesOf(s, policy)).isZero();
+    }
+
+    private static long exchangesOf(Scenario s, OidcTrustPolicy policy) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id())
+                .query(Long.class).single();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0027")
     @Test
-    @DisplayName("OIDC trust policy validation, RS256/ES256 verification, jti replay refusal, 60/min per-policy limit, and CI metadata recording")
-    void oidcPolicyVerificationExchangeAndRateLimit(Scenario s) throws Exception {
+    @DisplayName("OIDC trust policy validation, RS256/ES256 verification, jti replay refusal, the pause and return of a "
+            + "policy, and CI metadata recording")
+    void oidcPolicyVerificationAndExchange(Scenario s) throws Exception {
         ProjectAttributeService attrs = s.bean(ProjectAttributeService.class);
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         // the author writes the cases that the pipeline then links
@@ -207,20 +314,20 @@ class CiAuthAndGateIntegrationTest {
 
         // Wildcard-only subject with no claim rules -> rejected
         Expect.refused(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "too broad",
-                issuer, aud, "*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER),
+                issuer, aud, "*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { }),
                 "subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD);
 
         // allowSync without protected EXACT claim rule -> rejected (even with GLOB rule!)
         Expect.refused(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "sync no prot",
                 issuer, aud, "job:build-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.GLOB, "release/*", 0)),
-                true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER), "allow_sync",
+                true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { }), "allow_sync",
                 ValidationReason.CI_OIDC_SYNC_REQUIRES_PROTECTED);
 
         // Valid policy with protected EXACT claim rule -> allows test_sync and maps ref/commit from generic claims
         OidcTrustPolicy policy = trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(),
                 "release pipeline", issuer, aud, "job:release-*",
                 List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)),
-                true, false, "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+                true, false, "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
         assertThat(policy.allowsSync()).isTrue();
 
         KeyPairGenerator rsaGen = KeyPairGenerator.getInstance("RSA");
@@ -238,7 +345,8 @@ class CiAuthAndGateIntegrationTest {
                     new OidcKeySource.VerificationKey("ec-1", "ES256", ecPair.getPublic()));
         };
         LedgerJson json = s.bean(LedgerJson.class);
-        CiOidcExchangeService exchange = exchangeWith(s, stubKeys);
+        s.bean(StubOidcKeys.class).put(issuer, stubKeys);
+        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class);
 
         Instant now = s.bean(Clock.class).instant();
         // Reject alg=none
@@ -299,40 +407,25 @@ class CiAuthAndGateIntegrationTest {
         assertThat(run.ciRef()).isEqualTo("main");
         assertThat(run.ciCommit()).isEqualTo("cafebabe5678");
 
-        // a CI caller cannot turn off the test of an unmet case, as an author cannot
+        // a CI caller turns off the test of an unmet case as an author does, and the milestone shows who did it
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_ci_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         testSync.syncAsCi(oidcCaller, suite(s, ms1, TestRuns.tests(s, "oidc::case1", "oidc::case2")));
         List<TestInput> secondOff = List.of(TestRuns.test(s, "oidc::case1", false), TestRuns.test(s, "oidc::case2", true));
-        var ciTurnedOff = Expect.failure(() -> testSync.syncAsCi(oidcCaller, suite(s, ms1, secondOff)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(ciTurnedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(Expect.firstIssue(ciTurnedOff).reasonArgs()).first().isEqualTo(TestRuns.caseId(s, "oidc::case2"));
+        testSync.syncAsCi(oidcCaller, suite(s, ms1, secondOff));
+        String second = TestRuns.caseId(s, "oidc::case2");
+        assertThat(s.bean(TestScopeDropRepository.class).ofMilestone(ms1, List.of(second)))
+                .singleElement().extracting(TestScopeDropRepository.Drop::droppedBy).isEqualTo("ci-oidc:" + policy.id());
 
         // Pausing the policy immediately invalidates issued vdc_ tokens
-        trustService.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER);
+        trustService.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER, () -> { });
         assertThat(s.bean(CiAuthService.class).authenticateBearer(exchangedEs.accessToken())).isEmpty();
 
-        // Re-activate and verify 60/min per-policy rate limit (no IP limit)
-        OidcTrustPolicy reactivated = trustService.setState(policy.id(), OidcTrustState.ACTIVE,
-                policy.version() + 1, TestOwners.OWNER);
-        CiOidcExchangeService freshExchange = exchangeWith(s, stubKeys);
-        List<String> jwts = new ArrayList<>();
-        while (jwts.size() <= CiOidcExchangeService.RATE_LIMIT_PER_MINUTE) {
-            jwts.add(signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
-                    "sub", "job:release-rl", "branch", "main", "iat", now.getEpochSecond(),
-                    "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-" + jwts.size())));
-        }
-        String overTheLimit = jwts.removeLast();
-        assertThat(jwts).hasSize(CiOidcExchangeService.RATE_LIMIT_PER_MINUTE).allSatisfy(jwt -> assertThat(
-                freshExchange.exchange(s.projectId(), jwt, null).accessToken()).startsWith("vdc_"));
-        Expect.fails(() -> freshExchange.exchange(s.projectId(), overTheLimit, null), TrustCode.CI_OIDC_RATE_LIMITED);
-        assertThat(reactivated.state()).isEqualTo(OidcTrustState.ACTIVE);
-    }
-
-    /** The exchange service with a verifier that takes its keys from {@code keys}. */
-    private static CiOidcExchangeService exchangeWith(Scenario s, OidcKeySource keys) {
-        return s.bean(CiOidcExchangeService.class).withVerifier(
-                new OidcJwtVerifier(keys, s.bean(LedgerJson.class), s.bean(Clock.class)));
+        // A policy that is active again takes tokens again
+        trustService.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER, () -> { });
+        String afterThePause = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
+                "sub", "job:release-99", "branch", "main", "iat", now.getEpochSecond(),
+                "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-unique-3"));
+        assertThat(exchange.exchange(s.projectId(), afterThePause, null).accessToken()).startsWith("vdc_");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0026")
@@ -344,7 +437,7 @@ class CiAuthAndGateIntegrationTest {
         String aud = "veridger:replay-test";
         OidcTrustPolicy policy = trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(),
                 "replay policy", issuer, aud, "job:build-*", List.of(), false, false, null, null,
-                OidcTrustState.ACTIVE), TestOwners.OWNER);
+                OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
 
         KeyPairGenerator ecGen = KeyPairGenerator.getInstance("EC");
         ecGen.initialize(new ECGenParameterSpec("secp256r1"));
@@ -353,7 +446,8 @@ class CiAuthAndGateIntegrationTest {
         OidcKeySource stubKeys = (_, _, _) -> List.of(
                 new OidcKeySource.VerificationKey("ec-r1", "ES256", ecPair.getPublic()));
         LedgerJson json = s.bean(LedgerJson.class);
-        CiOidcExchangeService exchange = exchangeWith(s, stubKeys);
+        s.bean(StubOidcKeys.class).put(issuer, stubKeys);
+        CiOidcExchangeService exchange = s.bean(CiOidcExchangeService.class);
 
         Instant now = s.bean(Clock.class).instant();
         // jti-less ES256 JWT: 64-byte signature encodes to 86 Base64URL chars with 4 unused low bits
@@ -435,7 +529,7 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOff.testsUnmet()).isEqualTo(1L);
         assertThat(afterOff.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
-        Expect.fails(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
         // Toggle test_ci_gate N -> Y via ProjectService.edit: tests_unmet MUST drop back to 0 and close(force=false) MUST succeed!
@@ -446,7 +540,7 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOn.testsUnmet()).isZero();
         assertThat(afterOn.readinessState()).isEqualTo(MilestoneReadinessState.READY_TO_CLOSE);
-        assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false, TestOwners.OWNER))
+        assertThat(milestones.changeStatus(s.projectId(), s.readMilestone(msId), MilestoneStatus.CLOSED, false, TestOwners.OWNER))
                 .isTrue();
     }
 

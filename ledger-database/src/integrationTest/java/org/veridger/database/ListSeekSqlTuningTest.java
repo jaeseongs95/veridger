@@ -15,7 +15,6 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.DateQuery;
@@ -56,7 +55,7 @@ class ListSeekSqlTuningTest {
     }
 
     private void times(String table, String id, int index) {
-        ctx.tx(() -> ctx.bean(JdbcClient.class).sql("UPDATE " + table + " SET created_at = :c, updated_at = :u "
+        ctx.tx(() -> ctx.jdbc().sql("UPDATE " + table + " SET created_at = :c, updated_at = :u "
                 + "WHERE id = :id").param("c", UtcTime.toDb(T0.plusSeconds(CREATED[index])))
                 .param("u", UtcTime.toDb(T0.plusSeconds(UPDATED[index]))).param("id", id).update());
     }

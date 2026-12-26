@@ -1,6 +1,6 @@
 #!/bin/sh
 # deploy/veridger-updater.sh: thin Linux host updater invoked by systemd <name>-updater.path.
-# Validates options and non-symlink host paths, then hands off directly to ledger-cli.jar
+# Validates options and non-symlink host paths, then hands off directly to ledger-server-tool.jar
 # host-update apply, which handles directory pinning, monotonic version checks, HTTPS fetch
 # of SHA256SUMS and SHA256SUMS.sig, pinned Ed25519 signature verification, SHA-256 verification,
 # backup, optional schema migration, service restart, health polling, and rollback.
@@ -22,7 +22,7 @@ JAVA=
 JAVA_GIVEN=
 HEALTH_CEILING=600
 
-# The release key for a reader and for the release workflow, which compares it in every script; ledger-cli.jar checks the signature.
+# The release key for a reader and for the release workflow, which compares it in every script; ledger-server-tool.jar checks the signature.
 RELEASE_SIGNING_KEY='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing'
 
 die() { echo "veridger-updater.sh: $*" >&2; exit 1; }
@@ -103,18 +103,27 @@ done
 check_no_symlink_ancestors "$LIB" "lib directory"
 check_no_symlink_ancestors "$ETC" "etc directory"
 [ ! -L "$ETC/update" ] && [ ! -L "$ETC/update/request.properties" ] || die "refused symbolic link in update path"
-[ ! -L "$LIB/ledger-cli.jar" ] && [ -f "$LIB/ledger-cli.jar" ] || die "missing or unsafe ledger-cli.jar"
+# a release before 18.1.0 has the command in ledger-cli.jar
+PROGRAM=$LIB/ledger-server-tool.jar
+if [ ! -e "$PROGRAM" ] && [ ! -L "$PROGRAM" ] && [ -e "$LIB/ledger-cli.jar" ]; then
+  PROGRAM=$LIB/ledger-cli.jar
+fi
+[ ! -L "$PROGRAM" ] && [ -f "$PROGRAM" ] || die "missing or unsafe $PROGRAM"
 
 [ -n "$JAVA" ] || JAVA=$(command -v java) || die "java is not installed: pass --java=<path>"
 [ -f "$JAVA" ] && [ -x "$JAVA" ] || die "Java executable is not executable: $JAVA"
 
+# The admin web reads the status of the update, which Java creates with the mask of this process and does not change afterwards.
+# What has to stay private gets its mode from Java.
+umask 022
+
 if [ -n "${JAVA_GIVEN:-}" ]; then
-  exec "$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update apply \
+  exec "$JAVA" $JVM_OPTS -jar "$PROGRAM" host-update apply \
     --name="$NAME" --lib="$LIB" --etc="$ETC" \
     --mcp-port="$MCP_PORT" --admin-port="$ADMIN_PORT" \
     --repo="$REPO" --health-ceiling="$HEALTH_CEILING" --java="$JAVA"
 fi
-exec "$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update apply \
+exec "$JAVA" $JVM_OPTS -jar "$PROGRAM" host-update apply \
   --name="$NAME" --lib="$LIB" --etc="$ETC" \
   --mcp-port="$MCP_PORT" --admin-port="$ADMIN_PORT" \
   --repo="$REPO" --health-ceiling="$HEALTH_CEILING"

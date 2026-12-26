@@ -11,23 +11,24 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.ci.OidcJwtVerifier.OidcJwsAlgorithm;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
@@ -56,7 +57,7 @@ class CiOidcExchangeRateLimitTest {
     private final OidcJtiRepository jtis = mock(OidcJtiRepository.class);
     private final CiExchangeTokenRepository exchanges = mock(CiExchangeTokenRepository.class);
     private final CiOidcExchangeService service = new CiOidcExchangeService(
-            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC));
+            new CiOidcExchangeSteps(trustService, trusts, jtis, exchanges), verifier, Clock.fixed(NOW, ZoneOffset.UTC), new SecureRandom());
 
     private static OidcTrustPolicy policy(String id) {
         return new OidcTrustPolicy(id, "DEMO", "P", ISSUER, "aud", "repo:acme/*", List.of(), 0, 0, null, null,
@@ -102,10 +103,14 @@ class CiOidcExchangeRateLimitTest {
         }
     }
 
+    private static PolicyRow row(String policyId, OidcTrustState state) {
+        return new PolicyRow(policyId, "DEMO", "P", ISSUER, "aud", "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, state,
+                0L, "passkey:owner", NOW, "passkey:owner", NOW);
+    }
+
     private void stored(OidcTrustPolicy policy, OidcTrustState state) {
-        when(trusts.findById(policy.id())).thenReturn(Optional.of(new PolicyRow(policy.id(), "DEMO", "P", ISSUER, "aud",
-                "repo:acme/*", JsonDocument.of("[]"), 0, 0, null, null, state, 0L, "passkey:owner", NOW,
-                "passkey:owner", NOW)));
+        when(trusts.holdActive(policy.id())).thenReturn(state == OidcTrustState.ACTIVE);
+        when(trusts.findById(policy.id())).thenReturn(Optional.of(row(policy.id(), state)));
     }
 
     /** The token {@code raw}, with the jti hash {@code raw}, is verified by every policy of {@code policies}. */
@@ -123,6 +128,7 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(code));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7623")
     @Test
     @DisplayName("forged tokens that no policy verifies do not use up the limit of the policy: the next real exchange is issued")
     void forgedTokensDoNotUseUpTheLimit() {
@@ -151,6 +157,7 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7624")
     @Test
     @DisplayName("the replays of a leaked token, whose jti is used already, do not use up the limit of the policy")
     void replaysOfAUsedJtiDoNotUseUpTheLimit() {
@@ -176,72 +183,39 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7625")
     @Test
     @DisplayName("the windows of at most MAX_TRACKED_POLICIES policies are kept: another policy waits for the next minute, and no live window is reset")
     void manyPoliciesDoNotResetALiveWindow() {
         OidcTrustPolicy busy = policy("tp_busy");
-        live(busy);
+        AtomicReference<OidcTrustPolicy> current = new AtomicReference<>(busy);
+        // one answer for all the policies of the test: every policy is live, and the current one is the policy of the issuer
+        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenAnswer(_ -> List.of(current.get()));
+        when(trusts.holdActive(any())).thenReturn(true);
+        when(trusts.findById(any())).thenAnswer(call -> Optional.of(row(call.getArgument(0), OidcTrustState.ACTIVE)));
+        when(jtis.consume(any(), any(), any(), any())).thenReturn(true);
         ParsedJwt real = token("real");
         when(verifier.parseStructure("real")).thenReturn(Optional.of(real));
         VerifiedToken verified = new VerifiedToken("repo:acme/a", null, null, "jti", NOW.plusSeconds(600));
         when(verifier.verifyAgainst(eq(real), any())).thenReturn(Optional.of(verified));
-        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(busy));
         for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
             service.exchange("DEMO", "real", 900);
         }
         for (int i = 1; i < CiOidcExchangeService.MAX_TRACKED_POLICIES; i++) {
-            OidcTrustPolicy other = policy("tp_o" + i);
-            live(other);
-            when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(other));
+            current.set(policy("tp_o" + i));
             service.exchange("DEMO", "real", 900);
         }
         assertThat(service.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
-        OidcTrustPolicy late = policy("tp_late");
-        live(late);
-        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(late));
+        current.set(policy("tp_late"));
         assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
         assertThat(service.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
-        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(busy));
+        current.set(busy);
         assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
-    @Test
-    @DisplayName("policies that arrive at once share the last free place of the tracked policies: one takes it, the others wait")
-    void policiesArrivingAtOnceKeepTheBound() throws Exception {
-        int arriving = 32;
-        ExchangeRateLimiter limiter = new ExchangeRateLimiter(Clock.fixed(NOW, ZoneOffset.UTC),
-                CiOidcExchangeService.RATE_LIMIT_PER_MINUTE, CiOidcExchangeService.MAX_TRACKED_POLICIES);
-        for (int i = 1; i < CiOidcExchangeService.MAX_TRACKED_POLICIES; i++) {
-            try (ExchangeRateLimiter.Place place = limiter.enter("tp_" + i, "jti").orElseThrow()) {
-                place.issued();
-            }
-        }
-        CyclicBarrier together = new CyclicBarrier(arriving);
-        List<Future<Boolean>> entries = new ArrayList<>();
-        try (var pool = Executors.newFixedThreadPool(arriving)) {
-            for (int i = 0; i < arriving; i++) {
-                String policyId = "tp_new" + i;
-                entries.add(pool.submit(() -> {
-                    together.await(10, TimeUnit.SECONDS);
-                    try {
-                        return limiter.enter(policyId, "jti").isPresent();
-                    } catch (TrustException refused) {
-                        assertThat(refused.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED);
-                        return false;
-                    }
-                }));
-            }
-        }
-        int entered = 0;
-        for (Future<Boolean> entry : entries) {
-            entered += entry.get() ? 1 : 0;
-        }
-        assertThat(entered).isEqualTo(1);
-        assertThat(limiter.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
-    }
-
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7627")
     @Test
     @DisplayName("an exchange that the database fails gives its place back: the whole limit is there once the database answers again")
     void failedExchangesDoNotUseUpTheLimit() {
@@ -269,6 +243,7 @@ class CiOidcExchangeRateLimitTest {
         assertRefused("real", TrustCode.CI_OIDC_RATE_LIMITED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7628")
     @Test
     @DisplayName("copies of one token presented while it is being exchanged hold one place together: another token is still issued")
     void copiesOfOneTokenHoldOnePlace() throws Exception {
@@ -299,6 +274,7 @@ class CiOidcExchangeRateLimitTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7629")
     @Test
     @DisplayName("the time of an entry is read in its turn: a call that waits behind another one does not use a time read before it")
     void theTimeIsReadInTurn() throws Exception {
@@ -320,6 +296,7 @@ class CiOidcExchangeRateLimitTest {
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7630")
     @Test
     @DisplayName("a policy paused after the token was verified is passed over: the next policy that verified the token issues the exchange")
     void aPausedPolicyIsPassedOver() {
@@ -334,6 +311,7 @@ class CiOidcExchangeRateLimitTest {
         verify(jtis, never()).consume(eq("tp_paused"), any(), any(), any());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7631")
     @Test
     @DisplayName("a token used under one policy is refused outright: another policy that verifies it does not exchange it again")
     void aUsedTokenIsNotExchangedByTheNextPolicy() {

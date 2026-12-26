@@ -17,7 +17,10 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.WriteGate;
@@ -63,6 +66,7 @@ class UserTextInputTest {
         return new SaveCommand("op", "issue", id, 0L, null, REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7811")
     @Test
     @DisplayName("the id of a save is left out when it shows nothing, and an id with a control character is refused")
     void idOfASave() {
@@ -73,6 +77,7 @@ class UserTextInputTest {
         assertThatThrownBy(save("\t")::explicitId).satisfies(refusal("id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7812")
     @Test
     @DisplayName("the specifications of a new case are named by visible ids: a blank filler is a missing id, a control character is refused")
     void specificationsOfACase() {
@@ -83,6 +88,7 @@ class UserTextInputTest {
                 .satisfies(refusal("spec_ids[0]", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7813")
     @Test
     @DisplayName("the merge target of a transition and the time of a case are left out when they show nothing and refused with a control character")
     void optionalFieldsOfATransitionAndACase() {
@@ -108,19 +114,40 @@ class UserTextInputTest {
         return new RecordCaseCommand("op", "P-I-0001", "seen", REASON, null, null, observedAt);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7814")
     @Test
     @DisplayName("a control character at the edge of the rule id of a check item is refused and not trimmed away")
     void ruleIdOfACheckItem() {
         RecordVerificationOperation operation = new RecordVerificationOperation(gate, receipts, rows, ids,
                 mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), history,
                 attachments, CLOCK);
-        assertThatThrownBy(() -> operation.prepare(new RecordVerificationCommand("op", "p",
-                List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")), "read the code",
-                List.of(new RecordVerificationCommand.ItemInput("what", null, null, "seen", "PASS", "S-R-0001\u0007")), "PASS",
-                REASON, null, null, null)))
+        assertThatThrownBy(() -> operation.prepare(checked(
+                new RecordVerificationCommand.ItemInput("what", null, null, "seen", "PASS", "S-R-0001\u0007"))))
                 .satisfies(refusal("items[0].rule_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7963")
+    @ParameterizedTest
+    @CsvSource({"what,0", "how,1", "expected,2", "actual,3"})
+    @DisplayName("a character that does not show is refused in each text of a check item, under the path of that text")
+    void textsOfACheckItem(String field, int position) {
+        RecordVerificationOperation operation = new RecordVerificationOperation(gate, receipts, rows, ids,
+                mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), history,
+                attachments, CLOCK);
+        String[] texts = {"what", "how", "expected", "actual"};
+        texts[position] = "0 \u202Edeliaf";
+
+        assertThatThrownBy(() -> operation.prepare(checked(
+                new RecordVerificationCommand.ItemInput(texts[0], texts[1], texts[2], texts[3], "PASS", null))))
+                .satisfies(refusal("items[0]." + field, ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E"));
+    }
+
+    private static RecordVerificationCommand checked(RecordVerificationCommand.ItemInput item) {
+        return new RecordVerificationCommand("op", "p", List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")),
+                "read the code", List.of(item), "PASS", REASON, null, null, null);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7815")
     @Test
     @DisplayName("the console hands the texts of a test case on as they were typed, so that the save refuses a control character at an edge; a reason that shows nothing is the reason of the console")
     void consoleKeepsTheTypedTexts() {

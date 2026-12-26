@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.servlet.http.Cookie;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -35,6 +36,7 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.PkceParameterNames;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -49,6 +51,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
     /** The size of the request headers Tomcat accepts by default ({@code server.max-http-request-header-size}). */
     private static final int DEFAULT_HEADER_BYTES = 8 * 1024;
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7454")
     @Test
     @DisplayName("each start of a sign-in sets a __Secure- SameSite=Lax cookie of its own for the callback path, so two login "
             + "tabs of one browser that send no cookie at their start both come back, and each callback clears only its own cookie")
@@ -56,7 +59,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         ServerProperties server = new ServerProperties();
         server.getServlet().getSession().getCookie().setSecure(true);
         CorrelatedAuthorizationRequestRepository repo = new CorrelatedAuthorizationRequestRepository(
-                Clock.fixed(START, ZoneOffset.UTC), server, JsonMapper.builder().build());
+                Clock.fixed(START, ZoneOffset.UTC), server, JsonMapper.builder().build(), new SecureRandom());
         OAuth2AuthorizationRequest tab1 = request("state-tab-1");
         OAuth2AuthorizationRequest tab2 = request("state-tab-2");
 
@@ -91,6 +94,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertSameRequest(repo.removeAuthorizationRequest(back2, new MockHttpServletResponse()), tab2);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7455")
     @Test
     @DisplayName("a request with PKCE, a nonce, scopes and extra parameters comes back with every field the callback reads "
             + "equal; the parameters sent to the provider (the code challenge, the hash of the nonce) are not carried back")
@@ -107,6 +111,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
                 .doesNotContain(PkceParameterNames.CODE_CHALLENGE);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7456")
     @Test
     @DisplayName("the cookie of one sign-in does not open another: the state of tab 2 with only the cookie of tab 1 finds "
             + "nothing, and neither does the right cookie name with the value of the other tab")
@@ -121,6 +126,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertThat(repo.loadAuthorizationRequest(callback("state-tab-2", cookie2))).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7457")
     @ParameterizedTest
     @ValueSource(strings = {"", "   ", "too-short", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+"})
@@ -135,6 +141,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
                 .isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7458")
     @ParameterizedTest
     @ValueSource(ints = {0, 1, 12, 13, -1})
     @DisplayName("a value with one byte changed opens nothing: the version, the nonce, the ciphertext or the tag")
@@ -150,6 +157,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertThat(repo.loadAuthorizationRequest(callback("state-changed", made))).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7459")
     @Test
     @DisplayName("a value sealed by another instance (another key) opens nothing, and neither does one of another version "
             + "made with the right key")
@@ -166,6 +174,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
                 new Cookie(made.getName(), ENCODER.encodeToString(bytes))))).isNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7460")
     @Test
     @DisplayName("only the canonical text of a value opens it: the same bytes with base64 padding, or with the spare bits of "
             + "the last character set, open nothing although the JDK decoder reads both")
@@ -196,6 +205,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertThat(repo.loadAuthorizationRequest(callback(state, made))).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7461")
     @Test
     @DisplayName("a value the browser already sends for a state is never taken over: the start seals a new one, and the "
             + "value the browser sent opens nothing")
@@ -214,6 +224,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertThat(repo.loadAuthorizationRequest(callback("state-chosen", made))).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7462")
     @Test
     @DisplayName("a second cookie of the same name that opens nothing does not hide the cookie of the sign-in, in either order")
     void aSecondCookieOfTheNameDoesNotHideTheSignIn() {
@@ -228,6 +239,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7463")
     @Test
     @DisplayName("a request whose parameters or attributes are not all text, or that does not fit into one cookie, is "
             + "refused when it is saved instead of coming back changed")
@@ -250,6 +262,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertThat(refused.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7464")
     @Test
     @DisplayName("the server keeps nothing per sign-in: after 1,100 started sign-ins the first one still comes back")
     void manyStartedSignInsDoNotPushOutTheFirst() {
@@ -262,6 +275,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertThat(repo.loadAuthorizationRequest(callback("state-first", first))).isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7465")
     @Test
     @DisplayName("the cookies of the sign-ins a browser starts within their life and does not finish fit into the default "
             + "request headers: six starts of the request Spring Security makes (PKCE, nonce, three scopes) leave the "
@@ -284,6 +298,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
                 .isLessThan(DEFAULT_HEADER_BYTES * 3 / 4);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7466")
     @Test
     @DisplayName("a missing or blank state finds nothing; an expired request is neither loaded nor taken; saving none removes "
             + "the request of the callback; where cookies are not Secure the name has no __Secure- prefix and a secure "
@@ -293,7 +308,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         ServerProperties server = new ServerProperties();
         server.getServlet().getSession().getCookie().setSecure(false);
         CorrelatedAuthorizationRequestRepository repo = new CorrelatedAuthorizationRequestRepository(
-                ticking(now), server, JsonMapper.builder().build());
+                ticking(now), server, JsonMapper.builder().build(), new SecureRandom());
 
         MockHttpServletRequest noState = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
         assertThat(repo.loadAuthorizationRequest(noState)).isNull();
@@ -333,6 +348,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertThat(repo.loadAuthorizationRequest(callback("state-live", live))).as("a value within its life").isNotNull();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7467")
     @Test
     @DisplayName("the start of a sign-in makes no HTTP session, and a session never stands in for the correlation cookie")
     void noHttpSessionIsMadeOrRead() {
@@ -354,6 +370,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         assertThat(Collections.list(session.getAttributeNames())).as("what the sign-in put into the session").isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7468")
     @Test
     @DisplayName("the name of the cookie of a sign-in is the __Secure- prefix, the common start and 32 hex digits of the "
             + "SHA-256 of its state")
@@ -367,7 +384,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
 
     private static CorrelatedAuthorizationRequestRepository repository() {
         return new CorrelatedAuthorizationRequestRepository(Clock.fixed(START, ZoneOffset.UTC), new ServerProperties(),
-                JsonMapper.builder().build());
+                JsonMapper.builder().build(), new SecureRandom());
     }
 
     /** Starts the sign-in with {@code state} and answers the cookie it set. */

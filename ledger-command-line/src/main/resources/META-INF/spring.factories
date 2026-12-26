@@ -1,0 +1,2 @@
+org.springframework.boot.diagnostics.FailureAnalyzer=org.veridger.commandline.CliFailureAnalyzer
+org.springframework.boot.EnvironmentPostProcessor=org.veridger.commandline.HostDefaultsEnvironmentPostProcessor

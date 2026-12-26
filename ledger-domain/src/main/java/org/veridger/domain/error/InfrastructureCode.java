@@ -2,11 +2,15 @@
 
 package org.veridger.domain.error;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
 /**
  * Error tokens of category INFRASTRUCTURE: the driver, internal and integrity failures, and the failures of the
  * schema (its files, its history, the grants of the accounts, the time zone the schema work needs). The schema
  * codes are what the schema migration, the schema verification and the session clock check throw.
  */
+@RequiredArgsConstructor
 public enum InfrastructureCode implements ErrorCode {
     DRIVER_NOT_CONFIGURED("error.DRIVER_NOT_CONFIGURED"),
     DRIVER_INVALID("error.DRIVER_INVALID"),
@@ -131,19 +135,11 @@ public enum InfrastructureCode implements ErrorCode {
     /** The OAuth key directory could not be read or written; {0} = the class of the failure. */
     OAUTH_KEY_STORAGE_IO_ERROR("error.OAUTH_KEY_STORAGE_IO_ERROR");
 
+    @Getter
     private final String messageKey;
-
-    InfrastructureCode(String messageKey) {
-        this.messageKey = messageKey;
-    }
 
     @Override
     public ErrorCategory category() {
         return ErrorCategory.INFRASTRUCTURE;
-    }
-
-    @Override
-    public String messageKey() {
-        return messageKey;
     }
 }

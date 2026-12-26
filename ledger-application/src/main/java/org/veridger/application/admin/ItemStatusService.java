@@ -3,14 +3,11 @@
 package org.veridger.application.admin;
 
 import java.util.List;
-import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleTransitionService;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.IssueStatus;
-import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class ItemStatusService {
 
     /**
@@ -64,10 +62,6 @@ public class ItemStatusService {
 
     private final ConsoleTransitionService transitions;
 
-    public ItemStatusService(ConsoleTransitionService transitions) {
-        this.transitions = transitions;
-    }
-
     @Transactional(readOnly = true)
     public Choices choices(String entity, String id) {
         var found = transitions.choices(entity, id);
@@ -83,7 +77,7 @@ public class ItemStatusService {
                 found.reopen());
     }
 
-    /** Returns the non-blocking work-rule CHECK warning status for an issue or task in the console. */
+    /** The required work rules that the verification of an issue or task has not checked; its completion needs a reason. */
     @Transactional(readOnly = true)
     public RuleCheckStatus rulesCheckStatus(String entity, String id) {
         return transitions.rulesCheckStatus(entity, id);
@@ -100,7 +94,7 @@ public class ItemStatusService {
     }
 
     /**
-     * Moves the record as the signed-in owner, with optional verification and test gate waiver reasons.
+     * Moves the record as the signed-in owner, with the waiver reasons of the completion gates.
      *
      * @param version the version the form was rendered with
      */
@@ -108,36 +102,18 @@ public class ItemStatusService {
             @Nullable String to, @Nullable String reason, @Nullable String verificationWaivedReason,
             @Nullable String testsWaivedReason) {
         transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
-                testsWaivedReason);
+                testsWaivedReason, null);
     }
 
     /**
-     * Moves the record as the signed-in owner and returns any unchecked {@code CHECK}-mode rules that were bypassed on
-     * completion (non-blocking warning for the console UI; already audited as {@code RULE_GATE_OVERRIDE}).
+     * Moves the record as the signed-in owner, with the waiver reasons of the completion gates, and returns the required
+     * work rules that the completion went past; {@code RULE_GATE_OVERRIDE} audits them.
      */
     public List<MissingRule> changeWithRuleWarning(OwnerIdentity owner, String operationKey, String entity, String id,
             @Nullable Long version, @Nullable String to, @Nullable String reason,
-            @Nullable String verificationWaivedReason) {
-        return changeWithRuleWarning(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
-                null);
-    }
-
-    /**
-     * Moves the record as the signed-in owner with optional verification and test gate waivers and returns any
-     * unchecked {@code CHECK}-mode rules that were bypassed on completion.
-     */
-    public List<MissingRule> changeWithRuleWarning(OwnerIdentity owner, String operationKey, String entity, String id,
-            @Nullable Long version, @Nullable String to, @Nullable String reason,
-            @Nullable String verificationWaivedReason,
-            @Nullable String testsWaivedReason) {
-        boolean completing = (Objects.equals(HistoryEntity.ISSUE.token(), entity)
-                && Objects.equals(IssueStatus.RESOLVED.name(), to))
-                || (Objects.equals(HistoryEntity.TASK.token(), entity)
-                        && Objects.equals(TaskState.COMPLETED.name(), to));
-        RuleCheckStatus status = completing ? transitions.rulesCheckStatus(entity, id)
-                : new RuleCheckStatus(false, 0L, List.of());
-        transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
-                testsWaivedReason);
-        return status.hasMissing() ? status.missing() : List.of();
+            @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
+            @Nullable String rulesWaivedReason) {
+        return transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
+                testsWaivedReason, rulesWaivedReason).waivedRules();
     }
 }

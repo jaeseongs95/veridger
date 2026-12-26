@@ -4,17 +4,12 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.groups.Tuple.tuple;
 
-import java.sql.SQLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LinkRepository;
@@ -38,14 +33,14 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TaskId;
-import org.springframework.core.NestedExceptionUtils;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** REPO-021, REPO-022: normalized link keys, unique keys, checks and foreign keys. */
+/**
+ * REPO-021, REPO-022: what the keys that the application makes for links and deliverables keep apart. That the schema has its
+ * keys is in {@code SchemaCatalogTest}.
+ */
 @VeridgerKind("INT")
 @DatabaseTest
 class ConstraintTest {
@@ -53,14 +48,12 @@ class ConstraintTest {
     private LedgerTestContext ctx;
     private Seed seed;
     private LinkRepository links;
-    private JdbcClient jdbc;
 
     @BeforeEach
     void setUp(LedgerTestContext context) {
         ctx = context;
         seed = new Seed(ctx);
         links = ctx.bean(LinkRepository.class);
-        jdbc = JdbcClient.create(ctx.pool());
     }
 
     private static final AuthorId BY = Seed.ALICE;
@@ -99,20 +92,6 @@ class ConstraintTest {
         assertThat(ctx.tx(() -> links.add(CriterionLink.toTask(second.id(), plainTask.id(), BY)))).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0188")
-    @DisplayName("REPO-021: the link key is never null and an sql duplicate is refused by it")
-    @Test
-    void repo021_theLinkKeyIsNeverNullAndAnSqlDuplicateIsRefusedByIt() {
-        Project project = seed.project();
-        Task task = seed.task(project, 1, "keyed");
-        Criterion c = seed.criterion(project, project.code().value() + "-K", "1.0", "K");
-        CriterionLink link = CriterionLink.toTask(c.id(), task.id(), BY);
-        ctx.tx(() -> links.add(link));
-        assertThatThrownBy(() -> jdbc.sql("INSERT INTO criterion_link (link_key, criterion_id, task_id, created_by) "
-                + "VALUES (:key, :c, :t, 'user:owner')").param("key", link.linkKey()).param("c", c.id().value())
-                .param("t", task.id().value()).update()).isInstanceOf(DuplicateKeyException.class);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0187")
     @DisplayName("REPO-022: deliverable is unique per target kind and ref")
     @Test
@@ -142,18 +121,6 @@ class ConstraintTest {
         assertThat(ctx.tx(() -> delivs.insert(Deliverable.record(ids.next(Counter.DELIVERABLE),
                 DeliverableTarget.ISSUE, i1.id().value(), CodeValue.of("DOCUMENT"), ref, null, "other kind", "ref",
                 CheckResult.PASSED, null, null, BY, LedgerTestContext.START)))).isNotNull();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0185")
-    @DisplayName("REPO-022: a criterion is unique per project milestone and code")
-    @Test
-    void repo022_aCriterionIsUniquePerProjectMilestoneAndCode() {
-        Project project = seed.project();
-        Criterion first = seed.criterion(project, project.code().value() + "-C1", "1.0", "X");
-        assertThatThrownBy(() -> seed.criterion(project, project.code().value() + "-C2", "1.0", "X"))
-                .isInstanceOf(DuplicateKeyException.class);
-        assertThat(ctx.bean(CriterionRepository.class)
-                .findByProjectIdAndMilestoneIdAndCode(project.id(), first.milestoneId(), "X")).isPresent();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0190")
@@ -188,53 +155,5 @@ class ConstraintTest {
         assertThat(ctx.tx(() -> links.add(new SpecTaskLink(spec.id(), task.id(), BY)))).isTrue();
         assertThat(links.specsOfIssue(i1.id())).containsExactly(spec.id().value());
         assertThat(links.tasksOfSpec(spec.id())).containsExactly(task.id().value());
-    }
-
-    private enum OrphanRow {
-        ORPHAN_TASK("INSERT INTO task (id, id_key, project_id, title, purpose, success_condition, state, version, created_at, "
-                + "updated_at, created_by) VALUES ('ORPHAN-T', 'ORPHAN-T', 'nope', 't', 'p', 's', 'PLANNED', 1, "
-                + "TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', 'user:owner')"),
-        ORPHAN_SPEC("INSERT INTO spec (id, id_key, project_id, title, status, version, created_at, updated_at, created_by) "
-                + "VALUES ('ORPHAN-S', 'ORPHAN-S', 'nope', 's', 'PLANNED', 1, TIMESTAMP '2026-11-05 10:00:00', "
-                + "TIMESTAMP '2026-11-05 10:00:00', 'user:owner')"),
-        ORPHAN_ISSUE("INSERT INTO issue (id, project_id, title, category, severity, status, symptom, root_cause, "
-                + "version, created_at, updated_at, created_by) VALUES ('ORPHAN-I-0001', 'nope', 't', 'PROCESS', "
-                + "'P1', 'OPEN', 'b', 'c', 1, TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 "
-                + "10:00:00', 'user:owner')"),
-        ISSUE_MERGED_INTO_MISSING("UPDATE issue SET status = 'MERGED', merged_into = 'NOSUCH-I-0001' WHERE id = :issue"),
-        ORPHAN_ISSUE_CASE("INSERT INTO issue_case (id, issue_id, observation, recorded_by, recorded_at) VALUES (990001, "
-                + "'NOSUCH-I-0001', 'o', 'claude:a', TIMESTAMP '2026-11-05 10:00:00')"),
-        ORPHAN_ISSUE_TASK("INSERT INTO issue_task (issue_id, task_id, created_by) VALUES ('NOSUCH-I-0001', 'X', 'user:owner')"),
-        ORPHAN_ISSUE_RELATION("INSERT INTO issue_relation (a, b, kind, created_by) VALUES ('AAA-I-0001', 'AAA-I-0002', 'k', "
-                + "'user:owner')"),
-        ORPHAN_CRITERION("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, criterion_text, state, "
-                + "version, created_by) VALUES ('ORPHAN-C', 'ORPHAN-C', 'nope', 'nope-ms', 'c', 't', 'UNKNOWN', 1, "
-                + "'user:owner')"),
-        ORPHAN_CRITERION_LINK("INSERT INTO criterion_link (link_key, criterion_id, task_id, created_by) VALUES ('k', 'NOSUCH', "
-                + "'X', 'user:owner')"),
-        ORPHAN_SESSION_GRANT("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, active_key) "
-                + "VALUES (990002, 'claude:a', 'nope', 'ISSUE', 'user:owner', TIMESTAMP '2026-11-05 "
-                + "10:00:00', 'orphan-key')"),
-        ORPHAN_HISTORY_CORRECTION("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, "
-                + "reason, corrects_id, operation_key) VALUES (990003, TIMESTAMP '2026-11-05 10:00:00', "
-                + "'claude:a', 'ledger_author', 'DECLARED', 'ISSUE', 'X', 'CORRECT', '{}', "
-                + "'a reason of length', 424242, '11111111-1111-1111-1111-111111111111')");
-
-        private final String sql;
-
-        OrphanRow(String sql) {
-            this.sql = sql;
-        }
-    }
-
-    @DisplayName("REPO-022: a child without its parent is refused with class23")
-    @ParameterizedTest
-    @EnumSource(OrphanRow.class)
-    void repo022_aChildWithoutItsParentIsRefusedWithClass23(OrphanRow row) {
-        Issue issue = seed.issue(seed.project(), 1, "host", LedgerTestContext.START);
-        Throwable thrown = catchThrowable(() -> jdbc.sql(row.sql).param("issue", issue.id().value()).update());
-        assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(((SQLException) NestedExceptionUtils.getMostSpecificCause(thrown)).getSQLState())
-                .startsWith("23");
     }
 }

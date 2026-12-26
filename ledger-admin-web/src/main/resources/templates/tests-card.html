@@ -19,12 +19,11 @@
       </p>
       <p class="hint">
         <span th:text="#{milestones.column}">Milestone</span>:
-        <a th:href="@{/tests/waivers(project=${tc.projectId()}, milestoneId=${tc.milestoneId()})}"
+        <a th:href="@{/milestones/workspace(project=${tc.projectId()}, milestoneId=${tc.milestoneId()})}"
            th:text="${tc.milestoneName()}">1.0.0</a>
       </p>
       <div th:if="${tc.members() > 0}" class="version-readiness-items">
         <span class="badge badge-PASS" th:text="#{tests.summary.met(${tc.met()})}">0 met</span>
-        <span th:if="${tc.waived() > 0}" class="badge badge-APPROVED" th:text="#{tests.summary.waived(${tc.waived()})}">0 waived</span>
         <span th:if="${tc.unmet() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.unmet(${tc.unmet()})}">0 unmet</span>
       </div>
     </th:block>
@@ -55,6 +54,19 @@
         </ul>
         <p th:if="${tc.hasMoreUnmet()}" class="hint" th:text="#{testsCard.moreUnmet}">More unmet cases in this scope.</p>
       </th:block>
+    </th:block>
+    <th:block th:if="${!#lists.isEmpty(tc.dropped())}">
+      <h3 id="tests-card-dropped" th:text="#{testsCard.dropped}">Taken out before met</h3>
+      <p class="hint" th:text="#{testsCard.dropped.hint}">The reviewer judges whether each was right to go.</p>
+      <ul class="link-list" aria-labelledby="tests-card-dropped">
+        <li th:each="d : ${tc.dropped()}">
+          <!--/*@thymesVar id="d" type="org.veridger.application.admin.DroppedTestView"*/-->
+          <a class="code" th:href="@{/tests/{id}(id=${d.caseId()})}" th:text="${d.caseId()}">TC</a>
+          <span th:text="${d.title()}">title</span>
+          <span class="muted"><span th:text="${@sessionNames.label(d.droppedBy(), d.droppedAt())}">by</span> · <th:block th:replace="~{fragments :: time(${d.droppedAt()})}"></th:block></span>
+          <div class="prewrap" th:text="${d.reason()}">reason</div>
+        </li>
+      </ul>
     </th:block>
     <div th:each="w : ${tc.completionWaivers()}" class="alert alert-warning verification-waived">
       <!--/*@thymesVar id="w" type="org.veridger.application.admin.DetailScreens.TestCompletionWaiverView"*/-->

@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import jakarta.validation.Valid;
 import java.sql.Types;
 import java.time.Instant;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -18,6 +19,7 @@ import org.veridger.domain.value.OAuthTokenLifetimes;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class OAuthTokenPolicyRepository {
 
     public record PolicyRow(@Nullable Integer accessTtlSeconds, @Nullable Integer refreshTtlSeconds,
@@ -25,10 +27,6 @@ public class OAuthTokenPolicyRepository {
     }
 
     private final JdbcClient jdbc;
-
-    public OAuthTokenPolicyRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     public PolicyRow readPolicy() {
         return jdbc.sql("SELECT access_ttl_seconds, refresh_ttl_seconds, updated_by, updated_at "

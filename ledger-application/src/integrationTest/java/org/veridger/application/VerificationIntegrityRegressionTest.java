@@ -184,7 +184,7 @@ class VerificationIntegrityRegressionTest {
                         List.of(new ItemInput("core", "run", "ok", "ok", "PASS")),
                         "PASS", Scenario.REASON, null, "pg18", List.of()));
 
-        // Insert 205 newer retracted records directly so standing is strictly outside recent(..., 200).
+        // Insert 205 newer retracted passes directly so standing is strictly outside recent(..., 200).
         VerificationRepository verifications = s.bean(VerificationRepository.class);
         HistoryRepository history = s.bean(HistoryRepository.class);
         IdAllocator ids = s.bean(IdAllocator.class);
@@ -195,10 +195,10 @@ class VerificationIntegrityRegressionTest {
                 String verId = s.code() + "-VER-" + verNo;
                 Instant at = base.plusSeconds(i);
                 verifications.insert(
-                        new Stored(verId, s.projectId(), verNo, VerificationVerdict.FAIL, "retracted run", "pg18",
+                        new Stored(verId, s.projectId(), verNo, VerificationVerdict.PASS, "retracted run", "pg18",
                                 at, at, Scenario.AUTHOR),
                         List.of(new Target(DeliverableTarget.TASK, taskId)),
-                        List.of(new Item(1, "x", "run", "ok", "fail", CheckOutcome.FAIL)),
+                        List.of(new Item(1, "x", "run", "ok", "ok", CheckOutcome.PASS)),
                         List.of());
                 long createHid = ids.next(Counter.HISTORY);
                 history.insert(new HistoryEntry(createHid, at, AuthorId.of(Scenario.AUTHOR), "ledger_author",

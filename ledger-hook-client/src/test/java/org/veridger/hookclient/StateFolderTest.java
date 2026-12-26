@@ -46,9 +46,12 @@ class StateFolderTest {
         assertThat(state.startupLock().getParent()).isEqualTo(state.directory());
         assertThat(state.instanceLock().getParent()).isEqualTo(state.directory());
         assertThat(state.logFile().getParent()).isEqualTo(state.directory());
-        assertThat(java.util.Set.of(state.addressFile(), state.startupLock(), state.instanceLock(), state.logFile())).hasSize(4);
+        assertThat(state.connectionFile().getParent()).isEqualTo(state.directory());
+        assertThat(java.util.Set.of(state.addressFile(), state.connectionFile(), state.startupLock(), state.instanceLock(),
+                state.logFile())).hasSize(5);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7287")
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {" ", "home"})

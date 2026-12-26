@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -29,6 +30,7 @@ import org.veridger.domain.validation.Between;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class GrantPresetRepository {
 
     private static final String SELECT_JOIN_PREFIX =
@@ -41,10 +43,6 @@ public class GrantPresetRepository {
     }
 
     private final JdbcClient jdbc;
-
-    public GrantPresetRepository(JdbcClient jdbc) {
-        this.jdbc = jdbc;
-    }
 
     /** Lists all presets ordered case-insensitively by {@code name_key}, then {@code preset_id} in a single snapshot. */
     public List<GrantPreset> findAll() {

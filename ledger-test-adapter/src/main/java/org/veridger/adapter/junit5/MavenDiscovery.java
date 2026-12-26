@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -31,20 +32,16 @@ import org.jspecify.annotations.Nullable;
  * <p>The Maven objects are used by reflection, for this module has no dependencies, and the discovery runs in a JVM of its own,
  * whose class path is the one of the tests with the launcher.
  */
+@RequiredArgsConstructor
 public final class MavenDiscovery implements Runnable {
 
     private static final String OPTION_PREFIX = "veridger.discovery.";
     private static final String PLATFORM = "org.junit.platform";
     private static final String LAUNCHER = "junit-platform-launcher";
 
+    // The exec plugin finds what to pass by the names of the constructor parameters, which are those of these two fields.
     private final Object container;
     private final Object session;
-
-    /** The exec plugin finds what to pass by the names of the parameters. */
-    public MavenDiscovery(Object container, Object session) {
-        this.container = container;
-        this.session = session;
-    }
 
     @Override
     public void run() {
@@ -71,7 +68,7 @@ public final class MavenDiscovery implements Runnable {
     /** The version of an artifact of the JUnit Platform among the resolved dependencies of the project, or null. */
     private static @Nullable String platformVersion(Object project, String artifactId) throws ReflectiveOperationException {
         for (Object artifact : (Collection<?>) get(project, "getArtifacts")) {
-            if (PLATFORM.equals(get(artifact, "getGroupId")) && artifactId.equals(get(artifact, "getArtifactId"))) {
+            if (PLATFORM.equals(get(artifact, "getGroupId")) && Objects.equals(artifactId, get(artifact, "getArtifactId"))) {
                 return get(artifact, "getVersion").toString();
             }
         }

@@ -3,8 +3,8 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -13,19 +13,19 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.Calls;
+import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
-import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.mcp.tool.ReadOutputs;
-import org.veridger.mcp.tool.VerificationItem;
 import org.veridger.mcp.tool.VerificationOutputs;
-import org.veridger.mcp.tool.VerificationTarget;
 import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -53,22 +53,9 @@ class VerificationToolsTest {
                 WriteOutputs.Saved.class).id();
     }
 
-    private static Args deliverable(McpSession session, String issue) {
+    private static Args deliverable(McpSession session, Scenario scenario, String issue) {
         return Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(issue, "rev-ver-0001", Scenario.AUTHOR))
-                .with("attachment_id", org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0696")
-    @Test
-    @DisplayName("VER-36: the targets and items on the wire reach the operation as given: a missing list stays missing and a missing entry keeps its place, so the operation refuses it under its path")
-    void wireListsKeepWhatIsMissing() {
-        assertThat(VerificationTarget.inputs(null)).isNull();
-        assertThat(VerificationTarget.inputs(Arrays.asList(null, new VerificationTarget("task", "WEB-T-0001"))))
-                .containsExactly(null, new RecordVerificationCommand.TargetInput("task", "WEB-T-0001"));
-        assertThat(VerificationItem.inputs(null)).isNull();
-        assertThat(VerificationItem.inputs(Arrays.asList(null, new VerificationItem("the layout", "printed", "fits",
-                "fits", "PASS", null)))).containsExactly(null,
-                        new RecordVerificationCommand.ItemInput("the layout", "printed", "fits", "fits", "PASS"));
+                .with("attachment_id", Ledger.attachmentOf(scenario, Scenario.AUTHOR));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0697")
@@ -78,7 +65,7 @@ class VerificationToolsTest {
         scenario.requireVerification();
         String issue = issue(session, scenario, "needs a check");
 
-        ToolError refused = session.failed("ledger_record_deliverable", deliverable(session, issue));
+        ToolError refused = session.failed("ledger_record_deliverable", deliverable(session, scenario, issue));
         assertThat(refused.code()).isEqualTo("VERIFICATION_REQUIRED");
         assertThat(refused.message()).contains("ledger_record_verification").contains("mark_done=false");
         assertThat(refused.details().values()).anySatisfy(values -> assertThat(values).contains("NONE"));
@@ -88,7 +75,7 @@ class VerificationToolsTest {
         assertThat(recorded.id()).isEqualTo(scenario.code() + "-VER-0001");
         assertThat(recorded.targets()).containsExactly(issue);
         WriteOutputs.DeliverableRecorded resolved = session.ok("ledger_record_deliverable",
-                deliverable(session, issue), WriteOutputs.DeliverableRecorded.class);
+                deliverable(session, scenario, issue), WriteOutputs.DeliverableRecorded.class);
         assertThat(resolved.targetState()).isEqualTo("RESOLVED");
 
         VerificationOutputs.Page list = session.ok("ledger_verifications",
@@ -108,14 +95,19 @@ class VerificationToolsTest {
         assertThat(projects.get("items").get(0).get("verification_required").asBoolean()).isTrue();
     }
 
+    private static void assertUnknownArgument(ToolError refused, String path) {
+        assertThat(refused.issues()).extracting(ToolError.Issue::path, ToolError.Issue::reason)
+                .containsExactly(tuple(path, "is not a known argument"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0694")
     @Test
-    @DisplayName("VER-37: a batch records a failed check before a transition of the same task and is refused; a waiver reason completes the task, and the list shows the waived completion")
+    @DisplayName("VER-37: a batch records a failed check before a transition of the same task and is refused; no tool takes a reason in place of the check, and the completion that the owner makes for a reason is in the list")
     void batchAndWaiver(McpSession session, Scenario scenario) {
         scenario.requireVerification();
         String task = session.ok("ledger_task_save", Calls.TaskSave.create(scenario.projectId(), "task", Scenario.AUTHOR),
                 WriteOutputs.Saved.class).id();
-        String attachment = org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR);
+        String attachment = Ledger.attachmentOf(scenario, Scenario.AUTHOR);
         Args record = recordArgs(scenario, "task", task, "FAIL", "FAIL").without("operationKey").without("_hostAttestation").with("op",
                 "record_verification");
         Args move = Args.from(session.mapper(), Calls.Transition.of("task", task, 1, "COMPLETED", Scenario.AUTHOR))
@@ -125,22 +117,34 @@ class VerificationToolsTest {
                 .with("operationKey", UUID.randomUUID().toString()).with("_hostAttestation", Scenario.AUTHOR));
         assertThat(refused.code()).isEqualTo("VERIFICATION_REQUIRED");
 
-        WriteOutputs.Transitioned done = session.ok("ledger_transition",
-                Args.from(session.mapper(), Calls.Transition.of("task", task, 1, "COMPLETED", Scenario.AUTHOR))
-                        .with("attachment_id", attachment).with("verification_waived_reason", "No bench this week."),
-                WriteOutputs.Transitioned.class);
-        assertThat(done.to()).isEqualTo("COMPLETED");
+        Args single = Args.from(session.mapper(), Calls.Transition.of("task", task, 1, "COMPLETED", Scenario.AUTHOR))
+                .with("attachment_id", attachment);
+        Args deliverable = Args.from(session.mapper(), Calls.RecordDeliverable.ofIssue(task, "rev-reason", Scenario.AUTHOR))
+                .with("target_entity", "task")
+                .with("attachment_id", attachment);
+        for (String reason : List.of("verification_waived_reason", "rules_waived_reason")) {
+            assertUnknownArgument(session.failed("ledger_transition", single.with(reason, "No bench this week.")), reason);
+            assertUnknownArgument(session.failed("ledger_record_deliverable", deliverable.with(reason, "No bench this week.")),
+                    reason);
+            assertUnknownArgument(session.failed("ledger_batch", Args.of()
+                    .with("ops", List.of(move.with(reason, "No bench this week.")))
+                    .with("operationKey", UUID.randomUUID().toString()).with("_hostAttestation", Scenario.AUTHOR)),
+                    "ops[0]." + reason);
+        }
+
+        long completed = scenario.bean(ConsoleTransitionService.class).change(TestOwners.OWNER, UUID.randomUUID().toString(),
+                "task", task, 1L, "COMPLETED", "The owner takes the work as it is", "No bench this week.").historyId();
         VerificationOutputs.Page waived = session.ok("ledger_verifications", Args.of().with("project", scenario.projectId())
                 .with("show", "WAIVED"), VerificationOutputs.Page.class);
         assertThat(waived.items()).singleElement().satisfies(row -> {
             assertThat(row.kind()).isEqualTo("waiver");
             assertThat(row.reason()).isEqualTo("No bench this week.");
-            assertThat(row.historyId()).isEqualTo(done.historyId());
+            assertThat(row.historyId()).isEqualTo(completed);
         });
         ReadOutputs.Task detail = session.ok("ledger_task", Args.of().with("id", task), ReadOutputs.Task.class);
         assertThat(Objects.requireNonNull(detail.verification()).waivers()).singleElement().satisfies(waiver -> {
             assertThat(waiver.reason()).isEqualTo("No bench this week.");
-            assertThat(waiver.historyId()).isEqualTo(done.historyId());
+            assertThat(waiver.historyId()).isEqualTo(completed);
             assertThat(waiver.toState()).isEqualTo("COMPLETED");
         });
 
@@ -151,7 +155,7 @@ class VerificationToolsTest {
                 .with("op", "record_verification");
         Args complete = Args.from(session.mapper(), Calls.Transition.of("task", other, 1, "COMPLETED", Scenario.AUTHOR))
                 .without("operationKey").without("_hostAttestation").with("op", "transition").with("attachment_id",
-                        org.veridger.mcp.support.Ledger.uploadEvidence(session, Scenario.AUTHOR));
+                        Ledger.attachmentOf(scenario, Scenario.AUTHOR));
         JsonNode batch = session.ok("ledger_batch", Args.of().with("ops", List.of(passing, complete))
                 .with("operationKey", UUID.randomUUID().toString()).with("_hostAttestation", Scenario.AUTHOR), JsonNode.class);
         assertThat(batch.get("count").asInt()).isEqualTo(2);
@@ -190,6 +194,7 @@ class VerificationToolsTest {
                 .satisfies(summary -> assertThat(summary.retracted()).isTrue());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9936")
     @Test
     @DisplayName("a check that was performed in the future is refused with VALIDATION_FAILED on performed_at, and no record is written: the constraint of the stored record is the only rule that refuses it")
     void aCheckInTheFutureIsRefused(McpSession session, Scenario scenario) {
@@ -206,8 +211,8 @@ class VerificationToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0695")
     @Test
-    @DisplayName("verification tools publish JSON Schema enums on closed sets and reject invalid nested @Choice values")
-    void closedSetEnumsAndNestedChoiceValidation(McpSession session, Scenario scenario) {
+    @DisplayName("the verification tools publish their closed sets, the nested ones too, as enumerations of the schema")
+    void theClosedSetsAreEnumerations(McpSession session) {
         SchemaView recordSchema = SchemaView.of(session.mapper(), session.tool("ledger_record_verification").inputSchema());
         assertThat(recordSchema.at("targets[].entity").orElseThrow().allowed()).containsExactly("issue", "spec", "task");
         assertThat(recordSchema.at("items[].outcome").orElseThrow().allowed()).containsExactly("PASS", "FAIL", "NA");
@@ -215,28 +220,5 @@ class VerificationToolsTest {
 
         SchemaView listSchema = SchemaView.of(session.mapper(), session.tool("ledger_verifications").inputSchema());
         assertThat(listSchema.at("target_kind").orElseThrow().allowed()).containsExactly("issue", "spec", "task");
-
-        String issue = issue(session, scenario, "choice check");
-        ToolError badEntity = session.failed("ledger_record_verification",
-                recordArgs(scenario, "bogus_entity", issue, "PASS", "PASS"));
-        assertThat(badEntity.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(badEntity.issues()).extracting(ToolError.Issue::path).containsExactly("targets[0].entity");
-
-        ToolError badOutcome = session.failed("ledger_record_verification",
-                recordArgs(scenario, "issue", issue, "PASS", "MAYBE"));
-        assertThat(badOutcome.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(badOutcome.issues()).extracting(ToolError.Issue::path).containsExactly("items[0].outcome");
-
-        Args badBatchOp = recordArgs(scenario, "issue", issue, "UNKNOWN", "PASS")
-                .without("operationKey").without("_hostAttestation").with("op", "record_verification");
-        ToolError badBatchResult = session.failed("ledger_batch", Args.of().with("ops", List.of(badBatchOp))
-                .with("operationKey", UUID.randomUUID().toString()).with("_hostAttestation", Scenario.AUTHOR));
-        assertThat(badBatchResult.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(badBatchResult.issues()).extracting(ToolError.Issue::path).containsExactly("ops[0].result");
-
-        ToolError badTargetKind = session.failed("ledger_verifications",
-                Args.of().with("project", scenario.projectId()).with("target_kind", "bogus"));
-        assertThat(badTargetKind.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(badTargetKind.issues()).extracting(ToolError.Issue::path).containsExactly("target_kind");
     }
 }

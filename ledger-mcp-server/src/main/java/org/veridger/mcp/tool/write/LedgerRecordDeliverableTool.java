@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.tool.write;
 
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
@@ -17,13 +18,10 @@ import org.veridger.mcp.tool.WriteOutputs;
 
 /** MCP write tool {@code ledger_record_deliverable}. */
 @Component
+@RequiredArgsConstructor
 public class LedgerRecordDeliverableTool implements ToolAdapter {
 
     private final RecordDeliverableService recordDeliverable;
-
-    public LedgerRecordDeliverableTool(RecordDeliverableService recordDeliverable) {
-        this.recordDeliverable = recordDeliverable;
-    }
 
     @Override
     public String toolName() {
@@ -47,15 +45,13 @@ public class LedgerRecordDeliverableTool implements ToolAdapter {
             @McpToolParam(description = "param.checked_at", required = false) String checked_at,
             @McpToolParam(description = "param.mark_done", required = false) Boolean mark_done,
             @McpToolParam(description = "param.attachment_id", required = false) String attachment_id,
-            @McpToolParam(description = "param.verification_waived_reason", required = false)
-            String verification_waived_reason,
             @McpToolParam(description = "param.tests_waived_reason", required = false) String tests_waived_reason,
-            @McpToolParam(description = "param.rules_waived_reason", required = false) String rules_waived_reason,
+            @McpToolParam(description = "param.deliverable_expected_version", required = false) Long expected_version,
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.deliverableRecorded(recordDeliverable.recordDeliverable(_hostAttestation,
                 new RecordDeliverableCommand(operationKey, target_entity, target_id, kind, deliverable_ref, reason,
                         location, summary, check_ref, check_result, checked_at, mark_done, attachment_id,
-                        verification_waived_reason, tests_waived_reason, rules_waived_reason)));
+                        tests_waived_reason, expected_version)));
     }
 }

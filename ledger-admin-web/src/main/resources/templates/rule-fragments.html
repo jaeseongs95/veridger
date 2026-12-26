@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="latestHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <body>
@@ -100,6 +102,8 @@
 <!-- Reusable ADD draft form -->
 <section th:fragment="addDraftCard" class="card">
   <!--/*@thymesVar id="draftAction" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="addKey" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="draft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
   <!--/*@thymesVar id="levelOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
   <!--/*@thymesVar id="phaseOptions" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
@@ -107,8 +111,13 @@
   <!--/*@thymesVar id="kindOptions" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
   <details class="disclosure" th:open="${draft != null}">
     <summary th:text="#{rules.draft.addTitle}">Add new rule (draft)</summary>
+    <div th:if="${draft != null and formErrorDetail != null}" data-form-result>
+      <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
+    </div>
     <form method="post" th:action="${draftAction}" class="form-wide">
       <input type="hidden" name="action" value="ADD">
+      <input type="hidden" name="operationKey" th:value="${addKey}">
+      <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
       <div class="form-grid">
         <div class="form-field form-field-full">
           <label for="new-rule-title" th:text="#{col.title}">Title</label>
@@ -186,6 +195,7 @@
 <section th:fragment="draftsCard" class="card">
   <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
   <!--/*@thymesVar id="deleteAction" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="publishTabHref" type="java.lang.String"*/-->
   <div class="card-header">
     <h2 th:text="#{rules.draft.title}">Staged drafts</h2>
@@ -231,6 +241,7 @@
             <form method="post" th:action="${deleteAction}"
                   th:attr="data-confirm-title=#{rules.draft.discardTitle},data-confirm-body=#{rules.draft.discardConfirm(${d.ruleId()})},data-confirm-submit=#{rules.draft.discardConfirmBtn}">
               <input type="hidden" name="ruleId" th:value="${d.ruleId()}">
+              <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
               <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.discard}: ${d.ruleId()}|"
                       th:text="#{rules.draft.discard}">Discard</button>
             </form>
@@ -251,6 +262,7 @@
   <!--/*@thymesVar id="reauthFresh" type="java.lang.Boolean"*/-->
   <!--/*@thymesVar id="reauthReturnTo" type="java.lang.String"*/-->
   <!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <div class="card-header">
     <h2 th:text="#{rules.publish.title}">Publish preview</h2>
     <span class="badge" th:text="#{rules.publish.draftRev(${preview.draftRev()})}">Draft rev 0</span>
@@ -258,11 +270,6 @@
 
   <p th:if="${hasLiveDelegated}" class="alert alert-warning" role="status" th:text="#{rules.publish.delegatedNotice}">
     This project currently has a live delegated rule_publish session that can also publish staged drafts.
-  </p>
-  <!--/* what to do about it: the alert above the page has told the refusal already */-->
-  <p th:if="${formErrorCode == 'VERSION_CONFLICT'}" class="alert alert-danger"
-     th:text="#{rules.publish.conflictHint}">
-    Drafts changed after the preview was opened. Review the updated preview below before publishing again.
   </p>
   <p th:if="${preview.limitExceeded()}" class="alert alert-danger"
      th:text="#{rules.publish.limitExceeded(${#strings.listJoin(preview.exceededProjects(), ', ')})}">
@@ -345,7 +352,7 @@
   </div>
 
   <form method="post" th:action="${publishAction}" class="form-wide">
-    <input type="hidden" name="expectedDraftRev" th:value="${preview.draftRev()}">
+    <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
     <th:block th:if="${requireReauth}">
       <th:block th:replace="~{rule-fragments :: reauthPanel('publish', ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
     </th:block>
@@ -371,6 +378,7 @@
   <!--/*@thymesVar id="toRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
   <!--/*@thymesVar id="draftCount" type="java.lang.Integer"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="tabUrl" type="java.lang.String"*/-->
   <!--/*@thymesVar id="revertAction" type="java.lang.String"*/-->
   <h2 th:text="#{rules.revisions.title}">Published revisions</h2>
@@ -410,6 +418,7 @@
                              data-confirm-body=#{rules.revisions.revertConfirm(${rev.revNo()}, ${draftCount})},
                              data-confirm-submit=#{rules.revisions.revertConfirmBtn}">
                 <input type="hidden" name="revNo" th:value="${rev.revNo()}">
+                <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
                 <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.revisions.revertAction}: ${rev.revNo()}|"
                         th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</button>
               </form>
@@ -492,6 +501,13 @@
   <!--/*@thymesVar id="pendingProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
   <!--/*@thymesVar id="decidedProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
   <!--/*@thymesVar id="decideBaseUrl" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
+  <!--/*@thymesVar id="draftsHref" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="refusedDecision" type="org.veridger.application.admin.WorkRuleScreens.RefusedDecision"*/-->
+  <!--/* the way to the draft in question: the alert above the page has told the refusal and what to do */-->
+  <p th:if="${formErrorCode == 'DRAFT_EXISTS'}" class="alert alert-danger">
+    <a th:href="${draftsHref}" th:text="#{rules.proposal.showDrafts}">Show the staged drafts</a>
+  </p>
   <h2 th:text="#{rules.proposals.pendingTitle}">Pending proposals</h2>
   <p th:if="${pendingProposals.isEmpty()}" class="hint" th:text="#{rules.proposals.pendingEmpty}">There are no pending proposals.</p>
 
@@ -530,9 +546,11 @@
         <form method="post" th:action="@{${decideBaseUrl + '/' + p.proposalId() + '/decide'}}" class="form-wide">
           <input type="hidden" name="decision" value="ACCEPT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
+          <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
           <div class="form-field">
             <label for="accept-reason" th:for="${'accept-reason-' + p.proposalId()}" th:text="#{rules.proposal.acceptReason}">Accept note (optional)</label>
-            <input id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" type="text" maxlength="1000">
+            <input id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" type="text" minlength="10" maxlength="1000"
+                   th:value="${refusedDecision?.noteOf(p.proposalId(), 'ACCEPT')}">
           </div>
           <button type="submit" class="btn-sm" th:attr="aria-label=|#{rules.proposal.accept}: ${p.proposalId()}|"
                   th:text="#{rules.proposal.accept}">Accept into draft</button>
@@ -540,9 +558,11 @@
         <form method="post" th:action="@{${decideBaseUrl + '/' + p.proposalId() + '/decide'}}" class="form-wide">
           <input type="hidden" name="decision" value="REJECT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
+          <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
           <div class="form-field">
             <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required, 10–1000 chars)</label>
-            <input id="reject-reason" th:id="${'reject-reason-' + p.proposalId()}" name="reason" type="text" required minlength="10" maxlength="1000">
+            <input id="reject-reason" th:id="${'reject-reason-' + p.proposalId()}" name="reason" type="text" required minlength="10" maxlength="1000"
+                   th:value="${refusedDecision?.noteOf(p.proposalId(), 'REJECT')}">
           </div>
           <button type="submit" class="danger btn-sm" th:attr="aria-label=|#{rules.proposal.reject}: ${p.proposalId()}|"
                   th:text="#{rules.proposal.reject}">Reject</button>
@@ -582,65 +602,81 @@
 <div th:fragment="ruleOwnerControls" class="form-actions">
   <!--/*@thymesVar id="r" type="org.veridger.application.workrule.WorkRuleModels.RuleItemView"*/-->
   <!--/*@thymesVar id="draftAction" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="changeKey" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="retireKey" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="levelOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
   <!--/*@thymesVar id="phaseOptions" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
   <!--/*@thymesVar id="roleOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
   <!--/*@thymesVar id="kindOptions" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
-  <details class="disclosure">
+  <!--/* an edit that was refused comes back open, with what was typed */-->
+  <!--/*@thymesVar id="changeDraft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
+  <details class="disclosure" th:with="sent=${changeDraft != null and changeDraft.ruleId() == r.ruleId() ? changeDraft : null}"
+           th:open="${sent != null}">
+    <!--/*@thymesVar id="sent" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
     <summary class="button secondary btn-sm" th:attr="aria-label=|#{common.edit}: ${r.ruleId()}|" th:text="#{common.edit}">Edit</summary>
+    <div th:if="${sent != null and formErrorDetail != null}" data-form-result>
+      <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
+    </div>
     <form method="post" th:action="${draftAction}" class="form-wide">
       <input type="hidden" name="action" value="CHANGE">
+      <input type="hidden" name="operationKey" th:value="${changeKey}">
+      <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
       <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
       <div class="form-grid">
         <div class="form-field form-field-full">
           <label for="edit-title" th:for="${'edit-title-' + r.ruleId()}" th:text="#{col.title}">Title</label>
-          <input id="edit-title" th:id="${'edit-title-' + r.ruleId()}" name="title" type="text" required maxlength="200" th:value="${r.title()}">
+          <input id="edit-title" th:id="${'edit-title-' + r.ruleId()}" name="title" type="text" required maxlength="200" th:value="${sent != null ? sent.title() : r.title()}">
         </div>
         <div class="form-field">
           <label for="edit-level" th:for="${'edit-level-' + r.ruleId()}" th:text="#{rules.field.level}">Level</label>
           <select id="edit-level" th:id="${'edit-level-' + r.ruleId()}" name="level" required>
-            <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${r.level() == lv}"
+            <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${(sent != null ? sent.level() : r.level().name()) == lv.name()}"
                     th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
           </select>
         </div>
         <div class="form-field">
           <label for="edit-role" th:for="${'edit-role-' + r.ruleId()}" th:text="#{rules.field.role}">Role</label>
           <select id="edit-role" th:id="${'edit-role-' + r.ruleId()}" name="role" required>
-            <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${r.role() == rl}"
+            <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${(sent != null ? sent.role() : r.role().name()) == rl.name()}"
                     th:text="${@labels.ruleRole(rl.name())}">ALL</option>
           </select>
         </div>
         <div class="form-field">
           <label for="edit-kind" th:for="${'edit-kind-' + r.ruleId()}" th:text="#{rules.field.kind}">Kind</label>
           <select id="edit-kind" th:id="${'edit-kind-' + r.ruleId()}" name="kindCode" required>
-            <option th:each="k : ${kindOptions}" th:value="${k.code()}" th:selected="${r.kindCode() == k.code()}"
+            <option th:each="k : ${kindOptions}" th:value="${k.code()}" th:selected="${(sent != null ? sent.kindCode() : r.kindCode()) == k.code()}"
                     th:text="${@labels.code(k)}">PROCESS</option>
           </select>
         </div>
         <div class="form-field">
           <label for="edit-sort" th:for="${'edit-sort-' + r.ruleId()}" th:text="#{rules.field.sortOrder}">Order</label>
-          <input id="edit-sort" th:id="${'edit-sort-' + r.ruleId()}" name="sortOrder" type="number" min="0" max="999999" th:value="${r.sortOrder()}">
+          <input id="edit-sort" th:id="${'edit-sort-' + r.ruleId()}" name="sortOrder" type="number" min="0" max="999999" th:value="${sent != null ? sent.sortOrder() : r.sortOrder()}">
         </div>
         <div class="form-field form-field-full">
           <fieldset class="attr-choices">
             <legend th:text="#{rules.field.phases}">Phases</legend>
             <label th:each="ph : ${phaseOptions}" class="checkbox-label">
-              <input type="checkbox" name="phases" th:value="${ph.name()}" th:checked="${r.phases().contains(ph)}">
+              <input type="checkbox" name="phases" th:value="${ph.name()}"
+                     th:checked="${sent != null ? sent.phases() != null and sent.phases().contains(ph.name()) : r.phases().contains(ph)}">
               <span th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </label>
           </fieldset>
         </div>
         <div class="form-field form-field-full">
           <label for="edit-body" th:for="${'edit-body-' + r.ruleId()}" th:text="#{rules.field.body}">Rule body</label>
-          <textarea id="edit-body" th:id="${'edit-body-' + r.ruleId()}" name="body" required rows="3" maxlength="4000" th:text="${r.body()}"></textarea>
+          <textarea id="edit-body" th:id="${'edit-body-' + r.ruleId()}" name="body" required rows="3" maxlength="4000"
+                    th:text="${sent != null ? sent.body() : r.body()}"></textarea>
         </div>
         <div class="form-field">
           <label for="edit-adr" th:for="${'edit-adr-' + r.ruleId()}" th:text="#{rules.field.adrRef}">ADR reference</label>
-          <input id="edit-adr" th:id="${'edit-adr-' + r.ruleId()}" name="adrRef" type="text" maxlength="64" th:value="${r.adrRef()}">
+          <input id="edit-adr" th:id="${'edit-adr-' + r.ruleId()}" name="adrRef" type="text" maxlength="64"
+                 th:value="${sent != null ? sent.adrRef() : r.adrRef()}">
         </div>
         <div class="form-field">
           <label for="edit-ovr" th:for="${'edit-ovr-' + r.ruleId()}" th:text="#{rules.field.overrides}">Overrides rule ID</label>
-          <input id="edit-ovr" th:id="${'edit-ovr-' + r.ruleId()}" name="overridesRuleId" type="text" maxlength="64" th:value="${r.overridesRuleId()}">
+          <input id="edit-ovr" th:id="${'edit-ovr-' + r.ruleId()}" name="overridesRuleId" type="text" maxlength="64"
+                 th:value="${sent != null ? sent.overridesRuleId() : r.overridesRuleId()}">
         </div>
       </div>
       <button type="submit" class="btn-sm" th:text="#{rules.draft.stageEdit}">Stage edit draft</button>
@@ -648,6 +684,8 @@
   </details>
   <form method="post" th:action="${draftAction}">
     <input type="hidden" name="action" value="RETIRE">
+    <input type="hidden" name="operationKey" th:value="${retireKey}">
+    <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
     <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
     <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.stageRetire}: ${r.ruleId()}|"
             th:text="#{rules.draft.stageRetire}">Stage retire</button>

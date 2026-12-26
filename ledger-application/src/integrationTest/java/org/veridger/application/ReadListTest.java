@@ -52,13 +52,14 @@ import org.veridger.domain.error.ValidationReason;
 
 /**
  * SVC side of MCR-002 to MCR-009: every list of the read tools pages the same way (row limit, truncated, next
- * cursor, stability, damaged cursors). One fixture of 137 rows per kind is built once for the whole class.
+ * cursor, stability, damaged cursors). One fixture is built once for the whole class, with one row of each kind more than a page
+ * without a limit holds.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class ReadListTest {
 
-    private static final int ROWS = 137;
+    private static final int ROWS = 51;
 
     /** The nine list tools. */
     enum Tool {

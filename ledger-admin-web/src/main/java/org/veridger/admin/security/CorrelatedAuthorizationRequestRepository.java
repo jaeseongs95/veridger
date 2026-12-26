@@ -25,6 +25,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -33,6 +34,7 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequ
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.stereotype.Component;
 import org.springframework.util.Assert;
+import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.domain.value.Sha256;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -92,13 +94,15 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
 
-    private final SecureRandom random = new SecureRandom();
+    private final SecureRandom random;
     private final SecretKeySpec key;
     private final Clock clock;
     private final JsonMapper json;
     private final boolean secureCookie;
 
-    public CorrelatedAuthorizationRequestRepository(Clock clock, ServerProperties server, JsonMapper json) {
+    public CorrelatedAuthorizationRequestRepository(Clock clock, ServerProperties server, JsonMapper json,
+            @Qualifier(LedgerIdConfiguration.RANDOM) SecureRandom random) {
+        this.random = random;
         this.clock = clock;
         this.json = json;
         Boolean configuredSecure = server.getServlet().getSession().getCookie().getSecure();

@@ -7,10 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
@@ -48,9 +47,8 @@ import org.veridger.domain.value.OperationKey;
  */
 @VeridgerKind("INT")
 @DatabaseTest
+@Slf4j
 class VerificationQueryPlanTest {
-
-    private static final Logger LOG = LoggerFactory.getLogger(VerificationQueryPlanTest.class);
     private static final Instant T0 = Instant.parse("2026-12-08T00:00:00Z");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0168")

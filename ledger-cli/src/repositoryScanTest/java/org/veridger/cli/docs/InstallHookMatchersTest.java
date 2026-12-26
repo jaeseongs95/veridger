@@ -10,6 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,7 +46,7 @@ class InstallHookMatchersTest {
     /** Extracts a concatenated Java string constant from {@code HookConfigMerger.java}. */
     private static String javaConstant(String name) {
         String source = Repository.read(
-                "ledger-client-hook/src/main/java/org/veridger/hook/install/HookConfigMerger.java");
+                "ledger-client-resident/src/main/java/org/veridger/hook/install/HookConfigMerger.java");
         Matcher decl = Pattern.compile(
                 "(?s)public static final String " + Pattern.quote(name) + "\\s*=\\s*(.*?);")
                 .matcher(source);
@@ -60,6 +61,7 @@ class InstallHookMatchersTest {
         return value.toString();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7157")
     @Test
     @DisplayName("HookConfigMerger writes for Claude and Codex the exact matcher of their hook files, and for Antigravity the exact matcher of its hook file")
     void theHookConfigMergerWritesTheMatchersOfTheHookFiles() {
@@ -70,12 +72,13 @@ class InstallHookMatchersTest {
                 .containsOnly(javaConstant("ANTIGRAVITY_MATCHER"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7158")
     @Test
-    @DisplayName("All five hook matchers select every attested write, read, and attachment tool from write-tool-vectors.json including ledger_test_case_save")
+    @DisplayName("All five hook matchers select every attested write, read, attachment, and client tool from write-tool-vectors.json including ledger_test_case_save")
     void allFiveMatchersCoverEveryContractTool() {
         JsonNode vectors = JSON.readTree(Repository.read("ledger-attestation/src/testFixtures/resources/contract/write-tool-vectors.json"));
         List<String> expectedTools = new ArrayList<>();
-        for (String group : List.of("write", "read", "attachment")) {
+        for (String group : List.of("write", "read", "attachment", "client")) {
             JsonNode arr = vectors.path(group);
             assertThat(arr.isArray()).as("%s in write-tool-vectors.json", group).isTrue();
             for (JsonNode item : arr) {

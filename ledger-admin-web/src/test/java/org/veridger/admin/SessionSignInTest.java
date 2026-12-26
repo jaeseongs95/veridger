@@ -47,6 +47,14 @@ class SessionSignInTest {
     private static final String ISSUER = "https://issuer.example";
     private static final String EMAIL = "owner@example.test";
     private static final String SALT = "00112233445566778899aabbccddeeff";
+    /** How often {@link #TOKEN_SIGN_IN} has asked for the salt of the installation. */
+    private static final AtomicInteger SALT_ASKED = new AtomicInteger();
+    /** The token sign-in of the installation, shared by the tests: it derives the digest once, and the derivation is slow. */
+    private static final SessionSignIn TOKEN_SIGN_IN = new SessionSignIn(properties(SignInMethod.TOKEN, null, null),
+            sessions(() -> {
+                SALT_ASKED.incrementAndGet();
+                return SALT;
+            }));
     /** A salt source that a sign-in must not ask. */
     private static final Supplier<String> NO_SALT = () -> {
         throw new AssertionError("the salt was asked for");
@@ -84,16 +92,14 @@ class SessionSignInTest {
                 .as("no choice is the passkey sign-in").isEqualTo(AdminSignInMethod.PASSKEY);
         assertThat(passkey.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
 
-        SignInBinding token = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> SALT)).configured();
+        SignInBinding token = TOKEN_SIGN_IN.forSignIn(AdminSignInMethod.TOKEN);
         assertThat(token.method()).isEqualTo(AdminSignInMethod.TOKEN);
         assertThat(token.credential()).doesNotContain(TOKEN).doesNotContain(Sha256.ofText(TOKEN).hex());
-        assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT)).isEqualTo(token);
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, "another-token-of-sixteen", null, null, SALT).credential())
                 .isNotEqualTo(token.credential());
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, " ", null, null, SALT).credential()).isNull();
-        SessionSignIn tokenSignIn = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> SALT));
-        assertThat(tokenSignIn.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(token);
-        assertThat(tokenSignIn.forSignIn(AdminSignInMethod.OIDC))
+        assertThat(TOKEN_SIGN_IN.configured()).isEqualTo(token);
+        assertThat(TOKEN_SIGN_IN.forSignIn(AdminSignInMethod.OIDC))
                 .isEqualTo(new SignInBinding(AdminSignInMethod.OIDC, null));
 
         SignInBinding oidc = new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), sessions(NO_SALT)).configured();
@@ -114,8 +120,7 @@ class SessionSignInTest {
     @Test
     @DisplayName("ASB-KDF-01: the token digest names its algorithm and is PBKDF2-HMAC-SHA-256 of the admin token with at least 600000 iterations over the label and the salt of the installation, which it carries; another salt (another installation) gives another digest, no salt gives none")
     void tokenDigestIsASlowDerivationSaltedPerInstallation() throws Exception {
-        String digest = Objects.requireNonNull(
-                SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT).credential());
+        String digest = Objects.requireNonNull(TOKEN_SIGN_IN.configured().credential());
         Matcher parts = Pattern.compile("pbkdf2-sha256\\$(\\d+)\\$([0-9a-f]{32})\\$([0-9a-f]{64})").matcher(digest);
         assertThat(parts.matches()).as("the form of %s", digest).isTrue();
         int iterations = Integer.parseInt(parts.group(1));
@@ -144,16 +149,12 @@ class SessionSignInTest {
     @Test
     @DisplayName("ASB-KDF-02: the salt of the installation is asked for once, by the first use of a token sign-in, and the digest is kept; a passkey or OpenID Connect sign-in and a token sign-in without a token never ask for it")
     void theSaltIsAskedForOnceAndOnlyByATokenSignIn() {
-        AtomicInteger asked = new AtomicInteger();
-        SessionSignIn token = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> {
-            asked.incrementAndGet();
-            return SALT;
-        }));
-        assertThat(asked).hasValue(0);
-        SignInBinding first = token.configured();
-        assertThat(token.forSignIn(AdminSignInMethod.TOKEN)).isSameAs(first);
-        assertThat(token.configured()).isSameAs(first);
-        assertThat(asked).as("the derivation runs once").hasValue(1);
+        // a sign-in that is only made asks for nothing
+        new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(NO_SALT));
+        SignInBinding first = TOKEN_SIGN_IN.configured();
+        assertThat(TOKEN_SIGN_IN.forSignIn(AdminSignInMethod.TOKEN)).isSameAs(first);
+        assertThat(TOKEN_SIGN_IN.configured()).isSameAs(first);
+        assertThat(SALT_ASKED).as("the derivation runs once").hasValue(1);
 
         for (SessionSignIn other : List.of(new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), sessions(NO_SALT)),
                 new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), sessions(NO_SALT)),
@@ -165,6 +166,7 @@ class SessionSignInTest {
                 .isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7299")
     @Test
     @DisplayName("in setup mode (no session service) a token sign-in has no digest, so no family of it restores")
     void aTokenSignInWithoutASessionServiceHasNoDigest() {

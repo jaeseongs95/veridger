@@ -234,7 +234,7 @@ class TransitionLinkDeliverableEdgeTest {
         // latestCreator matching HistoryOp.IMPORT row
         s.ctx().tx(() -> linkRepo.add(new SpecTaskLink(SpecId.of(sp2.id()), TaskId.of(t2.id()),
                 AuthorId.of(Scenario.REVIEWER))));
-        long importId = s.bean(IdAllocator.class).next(Counter.HISTORY);
+        long importId = s.ctx().tx(() -> s.bean(IdAllocator.class).next(Counter.HISTORY));
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op,
                                      changes, reason, operation_key, source_ref)
@@ -283,8 +283,8 @@ class TransitionLinkDeliverableEdgeTest {
         RecordDeliverableResult created = deliv.recordDeliverable(creatorOnly, createCmd);
 
         // Amend with location=null (hits soleDeliverable with size==1) and without attachment (allowed on amend)
-        RecordDeliverableCommand amendCmd = new RecordDeliverableCommand(Scenario.uuid(), "issue", issue.id(),
-                "code_change", ref, Scenario.REASON, null, "first", "chk-1", "passed", null, false);
+        RecordDeliverableCommand amendCmd = s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "issue", issue.id(),
+                "code_change", ref, Scenario.REASON, null, "first", "chk-1", "passed", null, false));
         RecordDeliverableResult amended = deliv.recordDeliverable(updaterOnly, amendCmd);
         assertThat(amended.deliverableId()).isEqualTo(created.deliverableId());
 
@@ -292,9 +292,9 @@ class TransitionLinkDeliverableEdgeTest {
         assertThat(deliv.recordDeliverable(creatorOnly, createCmd)).isEqualTo(created);
         // Replay of EDIT succeeds for updaterOnly (targetsAnswered picks DELIVERABLE_EDIT) and fails for creatorOnly
         assertThat(deliv.recordDeliverable(updaterOnly, amendCmd)).isEqualTo(amended);
-        Expect.fails(() -> deliv.recordDeliverable(creatorOnly, new RecordDeliverableCommand(Scenario.uuid(),
+        Expect.fails(() -> deliv.recordDeliverable(creatorOnly, s.justRead(new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", issue.id(), "code_change", ref, Scenario.REASON, "repo/a", "first", "chk-2", "passed", null,
-                false)), TrustCode.SESSION_NOT_GRANTED);
+                false))), TrustCode.SESSION_NOT_GRANTED);
 
         // Record second deliverable at "repo/b" with same ref, then record with location=null (soleDeliverable sees size==2 -> inserts 3rd)
         deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(
@@ -308,9 +308,9 @@ class TransitionLinkDeliverableEdgeTest {
                 .findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issue.id())).hasSize(3);
 
         // No deliverable completed the issue, so it has no owner yet, and an amendment gives it none
-        RecordDeliverableResult amendedNoOwner = deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(
+        RecordDeliverableResult amendedNoOwner = deliv.recordDeliverable(Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(
                 Scenario.uuid(), "issue", issue.id(), "code_change", ref, Scenario.REASON, "repo/b", "second",
-                "chk-b", "passed", null, false));
+                "chk-b", "passed", null, false)));
         assertThat(amendedNoOwner.ownerActorId()).isNull();
         assertThat(amendedNoOwner.transitionHistoryId()).isNull();
 
@@ -322,13 +322,13 @@ class TransitionLinkDeliverableEdgeTest {
         assertThat(specKeepPlanned.transitionHistoryId()).isNull();
 
         RecordDeliverableResult specComplete = deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(
-                Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
-                        Scenario.ref('2'), Scenario.REASON, "repo/s", "done", null, null, null, true)));
+                Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
+                        Scenario.ref('2'), Scenario.REASON, "repo/s", "done", null, null, null, true))));
         assertThat(specComplete.targetState()).isEqualTo(SpecStatus.COMPLETED.name());
 
         RecordDeliverableResult specSameOwner = deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(
-                Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
-                        Scenario.ref('3'), Scenario.REASON, "repo/s", "more", null, null, null, true)));
+                Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
+                        Scenario.ref('3'), Scenario.REASON, "repo/s", "more", null, null, null, true))));
         assertThat(specSameOwner.transitionHistoryId()).isNull();
 
         RecordDeliverableResult specDiffOwner = deliv.recordDeliverable(Scenario.REVIEWER, s.withEvidence(
@@ -344,13 +344,13 @@ class TransitionLinkDeliverableEdgeTest {
         assertThat(taskKeepPlanned.targetState()).isEqualTo(TaskState.PLANNED.name());
 
         RecordDeliverableResult taskComplete = deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(
-                Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "task", task.id(), "code_change",
-                        Scenario.ref('6'), Scenario.REASON, "repo/t", "done", null, null, null, true)));
+                Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "task", task.id(), "code_change",
+                        Scenario.ref('6'), Scenario.REASON, "repo/t", "done", null, null, null, true))));
         assertThat(taskComplete.targetState()).isEqualTo(TaskState.COMPLETED.name());
 
         RecordDeliverableResult taskSameOwner = deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(
-                Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "task", task.id(), "code_change",
-                        Scenario.ref('7'), Scenario.REASON, "repo/t", "more", null, null, null, true)));
+                Scenario.AUTHOR, s.justRead(new RecordDeliverableCommand(Scenario.uuid(), "task", task.id(), "code_change",
+                        Scenario.ref('7'), Scenario.REASON, "repo/t", "more", null, null, null, true))));
         assertThat(taskSameOwner.transitionHistoryId()).isNull();
 
         RecordDeliverableResult taskDiffOwner = deliv.recordDeliverable(Scenario.REVIEWER, s.withEvidence(

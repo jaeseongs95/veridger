@@ -3,10 +3,7 @@
 package org.veridger.admin.setup;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.veridger.admin.app.AdminMode;
-import org.veridger.admin.app.LedgerAdminProperties;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -18,14 +15,10 @@ import org.springframework.web.servlet.ModelAndView;
  * service.
  */
 @Controller
+@RequiredArgsConstructor
 public class LoginController {
 
     private final LoginPage page;
-
-    public LoginController(ObjectProvider<ClientRegistrationRepository> clients, LedgerAdminProperties properties,
-            AdminMode mode) {
-        this.page = new LoginPage(clients, properties, mode);
-    }
 
     @GetMapping("/login")
     ModelAndView page(@RequestParam(name = "error", required = false) String rawError, HttpServletRequest request) {

@@ -17,7 +17,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.application.support.TestClock;
 import org.veridger.apptest.LedgerTestInfrastructure.SchemaPrepared;
@@ -26,6 +25,7 @@ import org.veridger.database.schema.SchemaProperties;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
 import org.veridger.testplatform.database.SchemaServices;
+import org.veridger.testplatform.database.TestSql;
 
 /**
  * Builds the schema of the context up to V34 with the shipped files and gives it the admin session families of that time,
@@ -58,7 +58,7 @@ public class SignInChangeV34Families {
         }
         Timestamp created = Timestamp.from(TestClock.START.minus(Duration.ofHours(1)));
         Timestamp expires = Timestamp.from(TestClock.START.plus(Duration.ofHours(12)));
-        JdbcClient.create(dataSource).sql("""
+        TestSql.client(dataSource).sql("""
                 INSERT INTO admin_session_family (family_id, owner_identity, principal_name, sign_in_method,
                                                   credential_binding, client_family, client_hash, created_at,
                                                   last_seen_at, expires_at, revoked_at, revoked_by, revocation_reason)

@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseRepository.Case;
 import org.veridger.domain.rule.TestCasePriority;
@@ -16,13 +18,11 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.value.TestCaseId;
 
 /** Rows of test cases for tests that stand in for the database. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestCases {
 
     private static final String AUTHOR = "codex:author-a";
     private static final Instant AT = Instant.parse("2026-12-01T12:00:00Z");
-
-    private TestCases() {
-    }
 
     /** The case {@code id} of {@code project} at version 0, of the kind and with the number that its id names. */
     public static Case of(String id, String project, TestCaseState state) {

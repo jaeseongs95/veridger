@@ -16,8 +16,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.application.oauth.OAuthTokenService.TokenOutcome;
+import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
-import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
 import org.veridger.database.repository.OAuthTokenRepository;
 
@@ -39,16 +39,16 @@ class OAuthConnectionLifetimeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8416")
     @Test
     @DisplayName("MSC-04: a connection without offline_access ends when its access token expires: the family is live and the token authenticates until then, neither after")
-    void withoutOfflineAccessTheConnectionEndsWithItsAccessToken(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        OAuthTokenService tokens = s.bean(OAuthTokenService.class);
-        TestClock clock = s.ctx().clock();
+    void withoutOfflineAccessTheConnectionEndsWithItsAccessToken(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
+        TestClock clock = ctx.clock();
         Instant issuedAt = clock.instant();
-        TokenOutcome.Issued issued = OAuthFlows.issued(s, REDIRECT, "mcp:tools");
+        TokenOutcome.Issued issued = OAuthFlows.issued(ctx, REDIRECT, "mcp:tools");
         assertThat(issued.refreshToken()).isNull();
         String family = familyOf(tokens, issued);
 
-        assertThat(familyExpiry(s, family)).isEqualTo(issuedAt.plus(ACCESS));
+        assertThat(familyExpiry(ctx, family)).isEqualTo(issuedAt.plus(ACCESS));
         clock.set(issuedAt.plus(ACCESS).minusSeconds(1));
         assertThat(tokens.isFamilyLive(family, ACCESS)).as("one second before the access token expires").isTrue();
         assertThat(authenticate(tokens, issued)).isTrue();
@@ -63,16 +63,16 @@ class OAuthConnectionLifetimeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8417")
     @Test
     @DisplayName("MSC-04: a connection with offline_access stays live after its access token expires, until the refresh-token lifetime")
-    void withOfflineAccessTheConnectionKeepsTheRefreshLifetime(Scenario s, @TempDir Path keys) {
-        OAuthFlows.installKey(s, keys);
-        OAuthTokenService tokens = s.bean(OAuthTokenService.class);
-        TestClock clock = s.ctx().clock();
+    void withOfflineAccessTheConnectionKeepsTheRefreshLifetime(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthFlows.installKey(ctx, keys);
+        OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
+        TestClock clock = ctx.clock();
         Instant issuedAt = clock.instant();
-        TokenOutcome.Issued issued = OAuthFlows.issued(s, REDIRECT, null);
+        TokenOutcome.Issued issued = OAuthFlows.issued(ctx, REDIRECT, null);
         assertThat(issued.refreshToken()).isNotBlank();
         String family = familyOf(tokens, issued);
 
-        assertThat(familyExpiry(s, family)).isEqualTo(issuedAt.plus(REFRESH));
+        assertThat(familyExpiry(ctx, family)).isEqualTo(issuedAt.plus(REFRESH));
         clock.set(issuedAt.plus(ACCESS));
         assertThat(tokens.isFamilyLive(family, ACCESS)).as("after the access token expired, while it can refresh").isTrue();
         clock.set(issuedAt.plus(REFRESH));
@@ -82,27 +82,27 @@ class OAuthConnectionLifetimeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8418")
     @Test
     @DisplayName("MSC-04: a refresh that narrows offline_access away ends the connection with the access token it issues; a refresh that keeps it does not shorten it")
-    void aRefreshWithoutOfflineAccessEndsTheConnectionWithItsAccessToken(Scenario s, @TempDir Path keys) {
-        OAuthTokenService tokens = s.bean(OAuthTokenService.class);
-        TestClock clock = s.ctx().clock();
+    void aRefreshWithoutOfflineAccessEndsTheConnectionWithItsAccessToken(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
+        TestClock clock = ctx.clock();
         Instant issuedAt = clock.instant();
-        OAuthFlows.Connection first = OAuthFlows.connected(s, keys, REDIRECT);
+        OAuthFlows.Connection first = OAuthFlows.connected(ctx, keys, REDIRECT);
         String clientId = first.clientId();
         String family = first.familyId();
 
         Instant keptAt = issuedAt.plus(Duration.ofMinutes(10));
         clock.set(keptAt);
-        TokenOutcome.Issued kept = (TokenOutcome.Issued) OAuthFlows.refresh(s, clientId,
+        TokenOutcome.Issued kept = (TokenOutcome.Issued) OAuthFlows.refresh(ctx, clientId,
                 Objects.requireNonNull(first.issued().refreshToken()), null);
         assertThat(kept.refreshToken()).isNotBlank();
-        assertThat(familyExpiry(s, family)).as("a refresh that keeps offline_access").isEqualTo(issuedAt.plus(REFRESH));
+        assertThat(familyExpiry(ctx, family)).as("a refresh that keeps offline_access").isEqualTo(issuedAt.plus(REFRESH));
 
         Instant narrowedAt = issuedAt.plus(Duration.ofHours(2));
         clock.set(narrowedAt);
-        TokenOutcome.Issued narrowed = (TokenOutcome.Issued) OAuthFlows.refresh(s, clientId, kept.refreshToken(),
+        TokenOutcome.Issued narrowed = (TokenOutcome.Issued) OAuthFlows.refresh(ctx, clientId, kept.refreshToken(),
                 "mcp:tools");
         assertThat(narrowed.refreshToken()).isNull();
-        assertThat(familyExpiry(s, family)).isEqualTo(narrowedAt.plus(ACCESS));
+        assertThat(familyExpiry(ctx, family)).isEqualTo(narrowedAt.plus(ACCESS));
 
         clock.set(narrowedAt.plus(ACCESS).minusSeconds(1));
         assertThat(tokens.isFamilyLive(family, ACCESS)).as("before the narrowed access token expires").isTrue();
@@ -115,18 +115,18 @@ class OAuthConnectionLifetimeTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8419")
     @Test
     @DisplayName("MSC-04: a refresh that narrows offline_access away near the end of the connection does not extend it")
-    void aNarrowingRefreshNearTheEndDoesNotExtendTheConnection(Scenario s, @TempDir Path keys) {
-        OAuthTokenService tokens = s.bean(OAuthTokenService.class);
-        TestClock clock = s.ctx().clock();
+    void aNarrowingRefreshNearTheEndDoesNotExtendTheConnection(LedgerAppContext ctx, @TempDir Path keys) {
+        OAuthTokenService tokens = ctx.bean(OAuthTokenService.class);
+        TestClock clock = ctx.clock();
         Instant issuedAt = clock.instant();
-        OAuthFlows.Connection first = OAuthFlows.connected(s, keys, REDIRECT);
+        OAuthFlows.Connection first = OAuthFlows.connected(ctx, keys, REDIRECT);
         String family = first.familyId();
 
         clock.set(issuedAt.plus(REFRESH).minus(Duration.ofMinutes(5)));
-        TokenOutcome.Issued narrowed = (TokenOutcome.Issued) OAuthFlows.refresh(s, first.clientId(),
+        TokenOutcome.Issued narrowed = (TokenOutcome.Issued) OAuthFlows.refresh(ctx, first.clientId(),
                 Objects.requireNonNull(first.issued().refreshToken()), "mcp:tools");
         assertThat(narrowed.refreshToken()).isNull();
-        assertThat(familyExpiry(s, family)).isEqualTo(issuedAt.plus(REFRESH));
+        assertThat(familyExpiry(ctx, family)).isEqualTo(issuedAt.plus(REFRESH));
         clock.set(issuedAt.plus(REFRESH));
         assertThat(tokens.isFamilyLive(family, ACCESS)).isFalse();
     }
@@ -141,7 +141,7 @@ class OAuthConnectionLifetimeTest {
                 .isPresent();
     }
 
-    private static Instant familyExpiry(Scenario s, String family) {
-        return s.bean(OAuthTokenRepository.class).findFamily(family).orElseThrow().expiresAt();
+    private static Instant familyExpiry(LedgerAppContext ctx, String family) {
+        return ctx.bean(OAuthTokenRepository.class).findFamily(family).orElseThrow().expiresAt();
     }
 }

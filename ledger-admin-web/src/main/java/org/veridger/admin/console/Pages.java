@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
@@ -22,11 +23,13 @@ import org.springframework.web.servlet.ModelAndView;
  * is shown again after a refusal labels its authors as the page itself does.
  */
 @Component
+@RequiredArgsConstructor
 public class Pages {
 
     /** The inputs of a form that asks for a reason, by the wire path of the failure that names them. */
     static final Map<String, String> REASON_INPUTS = Map.of("reason", "reason", "verification_waived_reason",
-            "verificationWaivedReason", "tests_waived_reason", "testsWaivedReason");
+            "verificationWaivedReason", "tests_waived_reason", "testsWaivedReason", "rules_waived_reason",
+            "rulesWaivedReason");
 
     /** The failure of the input that was found before the service was called: none. */
     private static final Runnable NO_PENDING_FAILURE = () -> {
@@ -34,11 +37,6 @@ public class Pages {
 
     private final SessionNames sessionNames;
     private final SafeMarkdown markdown;
-
-    public Pages(SessionNames sessionNames, SafeMarkdown markdown) {
-        this.sessionNames = sessionNames;
-        this.markdown = markdown;
-    }
 
     /** The answer of a handler that shows {@code page} with the template {@code view}. */
     public ModelAndView page(String view, PageModel page) {

@@ -7,6 +7,7 @@ import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.Map;
+import lombok.Getter;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationToken;
@@ -26,6 +27,8 @@ public final class TestKeyRing {
     /** The arguments digest of a service test that does not care about it: the digest of {@code {}}. */
     public static final String DIRECT_DIGEST = ArgumentsDigest.of(Map.of());
 
+    /** The key pair of the test host. */
+    @Getter
     private final KeyPair host = newPair();
 
     /** A fresh key pair that belongs to nobody (for a signature that the server must refuse). */
@@ -35,11 +38,6 @@ public final class TestKeyRing {
         } catch (NoSuchAlgorithmException failure) {
             throw new IllegalStateException("This JDK has no Ed25519 key pair generator", failure);
         }
-    }
-
-    /** The key pair of the test host. */
-    public KeyPair host() {
-        return host;
     }
 
     /** The public key of the test host in the form the owner registers. */

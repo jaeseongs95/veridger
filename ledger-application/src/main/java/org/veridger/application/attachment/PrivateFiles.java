@@ -21,7 +21,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.ServiceAccountProperties;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.FileProtection;
@@ -37,9 +39,9 @@ import org.springframework.stereotype.Component;
  * The one place that makes what only the service account may use, and reads it: the attachment directory, its sub folders and
  * files, the key directory and the key files. <b>Creation is owner-only</b>, chosen by what the file system supports and never by the
  * name of the operating system: POSIX permissions {@code rwx------} (directory) and {@code rw-------} (file), or on a file system
- * with ACLs an ACL with the entry of the account of this process (everything) and the entry of the service account LocalService
- * (read; the key files that the installing user made are read by the services, {@link ServicePrincipalAcl}); a file system with
- * neither view cannot hold a private file and is refused for a creation.
+ * with ACLs an ACL with the entry of the account of this process (everything) and the entry of the account that the services run
+ * as ({@link ServiceAccountProperties}, read; the key files that the installing user made are read by the services,
+ * {@link ServicePrincipalAcl}); a file system with neither view cannot hold a private file and is refused for a creation.
  *
  * <p><b>Reading and using what exists does not look at who may reach it.</b> The personal edition trusts the whole PC: broad
  * permissions (group and other bits, an ACL entry for Users or Authenticated Users, which a folder on a data volume or under the
@@ -56,12 +58,18 @@ import org.springframework.stereotype.Component;
  * open) inside a folder that has to be a real folder (not a link, not a junction or other reparse point), checked before anything
  * is made or opened there.
  *
+ * <p><b>A followed link does not bring the keys into the storage.</b> That the keys are kept outside the storage folder holds for
+ * the places that the paths of the owner lead to ({@link #requireOutside}), not only for how the paths are written.
+ *
  * <p>Delegates POSIX/ACL protection and {@code NOFOLLOW_LINKS} settlement to the shared {@code ledger-files} module
  * ({@link FileProtection}).
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class PrivateFiles {
+
+    private final ServiceAccountProperties service;
 
     /**
      * The attributes a new directory or file is created with, so that it is private from its first moment.
@@ -150,16 +158,12 @@ public class PrivateFiles {
      * An open channel that is still being checked: closed unless it passed, whatever stopped the check, and a failure to close it is
      * kept as a suppressed exception of that. A file that was created for it is deleted as well.
      */
+    @RequiredArgsConstructor
     private static final class Checked implements AutoCloseable {
 
         private final FileChannel channel;
         private final @Nullable Path created;
         private boolean passed;
-
-        Checked(FileChannel channel, @Nullable Path created) {
-            this.channel = channel;
-            this.created = created;
-        }
 
         FileChannel pass() {
             passed = true;
@@ -358,6 +362,24 @@ public class PrivateFiles {
         requireKind(directory, true);
     }
 
+    /** The detail of the refusal of a key folder or a key file that is inside the storage. */
+    public static final String KEYS_IN_STORAGE = "the keys must be kept outside the folder of the files that they protect";
+
+    /**
+     * Requires {@code keys}, a key folder or a key file that exists, to be outside {@code storage} once the links of both paths are
+     * followed. A storage folder that is not there yet holds nothing.
+     */
+    public void requireOutside(Path keys, Path storage) {
+        try {
+            if (isPresent(storage) && keys.toRealPath().startsWith(storage.toRealPath())) {
+                throw unsafe(KEYS_IN_STORAGE);
+            }
+        } catch (IOException failure) {
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
+                    List.of(failure.getClass().getSimpleName()), failure);
+        }
+    }
+
     /** Requires an existing regular file (a link is followed to the file it points at). Who may reach it is not looked at. */
     public void requireFile(Path file) {
         requireKind(file, false);
@@ -404,9 +426,9 @@ public class PrivateFiles {
     }
 
     /** The service account as a principal of the file system. */
-    private static UserPrincipal serviceAccount(FileSystem fileSystem) {
+    private UserPrincipal serviceAccount(FileSystem fileSystem) {
         try {
-            return ServicePrincipalAcl.principal(fileSystem);
+            return ServicePrincipalAcl.principal(fileSystem, service.account());
         } catch (UserPrincipalNotFoundException unknown) {
             throw unsafe("the service account is not known to the file system", unknown);
         } catch (IOException failure) {

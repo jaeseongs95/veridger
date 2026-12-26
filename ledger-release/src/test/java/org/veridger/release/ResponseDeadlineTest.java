@@ -13,11 +13,13 @@ import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
 class ResponseDeadlineTest {
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7129")
     @Test
     @DisplayName("bytes that are skipped count as read: before the deadline they are left out, after it the skip is a timeout")
     void skipHoldsTheDeadline() throws IOException {
@@ -36,6 +38,7 @@ class ResponseDeadlineTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7130")
     @Test
     @DisplayName("a skip that waits when the deadline comes is ended as a timeout, with the failure of the closed body as its cause")
     void aWaitingSkipIsEnded() throws IOException {

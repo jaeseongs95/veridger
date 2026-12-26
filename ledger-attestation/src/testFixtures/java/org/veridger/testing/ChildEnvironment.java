@@ -4,6 +4,8 @@ package org.veridger.testing;
 
 import java.util.List;
 import java.util.Map;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 
 /**
  * Sets variables in the environment of a child process that a test starts on Windows. Windows treats the names of variables
@@ -17,6 +19,7 @@ import java.util.Map;
  * ({@code PSMODULEPATH}, {@code classpath}) still reaches the child: {@link #remove(Map, String...)} removes every name that
  * equals one of the given ones without case.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ChildEnvironment {
 
     /**
@@ -25,9 +28,6 @@ public final class ChildEnvironment {
      */
     public static final List<String> JVM_OPTION_VARIABLES = List.of("CLASSPATH", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS",
             "JDK_JAVA_OPTIONS");
-
-    private ChildEnvironment() {
-    }
 
     /** Sets {@code name} to {@code value} and leaves no other name that differs from it in case only; other variables are kept. */
     public static void put(Map<String, String> environment, String name, String value) {

@@ -6,8 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.veridger.apptest.Refusals.refusal;
@@ -43,6 +47,7 @@ import org.veridger.application.oauth.OAuthScreens.ConsentSubmission;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.application.oauth.OAuthScreens.SettingInput;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
+import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -238,7 +243,6 @@ class OAuthScreensAndPolicyBoundaryTest {
         // updateSetting validation: null form + failure callback, blank/invalid opState, all boolean tokens, invalid int, splitLines
         AtomicReference<@Nullable Supplier<PageModel>> lastRecovery = new AtomicReference<>();
         FailurePage<PageModel> captureFailure = lastRecovery::set;
-        when(settingService.update(any(), eq(CEILING), eq(ACTOR))).thenReturn(storedOn);
 
         screens.updateSetting(null, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
         assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("settingForm");
@@ -246,23 +250,34 @@ class OAuthScreensAndPolicyBoundaryTest {
         record BadSetting(SettingInput input, Consumer<Throwable> refusal) {
         }
         for (BadSetting bad : List.of(
-                new BadSetting(new SettingInput(null, "", "", "", ""), refusal("opState", ValidationReason.REQUIRED)),
-                new BadSetting(new SettingInput("  ", "", "", "", ""), refusal("opState", ValidationReason.REQUIRED)),
-                new BadSetting(new SettingInput("BOGUS", "", "", "", ""),
+                new BadSetting(new SettingInput(null, "", "", "", "", "seen"), refusal("opState", ValidationReason.REQUIRED)),
+                new BadSetting(new SettingInput("  ", "", "", "", "", "seen"), refusal("opState", ValidationReason.REQUIRED)),
+                new BadSetting(new SettingInput("BOGUS", "", "", "", "", "seen"),
                         refusal("opState", ValidationReason.UNKNOWN_VALUE, "BOGUS")),
-                new BadSetting(new SettingInput("ON", "maybe", "", "", ""),
+                new BadSetting(new SettingInput("ON", "maybe", "", "", "", "seen"),
                         refusal("dcrEnabled", ValidationReason.UNKNOWN_VALUE, "maybe")))) {
             assertThatThrownBy(() -> screens.updateSetting(bad.input(), CEILING, "https://mcp.example/mcp",
                     ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(bad.refusal());
         }
-        assertThatThrownBy(() -> screens.updateSetting(new SettingInput("ON", "true", "not-int", "", ""), CEILING,
+        assertThatThrownBy(() -> screens.updateSetting(new SettingInput("ON", "true", "not-int", "", "", "seen"), CEILING,
                 "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure))
                 .satisfies(refusal("dcrMaxClients", ValidationReason.NOT_AN_INTEGER))
                 .hasCauseInstanceOf(NumberFormatException.class);
+        clearInvocations(settingService);
         for (String boolToken : List.of("true", "1", "on", "false", "0", "off")) {
-            screens.updateSetting(new SettingInput("ON", boolToken, "10", "1h", "a.example\n , \nb.example"),
+            screens.updateSetting(new SettingInput("ON", boolToken, "10", "1h", "a.example\n , \nb.example", "seen"),
                     CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
         }
+        ArgumentCaptor<UpdateSettingCommand> updates = ArgumentCaptor.forClass(UpdateSettingCommand.class);
+        verify(settingService, times(6)).update(updates.capture(), eq("seen"), eq(CEILING), eq(ACTOR), any());
+        assertThat(updates.getAllValues()).as("the words for on, then the words for off")
+                .extracting(UpdateSettingCommand::dcrEnabled).containsExactly(true, true, true, false, false, false);
+        assertThat(updates.getAllValues()).allSatisfy(update -> {
+            assertThat(update.opState()).isEqualTo(OAuthOperationalState.ON);
+            assertThat(update.dcrMaxClients()).isEqualTo(10);
+            assertThat(update.pruneRetentionText()).isEqualTo("1h");
+            assertThat(update.dcrRedirectHosts()).containsExactly("a.example", "b.example");
+        });
 
         // retireKey validation: null/blank keyId & mismatched confirmKeyId
         assertThatThrownBy(() -> screens.retireKey(null, "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
@@ -276,11 +291,13 @@ class OAuthScreensAndPolicyBoundaryTest {
         OidcTrustPolicy pol = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
                 "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 4L, ACTOR.value(), NOW, ACTOR.value(), NOW);
         when(oidcTrustService.findById("tp_1")).thenReturn(Optional.of(pol));
-        when(oidcTrustService.setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR)).thenReturn(pol);
 
-        screens.setCiTrustState("tp_1", "paused", "  ", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR,
+        assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "paused", "  ", CEILING, "https://mcp.example/mcp",
+                ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("version", ValidationReason.REQUIRED));
+        verify(oidcTrustService, never()).setState(any(), any(), anyLong(), any(), any());
+        screens.setCiTrustState("tp_1", "paused", "4", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR,
                 VERIFIED, captureFailure);
-        verify(oidcTrustService).setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR);
+        verify(oidcTrustService).setState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(4L), eq(ACTOR), any());
 
         assertThatThrownBy(() -> screens.setCiTrustState("tp_1", null, "4", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("state", ValidationReason.REQUIRED));
@@ -303,6 +320,7 @@ class OAuthScreensAndPolicyBoundaryTest {
                 .hasCauseInstanceOf(ArithmeticException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7649")
     @Test
     @DisplayName("every step-up action of the OAuth console spends the proof of one re-authentication: after any one of them, every other one on the same proof is refused with REAUTH_REQUIRED")
     void stepUpActionsSpendOneReauthentication() {
@@ -324,7 +342,7 @@ class OAuthScreensAndPolicyBoundaryTest {
                 stepUp -> screens.setCiTrustState("tp_1", "paused", "4", CEILING, MCP_URL, ConsoleQuery.NONE, ACTOR,
                         stepUp, noRecovery),
                 // switching DCR on changes the DCR settings, the part of the settings that needs a re-authentication
-                stepUp -> screens.updateSetting(new SettingInput("ON", "true", "10", "1h", "a.example"), CEILING, MCP_URL,
+                stepUp -> screens.updateSetting(new SettingInput("ON", "true", "10", "1h", "a.example", "seen"), CEILING, MCP_URL,
                         ConsoleQuery.NONE, ACTOR, stepUp, noRecovery));
 
         for (Consumer<StepUpState> first : actions) {

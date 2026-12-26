@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.mcp.reflection.SlotPath;
 import org.springframework.util.StringUtils;
@@ -44,6 +46,7 @@ import org.springframework.util.StringUtils;
  * The map form is the SDK's own type for a schema ({@code Tool.inputSchema()}); this class and {@code LiveSchema} are
  * the only places that hold it, and the edits are the minimum the catalog needs.
  */
+@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class SchemaDocument {
 
     private static final String PROPERTIES = "properties";
@@ -51,10 +54,6 @@ final class SchemaDocument {
     private static final String DEFS = "$defs";
 
     private final Map<String, Object> root;
-
-    private SchemaDocument(Map<String, Object> root) {
-        this.root = root;
-    }
 
     /** A deep copy of the schema of the SDK, so the original (the base of later builds) is never edited. */
     static SchemaDocument copyOf(Map<String, Object> schema) {

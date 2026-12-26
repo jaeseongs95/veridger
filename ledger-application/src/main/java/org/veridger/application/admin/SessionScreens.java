@@ -5,9 +5,11 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.AdminSessionService.SessionPolicy;
 import org.veridger.application.admin.AdminSessionService.SessionsOverview;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -20,16 +22,14 @@ import org.veridger.domain.value.OwnerIdentity;
  */
 @Service
 @Transactional
+@RequiredArgsConstructor
 public class SessionScreens {
 
-    public record PolicyForm(@Nullable String ttlValue, @Nullable String ttlUnit) {
+    /** The lifetime as typed; {@code shown} is the {@link Shown} of the one that the page showed. */
+    public record PolicyForm(@Nullable String ttlValue, @Nullable String ttlUnit, @Nullable String shown) {
     }
 
     private final AdminSessionService sessions;
-
-    public SessionScreens(AdminSessionService sessions) {
-        this.sessions = sessions;
-    }
 
     @Transactional(readOnly = true)
     public PageModel page(@Nullable String currentFamilyId) {
@@ -54,7 +54,7 @@ public class SessionScreens {
         } catch (NumberFormatException invalid) {
             throw ValidationException.invalid("ttlValue", ValidationReason.NOT_AN_INTEGER, invalid);
         }
-        sessions.updatePolicy(parsed, form.ttlUnit(), actor);
+        sessions.updatePolicy(parsed, form.ttlUnit(), form.shown(), actor);
         return sessions.hasEnded(currentFamilyId);
     }
 
@@ -71,9 +71,8 @@ public class SessionScreens {
 
     private Map<String, @Nullable Object> model(@Nullable String currentFamilyId, @Nullable PolicyForm form) {
         SessionsOverview overview = sessions.overview(currentFamilyId);
-        int ttlMinutes = overview.policy().ttlMinutes();
-        PolicyForm resolvedForm = form != null ? form : defaultForm(ttlMinutes);
-        PolicyForm display = defaultForm(ttlMinutes);
+        PolicyForm display = defaultForm(overview.policy());
+        PolicyForm resolvedForm = form != null ? form : display;
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("overview", overview);
         model.put("policy", overview.policy());
@@ -86,8 +85,9 @@ public class SessionScreens {
         return model;
     }
 
-    private static PolicyForm defaultForm(int ttlMinutes) {
+    private static PolicyForm defaultForm(SessionPolicy policy) {
+        int ttlMinutes = policy.ttlMinutes();
         AdminSessionTtlUnit unit = AdminSessionTtlUnit.displayUnitFor(ttlMinutes);
-        return new PolicyForm(String.valueOf(ttlMinutes / unit.minutes()), unit.wireValue());
+        return new PolicyForm(String.valueOf(ttlMinutes / unit.minutes()), unit.wireValue(), policy.shown());
     }
 }

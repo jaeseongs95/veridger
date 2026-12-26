@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentMaintenanceService.KeyState;
 import org.veridger.application.attachment.AttachmentMaintenanceService.KeyUse;
 import org.veridger.application.attachment.AttachmentMaintenanceService.QuotaDrift;
@@ -29,6 +30,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @ConditionalOnAttachments
+@RequiredArgsConstructor
 public class AttachmentCheck {
 
     public record Report(
@@ -68,18 +70,6 @@ public class AttachmentCheck {
     private final AttachmentProperties properties;
     private final Clock clock;
     private final AttachmentLocations locations;
-
-    public AttachmentCheck(
-            AttachmentMaintenanceService maintenance,
-            AttachmentStore store,
-            AttachmentProperties properties,
-            Clock clock, AttachmentLocations locations) {
-        this.maintenance = maintenance;
-        this.store = store;
-        this.properties = properties;
-        this.clock = clock;
-        this.locations = locations;
-    }
 
     public Report run(boolean move) {
         Instant now = clock.instant();

@@ -27,7 +27,6 @@ import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentMaintenanceService;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentRekey;
-import org.veridger.application.attachment.AttachmentStartCheck;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -55,8 +54,8 @@ import org.veridger.testing.TestOwners;
  * {@code active-key-id} to another key" is the upload service built with the settings of the context and another active key
  * ({@link Uploads#serviceWithActiveKey}), and a key that is not the active one is a key made by {@link AttachmentKeys#create()}.
  *
- * <p>The start check of ATA-014 deletes a key file, so it has a context of its own ({@code AttachmentStartCheckTest}); this class shares the
- * context of the other service tests.
+ * <p>A start check that misses a key file is in {@code AttachmentStartCheckTest}; both classes share the context of the other service
+ * tests.
  */
 @VeridgerKind("INT")
 @AttachmentContext
@@ -243,14 +242,5 @@ class AttachmentKeyTest {
             assertThat(failure.args()).hasSize(1);
         }
         assertThat(List.of(first, second)).allSatisfy(id -> assertThat(properties.keyDirectory().resolve(id)).exists());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8028")
-    @Test
-    @DisplayName("ATA-014: the start check of the context passes while every needed key file is there")
-    void ata014_theStartCheckPassesWhileTheKeysAreThere(Scenario s) {
-        Uploads.upload(s.bean(AttachmentFlow.class), s.actorWith("issue"), Uploads.body(100, 5));
-
-        s.bean(AttachmentStartCheck.class).verify();
     }
 }

@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
 import org.commonmark.ext.gfm.tables.TableBlock;
@@ -28,10 +30,9 @@ import org.commonmark.renderer.html.HtmlNodeRendererContext;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.commonmark.renderer.html.HtmlWriter;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
+import org.veridger.admin.app.WebAddress;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -55,9 +56,8 @@ import org.veridger.domain.value.VisibleText;
  * </ol>
  */
 @Component("markdown")
+@Slf4j
 public class SafeMarkdown {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SafeMarkdown.class);
 
     /** Maximum raw input length accepted by the full Markdown parser before falling back to escaped plain text. */
     static final int MAX_INPUT_CHARS = 65_536;
@@ -175,14 +175,15 @@ public class SafeMarkdown {
 
     /**
      * The text a reader sees of {@code text} once rendered, on one line ({@link MarkdownText}). A text that is not parsed (over
-     * a budget of the parser) or shows nothing but formatting is given as it is written, on one line.
+     * a budget of the parser) or shows nothing but formatting is given as it is written, on one line and without
+     * the characters that show nothing.
      */
     static String plainText(String text) {
         String normalized = withLineFeeds(text);
         Node document = parse(normalized);
         String shown = document == null ? "" : MarkdownText.of(document);
         return shown.isEmpty()
-                ? VisibleText.collapseInvisibleRuns(normalized.substring(0, Math.min(normalized.length(), MAX_INPUT_CHARS)))
+                ? MarkdownText.seen(normalized.substring(0, Math.min(normalized.length(), MAX_INPUT_CHARS)))
                 : shown;
     }
 
@@ -387,14 +388,11 @@ public class SafeMarkdown {
         private static final long serialVersionUID = 1L;
     }
 
+    @RequiredArgsConstructor
     private static final class BoundedAppendable implements Appendable {
 
         private final int maxChars;
         private final StringBuilder buffer = new StringBuilder();
-
-        BoundedAppendable(int maxChars) {
-            this.maxChars = maxChars;
-        }
 
         @Override
         public Appendable append(@Nullable CharSequence csq) {
@@ -428,31 +426,18 @@ public class SafeMarkdown {
         }
     }
 
-    /** True only for {@code http://}, {@code https://}, or safe single-slash relative paths ({@code /...}). */
+    /** True only for an http or https address ({@link WebAddress}) or a safe single-slash path of this site ({@code /...}). */
     public static boolean isAllowedHref(@Nullable String destination) {
-        if (destination == null || destination.isBlank()) {
-            return false;
-        }
-        String trimmed = destination.strip();
-        if (trimmed.indexOf('\\') >= 0 || VisibleText.firstDisallowed(trimmed, false) >= 0) {
-            return false;
-        }
-        int schemeEnd = httpSchemeEnd(trimmed);
-        if (schemeEnd > 0) {
-            return trimmed.length() > schemeEnd;
-        }
-        return trimmed.startsWith("/") && !trimmed.startsWith("//");
+        return WebAddress.isUsable(destination) || isPathOfThisSite(destination);
     }
 
-    private static boolean isExternalHttp(String destination) {
-        return httpSchemeEnd(destination.strip()) > 0;
-    }
-
-    /** The length of the {@code http} or {@code https} scheme with its {@code ://} that starts {@code text} (any case); -1 for none. */
-    private static int httpSchemeEnd(String text) {
-        int separator = text.indexOf("://");
-        String scheme = separator < 0 ? "" : text.substring(0, separator);
-        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme) ? separator + 3 : -1;
+    private static boolean isPathOfThisSite(@Nullable String destination) {
+        if (destination == null) {
+            return false;
+        }
+        String path = destination.strip();
+        return path.startsWith("/") && !path.startsWith("//") && path.indexOf('\\') < 0
+                && VisibleText.firstDisallowed(path, false) < 0;
     }
 
     private static final class SafeAttributeProvider implements AttributeProvider {
@@ -543,7 +528,7 @@ public class SafeMarkdown {
             if (link.getTitle() != null && !link.getTitle().isBlank()) {
                 attrs.put("title", link.getTitle());
             }
-            if (isExternalHttp(clean)) {
+            if (WebAddress.isUsable(clean)) {
                 attrs.put("rel", "noopener noreferrer");
             }
             html.tag("a", context.extendAttributes(link, "a", attrs));

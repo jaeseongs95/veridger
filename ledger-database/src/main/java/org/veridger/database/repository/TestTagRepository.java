@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -27,6 +28,7 @@ import org.veridger.domain.rule.TestTagState;
  * callers that write hold the row of the project.
  */
 @Repository
+@RequiredArgsConstructor
 public class TestTagRepository {
 
     /** A tag of a project: its code never changes, its name and its state do. */
@@ -45,12 +47,6 @@ public class TestTagRepository {
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
-
-    public TestTagRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     // ---- tags
 
@@ -81,6 +77,12 @@ public class TestTagRepository {
                 + "AND tag_code > :after ORDER BY tag_code", ":row_count"))
                 .param("project", project).param("after", afterCode).param("row_count", limit)
                 .query((rs, _) -> tagRow(rs)).list();
+    }
+
+    /** Every tag of a project, the retired ones too, in the order of their code. */
+    public List<Tag> all(String project) {
+        return jdbc.sql("SELECT " + TAG_COLUMNS + " FROM test_tag WHERE project_id = :project ORDER BY tag_code")
+                .param("project", project).query((rs, _) -> tagRow(rs)).list();
     }
 
     /** The active tags of a project in the order of their code. */

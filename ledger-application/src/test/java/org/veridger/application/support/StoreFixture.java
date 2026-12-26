@@ -30,13 +30,13 @@ public record StoreFixture(Path root, AttachmentProperties properties, PrivateFi
         Path directory = root.resolve("attachments");
         Path keyDirectory = root.resolve("keys");
         SecureRandom random = new SecureRandom();
-        PrivateFiles files = new PrivateFiles();
+        PrivateFiles files = new PrivateFiles(ServiceAccounts.DEFAULT);
         String keyId = new AttachmentKeys(AttachmentSettings.properties(directory, keyDirectory, "to-be-created"), files, random)
                 .create();
         AttachmentProperties properties = AttachmentSettings.properties(directory, keyDirectory, keyId);
         AttachmentKeys keys = new AttachmentKeys(properties, files, random);
         SegmentCipher cipher = new SegmentCipher(random);
-        AttachmentStore store = new AttachmentStore(properties, files, keys, cipher);
+        AttachmentStore store = AttachmentStore.create(properties, files, keys, cipher);
         store.prepare();
         return new StoreFixture(root, properties, files, keys, cipher, store, new StorageKeys(random), keyId);
     }

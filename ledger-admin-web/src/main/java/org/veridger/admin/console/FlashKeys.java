@@ -3,9 +3,12 @@
 package org.veridger.admin.console;
 
 import java.util.List;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.GrantService.SyncResult;
+import org.veridger.application.admin.MilestoneWorkspaceScreens.CasesLinked;
 import org.veridger.application.admin.MilestoneTab;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.attachment.AttachmentLocations.Change;
@@ -19,15 +22,13 @@ import org.veridger.application.workrule.WorkRuleModels.RevertResult;
  * presentation (which sentence tells the owner what happened); whether the operation did anything, and what, is the answer of the
  * service. The handler of the operation calls these after its one call of the service.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class FlashKeys {
 
     record FlashMessage(String key, List<Object> args) {
         static FlashMessage of(String key) {
             return new FlashMessage(key, List.of());
         }
-    }
-
-    private FlashKeys() {
     }
 
     static void apply(RedirectAttributes flash, FlashMessage message) {
@@ -75,6 +76,10 @@ final class FlashKeys {
         return new FlashMessage(key, List.of(changed));
     }
 
+    static FlashMessage linkedCases(String key, CasesLinked result) {
+        return new FlashMessage(key, List.of(result.linkedCount(), result.skippedCount()));
+    }
+
     static String milestoneSingleStatus(boolean changed) {
         return changed ? "milestones.statusSaved" : "milestones.statusUnchanged";
     }
@@ -107,8 +112,8 @@ final class FlashKeys {
     }
 
     /**
-     * Goes to {@code address} after the owner changed a status: the page says so, and it also warns, without blocking, when
-     * the completion bypassed CHECK rules.
+     * Goes to {@code address} after the owner changed a status: the page says so, and it also names the
+     * required work rules that the completion went past.
      */
     static String afterOwnerStatusChange(RedirectAttributes flash, List<MissingRule> unchecked, String address) {
         if (!unchecked.isEmpty()) {
@@ -164,9 +169,14 @@ final class FlashKeys {
     /** The form of the attachments page that made a place by its name. */
     static final String STORAGE_CREATE_FORM = "create";
 
-    /** The name of a new place as it was typed when it was refused, so that the page shows it again; none when it was saved. */
-    static @Nullable String rejectedName(Change result, @Nullable String name) {
-        return storageSaved(result) ? null : name;
+    /** The place as it was typed or chosen when it was refused, so that the page shows it again; none when it was saved. */
+    static @Nullable String rejectedPlace(Change result, @Nullable String place) {
+        return storageSaved(result) ? null : place;
+    }
+
+    /** The fingerprint that a refused form carried, so that the page keeps it; none when the form was saved. */
+    static @Nullable String rejectedShown(boolean saved, @Nullable String shown) {
+        return saved ? null : shown;
     }
 
     /**

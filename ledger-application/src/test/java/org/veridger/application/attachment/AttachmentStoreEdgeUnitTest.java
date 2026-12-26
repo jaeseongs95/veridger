@@ -15,14 +15,19 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentStore.Page;
+import org.veridger.application.support.ServiceAccounts;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
 import org.veridger.domain.error.ConflictCode;
@@ -81,9 +86,26 @@ class AttachmentStoreEdgeUnitTest {
         assertThat(AttachmentStore.encryptedBytesUpperBound(4097L, 1)).isEqualTo(4097L + 3 * SegmentCipher.OVERHEAD);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8037")
+    @Test
+    @DisplayName("a write has room only when the margin stays free after it, for every size of the disk and of the write")
+    void roomIsLeftForEverySize() {
+        assertThat(AttachmentStore.hasRoom(100L, 36L, 64L)).as("just the margin is left").isTrue();
+        assertThat(AttachmentStore.hasRoom(100L, 37L, 64L)).isFalse();
+        assertThat(AttachmentStore.hasRoom(63L, 0L, 64L)).isFalse();
+        assertThat(AttachmentStore.hasRoom(0L, 0L, 0L)).isTrue();
+        assertThat(AttachmentStore.hasRoom(Long.MAX_VALUE, Long.MAX_VALUE, 0L)).isTrue();
+        assertThat(AttachmentStore.hasRoom(Long.MAX_VALUE, Long.MAX_VALUE, 1L)).isFalse();
+        // a file system that answers a size below zero has no room, however large the write is
+        for (long unknown : new long[] {-1L, -2L, Long.MIN_VALUE}) {
+            assertThat(AttachmentStore.hasRoom(unknown, Long.MAX_VALUE, 64L)).as("%d", unknown).isFalse();
+            assertThat(AttachmentStore.hasRoom(unknown, 0L, 0L)).as("%d", unknown).isFalse();
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0467")
     @Test
-    @DisplayName("AST-02 append validates data, handles missing/truncated/closed files, tail mismatches, and overlapping locks")
+    @DisplayName("AST-02 append validates data, handles missing/truncated/closed files, tail mismatches, and overlapping locks, and writes over what a write that was stopped halfway left")
     void appendEdgeAndFailureBranches() throws IOException {
         StorageKey key = fixture.storageKeys().next();
         byte[] chunk = "chunk-data".getBytes(StandardCharsets.UTF_8);
@@ -131,32 +153,28 @@ class AttachmentStoreEdgeUnitTest {
                             e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_BUSY));
         }
 
-        // Tail mismatch cases: wrong length header, corrupted body (tag failure), tail > MAX_SEGMENT
-        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            assertThat(ch.write(ByteBuffer.allocate(8).putInt(999).putInt(0).flip(), size1)).isEqualTo(8);
+        // a write that was stopped halfway left less than its segment, or a file that had grown and holds zeros where the segment
+        // was to be: the chunk is sent again and takes the place of the rest
+        for (byte[] rest : List.of(new byte[2], ByteBuffer.allocate(8).putInt(999).array(), new byte[64])) {
+            leaveTail(file, size1, rest);
+            assertThat(store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha)).as("%d bytes left", rest.length)
+                    .isEqualTo(size1 + chunk.length + SegmentCipher.OVERHEAD).isEqualTo(Files.size(file));
         }
-        assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
 
-        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            ch.truncate(size1);
-            byte[] badTail = new byte[4 + SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES + 4];
-            ByteBuffer.wrap(badTail).putInt(badTail.length - 4);
-            assertThat(ch.write(ByteBuffer.wrap(badTail), size1)).isEqualTo(badTail.length);
+        // no write leaves these: a segment with a tag that does not match, a length that no segment has, more bytes than a segment has
+        int whole = SegmentCipher.OVERHEAD + 4;
+        int tooLong = AttachmentProperties.CHUNK_BYTES + SegmentCipher.OVERHEAD + 5;
+        for (byte[] damaged : List.of(ByteBuffer.allocate(whole).putInt(whole - SegmentCipher.LENGTH_BYTES).array(),
+                ByteBuffer.allocate(8).putInt(5).array(), ByteBuffer.allocate(8).putInt(-1).array(),
+                ByteBuffer.allocate(8).putInt(Integer.MAX_VALUE).array(), new byte[tooLong],
+                ByteBuffer.allocate(tooLong).putInt(1 << 24).array())) {
+            leaveTail(file, size1, damaged);
+            assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
+                    .as("%d bytes that begin with the length %d", damaged.length, ByteBuffer.wrap(damaged).getInt())
+                    .isInstanceOfSatisfying(ConflictException.class,
+                            e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
+            assertThat(Files.size(file)).as("the damaged file stays as it is").isEqualTo(size1 + damaged.length);
         }
-        assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
-
-        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            ch.truncate(size1);
-            int extra = AttachmentProperties.CHUNK_BYTES + SegmentCipher.OVERHEAD + 5;
-            assertThat(ch.write(ByteBuffer.allocate(extra), size1)).isEqualTo(extra);
-        }
-        assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
 
         // Append on an already-finished file -> endSegmentFollows detects closed file -> ARTIFACT_CHUNK_CONFLICT
         Written finished = fixture.write(fixture.keyId(), chunk);
@@ -208,23 +226,16 @@ class AttachmentStoreEdgeUnitTest {
 
         // Unrecorded tail with size == OVERHEAD but bad length header / bad GCM tag -> isEndMark false -> ARTIFACT_INCOMPLETE
         Path file = fixture.fileOf(key);
-        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            byte[] wrongLenEnd = new byte[SegmentCipher.OVERHEAD];
-            ByteBuffer.wrap(wrongLenEnd).putInt(1);
-            assertThat(ch.write(ByteBuffer.wrap(wrongLenEnd), size1)).isEqualTo(wrongLenEnd.length);
+        byte[] wrongLengthOfEnd = ByteBuffer.allocate(SegmentCipher.OVERHEAD).putInt(1).array();
+        byte[] wrongTagOfEnd = ByteBuffer.allocate(SegmentCipher.OVERHEAD).putInt(SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES)
+                .array();
+        byte[] partOfAChunk = ByteBuffer.allocate(8).putInt(999).array();
+        for (byte[] notTheEnd : List.of(wrongLengthOfEnd, wrongTagOfEnd, partOfAChunk)) {
+            leaveTail(file, size1, notTheEnd);
+            assertThatThrownBy(() -> store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha))
+                    .isInstanceOfSatisfying(ConflictException.class,
+                            e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_INCOMPLETE));
         }
-        assertThatThrownBy(() -> store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_INCOMPLETE));
-
-        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            byte[] wrongTagEnd = new byte[SegmentCipher.OVERHEAD];
-            ByteBuffer.wrap(wrongTagEnd).putInt(SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES);
-            assertThat(ch.write(ByteBuffer.wrap(wrongTagEnd), size1)).isEqualTo(wrongTagEnd.length);
-        }
-        assertThatThrownBy(() -> store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_INCOMPLETE));
 
         // Truncate back to clean storedBytes, finish once, and retry finish idempotently on sealed file
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
@@ -233,6 +244,62 @@ class AttachmentStoreEdgeUnitTest {
         long finishedSize = store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha);
         assertThat(finishedSize).isEqualTo(size1 + SegmentCipher.OVERHEAD);
         assertThat(store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha)).isEqualTo(finishedSize);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7968")
+    @ParameterizedTest
+    @ValueSource(ints = {1, 4, 31, 32})
+    @DisplayName("a finish that was stopped while it wrote the end of the file is finished by the next one, whether the bytes had arrived or the file had only grown")
+    void aFinishThatWasStoppedIsFinishedByTheNextOne(int written) throws IOException {
+        byte[] chunk = "payload-123".getBytes(StandardCharsets.UTF_8);
+        Sha256 chunkSha = Sha256.ofBytes(chunk);
+        for (boolean arrived : List.of(true, false)) {
+            StorageKey key = fixture.storageKeys().next();
+            long stored = store.append(key, fixture.keyId(), 0L, 0L, chunk, chunkSha);
+            byte[] end = fixture.cipher().seal(fixture.keys().byId(fixture.keyId()), key, 1L, true, new byte[0]);
+            leaveTail(fixture.fileOf(key), stored, arrived ? Arrays.copyOf(end, written) : new byte[written]);
+
+            assertThat(store.finish(key, fixture.keyId(), stored, 1L, chunk.length, chunkSha))
+                    .isEqualTo(stored + SegmentCipher.OVERHEAD).isEqualTo(Files.size(fixture.fileOf(key)));
+
+            assertThat(store.verify(key, fixture.keyId())).isEqualTo(new AttachmentStore.Content(chunk.length, chunkSha));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8038")
+    @Test
+    @DisplayName("a closed file whose end is changed between the first look at it and the lock is damaged, and the finish does not answer for it")
+    void aFinishLooksAtTheEndAgainInsideTheLock() throws IOException {
+        byte[] chunk = "payload-123".getBytes(StandardCharsets.UTF_8);
+        Written closed = fixture.write(fixture.keyId(), chunk);
+        Path file = fixture.fileOf(closed.key());
+        long stored = Files.size(file) - SegmentCipher.OVERHEAD;
+        AtomicInteger looks = new AtomicInteger();
+        PrivateFiles changedAfterTheFirstLook = new PrivateFiles(ServiceAccounts.DEFAULT) {
+            @Override
+            public FileChannel openRead(Path opened) throws IOException {
+                if (looks.incrementAndGet() == 2) {
+                    FileModes.makeWritable(opened);
+                    leaveTail(opened, stored, new byte[SegmentCipher.OVERHEAD]);
+                }
+                return super.openRead(opened);
+            }
+        };
+        AttachmentStore other = AttachmentStore.create(fixture.properties(), changedAfterTheFirstLook, fixture.keys(),
+                fixture.cipher());
+
+        assertThatThrownBy(() -> other.finish(closed.key(), fixture.keyId(), stored, 1L, chunk.length, Sha256.ofBytes(chunk)))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_CORRUPTED));
+        assertThat(looks).as("the first look and the one under the lock").hasValue(2);
+    }
+
+    /** Puts these bytes, and nothing else, behind the recorded ones. */
+    private static void leaveTail(Path file, long recorded, byte[] tail) throws IOException {
+        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
+            ch.truncate(recorded);
+            assertThat(ch.write(ByteBuffer.wrap(tail), recorded)).isEqualTo(tail.length);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0468")

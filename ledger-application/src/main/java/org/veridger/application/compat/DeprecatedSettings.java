@@ -3,11 +3,9 @@
 package org.veridger.application.compat;
 
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.env.Environment;
-import org.springframework.stereotype.Component;
 import org.veridger.domain.rule.Deprecation;
 import org.veridger.domain.rule.Deprecations;
 
@@ -17,20 +15,14 @@ import org.veridger.domain.rule.Deprecations;
  * version that removes it and the setting that replaces it. The setting keeps working until then; the log is how an operator
  * learns about it before the upgrade that removes it.
  */
-@Component
+@Slf4j
 public class DeprecatedSettings {
 
-    private static final Logger LOG = LoggerFactory.getLogger(DeprecatedSettings.class);
-
+    /** What was logged: one sentence for each deprecated setting that is set. */
+    @Getter
     private final List<String> warnings;
 
-    @Autowired
-    public DeprecatedSettings(Environment environment) {
-        this(environment, Deprecations.PRODUCT);
-    }
-
-    /** The same with another list of deprecations than the one of this release (the tests of the log). */
-    public DeprecatedSettings(Environment environment, Deprecations deprecations) {
+    DeprecatedSettings(Environment environment, Deprecations deprecations) {
         this.warnings = deprecations.of(Deprecation.Kind.SETTING).stream()
                 .filter(deprecated -> environment.containsProperty(deprecated.name()))
                 .map(deprecated -> "the setting " + deprecated.name() + " is deprecated since " + deprecated.since()
@@ -38,10 +30,5 @@ public class DeprecatedSettings {
                         + " instead")
                 .toList();
         warnings.forEach(LOG::warn);
-    }
-
-    /** What was logged: one sentence for each deprecated setting that is set. */
-    public List<String> warnings() {
-        return warnings;
     }
 }

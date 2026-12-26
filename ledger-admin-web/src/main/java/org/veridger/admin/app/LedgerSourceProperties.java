@@ -5,9 +5,7 @@ package org.veridger.admin.app;
 import jakarta.validation.constraints.AssertTrue;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
-import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Where the source code of the running program is offered ({@code ledger.source.url}): the admin web shows it as a link in
@@ -32,12 +30,6 @@ public record LedgerSourceProperties(@DefaultValue(LedgerSourceProperties.PUBLIC
      */
     @AssertTrue(message = "ledger.source.url must be an http or https address with a host and without user information")
     public boolean isUrlUsable() {
-        if (!StringUtils.hasText(url)) {
-            return false;
-        }
-        var address = UriComponentsBuilder.fromUriString(url).build();
-        String scheme = address.getScheme();
-        boolean web = "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
-        return web && StringUtils.hasText(address.getHost()) && address.getUserInfo() == null;
+        return WebAddress.isUsable(url);
     }
 }

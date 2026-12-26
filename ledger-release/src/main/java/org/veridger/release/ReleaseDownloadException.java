@@ -4,12 +4,14 @@ package org.veridger.release;
 
 import java.io.IOException;
 import java.io.Serial;
+import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Raised when downloading a release asset fails due to URL policy, redirect limits, HTTP status, size caps, the time limit,
  * or network I/O. Local destination write failures use {@link TargetWriteException} instead.
  */
+@Getter
 public final class ReleaseDownloadException extends IOException {
 
     @Serial
@@ -33,6 +35,7 @@ public final class ReleaseDownloadException extends IOException {
     }
 
     private final Reason reason;
+    /** HTTP status code for {@link Reason#HTTP_STATUS} responses, or {@code 0} when not applicable. */
     private final int statusCode;
 
     public ReleaseDownloadException(Reason reason, String message) {
@@ -51,14 +54,5 @@ public final class ReleaseDownloadException extends IOException {
         super(message, cause);
         this.reason = reason;
         this.statusCode = statusCode;
-    }
-
-    public Reason reason() {
-        return reason;
-    }
-
-    /** HTTP status code for {@link Reason#HTTP_STATUS} responses, or {@code 0} when not applicable. */
-    public int statusCode() {
-        return statusCode;
     }
 }

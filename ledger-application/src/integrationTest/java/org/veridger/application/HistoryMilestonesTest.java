@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.HeldTransaction;
@@ -94,7 +95,7 @@ class HistoryMilestonesTest {
 
     private static BatchOpInput.Milestone renameTwo(Scenario s, String milestoneId) {
         return new BatchOpInput.Milestone(s.projectId(), "two", Scenario.REASON, false, milestoneId, null, null, null, null, null,
-                null);
+                null, s.readMilestone(milestoneId).version());
     }
 
     private static void batch(Scenario s, BatchOpInput... operations) {
@@ -106,6 +107,7 @@ class HistoryMilestonesTest {
                 new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null)).historyId();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9862")
     @Test
     @DisplayName("a row has every milestone of its record at that time, the unlink row the removed one too, and a rename changes no earlier row")
     void theMilestonesOfThatTime(Scenario s) {
@@ -126,6 +128,7 @@ class HistoryMilestonesTest {
         assertThat(milestonesOf(s, deliverable)).as("so has a deliverable").containsExactly("two");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9863")
     @Test
     @DisplayName("the rows of a batch, which are written together at its end, have the milestones and the names as they were after their own operation")
     void eachOperationOfABatchHasItsOwnState(Scenario s) {
@@ -142,6 +145,7 @@ class HistoryMilestonesTest {
         assertThat(rowsOf(s, two, before)).containsExactly(List.of("two"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9864")
     @Test
     @DisplayName("a link between two records and its correction have the milestones of both, and a criterion that moves has the one it left and the one it joined")
     void linksAndMoves(Scenario s) {
@@ -166,6 +170,7 @@ class HistoryMilestonesTest {
         assertThat(rowsOf(s, criterion, created)).containsExactly(List.of(ONE, TWO), List.of(TWO));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9865")
     @Test
     @DisplayName("a record that leaves the project: its rows there keep the milestones, the row of each removed link names it, and the rows in the new project have none")
     void aRecordThatLeavesTheProject(Scenario s) {
@@ -183,6 +188,7 @@ class HistoryMilestonesTest {
         assertThat(rowsOf(s, task, linked)).containsExactlyInAnyOrder(List.of(), List.of(ONE));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9866")
     @Test
     @DisplayName("a rename that waits for the numbers of the history, and a write that holds them and checks the milestone, both end")
     void aRenameTakesTheNumbersBeforeTheMilestone(Scenario s) throws Exception {
@@ -195,7 +201,7 @@ class HistoryMilestonesTest {
                 .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'HISTORY'").update());
         int pid = writer.awaitHeld();
         Future<?> rename = Parallel.start(() -> {
-            s.bean(MilestoneService.class).update(s.projectId(), one, "one", null);
+            s.bean(MilestoneService.class).update(s.projectId(), s.readMilestone(one), "one", null);
             return Boolean.TRUE;
         });
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
@@ -220,6 +226,7 @@ class HistoryMilestonesTest {
                 .param("project", s.projectId()).query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9867")
     @Test
     @DisplayName("a verification record has the milestones of all its targets as they were at its own operation of the batch, and its retraction those of the time of the retraction")
     void aVerificationHasTheMilestonesOfItsTargets(Scenario s) {
@@ -267,6 +274,7 @@ class HistoryMilestonesTest {
                 .query(Long.class).single();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9868")
     @Test
     @DisplayName("a rename, a new description and a move of a milestone take one number for their history row and leave no number of a history row, a deliverable or a case unused")
     void noNumberIsLeftUnused(Scenario s) {
@@ -279,12 +287,13 @@ class HistoryMilestonesTest {
         long deliverables = counter(s, Counter.DELIVERABLE);
         MilestoneService console = s.bean(MilestoneService.class);
 
-        console.update(s.projectId(), one, "one", null);
-        console.update(s.projectId(), one, "one", "described");
+        console.update(s.projectId(), s.readMilestone(one), "one", null);
+        console.update(s.projectId(), s.readMilestone(one), "one", "described");
         batch(s, renameTwo(s, milestoneId(s, TWO)));
         batch(s, new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, one, "described again", null, null, null,
-                null, null));
-        batch(s, new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, one, null, null, null, null, null, "last"));
+                null, null, s.readMilestone(one).version()));
+        batch(s, new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, one, null, null, null, null, null, "last",
+                s.readMilestone(one).version()));
 
         assertThat(s.ctx().jdbc().sql("SELECT id FROM history WHERE id > :after ORDER BY id").param("after", rows)
                 .query(Long.class).list()).containsExactly(rows + 1, rows + 2, rows + 3, rows + 4, rows + 5);

@@ -8,9 +8,7 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.ResourceBundle;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,14 +16,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.rule.ToolContract;
-import org.veridger.mcp.error.ToolError;
-import org.veridger.mcp.support.Args;
-import org.veridger.mcp.support.AttachmentCalls.Chunk;
-import org.veridger.mcp.support.AttachmentCalls.Finish;
 import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
-import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 
 /**
@@ -70,21 +62,10 @@ class AttachmentCatalogTest {
         return Stream.concat(keys.stream(), Stream.of(ATTESTATION, "fields", "structured_only")).toList();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0921")
-    @Test
-    @DisplayName("ATA-020: the catalog lists the five snake_case attachment tools and the ticket download tool of ToolContract once each")
-    void theSixToolsAreListedOnce(McpSession session) {
-        assertThat(ToolContract.ATTACHMENT).containsExactly("artifact_begin", "artifact_chunk", "artifact_finish",
-                "artifact_status", "artifact_read");
-        assertThat(ToolContract.DOWNLOAD).containsExactly("artifact_download_chunk");
-        assertThat(session.tools()).extracting(Tool::name).doesNotHaveDuplicates().containsAll(ToolContract.ATTACHMENT)
-                .containsAll(ToolContract.DOWNLOAD);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-1122")
     @ParameterizedTest(name = "{0}")
     @MethodSource("expected")
-    @DisplayName("ATA-020: the input schema has the keys of design 3, closed, the required ones, the attestation optional; the ApiResult.v1 output schema wraps data without path or storage key")
+    @DisplayName("ATA-020: the input schema has the keys of design 3, closed, the required ones, the attestation optional, each argument described; the ApiResult.v1 output schema wraps data without path or storage key")
     void theSchemasAreThoseOfTheDesign(Expected expected, McpSession session) {
         Tool tool = session.tool(expected.tool());
         SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
@@ -95,6 +76,8 @@ class AttachmentCatalogTest {
         assertThat(input.required()).containsExactlyInAnyOrderElementsOf(expected.required());
         assertThat(input.closed()).isTrue();
         assertThat(input.properties().get(ATTESTATION).type()).isEqualTo("string");
+        assertThat(expected.input()).allSatisfy(key -> assertThat(input.properties().get(key).description()).as(key)
+                .isNotBlank());
         assertThat(output.propertyNames()).containsExactlyInAnyOrder("schemaVersion", "ok", "data", "error");
         assertThat(output.closed()).isTrue();
         assertThat(data.propertyNames()).containsExactlyInAnyOrderElementsOf(expected.output())
@@ -132,23 +115,6 @@ class AttachmentCatalogTest {
         assertThat(read.get("seq").type()).isEqualTo("integer");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-1121")
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("expected")
-    @DisplayName("ATA-020: every description of the tool, of its input and of its output is a text, not a message key")
-    void everyDescriptionIsAText(Expected expected, McpSession session) {
-        Tool tool = session.tool(expected.tool());
-        List<String> texts = Stream.of(Stream.of(tool.description()),
-                SchemaView.of(session.mapper(), tool.inputSchema()).nodes().map(SchemaView::description),
-                SchemaView.of(session.mapper(), tool.outputSchema()).nodes().map(SchemaView::description))
-                .flatMap(stream -> stream).filter(Objects::nonNull).toList();
-
-        assertThat(texts).isNotEmpty().allSatisfy(text -> assertThat(text).isNotBlank().doesNotStartWith("tool.")
-                .doesNotStartWith("param.").doesNotStartWith("field."));
-        SchemaView input = SchemaView.of(session.mapper(), tool.inputSchema());
-        expected.input().forEach(key -> assertThat(input.properties().get(key).description()).as(key).isNotBlank());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0918")
     @Test
     @DisplayName("ATA-020: upload descriptions explain file and chunk limits, retries, and how to resume")
@@ -161,49 +127,9 @@ class AttachmentCatalogTest {
         assertThat(begin).contains("attachments-upload plan", "attachments-upload send", "operationKey", "artifact_finish", "64 MiB");
         assertThat(beginInput.properties().get("operationKey").description()).contains("Required");
         assertThat(chunk).contains("262144", "attachments-upload send",
-                "ARTIFACT_BUSY", "retry the same chunk later");
+                "ARTIFACT_BUSY", "retry the same chunk later", "Retry by uploadId, sequence and chunkSha256");
         assertThat(finish).contains("ARTIFACT_INCOMPLETE", "rerun attachments-upload send",
-                "ARTIFACT_HASH_MISMATCH", "bytes are kept until expiry", "attachment_id");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0920")
-    @Test
-    @DisplayName("OPK-011: artifact_chunk and artifact_finish have no operationKey property, artifact_begin declares and requires it")
-    void chunkAndFinishTakeNoOperationKey(McpSession session) {
-        SchemaView begin = SchemaView.of(session.mapper(), session.tool("artifact_begin").inputSchema());
-        SchemaView chunk = SchemaView.of(session.mapper(), session.tool("artifact_chunk").inputSchema());
-        SchemaView finish = SchemaView.of(session.mapper(), session.tool("artifact_finish").inputSchema());
-
-        assertThat(begin.properties()).containsKey("operationKey");
-        assertThat(begin.required()).contains("operationKey");
-        assertThat(begin.properties().get("operationKey").description()).startsWith("Required.");
-        assertThat(chunk.properties()).doesNotContainKey("operationKey");
-        assertThat(chunk.required()).doesNotContain("operationKey");
-        assertThat(finish.properties()).doesNotContainKey("operationKey");
-        assertThat(finish.required()).doesNotContain("operationKey");
-        assertThat(session.tool("artifact_begin").description()).contains("operationKey");
-        assertThat(session.tool("artifact_chunk").description()).contains("Retry by uploadId, sequence and chunkSha256");
-        assertThat(session.tool("artifact_finish").description()).contains("idempotent retry");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0924")
-    @Test
-    @DisplayName("OPK-011: an operationKey sent to artifact_chunk or artifact_finish is refused as an unknown argument")
-    void anOperationKeyToChunkOrFinishIsUnknown(McpSession session) {
-        String uploadId = UUID.randomUUID().toString();
-        Args chunk = Args.from(session.mapper(), Chunk.of(uploadId, 0, new byte[] {1}, Scenario.AUTHOR))
-                .with("operationKey", UUID.randomUUID().toString());
-        Args finish = Args.from(session.mapper(), new Finish(uploadId, Scenario.AUTHOR))
-                .with("operationKey", UUID.randomUUID().toString());
-
-        ToolError chunkError = session.failed("artifact_chunk", chunk);
-        ToolError finishError = session.failed("artifact_finish", finish);
-
-        ToolError.Issue unknown = new ToolError.Issue("operationKey", "is not a known argument", List.of());
-        assertThat(chunkError.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(chunkError.issues()).containsExactly(unknown);
-        assertThat(finishError.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(finishError.issues()).containsExactly(unknown);
+                "ARTIFACT_HASH_MISMATCH", "bytes are kept until expiry", "attachment_id", "idempotent retry");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0926")

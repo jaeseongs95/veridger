@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import lombok.RequiredArgsConstructor;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
@@ -31,6 +32,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Repository
 @Validated
+@RequiredArgsConstructor
 public class TestScopeRepository {
 
     /** One selector of a scope. */
@@ -56,12 +58,6 @@ public class TestScopeRepository {
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
-
-    public TestScopeRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, SqlBuilder sqlBuilder) {
-        this.jdbc = jdbc;
-        this.batchJdbc = batchJdbc;
-        this.sqlBuilder = sqlBuilder;
-    }
 
     // ---- selectors
 
@@ -144,24 +140,15 @@ public class TestScopeRepository {
                 .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
 
-    /** The cases of the scopes of the owners in a milestone, by owner. */
-    public Map<Owner, Set<String>> membersOfMilestone(String milestone) {
-        Map<Owner, Set<String>> out = new LinkedHashMap<>();
-        jdbc.sql("SELECT owner_entity, owner_id, case_id FROM test_scope_member WHERE milestone_id = :milestone "
-                + "ORDER BY owner_entity, owner_id, case_id")
-                .param("milestone", milestone)
-                .query((rs, _) -> Map.entry(new Owner(rs.getString(1), rs.getString(2)), rs.getString(3))).list()
-                .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new LinkedHashSet<>()).add(e.getValue()));
+    /** Those of the cases that are in the scopes of the owners in a milestone, by owner. */
+    public Map<Owner, List<String>> membersOfMilestone(String milestone, Collection<String> caseIds) {
+        Map<Owner, List<String>> out = new LinkedHashMap<>();
+        InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT owner_entity, owner_id, case_id FROM test_scope_member "
+                + "WHERE milestone_id = :milestone AND case_id IN (:ids) ORDER BY owner_entity, owner_id, case_id")
+                .param("milestone", milestone).param("ids", chunk)
+                .query((rs, _) -> Map.entry(new Owner(rs.getString(1), rs.getString(2)), rs.getString(3))).list())
+                .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new ArrayList<>()).add(e.getValue()));
         return out;
-    }
-
-    /** Issues and tasks in a milestone whose current test scope includes {@code caseId}, ordered by entity and id. */
-    public List<Owner> ownersOfCaseInMilestone(String project, String milestone, String caseId) {
-        return jdbc.sql("SELECT DISTINCT owner_entity, owner_id FROM test_scope_member "
-                + "WHERE project_id = :project AND milestone_id = :milestone AND case_id = :case "
-                + "ORDER BY owner_entity, owner_id")
-                .param("project", project).param("milestone", milestone).param("case", caseId)
-                .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
 
     /** Those of the cases that are in the scope of an owner. */

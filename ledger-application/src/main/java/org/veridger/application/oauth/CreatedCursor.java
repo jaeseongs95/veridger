@@ -8,19 +8,19 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.Base64;
 import java.util.Optional;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The cursor of a page of the OAuth console lists as the links carry it: an opaque text that holds the creation time and the
  * id of the last row of the page before. A text that is not such a cursor starts the list at its first page.
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CreatedCursor {
 
     private static final String PREFIX = "c1.";
     private static final char SEPARATOR = '\n';
-
-    private CreatedCursor() {
-    }
 
     /** The cursor of the page that follows the row at {@code key}; null when there is no such page. */
     public static @Nullable String encode(@Nullable CreatedPosition key) {

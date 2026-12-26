@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService.Change;
 import org.veridger.application.admin.MilestoneService.Outcome;
@@ -51,6 +52,7 @@ class MilestoneSummaryRowTest {
                 mock(ReopenedMilestones.class));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7605")
     @Test
     @DisplayName("adding a milestone on the console creates its test summary row under the new id, after the milestone row")
     void consoleAddCreatesTheSummaryRow() {
@@ -64,13 +66,14 @@ class MilestoneSummaryRowTest {
         order.verify(testRuns).ensureSummary("p1", id.getValue());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7606")
     @Test
     @DisplayName("creating a milestone through the author batch creates its test summary row under the id it answers")
     void batchCreateCreatesTheSummaryRow() {
         when(milestones.insert(eq("p1"), anyString(), eq("2.0.0"), eq(null))).thenReturn(1L);
 
         Outcome outcome = service.applyAuthorizedChange(
-                new Change("p1", null, "2.0.0", true, null, null, Set.of(), Set.of()));
+                new Change("p1", null, "2.0.0", true, null, null, Set.of(), Set.of(), null));
 
         assertThat(outcome.created()).isTrue();
         InOrder order = inOrder(milestones, testRuns);
@@ -78,13 +81,14 @@ class MilestoneSummaryRowTest {
         order.verify(testRuns).ensureSummary("p1", outcome.id());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7607")
     @Test
     @DisplayName("editing a milestone that exists creates no summary row")
     void batchEditCreatesNoSummaryRow() {
         when(milestones.find("p1", "3.0.0")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("mid-3", "3.0.0", null, MilestoneStatus.ACTIVE, 1L)));
+                new MilestoneRepository.Stored("mid-3", "3.0.0", null, MilestoneStatus.ACTIVE, 1L, 0L)));
 
-        service.applyAuthorizedChange(new Change("p1", null, "3.0.0", false, "now described", null, Set.of(), Set.of()));
+        service.applyAuthorizedChange(new Change("p1", null, "3.0.0", false, "now described", null, Set.of(), Set.of(), 0L));
 
         verify(milestones, never()).insert(any(), any(), any(), any());
         verify(testRuns, never()).ensureSummary(any(), any());

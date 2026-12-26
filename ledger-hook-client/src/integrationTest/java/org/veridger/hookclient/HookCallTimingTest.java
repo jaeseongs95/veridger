@@ -50,7 +50,7 @@ class HookCallTimingTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         LongSupplier began = () -> rig.ticker.nanoTime() - TimeUnit.MILLISECONDS.toNanos(beganMillisAgo);
-        int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, began).run(new String[] {"codex"},
+        int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, began).run(new String[] {"codex"},
                 new ByteArrayInputStream(input), new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8));
         return new Result(exit, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));
@@ -132,6 +132,8 @@ class HookCallTimingTest {
             assertThat(rig.starts).hasSize(1);
             assertThat(rig.starts.getFirst()).containsSubsequence(ResidentLauncher.JVM_OPTIONS).contains("-jar", "start",
                     rig.state.directory().toString(), rig.jar.build());
+            assertThat(rig.starts.getFirst().contains(ResidentLauncher.WITHOUT_A_DESKTOP)).as("no desktop in a session of its own")
+                    .isEqualTo(ResidentLauncher.hasPosixShell(Path.of("/bin/sh")));
             assertThat(rig.addressFile.read()).as("the program is left running").isPresent();
             assertThat(rig.processes.destroyed()).isEmpty();
         }
@@ -307,6 +309,7 @@ class HookCallTimingTest {
             assertThat(rig.processes.destroyed()).isEmpty();
             assertThat(rig.starts).isEmpty();
             assertThat(rig.ticker.elapsedMillis()).as("the wait for its end was cut to the 3 s left").isEqualTo(3_000);
+            assertThat(refusing.requests()).as("asked once").isEqualTo(1);
         }
     }
 
@@ -336,6 +339,7 @@ class HookCallTimingTest {
             try (FileChannel held = FileChannel.open(rig.state.startupLock(), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                     FileLock lock = held.lock()) {
                 assertThat(lock.isValid()).isTrue();
+                rig.ticker.holderNeverLetsGo();
 
                 Result result = hostCall(rig);
 
@@ -348,7 +352,8 @@ class HookCallTimingTest {
 
             long before = rig.ticker.elapsedMillis();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
-            int exit = new ClientCommand(rig.hook()).run(new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
+            int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+                    new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
 
@@ -368,13 +373,34 @@ class HookCallTimingTest {
             rig.programs(TimingRig.neverReady());
             ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(rig.hook()).run(new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
+            int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+                    new String[] {"start"}, new ByteArrayInputStream(new byte[0]),
                     new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
 
             assertThat(exit).isEqualTo(2);
             assertThat(err.toString(StandardCharsets.UTF_8)).contains("did not get ready in time; it goes on starting");
             assertThat(rig.ticker.elapsedMillis()).isEqualTo(HookClient.START_COMMAND_DEADLINE_MILLIS);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10176")
+    @Test
+    @DisplayName("a command that a person runs waits for a start that takes longer than a host call may, and gets its answer")
+    void theCommandOfAPersonWaitsForASlowStart(@TempDir Path dir) throws IOException {
+        try (TimingRig rig = new TimingRig(dir)) {
+            rig.programs(TimingRig.readyAfter(9_500));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+            int exit = new ClientCommand(rig.hook(), rig.agentProgram, Wire.MAX_STDIN_BYTES, rig.ticker::nanoTime).run(
+                    new String[] {"connect", "https://ledger.example.com/mcp"},
+                    new ByteArrayInputStream("the token".getBytes(StandardCharsets.UTF_8)),
+                    new PrintStream(out, true, StandardCharsets.UTF_8),
+                    new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8));
+
+            assertThat(exit).isZero();
+            assertThat(out.toString(StandardCharsets.UTF_8)).startsWith("command: ");
+            assertThat(rig.starts).hasSize(1);
         }
     }
 }

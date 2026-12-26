@@ -11,7 +11,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Base64;
@@ -22,16 +21,12 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.TestPropertySource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -44,7 +39,7 @@ import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.oauth.OAuthTokenController.TokenResponseBody;
-import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpOAuthServerTest;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.RawHttp.Reply;
@@ -58,14 +53,8 @@ import tools.jackson.databind.json.JsonMapper;
  * a listening SSE stream opened with an access token ends when its token family is revoked instead of receiving more.
  */
 @VeridgerKind("INT")
-@McpServerTest
-@TestPropertySource(properties = {
-    "ledger.test.context=mcp-oauth-protocol",
-    "ledger.mcp.keep-alive-interval=0s",
-    "ledger.mcp.oauth.enabled=true",
-    "ledger.mcp.oauth.public-url=http://127.0.0.1:8765/mcp",
-    "ledger.mcp.oauth.authorization-url=http://127.0.0.1:8766/oauth/authorize"
-})
+@McpOAuthServerTest
+@RequiredArgsConstructor
 class OAuthProtocolServerTest {
 
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
@@ -76,31 +65,14 @@ class OAuthProtocolServerTest {
     private static final String REVOCATION = "\"revocation\"";
     private static final Duration DEADLINE = Duration.ofSeconds(30);
 
-    @TempDir
-    static Path oauthKeyDir;
-
-    @DynamicPropertySource
-    static void registerOAuthKeyDirectory(DynamicPropertyRegistry registry) {
-        registry.add("ledger.mcp.oauth.key-directory", () -> oauthKeyDir.resolve("keys").toString());
-    }
-
     @LocalServerPort
     private int port;
 
-    @Autowired
-    private JsonMapper json;
-
-    @Autowired
-    private OAuthConsentService consent;
-
-    @Autowired
-    private OAuthAdminService admin;
-
-    @Autowired
-    private BoundedStreamableServerTransportProvider transport;
-
-    @Autowired
-    private ApplicationContext context;
+    private final JsonMapper json;
+    private final OAuthConsentService consent;
+    private final OAuthAdminService admin;
+    private final BoundedStreamableServerTransportProvider transport;
+    private final ApplicationContext context;
 
     private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(Duration.ofSeconds(15)).build();

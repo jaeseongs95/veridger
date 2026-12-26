@@ -110,6 +110,7 @@ class ReceiptServiceBranchTest {
                 .isEqualTo(new Reservation.Replayed<>(new Payload("ok")));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7701")
     @Test
     @DisplayName("a reservation skipped because another call took the key at the same moment answers from the receipt of that call: a replay for the same request, OPERATION_CONFLICT for another payload, DUPLICATE_KEY when the key that won is not exactly this one")
     void aSkippedReservationAnswersFromTheReceiptThatWon() {

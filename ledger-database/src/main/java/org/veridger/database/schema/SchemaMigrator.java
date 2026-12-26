@@ -12,16 +12,14 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
 import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
-import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.io.support.ResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DuplicateKeyException;
@@ -34,8 +32,8 @@ import org.springframework.transaction.TransactionException;
  * form that the three products share (the common migration applier, edition 2). It is the run of the operator's {@code migrate}
  * command; the applications only verify (see {@link SchemaVerifier}) and refuse to start on a schema that is not up to date,
  * naming {@code ledger-cli migrate}. The run itself opens no transaction: it loops over the files and calls the service
- * {@link SchemaFileApplier} once per file, whose method is one attempt and one transaction (principle 4.4); the history rows that
- * are written outside such a transaction (a FAILED attempt, the table itself) are single statements of the repository.
+ * {@link SchemaFileApplier}, each of whose methods is one transaction (principle 4.4): one attempt of one file, the record of a
+ * FAILED attempt, the history table itself.
  *
  * <ul>
  * <li>A version is applied once. Its attempt inserts its own row {@code (version, attempt)} as FAILED first and gives that one row
@@ -73,9 +71,9 @@ import org.springframework.transaction.TransactionException;
  * {@link InfrastructureException} with a {@code SCHEMA_*} code.
  */
 @Component
+@Slf4j
+@RequiredArgsConstructor
 public class SchemaMigrator {
-
-    private static final Logger LOG = LoggerFactory.getLogger(SchemaMigrator.class);
 
     /** The name of a table that a schema file creates (the files name their tables without a schema). */
     private static final Pattern CREATED_TABLE = Pattern.compile(
@@ -89,19 +87,6 @@ public class SchemaMigrator {
     private final Clock clock;
     private final SqlBuilder sqlBuilder;
     private final DatabaseEncodingRepository encodings;
-
-    public SchemaMigrator(SchemaHistoryRepository repository, SchemaFileApplier applier, SchemaPlacement placement,
-            ResourcePatternResolver resolver, SchemaProperties properties, Clock clock, SqlBuilder sqlBuilder,
-            DatabaseEncodingRepository encodings) {
-        this.sqlBuilder = sqlBuilder;
-        this.encodings = encodings;
-        this.repository = repository;
-        this.applier = applier;
-        this.placement = placement;
-        this.resolver = resolver;
-        this.properties = properties;
-        this.clock = clock;
-    }
 
     /**
      * Applies every pending version and returns the versions applied by this call (empty when up to date, and for a version that
@@ -240,8 +225,8 @@ public class SchemaMigrator {
             return;
         }
         try {
-            repository.dropOutcomeCheck();
-        } catch (DataAccessException e) {
+            applier.dropOutcomeCheck();
+        } catch (DataAccessException | TransactionException e) {
             if (repository.hasOutcomeCheck()) {
                 throw e;
             }
@@ -255,8 +240,8 @@ public class SchemaMigrator {
             return;
         }
         try {
-            repository.createTable();
-        } catch (DataAccessException e) {
+            applier.createHistory();
+        } catch (DataAccessException | TransactionException e) {
             if (!repository.tableExists()) {
                 throw new InfrastructureException(InfrastructureCode.SCHEMA_HISTORY_NOT_CREATED, List.of(), e);
             }
@@ -283,7 +268,7 @@ public class SchemaMigrator {
 
     /**
      * Has the service run one attempt of one file, claim, data checks and SUCCEEDED row included (one transaction); true when
-     * applied by this call. A failure rolls the transaction back; the FAILED row is then written outside it. A data check
+     * applied by this call. A failure rolls the transaction back; the FAILED row is then written in one of its own. A data check
      * that refuses the file throws {@code SCHEMA_DATA_CONFLICT}, which is not caught here: its attempt was rolled back with the
      * claim and is not recorded.
      */
@@ -318,9 +303,9 @@ public class SchemaMigrator {
                 return;
             }
             if (now.attemptsOf(file.version()).stream().noneMatch(row -> row.attempt() == attempt)) {
-                repository.append(new Row(file.version(), attempt, file.fileName(), file.digest(), now(), Outcome.FAILED));
+                applier.recordFailure(file, attempt, now());
             }
-        } catch (DataAccessException recording) {
+        } catch (DataAccessException | TransactionException recording) {
             // the history cannot be read or written either: the failure of the file is still what the caller must learn,
             // so it stays the cause, and the failure of recording it is attached, not thrown in its place
             failure.addSuppressed(recording);

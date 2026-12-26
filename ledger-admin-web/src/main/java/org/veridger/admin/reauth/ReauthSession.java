@@ -10,6 +10,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.util.WebUtils;
 import org.veridger.application.admin.StepUpState;
@@ -22,6 +24,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * action. A proof is valid for {@link #REAUTH_TTL} and strictly bound to the owner's current sign-in method
  * ({@code passkey}, {@code token}, or {@code oidc}).
  */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ReauthSession {
 
     /** Validity window of a completed step-up re-authentication in the current owner HTTP session. */
@@ -32,6 +35,8 @@ public final class ReauthSession {
     public static final String PASSKEY_OPTIONS_ATTR = ReauthSession.class.getName() + ".passkeyOptions";
     /** The session attribute that holds the {@link PendingOidc} the next authorization request of the session takes. */
     static final String OIDC_PENDING_ATTR = ReauthSession.class.getName() + ".oidcPending";
+    /** The request attribute that says that this request spent the proof of its session. */
+    public static final String SPENT_ATTR = ReauthSession.class.getName() + ".spent";
 
     /**
      * An OpenID Connect step-up the owner asked for and the browser has not started yet: who asked and the page to return
@@ -58,9 +63,6 @@ public final class ReauthSession {
             return Objects.equals(currentMethod, method) && !verifiedAt.isAfter(now)
                     && now.isBefore(verifiedAt.plus(REAUTH_TTL));
         }
-    }
-
-    private ReauthSession() {
     }
 
     /** Extracts the canonical sign-in method token from an {@link OwnerIdentity} prefix. */
@@ -132,8 +134,14 @@ public final class ReauthSession {
                 return false;
             }
             session.removeAttribute(PROOF_ATTR);
-            return true;
         }
+        request.setAttribute(SPENT_ATTR, true);
+        return true;
+    }
+
+    /** Whether {@code request} spent the proof of its session: also when the action it was spent for was refused then. */
+    public static boolean spentIn(HttpServletRequest request) {
+        return Boolean.TRUE.equals(request.getAttribute(SPENT_ATTR));
     }
 
     private static @Nullable Proof freshProof(@Nullable HttpSession session, String currentMethod, Instant now) {

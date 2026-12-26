@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -79,7 +78,7 @@ class AttachmentLocationCreateTest {
     @Test
     @DisplayName("a plain new name is recorded as <attachment directory>/locations/<name> and audited; this process makes no folder")
     void createsByName() {
-        assertThat(service.create("archive-2026", OWNER)).isEqualTo(Change.SAVED);
+        assertThat(service.create("archive-2026", service.shown(), OWNER)).isEqualTo(Change.SAVED);
 
         verify(uploads).lockQuotaGate();
         verify(repository).select(anyString(), eq(place("archive-2026").toString()));
@@ -96,7 +95,7 @@ class AttachmentLocationCreateTest {
             "bad\u0000name", "été", "locations/../x"})
     @DisplayName("a name that is not one plain lower-case step (a separator, .., a dot, a drive letter, a device name, upper case, a space, too long) is refused and nothing is touched")
     void refusesUnsafeNames(String name) {
-        assertThat(service.create(name, OWNER)).isEqualTo(Change.INVALID_NAME);
+        assertThat(service.create(name, "not compared", OWNER)).isEqualTo(Change.INVALID_NAME);
 
         verifyNoInteractions(repository, uploads, audit);
     }
@@ -105,8 +104,8 @@ class AttachmentLocationCreateTest {
     @Test
     @DisplayName("a name of 64 characters is refused and one of 63 is accepted")
     void nameLength() {
-        assertThat(service.create("a".repeat(64), OWNER)).isEqualTo(Change.INVALID_NAME);
-        assertThat(service.create("a".repeat(63), OWNER)).isEqualTo(Change.SAVED);
+        assertThat(service.create("a".repeat(64), service.shown(), OWNER)).isEqualTo(Change.INVALID_NAME);
+        assertThat(service.create("a".repeat(63), service.shown(), OWNER)).isEqualTo(Change.SAVED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1417")
@@ -115,7 +114,7 @@ class AttachmentLocationCreateTest {
     void unchanged() {
         when(repository.active()).thenReturn(place("same").toString());
 
-        assertThat(service.create("same", OWNER)).isEqualTo(Change.UNCHANGED);
+        assertThat(service.create("same", service.shown(), OWNER)).isEqualTo(Change.UNCHANGED);
 
         verify(repository, never()).select(anyString(), anyString());
         verifyNoInteractions(audit);
@@ -127,7 +126,7 @@ class AttachmentLocationCreateTest {
     void attachmentDirectoryMissing() {
         var missing = locations(work.resolve("nowhere"), work.resolve("keys"), List.of());
 
-        assertThat(missing.create("x", OWNER)).isEqualTo(Change.UNAVAILABLE);
+        assertThat(missing.create("x", missing.shown(), OWNER)).isEqualTo(Change.UNAVAILABLE);
 
         verify(repository, never()).select(anyString(), anyString());
         verifyNoInteractions(audit);
@@ -146,10 +145,10 @@ class AttachmentLocationCreateTest {
         Files.createDirectory(product.resolve("ab"));
         Files.createDirectory(product.resolve("orphans"));
 
-        assertThat(service.create("foreign", OWNER)).isEqualTo(Change.NOT_EMPTY);
-        assertThat(service.create("foreign-folder", OWNER)).isEqualTo(Change.NOT_EMPTY);
-        assertThat(service.create("empty", OWNER)).isEqualTo(Change.SAVED);
-        assertThat(service.create("product", OWNER)).isEqualTo(Change.SAVED);
+        assertThat(service.create("foreign", service.shown(), OWNER)).isEqualTo(Change.NOT_EMPTY);
+        assertThat(service.create("foreign-folder", service.shown(), OWNER)).isEqualTo(Change.NOT_EMPTY);
+        assertThat(service.create("empty", service.shown(), OWNER)).isEqualTo(Change.SAVED);
+        assertThat(service.create("product", service.shown(), OWNER)).isEqualTo(Change.SAVED);
         verify(repository, never()).select(anyString(), eq(foreign.toString()));
         verify(repository, never()).select(anyString(), eq(foreignFolder.toString()));
     }
@@ -162,7 +161,7 @@ class AttachmentLocationCreateTest {
         Files.writeString(used.resolve("leftover.txt"), "x");
         when(repository.registered()).thenReturn(List.of(used.toString()));
 
-        assertThat(service.create("used", OWNER)).isEqualTo(Change.SAVED);
+        assertThat(service.create("used", service.shown(), OWNER)).isEqualTo(Change.SAVED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1422")
@@ -171,11 +170,11 @@ class AttachmentLocationCreateTest {
     void overlapping() {
         when(repository.registered()).thenReturn(List.of(place("one").resolve("inner").toString()));
 
-        assertThat(service.create("one", OWNER)).isEqualTo(Change.OVERLAPPING);
+        assertThat(service.create("one", service.shown(), OWNER)).isEqualTo(Change.OVERLAPPING);
         verify(repository, never()).select(anyString(), anyString());
 
         var inKeys = locations(directory, work, List.of());
-        assertThat(inKeys.create("two", OWNER)).isEqualTo(Change.OVERLAPPING);
+        assertThat(inKeys.create("two", inKeys.shown(), OWNER)).isEqualTo(Change.OVERLAPPING);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1424")
@@ -189,9 +188,9 @@ class AttachmentLocationCreateTest {
         assertThat(service.createdPaths()).containsExactly(place("a"));
         assertThat(service.locationsFolder()).isEqualTo(directory.resolve("locations"));
 
-        assertThat(service.select(place("a").toString(), OWNER)).isEqualTo(Change.SAVED);
-        assertThat(service.select(place("Upper").toString(), OWNER)).isEqualTo(Change.INVALID_NAME);
-        assertThat(service.select(directory.resolve("locations").resolve("..").resolve("x").toString(), OWNER))
+        assertThat(service.select(place("a").toString(), service.shown(), OWNER)).isEqualTo(Change.SAVED);
+        assertThat(service.select(place("Upper").toString(), service.shown(), OWNER)).isEqualTo(Change.INVALID_NAME);
+        assertThat(service.select(directory.resolve("locations").resolve("..").resolve("x").toString(), service.shown(), OWNER))
                 .as("a path that leaves the folder is not a place of the screen and is not in the allowed list")
                 .isEqualTo(Change.NOT_ALLOWED);
     }
@@ -205,16 +204,12 @@ class AttachmentLocationCreateTest {
         Path link = place("link");
         createDirectoryLink(locationsFolder, outside);
         try {
-            assertThat(service.create("x", OWNER)).isEqualTo(Change.UNAVAILABLE);
+            assertThat(service.create("x", service.shown(), OWNER)).isEqualTo(Change.UNAVAILABLE);
 
             Files.delete(locationsFolder);
             Files.createDirectory(locationsFolder);
             createDirectoryLink(link, outside);
-            assertThat(service.create("link", OWNER)).isEqualTo(Change.UNAVAILABLE);
-
-            Path regular = place("file");
-            Files.writeString(regular, "a file where a folder belongs");
-            assertThat(service.create("file", OWNER)).isEqualTo(Change.UNAVAILABLE);
+            assertThat(service.create("link", service.shown(), OWNER)).isEqualTo(Change.UNAVAILABLE);
             verify(repository, never()).select(anyString(), anyString());
             verifyNoInteractions(audit);
         } finally {
@@ -244,10 +239,10 @@ class AttachmentLocationCreateTest {
     void fileInsteadOfFolder() throws IOException {
         Files.createDirectory(directory.resolve("locations"));
         Files.writeString(place("file"), "a file where a folder belongs");
-        assumeThat(Files.isRegularFile(place("file"))).isTrue();
 
-        assertThat(service.create("file", OWNER)).isEqualTo(Change.UNAVAILABLE);
+        assertThat(service.create("file", service.shown(), OWNER)).isEqualTo(Change.UNAVAILABLE);
 
+        verify(repository, never()).select(anyString(), anyString());
         verifyNoInteractions(audit);
     }
 }

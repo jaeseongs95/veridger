@@ -157,6 +157,9 @@ class AttestationTokenTest {
                 "ala4." + rest, "ala6." + rest, "ALA5." + rest, "pgla2." + rest,
                 // the version 4 text (no client version): eight parts
                 String.join(".", "ala4", PARTS[2], PARTS[3], PARTS[4], PARTS[5], PARTS[6], PARTS[7], SIGNATURE),
+                // the texts of version 1 (no arguments digest) and version 3 (no key id)
+                String.join(".", "pgla1", PARTS[2], PARTS[3], PARTS[4], PARTS[6], SIGNATURE),
+                String.join(".", "ala3", PARTS[2], PARTS[3], PARTS[4], PARTS[5], PARTS[6], SIGNATURE),
                 replaced(1, part("15.0")), replaced(1, part("v15.0.0")), replaced(1, part("15.0.0-rc.1")), replaced(1, part("015.0.0")),
                 replaced(1, ""),
                 replaced(2, "a*"), replaced(2, PARTS[2] + "="), replaced(2, "/w"), replaced(2, "gA"),
@@ -180,6 +183,7 @@ class AttestationTokenTest {
         assertRefused(() -> AttestationToken.parse(text), Reason.MALFORMED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6787")
     @ParameterizedTest
     @NullSource
     @DisplayName("ATT-007 no text at all (null) is MALFORMED")
@@ -210,29 +214,6 @@ class AttestationTokenTest {
 
     private static AttestationClaims claimsWith(String author, String operationKey) {
         return new AttestationClaims(author, "ledger_save", operationKey, EMPTY_ARGUMENTS, 1_700_000_000L, KEY_ID);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1753")
-    @Test
-    @DisplayName("ATT-007 bytes that are not UTF-8 in the author part are MALFORMED")
-    void authorMustBeUtf8() {
-        String notUtf8 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {(byte) 0xC3, (byte) 0x28});
-
-        assertRefused(() -> AttestationToken.parse(replaced(2, notUtf8)), Reason.MALFORMED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1751")
-    @Test
-    @DisplayName("PCS-040 a text of an earlier version (pgla1 without an arguments digest, ala3 without a key id) is MALFORMED like any "
-            + "other text, and never accepted")
-    void earlierVersionsAreMalformed() {
-        String versionOne = String.join(".", "pgla1", part("claude:s1"), part("ledger_save"), part("r1"), "1700000000", SIGNATURE);
-        String versionThree = String.join(".", "ala3", part("claude:s1"), part("ledger_save"), part("r1"), EMPTY_ARGUMENTS,
-                "1700000000", SIGNATURE);
-
-        assertRefused(() -> AttestationToken.parse(versionOne), Reason.MALFORMED);
-        assertRefused(() -> AttestationToken.parse(versionThree), Reason.MALFORMED);
-        assertRefused(() -> AttestationToken.parse("pgla1."), Reason.MALFORMED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1755")

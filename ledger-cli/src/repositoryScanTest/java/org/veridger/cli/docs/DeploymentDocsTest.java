@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The deployment documents say what the code, the workflows and the scripts do, in both languages. */
@@ -24,6 +25,7 @@ class DeploymentDocsTest {
     private static final Pattern DRIVER_FILE_ROW = Pattern.compile("(?m)^\\| `ledger\\.admin\\.driver-file` .*`(/[^`]+)` \\|$");
     private static final Pattern CHECKED_SCHEMA = Pattern.compile("\"V(\\d+)__\\w+\\.sql\", List\\.of\\(\\s*Check\\.");
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7148")
     @Test
     @DisplayName("every command that checks the provenance of the image reads it from the registry, where the publication stores it")
     void theProvenanceIsReadFromTheRegistry() {
@@ -35,6 +37,7 @@ class DeploymentDocsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7149")
     @ParameterizedTest
     @ValueSource(strings = {"docs/docker.md", "docs/docker.ko.md"})
     @DisplayName("the Docker guide opens the configuration without secrets to the user of the containers and keeps the secrets closed")
@@ -43,6 +46,7 @@ class DeploymentDocsTest {
                 "`chmod 0644 config/drivers/*.jar`", "`chmod 0644 config/*.yaml`", "chmod 0400 secrets/*\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7150")
     @ParameterizedTest
     @ValueSource(strings = {"docs/installation.md", "docs/installation.ko.md"})
     @DisplayName("the installation guide names the default of the driver registration file that the admin web has")
@@ -52,6 +56,7 @@ class DeploymentDocsTest {
         assertThat(only(DRIVER_FILE_ROW, Repository.read(guide))).isEqualTo(path);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7151")
     @ParameterizedTest
     @ValueSource(strings = {"docs/installation.md", "docs/installation.ko.md"})
     @DisplayName("the installation guide turns on the schema updates with the option that both installers have")
@@ -61,6 +66,7 @@ class DeploymentDocsTest {
         assertThat(Repository.read("deploy/install.sh")).contains("--pg-dump=*)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7152")
     @ParameterizedTest
     @ValueSource(strings = {"docs/operations.md", "docs/operations.ko.md"})
     @DisplayName("the operations guide names every schema version that checks the data first, and both codes with which migrate can stop before it changes anything")

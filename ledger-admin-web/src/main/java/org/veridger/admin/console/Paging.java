@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Paging of a list that the services page by cursor. The page keeps the cursors of the pages before it in the
@@ -102,14 +101,7 @@ public record Paging(int limit, int number, @Nullable String previousHref, @Null
         parameters.put("limit", Integer.toString(limit));
         parameters.put(names.cursor(), cursor);
         parameters.put(names.back(), back.isEmpty() ? null : String.join(",", back));
-        UriComponentsBuilder uri = UriComponentsBuilder.fromPath(path);
-        parameters.forEach((name, value) -> {
-            if (StringUtils.hasText(value)) {
-                uri.queryParam(name, value);
-            }
-        });
-        // A literal plus in a zone such as Etc/GMT+4 must survive form-style query decoding.
-        return uri.build().encode().toUriString().replace("+", "%2B");
+        return Links.address(path, parameters);
     }
 
     /** Puts the paging of a list page ({@code paging}) and its own address ({@code listHref}) into {@code model}. */

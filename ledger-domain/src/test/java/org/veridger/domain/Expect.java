@@ -11,6 +11,8 @@ import jakarta.validation.ValidatorFactory;
 import java.lang.annotation.Annotation;
 import java.util.List;
 import java.util.Locale;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
 import org.veridger.domain.error.ErrorCode;
@@ -23,17 +25,16 @@ import org.veridger.domain.validation.Consistent;
 import org.veridger.domain.validation.SelfConsistent;
 
 /** Shared assertions of the domain tests. */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Expect {
 
-    private Expect() {
-    }
+    /** The one validation engine of the tests, open until the JVM ends: safe for many threads, and costly to build. */
+    private static final ValidatorFactory VALIDATORS = Validation.byDefaultProvider().configure()
+            .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory();
 
     /** What the constraints say against a record that is about to be stored, as the ledger answers it; empty when it may be stored. */
     public static List<ValidationIssue> brokenRules(Object record) {
-        try (ValidatorFactory validators = Validation.byDefaultProvider().configure()
-                .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory()) {
-            return validators.getValidator().validate(record).stream().flatMap(violation -> issues(violation).stream()).toList();
-        }
+        return VALIDATORS.getValidator().validate(record).stream().flatMap(violation -> issues(violation).stream()).toList();
     }
 
     private static List<ValidationIssue> issues(ConstraintViolation<?> violation) {
