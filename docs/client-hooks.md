@@ -28,7 +28,7 @@ command: java -jar "<home>/.veridger/agent/ledger-client-hook.jar" mcp
 
 Then start the agent anew. If the agent already has the server in its settings, keep its name and put the command in the place of the address: the host key of the PC belongs to that name.
 
-The agent starts the command and speaks with it over the standard streams (the stdio transport of MCP). The command hands each message to the resident program of your account and starts that program where none runs. It sends nothing to a port before it has checked that the process which the address file names still runs, so another account of the PC that listens there gets neither a request nor a secret.
+The agent starts the command and speaks with it over the standard streams (the stdio transport of MCP). The command hands each message to the resident program of your account and starts that program where none runs. It connects first, then checks again that the process which the address file names still runs, and only then sends anything, so another program that has taken the port gets neither a request nor a secret.
 
 - The address of the server must be `https`; `http` is accepted for a server on the same PC only. An address with a user name, a query or a fragment is refused.
 - Run `connect` again when the token or the address of the server changes. It takes effect at once, and the settings of the agents stay as they are.
