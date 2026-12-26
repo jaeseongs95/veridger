@@ -129,22 +129,26 @@
         <caption class="sr-only" th:text="#{tests.cases.title}">Test cases</caption>
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.summary}">Summary</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{tests.cases.kind}">Kind</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.purpose}">Purpose</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{milestones.column}">Milestones</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{common.state}">State</th>
             <th scope="col" role="columnheader" class="col-p3" th:text="#{col.created}">Created</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" role="row">
             <!--/*@thymesVar id="c" type="org.veridger.application.admin.TestScreens.CaseItemView"*/-->
+            <td class="cell-id col-p1" role="cell">
+              <span class="cell-label" th:text="#{col.id}">ID</span>
+              <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-UNIT-0001</a>
+            </td>
             <td class="cell-title col-p1" role="cell">
-              <span class="cell-label" th:text="#{col.title}">Title</span>
+              <span class="cell-label" th:text="#{tests.cases.summary}">Summary</span>
               <div>
-                <a th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.title()}">Title</a>
+                <a th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:title="${c.title()}"
+                   th:text="${@testPages.shortTitle(c.title())}">Title</a>
                 <span th:if="${c.priority() != null}" class="badge" th:data-state="${c.priority()}"
                       th:text="${@labels.testCasePriority(c.priority())}">P1</span>
               </div>
@@ -154,17 +158,18 @@
               <span class="badge" th:title="${c.kindCode()}"
                     th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span>
             </td>
-            <td class="cell-reason col-p2" role="cell">
-              <span class="cell-label" th:text="#{tests.cases.purpose}">Purpose</span>
-              <span th:text="${@testPages.textPreview(c.purpose())}">Purpose</span>
-            </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{milestones.column}">Milestones</span>
               <span th:if="${#lists.isEmpty(c.milestones())}" class="muted" th:text="#{common.noneValue}">—</span>
-              <span th:unless="${#lists.isEmpty(c.milestones())}" class="version-tags">
-                <a th:each="m : ${c.milestones()}" class="version-tag link-target"
-                   th:href="@{/tests(project=${choice.selected()}, milestoneId=${m.milestoneId()})}"
-                   th:text="${m.milestoneName()}">1.0.0</a>
+              <span th:unless="${#lists.isEmpty(c.milestones())}" class="version-tags"
+                    th:with="newest=${c.milestones().get(0)}, others=${c.milestones().size() - 1}">
+                <a class="version-tag link-target"
+                   th:href="@{/tests(project=${choice.selected()}, milestoneId=${newest.milestoneId()})}"
+                   th:text="${newest.milestoneName()}">1.0.0</a>
+                <a th:if="${others > 0}" class="link-target"
+                   th:with="caseHref=@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:href="${caseHref + '#case-milestones-heading'}"><span
+                    th:text="#{tests.cases.milestonesMore(${others})}">+2 more</span> <span class="sr-only"
+                    th:text="#{tests.cases.milestones}">Linked milestones</span></a>
               </span>
             </td>
             <td class="cell-nowrap col-p1" role="cell">
@@ -174,10 +179,6 @@
             <td class="cell-time col-p3" role="cell">
               <span class="cell-label" th:text="#{col.created}">Created</span>
               <th:block th:replace="~{fragments :: time(${c.createdAt()})}"></th:block>
-            </td>
-            <td class="cell-id col-p2" role="cell">
-              <span class="cell-label" th:text="#{col.id}">ID</span>
-              <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-UNIT-0001</a>
             </td>
           </tr>
         </tbody>

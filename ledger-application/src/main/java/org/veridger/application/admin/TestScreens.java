@@ -312,9 +312,12 @@ public class TestScreens {
         Map<String, List<TestCaseRepository.CaseMilestone>> msByCase = caseRepo.milestonesByCases(project, ids);
         Map<String, LinkedTestRepository.LinkedTest> testByCase = linkedTests.ofCases(project, ids);
         Map<String, List<TestTagRepository.Tag>> tagsByCase = testTags.tagsOfCases(project, ids);
+        // the names are in the order of the project, the newest milestone first
+        List<String> newestFirst = List.copyOf(milestoneNames.keySet());
+        Comparator<TestCaseRepository.CaseMilestone> byAge = Comparator.comparingInt(m -> newestFirst.indexOf(m.milestoneId()));
         List<CaseItemView> items = slice.stream()
-                .map(c -> caseView(c, msByCase.getOrDefault(c.id(), List.of()), milestoneNames, testByCase.get(c.id()),
-                        tagsByCase.getOrDefault(c.id(), List.of())))
+                .map(c -> caseView(c, msByCase.getOrDefault(c.id(), List.of()).stream().sorted(byAge).toList(), milestoneNames,
+                        testByCase.get(c.id()), tagsByCase.getOrDefault(c.id(), List.of())))
                 .toList();
         String next = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
                 Long.toString(slice.getLast().caseNo())) : null;
