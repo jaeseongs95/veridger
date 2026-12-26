@@ -65,7 +65,6 @@ import org.springframework.util.SimpleIdGenerator;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.update.UpdateService;
-import org.veridger.admin.update.UpdateStatus;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.domain.rule.AdrStatus;
@@ -92,6 +91,7 @@ import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.release.UpdateState;
 
 /**
  * Exhaustive unit tests for {@link Labels} and {@link PasskeyRelyingParty} covering all enum/code localization branches,
@@ -164,7 +164,7 @@ class LabelsAndPasskeyUnitTest {
         assertNamed(TestPatternKind.values(), Enum::name, labels::testSelectorKind);
         assertNamed(TestSelectorMode.values(), Enum::name, labels::testSelectorMode);
         assertNamed(UpdateService.Availability.values(), Enum::name, labels::updateAvailability);
-        assertNamed(UpdateStatus.State.values(), Enum::name, labels::updateQueue);
+        assertNamed(UpdateState.values(), Enum::name, labels::updateQueue);
         assertNamed(VerificationTargetStatus.values(), Enum::name, labels::verificationCardStatus);
         assertNamed(CheckOutcome.values(), Enum::name, labels::verificationOutcome);
         assertNamed(VerificationVerdict.values(), Enum::name, labels::verificationResult);

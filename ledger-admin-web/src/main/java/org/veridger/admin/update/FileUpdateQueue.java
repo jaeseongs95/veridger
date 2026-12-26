@@ -29,6 +29,7 @@ import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
+import org.veridger.release.UpdateState;
 
 /**
  * File-backed {@link UpdateQueue} inside the admin web's writable settings directory ({@code ledger.admin.update.directory}).
@@ -93,7 +94,7 @@ public final class FileUpdateQueue implements UpdateQueue {
         }
         Properties requested = request.values();
         if (requested != null) {
-            return new UpdateStatus(UpdateStatus.State.PENDING, requested.getProperty("targetVersion", ""),
+            return new UpdateStatus(UpdateState.PENDING, requested.getProperty("targetVersion", ""),
                     requested.getProperty("requestedAt", ""), "");
         }
         StateFile status = readStateFile(directory.resolve(STATUS_FILE), realDirectory);
@@ -104,7 +105,7 @@ public final class FileUpdateQueue implements UpdateQueue {
         if (recorded == null) {
             return UpdateStatus.idle();
         }
-        return new UpdateStatus(UpdateStatus.State.parse(recorded.getProperty("state")),
+        return new UpdateStatus(UpdateState.parse(recorded.getProperty("state")),
                 recorded.getProperty("targetVersion", ""), recorded.getProperty("updatedAt", ""),
                 recorded.getProperty("detail", ""));
     }

@@ -32,6 +32,7 @@ import org.veridger.release.ChecksumMismatchException;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
+import org.veridger.release.UpdateState;
 
 /**
  * Orchestrates Veridger release checks, schema-compatibility gating, verification of the release signature of
@@ -162,10 +163,10 @@ public final class UpdateService {
         }
         Availability availability = classify(current, latest);
         boolean canApply = availability == Availability.UPDATE_AVAILABLE
-                && status.state() != UpdateStatus.State.STAGING
-                && status.state() != UpdateStatus.State.PENDING
-                && status.state() != UpdateStatus.State.RECOVERY_REQUIRED
-                && status.state() != UpdateStatus.State.UNKNOWN;
+                && status.state() != UpdateState.STAGING
+                && status.state() != UpdateState.PENDING
+                && status.state() != UpdateState.RECOVERY_REQUIRED
+                && status.state() != UpdateState.UNKNOWN;
         return new UpdateView(currentVersion, currentSchema, config.repository(),
                 availability, latest.version().text(), latest.htmlUrl(), canApply, status, effective.errorKey());
     }
@@ -174,8 +175,8 @@ public final class UpdateService {
     public StatusSnapshot statusSnapshot() {
         EffectiveQueue effective = effectiveQueue();
         UpdateStatus status = effective.status();
-        boolean inProgress = status.state() == UpdateStatus.State.STAGING
-                || status.state() == UpdateStatus.State.PENDING;
+        boolean inProgress = status.state() == UpdateState.STAGING
+                || status.state() == UpdateState.PENDING;
         return new StatusSnapshot(currentVersion, status.state().name(), status.targetVersion(),
                 status.updatedAt(), status.detail(), effective.errorKey(), inProgress);
     }
@@ -280,16 +281,16 @@ public final class UpdateService {
         }
         if (st.active()) {
             return new EffectiveQueue(
-                    new UpdateStatus(UpdateStatus.State.STAGING, st.targetVersion(), st.updatedAt().toString(), ""),
+                    new UpdateStatus(UpdateState.STAGING, st.targetVersion(), st.updatedAt().toString(), ""),
                     "");
         }
         if (!st.errorKey().isEmpty()
-                && fileStatus.state() != UpdateStatus.State.PENDING
-                && fileStatus.state() != UpdateStatus.State.RECOVERY_REQUIRED
-                && fileStatus.state() != UpdateStatus.State.UNKNOWN
+                && fileStatus.state() != UpdateState.PENDING
+                && fileStatus.state() != UpdateState.RECOVERY_REQUIRED
+                && fileStatus.state() != UpdateState.UNKNOWN
                 && !isFileStatusNewer(fileStatus, st.updatedAt())) {
             return new EffectiveQueue(
-                    new UpdateStatus(UpdateStatus.State.FAILED, st.targetVersion(), st.updatedAt().toString(), ""),
+                    new UpdateStatus(UpdateState.FAILED, st.targetVersion(), st.updatedAt().toString(), ""),
                     st.errorKey());
         }
         return new EffectiveQueue(fileStatus, "");

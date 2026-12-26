@@ -37,6 +37,7 @@ import org.veridger.release.ReleaseDownloadException;
 import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
 import org.veridger.release.TestSshSignatures;
+import org.veridger.release.UpdateState;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -288,7 +289,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(majorView.canApply()).isFalse();
 
         // Pending status sets canApply=false even when update is available
-        UpdateStatus pending = new UpdateStatus(UpdateStatus.State.PENDING, "4.4.0", FIXED_NOW.toString(), "");
+        UpdateStatus pending = new UpdateStatus(UpdateState.PENDING, "4.4.0", FIXED_NOW.toString(), "");
         UpdateService pendingService = service(enabledProps, new StubReleaseClient(minorRelease, Map.of()),
                 new StubUpdateQueue(pending, dir));
         assertThat(pendingService.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
@@ -365,7 +366,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         Path regularFileAsDir = dir.resolve("not-a-dir");
         Files.writeString(regularFileAsDir, "file", StandardCharsets.UTF_8);
         FileUpdateQueue fileDirQueue = new FileUpdateQueue(props(true, "https://api.github.com", regularFileAsDir, "4.3.0", null));
-        assertThat(fileDirQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(fileDirQueue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
         assertThatThrownBy(fileDirQueue::createVerificationDirectory).isInstanceOf(IOException.class);
         ReleaseInfo release = new ReleaseInfo("v4.3.1", new SemVer(4, 3, 1), "", List.of());
         assertThatThrownBy(() -> fileDirQueue.stageAndRequest(release, Map.of(), Map.of(), "", "owner", FIXED_NOW))
@@ -377,17 +378,17 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         Path statusFile = updateDir.resolve("status.properties");
         Files.write(statusFile, new byte[0]);
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
 
         String header = "state=RECOVERY_REQUIRED\ntargetVersion=4.3.1\ndetail=";
         Files.writeString(statusFile, header + "x".repeat(65_536 - header.length()));
         UpdateStatus boundaryStatus = queue.readStatus();
-        assertThat(boundaryStatus.state()).isEqualTo(UpdateStatus.State.RECOVERY_REQUIRED);
+        assertThat(boundaryStatus.state()).isEqualTo(UpdateState.RECOVERY_REQUIRED);
         assertThat(boundaryStatus.targetVersion()).isEqualTo("4.3.1");
 
         Files.delete(statusFile);
         Files.createDirectory(statusFile);
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
         Files.delete(statusFile);
 
         // Request file with BOM returns PENDING with targetVersion and requestedAt
@@ -395,7 +396,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         Files.writeString(requestFile, "\uFEFFtargetVersion=4.3.2\nrequestedAt=2026-11-30T12:00:00Z\n",
                 StandardCharsets.UTF_8);
         UpdateStatus pendingFromRequest = queue.readStatus();
-        assertThat(pendingFromRequest.state()).isEqualTo(UpdateStatus.State.PENDING);
+        assertThat(pendingFromRequest.state()).isEqualTo(UpdateState.PENDING);
         assertThat(pendingFromRequest.targetVersion()).isEqualTo("4.3.2");
         assertThat(pendingFromRequest.updatedAt()).isEqualTo("2026-11-30T12:00:00Z");
         Files.delete(requestFile);
@@ -441,22 +442,22 @@ class UpdateClientServiceQueueAndChecksumTest {
         for (Map.Entry<String, byte[]> entry : damaged.entrySet()) {
             Files.write(requestFile, entry.getValue());
             assertThat(queue.readStatus().state()).as("request.properties %s", entry.getKey())
-                    .isEqualTo(UpdateStatus.State.UNKNOWN);
+                    .isEqualTo(UpdateState.UNKNOWN);
             Files.delete(requestFile);
             Files.write(statusFile, entry.getValue());
             assertThat(queue.readStatus().state()).as("status.properties %s", entry.getKey())
-                    .isEqualTo(UpdateStatus.State.UNKNOWN);
+                    .isEqualTo(UpdateState.UNKNOWN);
             Files.delete(statusFile);
         }
         // a request.properties that is not a plain file hid behind the status
         Files.createDirectory(requestFile);
         Files.writeString(statusFile, "state=SUCCEEDED\ntargetVersion=4.3.1\n", StandardCharsets.UTF_8);
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
         Files.delete(requestFile);
         // a status without a state of this version was IDLE
         for (String status : List.of("targetVersion=4.3.1\n", "state=\n", "state=REPLACING\n")) {
             Files.writeString(statusFile, status, StandardCharsets.UTF_8);
-            assertThat(queue.readStatus().state()).as(status).isEqualTo(UpdateStatus.State.UNKNOWN);
+            assertThat(queue.readStatus().state()).as(status).isEqualTo(UpdateState.UNKNOWN);
         }
 
         ReleaseInfo minorRelease = new ReleaseInfo("v4.4.0", new SemVer(4, 4, 0), "", List.of());
@@ -465,7 +466,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         Files.write(statusFile, damaged.get("a malformed escape"));
         UpdateService.UpdateView view = service.inspect();
         assertThat(view.availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
-        assertThat(view.queueStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(view.queueStatus().state()).isEqualTo(UpdateState.UNKNOWN);
         assertThat(view.canApply()).isFalse();
         UpdateService.StatusSnapshot snapshot = service.statusSnapshot();
         assertThat(snapshot.state()).isEqualTo("UNKNOWN");
