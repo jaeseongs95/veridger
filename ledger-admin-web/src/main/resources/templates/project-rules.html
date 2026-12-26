@@ -24,8 +24,8 @@
 <!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
 <!--/*@thymesVar id="project" type="org.veridger.application.read.CatalogService.ProjectView"*/-->
 <!--/*@thymesVar id="projectSet" type="org.veridger.application.workrule.WorkRuleModels.RuleSetView"*/-->
-<!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
 <!--/*@thymesVar id="refusedDecision" type="org.veridger.application.admin.WorkRuleScreens.RefusedDecision"*/-->
+<!--/*@thymesVar id="refusedPublication" type="org.veridger.application.admin.WorkRuleScreens.RefusedPublication"*/-->
 <!--/*@thymesVar id="retireDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
 <!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
@@ -189,12 +189,12 @@
 
   <!-- TAB 2: Publish -->
   <th:block th:if="${activeTab == 'publish'}">
-    <th:block th:replace="~{rule-fragments :: publishPanel(preview=${preview}, publishAction=@{/projects/{id}/rules/publish(id=${project.id()})}, hasLiveDelegated=${hasLiveRulePublishGrant}, requireReauth=false, reauthMethod=null, reauthFresh=false, reauthReturnTo=null, publishReason=${publishReason})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: publishPanel(preview=${preview}, publishAction=@{/projects/{id}/rules/publish(id=${project.id()})}, hasLiveDelegated=${hasLiveRulePublishGrant}, requireReauth=false, reauthMethod=null, reauthFresh=false, reauthReturnTo=null, draftRev=${draftRev}, publishReason=${refusedPublication?.reason()})}"></th:block>
   </th:block>
 
   <!-- TAB 3: Revisions -->
   <th:block th:if="${activeTab == 'revisions'}">
-    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, draftRev=${projectSet.draftRev()}, tabUrl=@{/projects/{id}/rules(id=${project.id()})}, revertAction=@{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: revisionsPanel(revisionRows=${revisions}, fromRev=${fromRev}, toRev=${toRev}, revDiff=${revDiff}, draftCount=${draftCount}, draftRev=${draftRev}, tabUrl=@{/projects/{id}/rules(id=${project.id()})}, revertAction=@{/projects/{id}/rules/revert(id=${project.id()})})}"></th:block>
   </th:block>
 
   <!-- TAB 4: Proposals -->

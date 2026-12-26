@@ -271,19 +271,20 @@ public class WorkRuleDraftService {
     }
 
     /**
-     * Owner decision (ACCEPT/REJECT) on a pending proposal. Re-verifies target rule set membership under the set lock
+     * Owner decision (ACCEPT/REJECT) on a pending proposal to the rule set {@code setCode}; a proposal to another set is not
+     * found there ({@code NOT_FOUND}). Re-verifies target rule set membership under the set lock
      * and stages the proposal as a draft on ACCEPT, recording {@code origin_author = proposedBy}. A rule that has a draft
      * already keeps it, and the proposal stays pending ({@code DRAFT_EXISTS}). {@code expectedDraftRev} is the draft revision that
      * the owner saw: an ACCEPT is refused when the drafts changed since ({@code VERSION_CONFLICT}); a REJECT changes no draft and
      * does not compare it.
      */
-    public long decideProposalAsOwner(String proposalId, boolean accept, @Nullable String rawReason,
+    public long decideProposalAsOwner(String setCode, String proposalId, boolean accept, @Nullable String rawReason,
             long expectedVersion, long expectedDraftRev, OwnerIdentity actor) {
         String reason = accept
                 ? (VisibleText.text("reason", rawReason, true, true) == null ? "Proposal accepted by owner"
                         : Reason.validated(rawReason))
                 : Reason.validated(rawReason);
-        ProposalRow initial = read.findProposal(proposalId)
+        ProposalRow initial = read.findProposal(proposalId).filter(found -> Objects.equals(found.setCode(), setCode))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_proposal", proposalId)));
         if (accept) {
             lockedAtDraftRev(WorkRuleSetCode.of(initial.setCode()), expectedDraftRev);
