@@ -545,6 +545,10 @@ jobs:
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
           New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
+          # The temporary folder of an account is its own on Windows, but this one is on the drive of the runner, where every
+          # account may write: the program refuses a home folder that another account can change, so it gets the usual rights.
+          icacls $testTmp /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:TEMP = $testTmp
           $env:TMP = $testTmp
           $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
