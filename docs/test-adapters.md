@@ -252,7 +252,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript and TypeScript
 
-The files are in `adapters/js/` and have no dependencies. Copy the whole folder, because they load each other. Its `package.json` states that they are CommonJS, so they also load in a project whose own `package.json` has `"type": "module"`.
+The files are in `adapters/js/` and have no dependencies. Copy them together, because they load each other, but leave out `test_adapters.js`, `test_jsx_samples.txt`, and `sdk-calls.js`: they test the adapters themselves, and a discovery from the root of your project would list those tests as yours. The `package.json` in the folder states that they are CommonJS, so they also load in a project whose own `package.json` has `"type": "module"`.
 
 ```js
 const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');
@@ -318,7 +318,7 @@ module.exports = {
 
 ### Vitest
 
-Name the reporter by its path in `vitest.config.js` or `vitest.config.ts`. Do not import it: Vitest 3 bundles what the configuration imports, and the bundled reporter does not load.
+Name the reporter by its path in `vitest.config.js` or `vitest.config.ts`. Do not import it: Vitest 2 and 3 bundle what the configuration imports, and the bundled reporter does not load.
 
 ```js
 export default {

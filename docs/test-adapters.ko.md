@@ -252,7 +252,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript와 TypeScript
 
-파일은 `adapters/js/`에 있고 의존성이 없습니다. 서로를 불러오므로 폴더를 통째로 복사합니다. 폴더 안의 `package.json`이 이 파일들을 CommonJS로 정하므로, 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다.
+파일은 `adapters/js/`에 있고 의존성이 없습니다. 서로를 불러오므로 함께 복사하되 `test_adapters.js`, `test_jsx_samples.txt`, `sdk-calls.js`는 빼세요. 어댑터 자체를 시험하는 파일이라, 프로젝트 루트에서 목록을 수집하면 그 시험들이 프로젝트의 시험으로 들어갑니다. 폴더 안의 `package.json`이 이 파일들을 CommonJS로 정하므로, 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다.
 
 ```js
 const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');
@@ -318,7 +318,7 @@ module.exports = {
 
 ### Vitest
 
-`vitest.config.js`나 `vitest.config.ts`에 리포터를 경로로 지정합니다. import하지 않습니다. Vitest 3은 설정이 import한 것을 함께 묶는데, 그렇게 묶인 리포터는 불러와지지 않습니다.
+`vitest.config.js`나 `vitest.config.ts`에 리포터를 경로로 지정합니다. import하지 않습니다. Vitest 2와 3은 설정이 import한 것을 함께 묶는데, 그렇게 묶인 리포터는 불러와지지 않습니다.
 
 ```js
 export default {
