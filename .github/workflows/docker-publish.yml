@@ -1,6 +1,6 @@
 name: Docker Publish
 
-# Builds and publishes the Veridger container image (mcp-server, admin-web, and cli) to
+# Builds and publishes the Veridger container image (mcp-server, admin-web, server-tool, and cli) to
 # ghcr.io/<repository> for a release tag that points at a commit of main.
 #
 # Two jobs separate repository code execution from registry publish credentials:
