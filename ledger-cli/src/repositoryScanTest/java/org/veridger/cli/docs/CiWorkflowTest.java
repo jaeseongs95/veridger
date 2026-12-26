@@ -81,7 +81,9 @@ class CiWorkflowTest {
         assertThat(gradle.replace("\\\n", " ").strip().split("\\s+")).filteredOn(word -> !word.startsWith("-"))
                 .as("the tasks of the build job").hasSizeGreaterThan(1).startsWith("./gradlew")
                 .filteredOn(word -> !"./gradlew".equals(word))
-                .allSatisfy(task -> assertThat(task).matches("classes|\\w+Classes"));
+                .allSatisfy(task -> assertThat(task).matches("(?::build-logic:)?(?:classes|\\w+Classes)"))
+                .as("what the lifecycle tasks above do not compile, and every group would compile again")
+                .contains("startClasses", "aotClasses", "aotTestClasses", ":build-logic:testClasses");
         Map<?, ?> uploaded = handedOver(build, "actions/upload-artifact@", "compiled-modules", compile);
         assertThat(uploaded.get("path")).isEqualTo("~" + cache);
         Map<?, ?> libraries = handedOver(build, "actions/cache/save@", "libraries-${{ github.run_id }}", collect);
@@ -98,8 +100,14 @@ class CiWorkflowTest {
             // the set-up restores the Gradle home, so what is downloaded before it would be lost
             int setUp = only(steps, "uses", "gradle/actions/setup-gradle@");
             int checks = only(steps, "run", "--no-daemon");
+            assertThat(text(steps.get(checks), "run")).as("%s runs its later suites when an earlier one fails", name)
+                    .contains(" --continue ");
             List<Map<?, ?>> before = steps.subList(0, checks);
-            assertThat(handedOver(before, "actions/download-artifact@", "compiled-modules", setUp).get("path"))
+            // what the set-up restores holds the test results of an earlier run, which would stand for the tests of this one
+            int emptied = only(steps, "run", "rm -rf \"$HOME" + cache + "\"");
+            assertThat(emptied).as(name).isGreaterThan(setUp);
+            assertThat(steps.get(emptied).get("if")).as(name).isNull();
+            assertThat(handedOver(before, "actions/download-artifact@", "compiled-modules", emptied).get("path"))
                     .as(name).isEqualTo("~" + cache);
             Map<?, ?> taken = handedOver(before, "actions/cache/restore@", "libraries-${{ github.run_id }}", setUp);
             assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));

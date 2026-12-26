@@ -78,7 +78,8 @@ jobs:
             mv .gradle/libraries/modules-2 "$HOME/.gradle/caches/"
           fi
           ./gradlew --no-daemon --parallel --max-workers=4 \
-            classes testClasses testFixturesClasses integrationTestClasses processTestClasses repositoryScanTestClasses systemTestClasses
+            classes testClasses testFixturesClasses integrationTestClasses processTestClasses repositoryScanTestClasses systemTestClasses \
+            startClasses aotClasses aotTestClasses :build-logic:testClasses
 
       - name: Upload the compiled modules
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -222,6 +223,12 @@ jobs:
           # configuration and the build of build-logic; the action saves it only encrypted, with this key.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      # The restored Gradle home holds the build cache of the run that saved it, with the results of its tests. A group takes what
+      # the build job of this run compiled and nothing else, so its tests run.
+      - name: Empty the build cache
+        shell: bash
+        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
+
       - name: Download the compiled modules
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -273,7 +280,8 @@ jobs:
           # the checks of the root project (Spotless, the third-party notices) run once, in the core group
           if [[ "$GROUP" == "core" ]]; then tasks+=(":check"); fi
           for module in $MODULES; do tasks+=(":$module:check" ":$module:jacocoTestReport"); done
-          ./gradlew --no-daemon --parallel --max-workers=3 \
+          # a suite that fails does not keep the later ones from running: one run shows every failure of the group
+          ./gradlew --no-daemon --parallel --max-workers=3 --continue \
             -Pledger.test.forks=2 \
             -Pledger.test.maxHeapSize=1g \
             -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
@@ -387,6 +395,12 @@ jobs:
           # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
           # configuration and the build of build-logic; the action saves it only encrypted, with this key.
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      # The restored Gradle home holds the build cache of the run that saved it, with the results of its tests. A group takes what
+      # the build job of this run compiled and nothing else, so its tests run.
+      - name: Empty the build cache
+        shell: bash
+        run: rm -rf "$HOME/.gradle/caches/build-cache-1"
 
       - name: Download the compiled modules
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -542,8 +556,8 @@ jobs:
             Write-Host ("Before the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
           # One worker per processor of the runner (4): each test JVM takes a worker, so with fewer the test JVMs of one task
-          # wait for the other tasks of the group to finish.
-          .\gradlew.bat --no-daemon --parallel --max-workers=4 `
+          # wait for the other tasks of the group to finish. A suite that fails does not keep the later ones from running.
+          .\gradlew.bat --no-daemon --parallel --max-workers=4 --continue `
             "-Pledger.test.forks=2" `
             "-Pledger.test.maxHeapSize=1g" `
             "-Pledger.test.jdbc-password-file=$ownerPwFile" `
