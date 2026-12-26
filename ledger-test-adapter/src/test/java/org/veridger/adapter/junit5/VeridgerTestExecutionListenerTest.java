@@ -32,6 +32,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
@@ -85,6 +86,13 @@ class VeridgerTestExecutionListenerTest {
 
     @TempDir
     Path tmp;
+
+    /** The next test of the thread counts from nothing. */
+    @AfterEach
+    void forgetWhatRan() {
+        TRIES.remove();
+        PASSED.remove();
+    }
 
     private static int nextTry() {
         return TRIES.get().incrementAndGet();
@@ -689,7 +697,6 @@ class VeridgerTestExecutionListenerTest {
     @Test
     @DisplayName("A set-up that succeeds in a later plan clears its failure only for the tests that ran in it and passed")
     void aLaterPlanClearsOnlyWhatRanAndPassed() throws IOException {
-        TRIES.get().set(0);
         Path results = tmp.resolve("results.ndjson");
         Map<String, String> settings = ListenerRuns.settings(tmp, results);
         ListenerRuns.run(settings, FlakySetUpTestCase.class);
@@ -714,6 +721,22 @@ class VeridgerTestExecutionListenerTest {
             assertThat(result.outcome()).as(caseId).isEqualTo(TestOutcome.PASS);
             assertThat(result.flaky()).as(caseId).isTrue();
         });
+    }
+
+    @Test
+    @DisplayName("A run of other files in between ends the retries: the same files written again begin with nothing of their earlier run")
+    void aRunOfOtherFilesEndsTheRetries() throws IOException {
+        Path results = tmp.resolve("results.ndjson");
+        Map<String, String> settings = ListenerRuns.settings(tmp, results);
+        ListenerRuns.run(settings, FlakyTestCase.class);
+        assertThat(ManifestFiles.results(results).get("SHOP-TC-UNIT-0141").outcome()).isEqualTo(TestOutcome.FAIL);
+
+        resultsOf(1, AbortedSetUpTestCase.class);
+        ListenerRuns.run(settings, FlakyTestCase.class);
+
+        TestCaseResult again = ManifestFiles.results(results).get("SHOP-TC-UNIT-0141");
+        assertResult(again, TestOutcome.PASS, null);
+        assertThat(again.attempts()).isEqualTo(1);
     }
 
     /** Runs the template it extends twice. */

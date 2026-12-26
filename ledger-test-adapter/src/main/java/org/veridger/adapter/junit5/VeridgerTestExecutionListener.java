@@ -5,6 +5,7 @@ package org.veridger.adapter.junit5;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -159,16 +161,19 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private Outputs outputs = Outputs.NONE;
 
     /**
-     * What the last finished test plan of a JVM recorded for its outputs. The next plan that writes the same outputs goes on
-     * from it, whichever listener it has: a build that runs failed tests again starts a new launcher, which creates a new
+     * What a finished test plan recorded for its outputs. The next plan of the same thread goes on from it when it writes the same
+     * outputs, whichever listener it has: a build that runs failed tests again starts a new launcher, which creates a new
      * listener. A plan takes it when it starts and leaves its own when it ends, so a launch inside a test, which starts while
      * the plan of that test runs, never adds to the records of that plan.
      */
-    private record FinishedPlan(RunRecorder recorder, @Nullable RuntimeException fatalError) {
+    private record FinishedPlan(Outputs outputs, RunRecorder recorder, @Nullable RuntimeException fatalError) {
     }
 
-    /** The last finished plan of this JVM for each set of outputs. */
-    private static final Map<Outputs, FinishedPlan> FINISHED_PLANS = new ConcurrentHashMap<>();
+    /**
+     * The last finished plan of each thread that launches tests; a build that runs failed tests again does so from the same thread.
+     * One plan is kept, and only as long as its thread, for a JVM may run any number of them.
+     */
+    private static final Map<Thread, FinishedPlan> FINISHED_PLANS = Collections.synchronizedMap(new WeakHashMap<>());
 
     /**
      * The test plan that runs, with what its tests are read with.
@@ -191,8 +196,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             if (Objects.equals(outputs, Outputs.NONE)) {
                 return;
             }
-            FinishedPlan previous = FINISHED_PLANS.remove(outputs);
-            if (previous == null) {
+            FinishedPlan previous = FINISHED_PLANS.remove(Thread.currentThread());
+            if (previous == null || !Objects.equals(previous.outputs(), outputs)) {
                 recorder = new RunRecorder();
                 clearStaleOutputs(outputs);
             } else {
@@ -356,7 +361,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             active = null;
             outcomesInCurrentPlan.clear();
             startNanosByUniqueId.clear();
-            FINISHED_PLANS.put(outputs, new FinishedPlan(recorder, fatalError));
+            FINISHED_PLANS.put(Thread.currentThread(), new FinishedPlan(outputs, recorder, fatalError));
             RuntimeException recordedFatal = fatalError;
             if (recordedFatal != null || finished == null) {
                 clearOutputsOnFatal(Objects.requireNonNull(recordedFatal));
