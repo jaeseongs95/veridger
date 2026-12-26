@@ -22,6 +22,7 @@ import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -101,7 +102,7 @@ public class AttachmentLocations {
      */
     @Transactional
     public Change select(@Nullable String input, @Nullable String shown, OwnerIdentity owner) {
-        if (input == null || input.isBlank() || input.length() > 1000) {
+        if (input == null || !VisibleText.hasVisibleGlyph(input) || input.length() > 1000) {
             return Change.NOT_ALLOWED;
         }
         Path path;
@@ -126,6 +127,10 @@ public class AttachmentLocations {
             if (!useDefault && (!Objects.equals(path, path.toRealPath()) || !Files.isWritable(path)
                     || !Files.isReadable(path) || !Files.isDirectory(path))) {
                 return Change.UNAVAILABLE;
+            }
+            if (!useDefault && (overlaps(path, followed(properties.directory()))
+                    || overlaps(path, followed(properties.keyDirectory())))) {
+                return Change.OVERLAPPING;
             }
         } catch (IOException unavailable) {
             return Change.UNAVAILABLE;
@@ -175,6 +180,9 @@ public class AttachmentLocations {
                 return Change.UNAVAILABLE;
             }
             Path realRoot = realDirectory.resolve(AttachmentProperties.LOCATIONS_FOLDER);
+            if (overlaps(realRoot.resolve(name), followed(properties.keyDirectory()))) {
+                return Change.OVERLAPPING;
+            }
             if (PrivateFiles.isPresent(root, LinkOption.NOFOLLOW_LINKS)
                     && (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !Objects.equals(root.toRealPath(), realRoot))) {
                 return Change.UNAVAILABLE;
@@ -225,6 +233,11 @@ public class AttachmentLocations {
         } catch (InvalidPathException invalid) {
             return null;
         }
+    }
+
+    /** Where the path of a setting leads once its links are followed; the path itself while nothing is there. */
+    private static Path followed(Path setting) throws IOException {
+        return PrivateFiles.isPresent(setting) ? setting.toRealPath() : setting;
     }
 
     private static boolean overlaps(Path a, Path b) {
