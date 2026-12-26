@@ -126,7 +126,6 @@ final class CaughtFailures extends TreePathScanner<@Nullable Void, @Nullable Voi
 
         private Way of(@Nullable StatementTree statement) {
             return switch (statement) {
-                case null -> Way.OPEN;
                 case ThrowTree thrown -> throwsIt(thrown.getExpression()) ? Way.KEPT : Way.LOST;
                 case ExpressionStatementTree expression -> keeps(expression.getExpression()) ? Way.KEPT : Way.OPEN;
                 case BlockTree block -> inOrder(block.getStatements());
@@ -137,7 +136,7 @@ final class CaughtFailures extends TreePathScanner<@Nullable Void, @Nullable Voi
                 case ReturnTree _, BreakTree _, ContinueTree _, YieldTree _ -> Way.LOST;
                 case ForLoopTree _, EnhancedForLoopTree _, WhileLoopTree _, DoWhileLoopTree _, SwitchTree _ ->
                         leaves(statement) ? Way.LOST : Way.OPEN;
-                default -> Way.OPEN;
+                case null, default -> Way.OPEN;
             };
         }
 

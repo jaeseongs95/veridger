@@ -533,10 +533,12 @@ class ResultFold:
                 self.failed = True
                 if self.fail_message is None and msg is not None:
                     self.fail_message = msg
-            if self.worst is None or _OUTCOME_RANK[outcome] > _OUTCOME_RANK[self.worst]:
+            rank = _OUTCOME_RANK[outcome]
+            worst_rank = -1 if self.worst is None else _OUTCOME_RANK[self.worst]
+            if rank > worst_rank:
                 self.worst = outcome
                 self.worst_message = msg
-            elif outcome == self.worst and self.worst_message is None:
+            elif rank == worst_rank and self.worst_message is None:
                 self.worst_message = msg
         if duration_ms is not None and duration_ms >= 0:
             self.duration_ms = min(_MAX_DURATION_MS, (self.duration_ms or 0) + int(duration_ms))

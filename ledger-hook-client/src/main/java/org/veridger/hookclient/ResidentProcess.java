@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
 import org.veridger.files.ProcStat;
 import org.veridger.files.ProcessAccount;
@@ -42,7 +43,7 @@ public final class ResidentProcess implements ResidentLauncher.ProcessControl {
             return false;
         }
         Optional<String> account = ProcessAccount.nameOf(handle);
-        if (account.isPresent() && !account.equals(ProcessAccount.name())) {
+        if (account.isPresent() && !Objects.equals(account, ProcessAccount.name())) {
             return false;
         }
         long started = startOf(handle);

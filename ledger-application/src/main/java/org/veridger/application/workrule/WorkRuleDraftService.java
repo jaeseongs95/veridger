@@ -327,10 +327,10 @@ public class WorkRuleDraftService {
             ChangeSet changes = ChangeSet.empty()
                     .with("state", WorkRuleProposalState.PENDING.name(), nextState)
                     .with("decided_by", null, actor.value());
-                    history.append(ownerCtx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
-                            HistoryOp.TRANSITION, changes)
-                            .withStates(WorkRuleProposalState.PENDING.name(), nextState)
-                            .withProject(Objects.requireNonNull(set.projectId(), "project_id")));
+            history.append(ownerCtx, HistoryWriter.Entry.of(HistoryEntity.RULE_PROPOSAL, proposalId,
+                    HistoryOp.TRANSITION, changes)
+                    .withStates(WorkRuleProposalState.PENDING.name(), nextState)
+                    .withProject(Objects.requireNonNull(set.projectId(), "project_id")));
         }
         return read.findSet(proposal.setCode()).orElseThrow().draftRev();
     }
@@ -363,15 +363,8 @@ public class WorkRuleDraftService {
                         proposal.proposedBy(), proposal.proposalId());
             }
             case CHANGE -> {
-                String targetRuleId = proposal.targetRuleId();
-                if (targetRuleId == null) {
-                    throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
-                }
-                RuleVerRow latest = read.findLatestRuleVer(targetRuleId)
-                        .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                                ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
-                requireNoDraft(targetRuleId);
-                mut.insertDraft(targetRuleId, set.setCode(), WorkRuleDraftAction.CHANGE,
+                RuleVerRow latest = targetWithoutDraft(proposal);
+                mut.insertDraft(latest.ruleId(), set.setCode(), WorkRuleDraftAction.CHANGE,
                         Objects.requireNonNull(proposal.level(), "level"),
                         Objects.requireNonNull(proposal.role(), "role"),
                         Objects.requireNonNull(proposal.kindCode(), "kind_code"),
@@ -382,20 +375,25 @@ public class WorkRuleDraftService {
                         proposal.proposedBy(), proposal.proposalId());
             }
             case RETIRE -> {
-                String targetRuleId = proposal.targetRuleId();
-                if (targetRuleId == null) {
-                    throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
-                }
-                RuleVerRow latest = read.findLatestRuleVer(targetRuleId)
-                        .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                                ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
-                requireNoDraft(targetRuleId);
-                mut.insertDraft(targetRuleId, set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(),
+                RuleVerRow latest = targetWithoutDraft(proposal);
+                mut.insertDraft(latest.ruleId(), set.setCode(), WorkRuleDraftAction.RETIRE, latest.level(),
                         latest.role(), latest.kindCode(), latest.adrRef(), latest.sourceQuote(),
                         latest.overridesRuleId(), latest.sortOrder(), latest.title(), latest.body(), latest.phases(),
                         proposal.proposedBy(), proposal.proposalId());
             }
         }
+    }
+
+    /** The published rule that the proposal changes or retires; refused while that rule has a draft. */
+    private RuleVerRow targetWithoutDraft(ProposalRow proposal) {
+        String ruleId = proposal.targetRuleId();
+        if (ruleId == null) {
+            throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET, "null");
+        }
+        RuleVerRow latest = read.findLatestRuleVer(ruleId).orElseThrow(() -> ValidationException.invalid("target_rule_id",
+                ValidationReason.WORK_RULE_WRONG_SET, ruleId));
+        requireNoDraft(ruleId);
+        return latest;
     }
 
     private void requireNoDraft(String ruleId) {

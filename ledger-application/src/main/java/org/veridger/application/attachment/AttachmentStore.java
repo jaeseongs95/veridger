@@ -325,7 +325,7 @@ public class AttachmentStore {
         int following = tail.getInt(0);
         return following >= SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES && following <= longest - SegmentCipher.LENGTH_BYTES
                 ? following > tailLength - SegmentCipher.LENGTH_BYTES
-                : tail.equals(ByteBuffer.allocate((int) tailLength));
+                : Objects.equals(tail, ByteBuffer.allocate((int) tailLength));
     }
 
     private void requireSameTail(FileChannel channel, long from, long size, AttachmentKeys.Key aes, StorageKey key,

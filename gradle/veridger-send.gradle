@@ -21,33 +21,35 @@ tasks.register('veridgerSend') {
         if (!cli.present) {
             throw new GradleException('name the installed ledger-cli.jar with -Pveridger.cli')
         }
-        def files = ['java', 'js', 'python'].collectMany { suite ->
-            [['tests-sync', "$suite-manifest.ndjson"], ['tests-upload', "$suite-results.ndjson"]]
-        }.collect { command, name -> [command: command, file: folder.get().file(name).asFile] }
-        def (written, missing) = files.split { it.file.file }
-        missing.each { logger.warn("not written by a run: ${it.file}") }
-        def options = []
+        Map<File, String> commands = [:]
+        ['java', 'js', 'python'].each { String suite ->
+            commands.put(folder.get().file("$suite-manifest.ndjson").asFile, 'tests-sync')
+            commands.put(folder.get().file("$suite-results.ndjson").asFile, 'tests-upload')
+        }
+        commands.keySet().findAll { File file -> !file.file }.each { File file -> logger.warn("not written by a run: $file") }
+        Map<File, String> written = commands.findAll { File file, String command -> file.file }
+        List<String> options = []
         if (staging.present) {
-            def answer = root.toPath().resolve(staging.get()).toFile()
-            def text = answer.getText('UTF-8')
-            written = written.findAll {
-                text.contains(MessageDigest.getInstance('SHA-256').digest(it.file.bytes).encodeHex().toString())
+            File answer = root.toPath().resolve(staging.get()).toFile()
+            String text = answer.getText('UTF-8')
+            written = written.findAll { File file, String command ->
+                text.contains(MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString())
             }
             options = ["--staging=$answer".toString()]
         }
-        if (written.empty) {
+        if (written.isEmpty()) {
             throw new GradleException(staging.present ? "no file in ${folder.get()} has the SHA-256 that the answer names"
                     : "no file for the ledger in ${folder.get()}")
         }
-        def java = new File(System.getProperty('java.home'), 'bin/java').path
-        written.each {
-            def command = [java, '-jar', root.toPath().resolve(cli.get()).toString(), it.command, staging.present ? 'send' : 'plan',
-                    it.file.path] + options
-            def process = new ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
+        String java = new File(System.getProperty('java.home'), 'bin/java').path
+        String jar = root.toPath().resolve(cli.get()).toString()
+        written.each { File file, String command ->
+            List<String> words = [java, '-jar', jar, command, staging.present ? 'send' : 'plan', file.path]
+            Process process = new ProcessBuilder(words + options).directory(root).redirectErrorStream(true).start()
             process.outputStream.close()
-            process.inputStream.eachLine('UTF-8') { line -> logger.quiet(line) }
+            process.inputStream.eachLine('UTF-8') { String line -> logger.quiet(line) }
             if (process.waitFor() != 0) {
-                throw new GradleException("ledger-cli ${it.command} refused ${it.file}")
+                throw new GradleException("ledger-cli $command refused $file")
             }
         }
     }

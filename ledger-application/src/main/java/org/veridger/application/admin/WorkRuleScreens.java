@@ -473,10 +473,11 @@ public class WorkRuleScreens {
         } else if (shown instanceof DraftForm refused) {
             draftRev = refused.expectedDraftRev();
             String sentKey = FormOperationKey.forForm(refused.operationKey());
-            if (WorkRuleDraftAction.ADD.token().equals(refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
+            if (Objects.equals(WorkRuleDraftAction.ADD.token(), refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
                 addKey = sentKey;
                 model.put("addDraft", refused);
-            } else if (WorkRuleDraftAction.CHANGE.token().equals(refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
+            } else if (Objects.equals(WorkRuleDraftAction.CHANGE.token(), refused.action())
+                    && set.state() == WorkRuleSetState.ACTIVE) {
                 rules.stream().filter(rule -> Objects.equals(rule.setCode(), set.setCode())
                                 && Objects.equals(rule.ruleId(), refused.ruleId())).findFirst().ifPresent(rule -> {
                             changeKeys.put(rule.ruleId(), sentKey);

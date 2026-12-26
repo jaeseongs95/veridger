@@ -98,10 +98,10 @@ refuse_link_or_file_above() {
 # Refuses the text of a path as the adapter does (givenPaths in adapters/contract/manifest-vectors.json). The characters outside
 # ASCII are compared as the bytes of their UTF-8 form, so that no locale decides what white space is.
 check_text() {
-  # shellcheck disable=SC2005,SC2046 # echo joins the lines of od with one space between the bytes
-  bytes=" $(echo $(printf '%s' "$1" | od -An -v -tx1)) "
+  # the bytes with one space before, between and after them; od puts them into columns and lines
+  bytes="$(printf ' %s ' "$(printf '%s' "$1" | od -An -v -tx1)" | tr '\n' ' ' | tr -s ' ')"
   case "$bytes" in
-    "  ") refuse "the output path cannot be checked: od gives no bytes" ;;
+    " ") refuse "the output path cannot be checked: od gives no bytes" ;;
     " "[01]?" "* | " 20 "* | " 7f "* | " c2 "[89]?" "* | " c2 a0 "* | " e1 9a 80 "* | " e2 80 8"[0-9a]" "* | \
       " e2 80 a"[89]" "* | " e2 80 af "* | " e2 81 9f "* | " e3 80 80 "* | " ef bb bf "* | \
       *" "[01]?" " | *" 20 " | *" 7f " | *" c2 "[89]?" " | *" c2 a0 " | *" e1 9a 80 " | *" e2 80 8"[0-9a]" " | \
