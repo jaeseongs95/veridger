@@ -9,7 +9,7 @@
 const path = require('node:path');
 const manifest = require('./veridger-manifest.js');
 const {
-  discoverInSource, extractCallbackInfo, findVeridgerCaseCall, isBracketed, isKeyword, isPunctuator, objectMembers,
+  TokenType, discoverInSource, extractCallbackInfo, findVeridgerCaseCall, isBracketed, isKeyword, isPunctuator, objectMembers,
   readNulSeparatedList, readSource, skipBalanced, splitTopLevelArgs, stringLiteral, tokenize, unwrapParentheses
 } = require('./veridger-js-discover.js');
 
@@ -149,7 +149,7 @@ function skipToken(tokens, index) {
 function moduleOfImport(tokens, start, limit) {
   let brace = -1;
   for (let k = start; k < limit; k = skipToken(tokens, k)) {
-    if (tokens[k].type === 'string') {
+    if (tokens[k].type === TokenType.STRING) {
       return { specifier: tokens[k].value, brace };
     }
     if (isPunctuator(tokens[k], '{')) {
@@ -173,7 +173,7 @@ function moduleOfDeclarator(tokens, start, limit) {
 
 /** Whether a statement starts at the token. A sign at the start of a line goes on with the statement before it. */
 function startsStatement(token) {
-  return token.atStatementStart && token.type !== 'punctuator' && token.type !== 'string';
+  return token.atStatementStart && token.type !== TokenType.PUNCTUATOR && token.type !== TokenType.STRING;
 }
 
 /** The imports at the top level before the first test, in their order. */
@@ -204,7 +204,7 @@ function importedNames(tokens, statement) {
 function topOf(source, tokens, imports, lineBreak) {
   let last = imports.length > 0 ? imports[imports.length - 1].end : -1;
   if (last < 0) {
-    for (let k = 0; k < tokens.length && tokens[k].type === 'string' && tokens[k].atStatementStart; k++) {
+    for (let k = 0; k < tokens.length && tokens[k].type === TokenType.STRING && tokens[k].atStatementStart; k++) {
       k += Number(isPunctuator(tokens[k + 1], ';'));
       last = k;
     }

@@ -7,7 +7,7 @@ const {
   INTERRUPTED, NOT_FINISHED, RunFailure, RunRecorder, durationOf, outcomeOfError, reporterSettings, writeRun
 } = require('./veridger-run-recorder.js');
 
-const { Outcome } = manifest;
+const { Outcome, memberOf } = manifest;
 
 /** The failure of a test that whatever is around it left before its end. */
 const CANCELLED_BY_PARENT = 'cancelledByParent';
@@ -16,8 +16,13 @@ const STOPPED_FAILURES = new Set(['testAborted', CANCELLED_BY_PARENT]);
 /** The exit code of a process in which a test failed. Any other one but 0 comes from something else. */
 const TESTS_FAILED = 1;
 
+/** A name or a code that an error gives; anything but a text says nothing. */
+function textOf(value) {
+  return typeof value === 'string' ? value : '';
+}
+
 function failureTypeOf({ details }) {
-  return String((details && details.error && details.error.failureType) || '');
+  return textOf(memberOf(memberOf(details, 'error'), 'failureType'));
 }
 
 function classifyNodeError(details) {
@@ -25,13 +30,13 @@ function classifyNodeError(details) {
   if (!err) {
     return { outcome: Outcome.FAIL, message: null };
   }
-  const cause = err.cause && typeof err.cause === 'object' ? err.cause : err;
-  const name = String(cause.name || err.name || '');
-  const code = String(cause.code || err.code || '');
+  const given = memberOf(err, 'cause');
+  const cause = given && typeof given === 'object' ? given : err;
+  const name = textOf(memberOf(cause, 'name')) || textOf(memberOf(err, 'name'));
+  const code = textOf(memberOf(cause, 'code')) || textOf(memberOf(err, 'code'));
   const failureType = failureTypeOf({ details });
-  const msg = typeof cause.message === 'string' && cause.message.trim().length > 0
-    ? cause.message
-    : manifest.errorText(err);
+  const said = textOf(memberOf(cause, 'message'));
+  const msg = said.trim().length > 0 ? said : manifest.errorText(err);
   if (failureType === 'hookFailed' || STOPPED_FAILURES.has(failureType)) {
     return { outcome: Outcome.ERROR, message: msg };
   }

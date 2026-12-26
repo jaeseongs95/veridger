@@ -2509,6 +2509,43 @@ test('an odd or long title names its test the same in discovery and in a run, an
   assert.strictEqual(results.get(caseNo(1)).outcome, 'PASS');
 }));
 
+test('an error whose members cannot be read costs no reporter the results of the run', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8147', () => {
+  const root = newProject('unreadable-errors');
+  const file = writeFile(root, 'a.test.js', [
+    "veridgerKind('UNIT');",
+    `test('fails', veridgerCase('${caseNo(1)}', () => {}));`,
+    `test('passes', veridgerCase('${caseNo(2)}', () => {}));`
+  ]);
+  const failing = () => { throw new Error('boom'); };
+  const names = ['name', 'code', 'cause', 'message', 'stack', 'matcherResult', 'error', 'failureType'];
+  const getters = Object.defineProperties({}, Object.fromEntries(names.map((name) => [name, { get: failing }])));
+  const proxy = new Proxy({}, { get: failing, ownKeys: failing, getPrototypeOf: failing });
+  for (const unreadable of [getters, proxy]) {
+    const runs = {
+      jest: runJest(root, [[file, [
+        jestResult(['fails'], 'failed', { failureDetails: [unreadable, { error: unreadable }], failureMessages: [unreadable] }),
+        jestResult(['passes'], 'passed')
+      ]]]),
+      node: runNodeEvents(root, [
+        nodeEvent('start', file, 0, 'fails'), nodeEvent('fail', file, 0, 'fails', { details: { error: unreadable } }),
+        nodeEvent('start', file, 0, 'passes'), nodeEvent('pass', file, 0, 'passes')
+      ]),
+      vitest2: runVitest2(root, [{ filepath: file, tasks: [
+        { type: 'test', name: 'fails', result: { state: 'fail', errors: [unreadable] } },
+        { type: 'test', name: 'passes', result: { state: 'pass' } }
+      ] }]),
+      vitest3: runVitest3(root, [vitestModule({ moduleId: file, children: [
+        { test: 'fails', state: 'failed', errors: [unreadable] }, { test: 'passes', state: 'passed' }] })])
+    };
+    for (const [runner, { results }] of Object.entries(runs)) {
+      assert.strictEqual(results.get(caseNo(1)).outcome, 'FAIL', runner);
+      assert.strictEqual(results.get(caseNo(2)).outcome, 'PASS', runner);
+    }
+    const outside = runJest(root, [[file, [], { testExecError: unreadable, failureMessage: 'the file did not load' }]]);
+    assert.strictEqual(outside.results.get(caseNo(1)).message, 'the file did not load');
+  }
+}));
+
 test('a Jest file that only its failureMessage calls failed is an ERROR, and no message is ever "[object Object]"', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6852', () => {
   const root = newProject('jest-file-failure');
   const file = writeFile(root, 'a.test.js', `veridgerKind('UNIT');\ntest('t', veridgerCase('${caseNo(1)}', () => {}));\n`);
