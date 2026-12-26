@@ -91,18 +91,25 @@ public class TestGate {
         if (pin) {
             milestonePin.pin(project.value(), milestone);
         }
+        return new Status(true, milestone, TestTally.of(standingsOf(owner, project.value(), milestone).values()));
+    }
+
+    /**
+     * How each active, enabled case of the scope of an issue or task stands, by case id. A result that was published before a
+     * reviewer last returned the work does not count. A completion is decided on these standings, and the pages and
+     * {@code ledger_tests} show the same ones.
+     */
+    public Map<String, TestStanding> standingsOf(TestScopeRepository.Owner owner, String project, String milestoneId) {
         Set<String> members = scopes.members(owner);
         if (members.isEmpty()) {
-            return new Status(true, milestone, TestTally.EMPTY);
+            return Map.of();
         }
-        Optional<Instant> returned = returnedAt(entity, id);
-        Map<String, TestStanding> scoped = standings.ofScope(project.value(), milestone, members,
-                returned.isPresent() ? returned.orElseThrow() : null);
-        return new Status(true, milestone, TestTally.of(scoped.values()));
+        Optional<Instant> returned = returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
+        return standings.ofScope(project, milestoneId, members, returned.isPresent() ? returned.orElseThrow() : null);
     }
 
     /** When a reviewer last returned the work, if anyone did: results published until then do not count. */
-    public Optional<Instant> returnedAt(HistoryEntity entity, String id) {
+    Optional<Instant> returnedAt(HistoryEntity entity, String id) {
         OptionalLong returned = verifications.lastReturn(DeliverableTarget.of(entity), id);
         if (returned.isEmpty()) {
             return Optional.empty();
