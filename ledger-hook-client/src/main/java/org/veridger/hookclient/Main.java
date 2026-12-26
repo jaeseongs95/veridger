@@ -47,15 +47,19 @@ public final class Main {
         try {
             ClientEnvironment environment = environment();
             if (arguments.length == 1 && HookCall.MCP.equals(arguments[0])) {
-                return new AgentPipe(SharedResident.of(environment), System.out, errors(), CallMemory.ofOneLargestCall(CallMemory.WAIT))
+                return new AgentPipe(SharedResident.of(environment), System.out, errors(), CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT))
                         .run(System.in);
             }
             return new ClientCommand(HookClient.of(environment), AgentProgram.of(environment), Wire.MAX_STDIN_BYTES,
                     ClientCommand::processStarted).run(arguments, System.in, System.out, System.err);
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
-            errors().append("ledger: the hook program is not available: ").append(unusable.getMessage()).append("\n").flush();
-            return 2;
+            return unavailable(errors(), unusable);
         }
+    }
+
+    private static int unavailable(PrintStream err, Exception unusable) {
+        err.append("ledger: the hook program is not available: ").append(unusable.getMessage()).append("\n").flush();
+        return 2;
     }
 
     /** Has the resident program run a command line of {@code ledger-cli} that {@link CommandClient#takes} and returns the exit code. */

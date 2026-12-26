@@ -23,7 +23,7 @@ public final class CallMemory {
     static final int EXPANSION = 8;
     private static final long UNIT = 1024L * 1024L;
     /** How long a call waits for its share of the memory while other calls hold it. */
-    public static final Duration WAIT = Duration.ofSeconds(10);
+    public static final Duration DEFAULT_WAIT = Duration.ofSeconds(10);
 
     private final Semaphore shares;
     @Getter

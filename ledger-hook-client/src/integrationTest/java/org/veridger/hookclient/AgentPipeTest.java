@@ -117,7 +117,7 @@ class AgentPipeTest {
     }
 
     private AgentPipe pipe(OutputStream out) throws IOException {
-        return pipe(out, System.err, CallMemory.ofOneLargestCall(CallMemory.WAIT));
+        return pipe(out, System.err, CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT));
     }
 
     private AgentPipe pipe(OutputStream out, PrintStream err, CallMemory memory) throws IOException {
@@ -343,7 +343,7 @@ class AgentPipeTest {
             }
         };
 
-        int exit = pipe(broken, new PrintStream(errors, true, StandardCharsets.UTF_8), CallMemory.ofOneLargestCall(CallMemory.WAIT))
+        int exit = pipe(broken, new PrintStream(errors, true, StandardCharsets.UTF_8), CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT))
                 .run(input(INITIALIZE, INITIALIZED, CALL));
 
         assertThat(exit).isEqualTo(2);

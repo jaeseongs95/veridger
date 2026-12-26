@@ -40,6 +40,6 @@ class ResidentConfiguration {
         if (largest < 0) {
             throw new IllegalStateException("the JVM sets no largest heap, which the budget of the calls is made from");
         }
-        return CallMemory.ofHeap(largest, CallMemory.WAIT);
+        return CallMemory.ofHeap(largest, CallMemory.DEFAULT_WAIT);
     }
 }

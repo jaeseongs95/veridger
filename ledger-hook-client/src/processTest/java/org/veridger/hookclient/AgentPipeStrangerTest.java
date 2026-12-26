@@ -58,7 +58,7 @@ class AgentPipeStrangerTest {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
 
             int exit = new AgentPipe(SharedResident.of(setup.environment()), new PrintStream(out, true, StandardCharsets.UTF_8), System.err,
-                    CallMemory.ofOneLargestCall(CallMemory.WAIT))
+                    CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT))
                     .run(new ByteArrayInputStream("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n"
                             .getBytes(StandardCharsets.UTF_8)));
 
