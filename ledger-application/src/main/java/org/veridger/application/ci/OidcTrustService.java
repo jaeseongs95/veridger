@@ -11,6 +11,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -38,13 +40,15 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Owner management for vendor-neutral project CI OIDC trust policies ({@code test_oidc_trust}).
  *
  * <p>No vendor name or vendor-specific claim name is hard-coded here. Every policy evaluates generic claim rules;
  * enabling {@code test_sync} requires at least one exact-match claim rule explicitly flagged by the owner as a
- * protected condition ({@code protectedFlag = 1}).
+ * protected condition ({@code protectedFlag = 1}). A paused policy can be activated again; a revoked one is over, as a revoked
+ * upload token is, and no change finds it.
  */
 @Service
 @Transactional
@@ -109,11 +113,13 @@ public class OidcTrustService {
         return toModel(row);
     }
 
+    /**
+     * Changes a policy. The exchange tokens it issued were issued for the tokens that it accepted, so a policy that accepts other
+     * tokens than before, allows less or is no longer active revokes them; a new label or metadata claim leaves them live.
+     */
     public OidcTrustPolicy update(@Nullable String policyId, @Nullable SavePolicyCommand command, long expectedVersion,
             OwnerIdentity actor, Runnable reauthentication) {
-        String trimmedId = requirePolicyId(policyId);
-        PolicyRow existing = trusts.findById(trimmedId)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", trimmedId)));
+        PolicyRow existing = requireUnrevoked(policyId);
         ValidatedPolicy validated = validate(command, false);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         OidcTrustState nextState = validated.state() == null ? existing.state() : validated.state();
@@ -128,7 +134,7 @@ public class OidcTrustService {
                 throw Rows.versionConflict("oidc_trust", existing.id(), expectedVersion, currentVersion);
             }
             reauthentication.run();
-            if (nextState != OidcTrustState.ACTIVE || (!validated.allowSync() && existing.allowSyncFlag() == 1)) {
+            if (nextState != OidcTrustState.ACTIVE || revokesIssued(toModel(existing), toModel(next))) {
                 exchanges.revokeByTrustId(existing.id(), now);
             }
             return next;
@@ -137,14 +143,25 @@ public class OidcTrustService {
         return toModel(next);
     }
 
+    /**
+     * True when {@code next} withdraws a permission of {@code existing} or accepts other tokens. Whether a new pattern accepts fewer
+     * tokens than the old one is not decided: any other issuer, audience, subject pattern or claim rule counts.
+     */
+    private static boolean revokesIssued(OidcTrustPolicy existing, OidcTrustPolicy next) {
+        return existing.allowsSync() && !next.allowsSync()
+                || existing.allowsPrivateJwks() && !next.allowsPrivateJwks()
+                || !Objects.equals(existing.issuer(), next.issuer())
+                || !Objects.equals(existing.audience(), next.audience())
+                || !Objects.equals(existing.subjectPattern(), next.subjectPattern())
+                || !Objects.equals(existing.claimRules(), next.claimRules());
+    }
+
     public OidcTrustPolicy setState(@Nullable String policyId, @Nullable OidcTrustState nextState, long expectedVersion,
             OwnerIdentity actor, Runnable reauthentication) {
-        String trimmedId = requirePolicyId(policyId);
+        PolicyRow existing = requireUnrevoked(policyId);
         if (nextState == null) {
             throw ValidationException.invalid("state", ValidationReason.REQUIRED);
         }
-        PolicyRow existing = trusts.findById(trimmedId)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", trimmedId)));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         audit.recordFirst(actor, OwnerAction.OIDC_TRUST_SET, existing.id() + "|" + existing.projectId(), () -> {
             if (!trusts.updateState(existing.id(), nextState, expectedVersion, actor.value(), now)) {
@@ -178,25 +195,18 @@ public class OidcTrustService {
 
     @Transactional(readOnly = true)
     public Optional<OidcTrustPolicy> findById(@Nullable String policyId) {
-        if (policyId == null || policyId.isBlank()) {
-            return Optional.empty();
-        }
-        return trusts.findById(policyId.strip()).map(this::toModel);
+        String id = VisibleText.token(policyId);
+        return id.isEmpty() ? Optional.empty() : trusts.findById(id).map(this::toModel);
     }
 
     /** Suggests the default audience string {@code veridger:<serverId>} from a configured server URL or fallback host. */
     public static String defaultAudience(@Nullable String publicUrl) {
-        if (publicUrl != null && !publicUrl.isBlank()) {
-            try {
-                URI uri = new URI(publicUrl.strip());
-                if (uri.getHost() != null && !uri.getHost().isBlank()) {
-                    return "veridger:" + uri.getHost().toLowerCase(java.util.Locale.ROOT);
-                }
-            } catch (URISyntaxException ignored) {
-                return "veridger:ledger";
-            }
+        try {
+            String host = new URI(VisibleText.token(publicUrl)).getHost();
+            return host == null ? "veridger:ledger" : "veridger:" + host.toLowerCase(Locale.ROOT);
+        } catch (URISyntaxException ignored) {
+            return "veridger:ledger";
         }
-        return "veridger:ledger";
     }
 
     private record ValidatedPolicy(@Nullable String projectId, String label, String issuer, String audience,
@@ -209,7 +219,10 @@ public class OidcTrustService {
             throw ValidationException.invalid("oidc_trust", ValidationReason.REQUIRED);
         }
         String projectId = requireProject ? ProjectId.of(command.projectId()).value() : command.projectId();
-        String label = requireText("label", command.label(), MAX_LABEL_LENGTH);
+        String label = VisibleText.text("label", command.label(), false, true, MAX_LABEL_LENGTH);
+        if (label == null) {
+            throw ValidationException.invalid("label", ValidationReason.REQUIRED);
+        }
         String issuer = validateHttpsIssuer(command.issuer());
         String audience = requireText("audience", command.audience(), MAX_AUDIENCE_LENGTH);
         String subjectPattern = requireText("subject_pattern", command.subjectPattern(), MAX_SUBJECT_LENGTH);
@@ -239,7 +252,7 @@ public class OidcTrustService {
             throw ValidationException.invalid("issuer", ValidationReason.CI_OIDC_ISSUER_HTTPS, bad);
         }
         if (!"https".equalsIgnoreCase(uri.getScheme())
-                || uri.getHost() == null || uri.getHost().isBlank()
+                || uri.getHost() == null
                 || uri.getRawUserInfo() != null
                 || uri.getRawQuery() != null
                 || uri.getRawFragment() != null) {
@@ -260,13 +273,13 @@ public class OidcTrustService {
         for (int i = 0; i < input.size(); i++) {
             OidcClaimRule rule = input.get(i);
             String path = "claim_rules[" + i + "]";
-            if (rule == null || rule.claim().isBlank() || rule.expected().isBlank()) {
+            if (rule == null) {
                 throw ValidationException.invalid(path, ValidationReason.CI_OIDC_CLAIM_RULE_INVALID);
             }
-            String claim = rule.claim().strip();
-            String expected = rule.expected().strip();
-            if (claim.length() > MAX_CLAIM_NAME_LENGTH || expected.length() > MAX_CLAIM_VALUE_LENGTH
-                    || RESERVED_CLAIMS.contains(claim) || hasControlChars(claim) || hasControlChars(expected)) {
+            String claim = VisibleText.token(rule.claim());
+            String expected = VisibleText.token(rule.expected());
+            if (!isClaimText(claim, MAX_CLAIM_NAME_LENGTH) || !isClaimText(expected, MAX_CLAIM_VALUE_LENGTH)
+                    || RESERVED_CLAIMS.contains(claim)) {
                 throw ValidationException.invalid(path, ValidationReason.CI_OIDC_CLAIM_RULE_INVALID);
             }
             if (rule.protectedFlag() == 1 && rule.match() != OidcClaimMatch.EXACT) {
@@ -278,47 +291,41 @@ public class OidcTrustService {
     }
 
     private static @Nullable String validateOptionalClaimName(String field, @Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String name = VisibleText.token(raw);
+        if (name.isEmpty()) {
             return null;
         }
-        String trimmed = raw.strip();
-        if (trimmed.length() > MAX_CLAIM_NAME_LENGTH || hasControlChars(trimmed) || RESERVED_CLAIMS.contains(trimmed)) {
+        if (!isClaimText(name, MAX_CLAIM_NAME_LENGTH) || RESERVED_CLAIMS.contains(name)) {
             throw ValidationException.invalid(field, ValidationReason.CI_OIDC_CLAIM_RULE_INVALID);
         }
-        return trimmed;
+        return name;
     }
 
+    private static boolean isClaimText(String text, int maxLength) {
+        return !text.isEmpty() && text.length() <= maxLength && VisibleText.firstDisallowed(text, false) < 0;
+    }
+
+    /** A value that is compared with a claim of a token: checked as a text field is, and kept in the Unicode form it was given in. */
     private static String requireText(String field, @Nullable String raw, int maxLength) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.isBlank(field, raw)) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
-        String trimmed = raw.strip();
+        String trimmed = VisibleText.stripEdges(raw);
         if (trimmed.length() > maxLength) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(maxLength));
         }
-        if (hasControlChars(trimmed)) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_MATCH, "printable text");
-        }
         return trimmed;
     }
 
-    private static boolean hasControlChars(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            int cp = text.codePointAt(i);
-            int type = Character.getType(cp);
-            if (type == Character.CONTROL || type == Character.FORMAT) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static String requirePolicyId(@Nullable String id) {
-        if (id == null || id.isBlank()) {
+    private PolicyRow requireUnrevoked(@Nullable String policyId) {
+        String id = VisibleText.token(policyId);
+        if (id.isEmpty()) {
             throw ValidationException.invalid("policy_id", ValidationReason.REQUIRED);
         }
-        return id.strip();
+        return trusts.findById(id)
+                .filter(policy -> policy.state() != OidcTrustState.REVOKED)
+                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", id)));
     }
 
     private JsonDocument serializeRules(List<OidcClaimRule> rules) {

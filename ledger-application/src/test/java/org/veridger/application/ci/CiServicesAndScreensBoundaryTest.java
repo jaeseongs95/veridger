@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -535,8 +536,18 @@ class CiServicesAndScreensBoundaryTest {
                 .extracting(e -> ((TrustException) e).code())
                 .isEqualTo(TrustCode.CI_OIDC_REJECTED);
 
-        // JTI replay returns empty from commitExchange -> CI_OIDC_REJECTED
+        // A policy that is active but was changed since it verified the token stores nothing, and the token is not used up
         when(trusts.holdActive("tp_up")).thenReturn(true);
+        when(trusts.findById("tp_up")).thenReturn(Optional.of(new PolicyRow("tp_up", "DEMO", "Up", "https://idp.example", "aud",
+                "repo:acme/release", JsonDocument.of("[]"), 0, 0, null, null, OidcTrustState.ACTIVE, 1L, ACTOR.value(), NOW,
+                ACTOR.value(), NOW)));
+        clearInvocations(jtis, exchanges);
+        assertThatThrownBy(() -> service.exchange("DEMO", "good", 900)).satisfies(failedWith(TrustCode.CI_OIDC_REJECTED));
+        verify(jtis, never()).consume(any(), any(), any(), any());
+        verify(exchanges, never()).insert(any());
+        when(trusts.findById("tp_up")).thenReturn(Optional.of(liveUploadRow));
+
+        // JTI replay returns empty from commitExchange -> CI_OIDC_REJECTED
         when(jtis.consume(eq("tp_up"), eq("jti-h"), any(), any())).thenReturn(false);
         assertThatThrownBy(() -> service.exchange("DEMO", "good", 900))
                 .isInstanceOf(TrustException.class)
