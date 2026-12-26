@@ -25,6 +25,7 @@
 <!--/*@thymesVar id="project" type="org.veridger.application.read.CatalogService.ProjectView"*/-->
 <!--/*@thymesVar id="projectSet" type="org.veridger.application.workrule.WorkRuleModels.RuleSetView"*/-->
 <!--/*@thymesVar id="publishReason" type="java.lang.String"*/-->
+<!--/*@thymesVar id="refusedDecision" type="org.veridger.application.admin.WorkRuleScreens.RefusedDecision"*/-->
 <!--/*@thymesVar id="retireDraftKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="revDiff" type="org.veridger.application.workrule.WorkRuleModels.RuleChanges"*/-->
 <!--/*@thymesVar id="revisions" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.SetRevView>"*/-->
@@ -198,7 +199,7 @@
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftRev=${draftRev}, draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftRev=${draftRev}, refusedDecision=${refusedDecision}, draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
   </th:block>
 
   <!-- TAB 5: Acknowledgements -->

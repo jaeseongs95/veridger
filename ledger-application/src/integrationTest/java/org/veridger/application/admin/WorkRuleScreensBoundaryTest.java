@@ -267,13 +267,13 @@ class WorkRuleScreensBoundaryTest {
                 TestOwners.OWNER, fail);
         assertThat(read.findSet(sharedCode).name()).isEqualTo("Renamed Shared");
 
-        // Save invalid draft -> triggers failure callback populating draftForm on sharedSetDetailPage
+        // Save invalid draft -> triggers failure callback populating addDraft on sharedSetDetailPage
         DraftForm badDraft = new DraftForm(null, "ADD", "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null, null,
                 10, "   ", "Body", Scenario.uuid(), s.shownDraftRev(sharedCode));
         assertThatThrownBy(() -> screens.saveSharedDraft(sharedCode, badDraft, TestOwners.OWNER, fail))
                 .satisfies(refusal("title", ValidationReason.REQUIRED));
         PageModel failedDraftPage = fail.render();
-        assertThat(failedDraftPage.attributes().get("draftForm")).isSameAs(badDraft);
+        assertThat(failedDraftPage.attributes().get("addDraft")).isSameAs(badDraft);
 
         // Save, delete, re-save, publish, then revert shared draft
         screens.saveSharedDraft(sharedCode, sharedRule(s.shownDraftRev(sharedCode)), TestOwners.OWNER, fail);

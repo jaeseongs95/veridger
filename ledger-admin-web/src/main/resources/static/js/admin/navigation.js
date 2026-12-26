@@ -28,7 +28,7 @@ export function startNavigation() {
   let progressTimer = 0;
   const scrollPositions = new Map();
   const resultToasts = new Set();
-  let waitToast = null;
+  const waitToasts = new Set();
 
   window.history.replaceState({ veridgerEntry: currentEntry }, "", displayed);
   window.history.scrollRestoration = "manual";
@@ -200,10 +200,10 @@ export function startNavigation() {
     resultToasts.clear();
   });
 
-  // The notice that a form is still being sent is over with that form.
-  function dropWaitToast() {
-    if (waitToast) { removeToast(waitToast); }
-    waitToast = null;
+  // The notices that a form is still being sent are over with that form.
+  function dropWaitToasts() {
+    waitToasts.forEach(removeToast);
+    waitToasts.clear();
   }
 
   // Whether a form that changes something is still being sent. A link, a form, the retry or the back button used meanwhile
@@ -211,8 +211,8 @@ export function startNavigation() {
   // it was not sent.
   function refusedWhileWriting(form) {
     if (!pending?.write) { return false; }
-    dropWaitToast();
-    waitToast = showToast(status.dataset.writePending || "A form is being sent. Try again once it is done.");
+    const toast = showToast(status.dataset.writePending || "A form is being sent. Try again once it is done.");
+    if (toast) { waitToasts.add(toast); }
     form?.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
     return true;
   }
@@ -325,7 +325,7 @@ export function startNavigation() {
       if (pending === request) {
         pending = undefined;
         setBusy(false);
-        dropWaitToast();
+        dropWaitToasts();
       }
     }
   }

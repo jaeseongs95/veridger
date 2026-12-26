@@ -178,14 +178,15 @@
             <tr th:each="row : ${rows}" class="session-row" th:classappend="${row.selected()} ? 'is-selected'"
                 th:attr="data-session-id=${row.author()},aria-current=${row.selected()} ? 'true'">
               <th scope="row" class="session-cell">
-                <div class="session-cell-row">
-                  <a th:href="${row.href()}" class="session-link" data-session-link
-                     th:attr="data-author=${row.author()}">
-                    <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
-                    <span th:if="${row.alias() != null}" class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
-                  </a>
-                  <span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span>
-                </div>
+                <a th:href="${row.href()}" class="session-link" data-session-link
+                   th:attr="data-author=${row.author()}">
+                  <span class="session-label" th:title="${row.label()}" th:text="${row.label()}">Session 3</span>
+                  <!--/* the name of a session without an alias is its ID, which starts with its host */-->
+                  <span th:if="${row.alias() != null}" class="session-origin">
+                    <span th:if="${!row.card().host().isEmpty()}" class="badge badge-host" th:attr="title=${row.card().host()}" th:text="${@labels.sessionHost(row.card().host())}">Claude Code</span>
+                    <span class="session-id muted" th:title="${row.author()}" th:text="${row.author()}">claude:1a2b</span>
+                  </span>
+                </a>
               </th>
               <td class="num" th:text="${row.card().projectCount()}">2</td>
               <td class="col-expiry">

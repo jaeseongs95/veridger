@@ -1621,15 +1621,14 @@
     white-space: normal;
   }
 
-  .session-cell-row {
+  .session-origin {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
     gap: var(--space-1);
     min-width: 0;
   }
 
-  .session-cell-row .badge-host {
+  .session-origin .badge-host {
     flex: 0 0 auto;
     font-size: var(--text-xs);
     padding: 1px var(--space-1);

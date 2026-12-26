@@ -444,7 +444,8 @@ export function connectModals(signal) {
 
 /**
  * Opens every dialog that the page flags with data-open-on-load="true" (a form that came back with errors, a preview); what a
- * refused form holds was not saved, so its dialog starts with unsaved edits. Without such a dialog, the focus goes to the first input of the page that the server marked as wrong.
+ * refused form holds was not saved, so its dialog starts with unsaved edits. Without such a dialog, the focus goes to the first
+ * input of the page that the server marked as wrong.
  */
 export function connectAutoOpen() {
   const autoOpenModals = document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]');

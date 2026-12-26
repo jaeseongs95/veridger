@@ -207,7 +207,9 @@ class GrantsOAuthScriptTest {
                   tops[selector] = found ? Math.round(found.getBoundingClientRect().top) + "+"
                     + Math.round(found.getBoundingClientRect().height) : null;
                 }
-                awm.done({ tops, layout: awm.layout(), sideBySide: list.width > 0 && detail.width > 0 && list.right <= detail.left,
+                const cut = [...document.querySelectorAll(".session-label")].filter((label) => label.scrollWidth > label.clientWidth)
+                  .map((label) => label.textContent + " " + label.scrollWidth + ">" + label.clientWidth);
+                awm.done({ tops, cut, layout: awm.layout(), sideBySide: list.width > 0 && detail.width > 0 && list.right <= detail.left,
                   focused: awm.focused(), tabsToSecondSession: stops.indexOf(links[1]) + 1,
                   stops: stops.slice(0, stops.indexOf(links[1]) + 1).map(awm.describe),
                   current: awm.q("tr[aria-current='true']").dataset.sessionId,
@@ -222,6 +224,7 @@ class GrantsOAuthScriptTest {
                 .isLessThanOrEqualTo(0);
         assertThat(result.get("layout").get("rowsOnFirstScreen").asInt()).as("the first rows at %s below %s",
                 result.get("layout").get("rowTops"), result.get("tops")).isGreaterThanOrEqualTo(10);
+        assertThat(result.get("cut")).as("names of sessions that are cut off").isEmpty();
         assertThat(result.get("sideBySide").asBoolean()).isTrue();
         assertThat(result.get("focused").asString()).isEqualTo("session-detail-title");
         assertThat(result.get("tabsToSecondSession").asInt()).as("%s", result.get("stops")).isBetween(1, 12);

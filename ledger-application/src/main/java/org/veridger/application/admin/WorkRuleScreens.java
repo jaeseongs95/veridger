@@ -126,7 +126,7 @@ public class WorkRuleScreens {
 
         /** The note that was sent with {@code asked} for {@code proposal}, or null when the refused form was another one. */
         public @Nullable String noteOf(String proposal, String asked) {
-            return proposalId.equals(proposal) && asked.equals(decision) ? reason : null;
+            return Objects.equals(proposalId, proposal) && asked.equals(decision) ? reason : null;
         }
     }
 
