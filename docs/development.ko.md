@@ -60,7 +60,7 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 ### 장부에 올릴 시험 파일
 
 이 저장소의 시험은 제품이 배포하는 어댑터를 붙여 실행합니다. 그래서 평소처럼 시험을 돌리면 장부가 받는 파일, 곧 어느 시험이 어느
-테스트케이스를 확인하는지와 케이스마다의 결과가 남습니다. 어디로도 보내지는 않습니다.
+테스트케이스를 확인하는지와 케이스마다의 결과가 남습니다. 시험 실행은 어디로도 보내지 않습니다.
 
 ```sh
 ./gradlew check veridgerTestList veridgerTestResults
@@ -72,6 +72,20 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 | `java-results.ndjson` | `veridgerTestResults`. 시험 태스크마다 마지막 실행의 결과를 모읍니다. 어떤 커밋의 결과로 쓰려면 그 커밋에서 `check`를 먼저 실행합니다 |
 | `js-manifest.ndjson`, `js-results.ndjson` | JavaScript 어댑터의 시험을 실행하는 `:ledger-test-adapter:repositoryScanTest` |
 | `python-manifest.ndjson`, `python-results.ndjson` | pytest 어댑터의 시험을 실행하는 같은 태스크 |
+
+전송 과정에서 장부 쓰기 권한이 필요 없는 부분은 명령 하나, `veridgerSend`가 맡습니다. 이 명령은 설치된 `ledger-cli.jar`를 부릅니다.
+
+```sh
+./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar>
+./gradlew veridgerSend -Pveridger.cli=<ledger-cli.jar> -Pveridger.staging=staging.json
+```
+
+1. `veridger.staging` 없이 실행하면 위의 파일을 모두 `tests-sync plan`이나 `tests-upload plan`으로 검사하고 크기와 SHA-256을 출력합니다. 아직 어떤 실행도 쓰지 않은 파일은 경고로 알립니다.
+2. 파일 하나를 `ledger_test_sync`나 `ledger_test_results`로 등록하고 그 응답을 저장소 밖에 `staging.json`으로 저장합니다. 응답에는 전송 티켓이 들어 있습니다.
+3. `veridger.staging`을 지정하면 응답에 적힌 SHA-256과 같은 파일을 찾아 보냅니다. 그 뒤의 실행이 다시 쓴 파일은 보내지 않습니다.
+4. 같은 도구를 `ingest_id`로 불러 마치고 다음 파일로 넘어갑니다.
+
+2단계와 4단계의 도구 호출은 남습니다. 장부에 쓸 권한이 있는 세션만 할 수 있기 때문입니다.
 
 파일의 형식은 [테스트 클라이언트 어댑터](test-adapters.ko.md)에 있습니다.
 

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,10 +21,16 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -37,6 +44,7 @@ import org.junit.jupiter.params.BeforeParameterizedClassInvocation;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.testing.Waits;
 
 /**
@@ -404,6 +412,75 @@ class GradleScriptsDiscoveryTest {
         assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
         assertThat(result.log()).contains("no-such-adapter.jar");
         assertThat(project.resolve(script.output("test", "results.ndjson"))).doesNotExist();
+    }
+
+    /** Stands for the installed ledger-cli: prints its arguments, and refuses a file that says so. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    static final class FakeCli {
+        static void main(String[] args) throws IOException {
+            IO.println("CLI " + String.join(" ", args));
+            System.exit(Files.readString(Path.of(args[2]), StandardCharsets.UTF_8).contains("refused") ? 1 : 0);
+        }
+    }
+
+    @Test
+    @DisplayName("veridgerSend checks every file for the ledger with the installed ledger-cli, and sends the one file that a saved "
+            + "answer of the ledger is about, without a word of its ticket")
+    void oneCommandChecksAndSendsTheFiles(@TempDir Path project) throws IOException, InterruptedException {
+        write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\n");
+        write(project.resolve("build.gradle"),
+                "apply from: '" + slashes(REPOSITORY.resolve("gradle/veridger-send.gradle")) + "'\n");
+        Path files = project.resolve("build/veridger");
+        Path manifest = files.resolve("java-manifest.ndjson");
+        Path results = files.resolve("java-results.ndjson");
+        write(manifest, "the tests\n");
+        write(results, "the results\n");
+        write(project.resolve("staging.json"), "{\"upload\":{\"sha256\":\"%s\",\"ticket\":\"SECRET.TICKET\"}}"
+                .formatted(Sha256Hex.of(Files.readAllBytes(results))));
+
+        Result plan = send(project);
+        assertThat(plan.exit()).as("exit of the check:%n%s", plan.log()).isZero();
+        assertThat(cliCalls(plan)).containsExactly("CLI tests-sync plan " + manifest, "CLI tests-upload plan " + results);
+        assertThat(plan.log()).contains("not written by a run: " + files.resolve("js-results.ndjson"));
+
+        Result sent = send(project, "-Pveridger.staging=staging.json");
+        assertThat(sent.exit()).as("exit of the transfer:%n%s", sent.log()).isZero();
+        assertThat(cliCalls(sent)).containsExactly(
+                "CLI tests-upload send " + results + " --staging=" + project.resolve("staging.json"));
+        assertThat(sent.log()).doesNotContain("SECRET");
+
+        write(results, "refused\n");
+        Result other = send(project, "-Pveridger.staging=staging.json");
+        assertThat(other.exit()).as("exit for a file written after the answer:%n%s", other.log()).isNotZero();
+        assertThat(cliCalls(other)).isEmpty();
+        Result refused = send(project);
+        assertThat(refused.exit()).as("exit when ledger-cli refuses a file:%n%s", refused.log()).isNotZero();
+        assertThat(refused.log()).contains("ledger-cli tests-upload refused " + results);
+    }
+
+    private static List<String> cliCalls(Result build) {
+        return build.log().lines().filter(line -> line.startsWith("CLI ")).toList();
+    }
+
+    /** Runs veridgerSend with a jar that starts {@link FakeCli}. */
+    private static Result send(Path project, String... arguments) throws IOException, InterruptedException {
+        Path jar = project.resolve("ledger-cli.jar");
+        if (Files.notExists(jar)) {
+            Manifest manifest = new Manifest();
+            manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+            manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, FakeCli.class.getName());
+            String entry = FakeCli.class.getName().replace('.', '/') + ".class";
+            try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar), manifest);
+                    InputStream in = Objects.requireNonNull(FakeCli.class.getClassLoader().getResourceAsStream(entry))) {
+                out.putNextEntry(new JarEntry(entry));
+                in.transferTo(out);
+            }
+        }
+        List<String> command = new ArrayList<>(List.of("--daemon", "-Dorg.gradle.daemon.idletimeout=" + DAEMON_IDLE_MILLIS,
+                "--offline", "--no-watch-fs", "--configuration-cache", "--project-dir", project.toString(), "veridgerSend",
+                "-Pveridger.cli=ledger-cli.jar"));
+        command.addAll(List.of(arguments));
+        return launch(command);
     }
 
     /** The exit value and the output of a fixture build. */
