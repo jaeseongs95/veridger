@@ -191,11 +191,11 @@ public class AdrReadService {
         List<ChainEntry> before = new ArrayList<>();
         Deque<Adr> level = new ArrayDeque<>(List.of(adr));
         int depth = 0;
-        while (!level.isEmpty()) {
+        while (!level.isEmpty() && !truncated) {
             depth--;
             Deque<Adr> next = new ArrayDeque<>();
-            for (Adr at : level) {
-                for (Adr older : adrs.supersededBy(at.id())) {
+            while (!level.isEmpty() && !truncated) {
+                for (Adr older : adrs.supersededBy(level.remove().id())) {
                     if (allowedProjects != null && !allowedProjects.contains(older.projectId())) {
                         continue;
                     }
@@ -210,7 +210,7 @@ public class AdrReadService {
                     next.add(older);
                 }
             }
-            level = truncated ? new ArrayDeque<>() : next;
+            level = next;
         }
         List<ChainEntry> entries = new ArrayList<>(before.reversed());
         entries.add(entry(adr, 0));
