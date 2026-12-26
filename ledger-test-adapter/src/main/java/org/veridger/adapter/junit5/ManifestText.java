@@ -104,10 +104,18 @@ final class ManifestText {
         return hasVisibleGlyph(text) ? stripEdges(text) : null;
     }
 
-    /** Whether the text has a visible character of its own: not white space, a filler or a mark that needs a base character. */
+    /** Whether the text has a visible character of its own: no white space, filler, blank sign or mark that needs a base character. */
     private static boolean hasVisibleGlyph(String text) {
-        return text.codePoints().anyMatch(cp -> !isInvisibleEdge(cp)
-                && Character.getType(cp) != Character.NON_SPACING_MARK && Character.getType(cp) != Character.ENCLOSING_MARK);
+        return text.codePoints().anyMatch(cp -> !isInvisibleEdge(cp) && showsByItself(cp));
+    }
+
+    /** A blank sign shows nothing, but it stands for itself in a notation: beside other text it is kept, also at an edge. */
+    private static boolean showsByItself(int cp) {
+        int type = Character.getType(cp);
+        return type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK
+                && cp != 0x1D159 // MUSICAL SYMBOL NULL NOTEHEAD
+                && cp != 0x13441 // EGYPTIAN HIEROGLYPH FULL BLANK
+                && cp != 0x13442; // EGYPTIAN HIEROGLYPH HALF BLANK
     }
 
     private static boolean isInvisibleEdge(int cp) {
@@ -118,10 +126,7 @@ final class ManifestText {
                 || cp == 0x1160 // HANGUL JUNGSEONG FILLER
                 || cp == 0xFFA0 // HALFWIDTH HANGUL FILLER
                 || cp == 0x2800 // BRAILLE PATTERN BLANK
-                || cp == 0x034F // COMBINING GRAPHEME JOINER
-                || cp == 0x1D159 // MUSICAL SYMBOL NULL NOTEHEAD
-                || cp == 0x13441 // EGYPTIAN HIEROGLYPH FULL BLANK
-                || cp == 0x13442; // EGYPTIAN HIEROGLYPH HALF BLANK
+                || cp == 0x034F; // COMBINING GRAPHEME JOINER
     }
 
     private static boolean isDisallowed(int cp) {

@@ -45,7 +45,8 @@ MAX_ATTEMPTS = 100
 MAX_TESTS = 100_000
 _MAX_DURATION_MS = (1 << 63) - 1
 
-_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]{0,32}[ -/]{0,8}[@-~]")
+# an escape sequence of a terminal: one that sets a color or the like, or one with a text of its own, such as a link or a title
+_ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]{0,32}[ -/]{0,8}[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 _FRAMEWORK_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,31}")
 _SUITE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _UNNAMED_TEST = "(unnamed test)"

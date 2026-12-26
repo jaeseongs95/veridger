@@ -177,6 +177,39 @@ function reported(root, report) {
   };
 }
 
+/**
+ * Runs the files with node:test and none of the adapters; answers what its own events say of every test and suite: the name of its
+ * file, its titles, whether a test stands in it, and whether it is marked as skipped or to be done. An empty text is no mark.
+ */
+function rawNodeTests(root, files, { args = [], env = {} } = {}) {
+  const reporter = writeFile(root, 'raw-events.mjs', ['export default async function* raw(events) {', '  for await (const { type, data } of events) {',
+    "    if (['test:start', 'test:pass', 'test:fail'].includes(type)) {", '      const { file, name, nesting, skip, todo } = data;',
+    '      yield `${JSON.stringify({ type, file, name, nesting, skip, todo })}\\n`;', '    }', '  }', '}']);
+  const out = path.join(root, 'raw-events.ndjson');
+  const run = childProcess.spawnSync(process.execPath,
+    [...args, `--test-reporter=${url.pathToFileURL(reporter).href}`, `--test-reporter-destination=${out}`, ...files],
+    { cwd: root, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined, ...env } });
+  assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+  const openOf = new Map();
+  const tests = [];
+  for (const { type, file, name, nesting, skip, todo } of readNdjson(out)) {
+    const open = openOf.get(file) || [];
+    openOf.set(file, open);
+    if (type === 'test:start') {
+      open.length = nesting;
+      if (nesting > 0) {
+        open[nesting - 1].hasTests = true;
+      }
+      const entry = { file: path.basename(String(file)), titles: [...open.map((around) => around.titles[around.titles.length - 1]), name], hasTests: false };
+      open.push(entry);
+      tests.push(entry);
+    } else {
+      open[nesting].isMarked = [skip, todo].some((mark) => mark !== undefined && mark !== '');
+    }
+  }
+  return tests;
+}
+
 /** A test result of Jest from its titles, the last one the title of the test. */
 function jestResult(titles, status, more) {
   return {
@@ -508,7 +541,47 @@ test('the runs of one test become one result as the contract vectors say, and a 
   assert.ok(Buffer.byteLength(text, 'utf8') < 1024 * 1024, String(Buffer.byteLength(text, 'utf8')));
   assert.strictEqual(Array.from(JSON.parse(text).parts[0].message).length, manifest.MAX_PART_MESSAGE_CHARS);
   assert.throws(() => manifest.addAttemptToFold(manifest.createFold(), { outcome: 'passed' }), /invalid outcome/);
+  assert.throws(() => manifest.addAttemptToFold(manifest.createFold(), { outcome: 'toString' }), /invalid outcome/);
+  // only a pass has failures before it folded into it
+  for (const outcome of [manifest.Outcome.SKIP, manifest.Outcome.FAIL, manifest.Outcome.ERROR]) {
+    const result = runOf({ part: 'p', attempts: [{ outcome, flaky: true, message: 'why' }] });
+    assert.deepStrictEqual([result.outcome, result.flaky, result.message], [outcome, false, 'why']);
+  }
 }));
+
+test('whatever is thrown has a text, and a message keeps nothing of the sequences of a terminal', () => {
+  const failing = () => { throw new Error('boom'); };
+  const unreadable = new Proxy({}, { get: failing, ownKeys: failing, getPrototypeOf: failing });
+  assert.strictEqual(manifest.errorText(Object.defineProperty({ code: 'E_READ' }, 'message', { get: failing })), 'E_READ');
+  assert.strictEqual(manifest.errorText({ get message() { return failing(); } }), 'Error while describing the error');
+  assert.strictEqual(manifest.errorText(unreadable), 'Error while describing the error');
+  assert.strictEqual(manifest.errorText({ toJSON() { throw unreadable; } }), 'Error while describing the error');
+  assert.strictEqual(manifest.errorText(Object.assign(() => {}, { toString: failing })), 'Error while describing the error');
+  assert.strictEqual(manifest.errorText({}, 'nothing said'), 'nothing said');
+  assert.strictEqual(manifest.errorText(null), 'null');
+  assert.strictEqual(manifest.sanitizeMessage(unreadable), 'Error while describing the error');
+
+  for (const [message, expected] of [
+    ['\u001B]8;;https://example.org\u0007click\u001B]8;;\u0007 here', 'click here'],
+    ['\u001B]8;;https://example.org\u001B\\click\u001B]8;;\u001B\\ here', 'click here'],
+    ['\u001B]0;a title\u0007\u001B[1;31mred\u001B[0m', 'red']
+  ]) {
+    assert.strictEqual(manifest.sanitizeMessage(message), expected);
+  }
+});
+
+test('one name stands for tests of one kind, and a kind that was refused is told once', () => {
+  const entry = { name: 'a.test.js > t', caseIds: [caseNo(1)], framework: 'jest', path: 'a.test.js', disabled: false };
+  const collect = (...kinds) => {
+    const collection = new manifest.TestCollection();
+    kinds.forEach((kind) => collection.add({ ...entry, kind }));
+    return () => collection.requireNoProblems(true);
+  };
+  assert.doesNotThrow(collect('UNIT', 'UNIT'));
+  assert.doesNotThrow(collect(undefined));
+  assert.throws(collect('UNIT', 'INT'), /two tests of the kinds UNIT and INT have the name a\.test\.js > t/);
+  assert.throws(collect('INT'), /the number SHOP-TC-UNIT-0001 is of the kind UNIT, but the file declares the kind INT/);
+});
 
 test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, and directory junctions/symlinks', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6818', () => {
   assert.throws(() => manifest.validateOutputPath(''));
@@ -539,6 +612,15 @@ test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, an
   assert.throws(() => manifest.readPlainFileSync(plainFile, 2), /larger than 2 bytes/);
   assert.throws(() => manifest.readPlainFileSync(tmpRoot, 10), /not a regular file/);
   assert.throws(() => manifest.readPlainFileSync(path.join(tmpRoot, 'missing.txt'), 10), (err) => err.code === 'ENOENT');
+  let hasGrown = false;
+  withFs('readSync', (read) => (...args) => {
+    if (!hasGrown) {
+      hasGrown = true;
+      fs.appendFileSync(plainFile, 'def');
+    }
+    return read(...args);
+  }, () => assert.throws(() => manifest.readPlainFileSync(plainFile, 10), /changed while it was read/));
+  assert.strictEqual(new TextDecoder().decode(manifest.readPlainFileSync(plainFile, 10)), 'abcdef');
 
   const realDir = path.join(tmpRoot, 'real-dir');
   const nestedReal = path.join(realDir, 'sub');
@@ -783,17 +865,29 @@ test('a folder that became a link while the output was written gets no file', ve
   const root = newProject('swap-output');
   const outside = newProject('swap-output-outside');
   const parent = path.join(root, 'out');
-  let swapped = false;
+  const aside = path.join(root, 'aside');
+  let temporary = null;
+  let thrown = null;
   withFs('closeSync', (close) => (fd) => {
     close(fd);
-    if (!swapped) {
-      swapped = true;
-      fs.renameSync(parent, path.join(root, 'aside'));
+    if (temporary === null) {
+      [temporary] = fs.readdirSync(parent);
+      fs.renameSync(parent, aside);
       linkFolder(outside, parent);
+      // a file of somebody else that has the name of the temporary file
+      writeFile(outside, temporary, 'theirs');
     }
-  }, () => assert.throws(() => manifest.writeNdjsonAtomically(path.join(parent, 'm.ndjson'), [HEADER]), /symlink or junction/));
-  assert.strictEqual(swapped, true);
-  assert.strictEqual(fs.existsSync(path.join(outside, 'm.ndjson')), false);
+  }, () => assert.throws(() => manifest.writeNdjsonAtomically(path.join(parent, 'm.ndjson'), [HEADER]), (refused) => {
+    thrown = refused;
+    return /symlink or junction/.test(refused.message);
+  }));
+  assert.deepStrictEqual(fs.readdirSync(outside), [temporary]);
+  assert.strictEqual(fs.readFileSync(path.join(outside, temporary), 'utf8'), 'theirs');
+  // the file that was left behind is told with the error
+  assert.deepStrictEqual(fs.readdirSync(aside), [temporary]);
+  assert.strictEqual(thrown.suppressed.length, 1);
+  assert.ok(thrown.suppressed[0].message.includes(path.join(parent, temporary)), thrown.suppressed[0].message);
+  assert.match(thrown.suppressed[0].message, /was not removed/);
 }));
 
 test('the migration script takes the paths that discovery takes, writes its answer whole, and tells a wrong argument in one line', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6826', () => {
@@ -1184,6 +1278,137 @@ test('every way to write the numbers is read or refused, never passed over', ver
   assert.deepStrictEqual(idsOf(`() => { veridgerCase('${one}', () => {}); }`), []);
 }));
 
+test('a number is read where its runner takes the callback, and refused wherever else a call takes it', () => {
+  const [one, two] = [caseNo(1), caseNo(2)];
+  const refuses = (refusals, fileName) => assertRefusals(refusals, (source) => testsOfSource('number-callbacks', source, 'jest', fileName));
+  const alone = /src\/probe\.test\.tsx?:\d+: a call of veridgerCase must be the whole callback argument/;
+  const lost = /src\/probe\.test\.tsx?:\d+: the number SHOP-TC-UNIT-\d* is in a call that is not veridgerCase by its name/;
+  const hidden = /src\/probe\.test\.tsx?:\d+: a function of the SDK must be called by its name and not by a computed key/;
+  const numbered = (number, callback = '() => {}') => `veridgerCase('${number}', ${callback})`;
+  // a runner calls one callback, so a number on any other argument is none of the test
+  refuses([
+    [`test('t', ${numbered(one)}, ${numbered(two)});`, alone], [`test('t', () => {}, ${numbered(one)});`, alone],
+    [`test('t', { timeout: 5 }, () => {}, ${numbered(one)});`, alone], [`test('t', ...options, ${numbered(one)});`, alone],
+    [`function run() {}\ntest('t', run, ${numbered(one)});`, alone], [`const run = async () => {};\ntest('t', run, ${numbered(one)});`, alone],
+    [`describe('S', ${numbered(one)}, ${numbered(two)});`, alone]
+  ]);
+  // whichever function takes the number, and however it and the test are written
+  const given = `('${one}', () => {})`;
+  refuses([
+    `test('t', ${numbered(one, `other('${two}', () => {})`)});`,
+    ...['other<any>', 'other<string, number>', 'other<{ a: number }>', 'other<() => void>', 'a.b<string>', 'f?.<string>', 'f?.', 'a[k]', '(0, other)']
+      .map((callee) => `test('t', ${callee}${given});`),
+    ...['test.each`a`', 'test.each<Row>([1])', 'test.each<{ a: number }>([1])', 'test.skipIf<any>(true)', 'test.skip', "test['skip']", '(0, test)', 'test?.',
+      '(on ? test : test.skip)', 'test.unheard.of'].map((callee) => `${callee}('t', other('${one}', callback));`),
+    `test('t', '${one}', () => {});`, `test('t', { fn: other('${one}') }, () => {});`, `const callback = other${given};\ntest('t', callback);`,
+    `describe('S', other('${one}', () => { it('a', () => {}); }));`, "test('t', other('SHOP-TC-UNIT-' + n, callback));",
+    'test(\'t\', other(`SHOP-TC-UNIT-${n}`, callback));', `test(title, async (t) => { await t.test('s', other${given}); });`
+  ].map((source) => [source, lost]));
+  // the expressions in a template and in JSX are code as any other
+  const loaded = "const sdk = require('./veridger-sdk.js');\n";
+  refuses([
+    [`const s = \`\${require('./veridger-sdk.js')[k]${given}}\`;`, hidden], [`test('t', \`\${${numbered(one)}}\`);`, alone],
+    [`const s = \`a \${\`b \${other${given}}\`}\`;`, lost]
+  ]);
+  refuses([
+    [`${loaded}const e = <div>{sdk[k]${given}}</div>;`, hidden], [`${loaded}const e = <p title={sdk[k]${given}} />;`, hidden],
+    [`const e = <ul><li>{${numbered(one)}}</li></ul>;`, alone]
+  ], 'probe.test.tsx');
+
+  // a number that is given to nobody says nothing of a test
+  for (const source of [
+    `describe('${one}', () => {});`, `test('t', () => check('${one}'));`, `test('t', wrap(() => { check('${one}'); }));`,
+    `test('t', () => { on('${one}', () => {}); });`, `test(title, () => { on('${one}', () => {}); });`, `test(title, () => { use(veridgerCase); });`,
+    `const known = new Map([['${one}', () => {}]]);`, `it.each<{ id: string }>([{ id: '${one}' }])('row %s', () => {});`,
+    `test('t', { tags: ['${one}'] } as Options, () => {});`, `log('${one}');`, `const id: Map<string, () => void> = named('${one}');`
+  ]) {
+    assert.strictEqual(titlesOfSource('numbers-as-data', `${source}\ntest('last', () => {});\n`).pop(), 'last', source);
+  }
+});
+
+test('what is read of the tests of a file is what node:test runs of it', () => {
+  const root = newProject('same-as-node');
+  const one = caseNo(1);
+  // the SDK of these files notes which test ran the callback of which number
+  writeFile(root, 'veridger-sdk.js', ["const fs = require('node:fs');", 'exports.veridgerKind = () => {};',
+    'exports.veridgerCase = (ids, callback) => function numbered(t) {',
+    '  fs.appendFileSync(`${require.main.filename}.ran`, `${JSON.stringify([t.name, [].concat(ids)])}\\n`);',
+    '  return callback.call(this, t);', '};']);
+  const head = ["const { describe, it, test } = require('node:test');", "const { veridgerCase, veridgerKind } = require('./veridger-sdk.js');",
+    "veridgerKind('UNIT');"];
+  const numbered = `veridgerCase('${one}', () => {})`;
+  // each source, and for one of TypeScript the same without its types
+  const sources = [
+    [`const s = \`\${test('in a template', ${numbered})}\`;`],
+    [`const s = \`a \${\`b \${describe('S', () => { it('deep in templates', ${numbered}); })}\`}\`;`],
+    [`test('after its options', { timeout: 60000 }, ${numbered});`],
+    [`const options = { timeout: 60000 };\ntest('after named options', options, ${numbered});`],
+    [`describe('S', () => { it('a', ${numbered}); for (const x of [1]) { it('b', () => {}); } });`],
+    [`describe('S', () => it('of an expression', ${numbered}));`],
+    [`test('p', (t) => t.test('of an expression', ${numbered}));`],
+    [`test('p', async function (t) { await t.test('s', ${numbered}); await t.test('u', () => {}); });`],
+    [`describe('S', ((body) => body)(() => { it('in a wrapped suite', ${numbered}); }));`],
+    [`test('no number of a test', () => String('${one}'));`],
+    ["test('options that come too late', () => {}, { skip: true });"],
+    ["describe('S', { todo: true }, () => { it('to be done with its suite', () => {}); });"],
+    ["describe({ todo: true }, () => { it('in a suite without a title', () => {}); });", null, '<anonymous>'],
+    ["const a = { as: 4, satisfies: 2 };\nconst b = a.as\n/ 2; const c = '/';\nconst d = a.satisfies\n/ 2; const e = '/';\ntest('after divisions', () => {});"],
+    [`describe('S', (): (() => void) => { it('a', ${numbered}); return () => {}; });`,
+      `describe('S', () => { it('a', ${numbered}); return () => {}; });`],
+    [`describe('S', function (): { a: number } { it('a', ${numbered}); return { a: 1 }; });`,
+      `describe('S', function () { it('a', ${numbered}); return { a: 1 }; });`],
+    [`test('p', async (t): Promise<{ a: () => void }> => { await t.test('s', ${numbered}); return { a() {} }; });`,
+      `test('p', async (t) => { await t.test('s', ${numbered}); return { a() {} }; });`],
+    [`describe('S', function (): void { it('a', ${numbered}); });`, `describe('S', function () { it('a', ${numbered}); });`],
+    [`test<{ a: number }>('with type arguments', ${numbered});`, `test('with type arguments', ${numbered});`]
+  ];
+  const files = sources.map(([source, erased], index) => writeFile(root, `case${index}.js`, [...head, erased || source]));
+  const ran = rawNodeTests(root, files, { args: ['--test'] });
+  sources.forEach(([source, erased, untitled], index) => {
+    const read = discover.discoverFiles([writeFile(root, `read/case${index}.test.${erased ? 'ts' : 'js'}`, [...head, source])],
+      { projectRoot: root, framework: 'node-test' });
+    const note = `${files[index]}.ran`;
+    const numbers = new Map(fs.existsSync(note) ? readNdjson(note) : []);
+    const expected = ran.filter(({ file, hasTests }) => file === `case${index}.js` && !hasTests).map(({ titles, isMarked }) => ({
+      name: [`read/case${index}.test.${erased ? 'ts' : 'js'}`, ...titles.filter((title) => title !== untitled)].join(' > '),
+      caseIds: numbers.get(titles[titles.length - 1]) || [], disabled: isMarked
+    }));
+    assert.ok(expected.length > 0, source);
+    assert.deepStrictEqual(read.map(({ name, caseIds, disabled }) => ({ name, caseIds: [...caseIds], disabled })), expected, source);
+  });
+});
+
+test('a source that cannot be read is refused with its line, and never read in part', () => {
+  assertRefusals([
+    ["test('a', () => {", /line 2: the '\{' is never closed/], ["test('a', () => {}));", /line 2: the '\)' closes no bracket that is open/],
+    ["test('a', () => {]);", /line 2: the '\]' closes no bracket that is open/], ["const a = 'b;\ntest('a', () => {});", /line 2: a text is never closed/],
+    ['const a = 1;\nconst b = `c;', /line 3: a template is never closed/], ['const b = `${c`;', /line 2: a template is never closed/],
+    ['const b = `${c', /line 2: an expression in braces is never closed/], ['const a = /b;\n', /line 2: a regular expression is never closed/],
+    ["/* test('a', () => {});", /line 2: a comment is never closed/]
+  ], (source) => testsOfSource('unreadable', source));
+  // code that starts in the middle of an expression is told as any other, whatever is missing before it
+  const root = newProject('unreadable');
+  for (const [source, expected] of [
+    [".require('./veridger-sdk.js')", /^a\.test\.js:1: the SDK must be used by the names of its functions/],
+    ['= sdk.veridgerCase', /^a\.test\.js:1: veridgerCase must keep its name/],
+    ["\uFEFF\nconst n = sdk.veridgerCase;", /^a\.test\.js:2: veridgerCase must keep its name/]
+  ]) {
+    const { problems } = discover.discoverInSource(source, 'a.test.js', { projectRoot: root });
+    assert.strictEqual(problems.length, 1, source);
+    assert.match(problems[0].text, expected);
+  }
+});
+
+test('a large source with a problem on every other line is read once and not once for each problem', () => {
+  // with the lines counted from the start for each problem, or the brackets looked for from there, this takes most of an hour
+  const uses = 20000;
+  const line = `s[k];\n// ${'x'.repeat(85)}\n`;
+  assert.throws(() => testsOfSource('many-problems', `const s = require('./veridger-sdk.js');\n${line.repeat(uses)}`),
+    (err) => err.message.includes(`src/probe.test.ts:${1 + 2 * uses}: a function of the SDK`));
+  assert.deepStrictEqual(titlesOfSource('many-uses',
+    `const s = require('./veridger-sdk.js');\ntest('uses them', () => {\n${'s[k];\n'.repeat(10 * uses)}});\n`), ['uses them']);
+});
+
 test('the kind is one call at the top of the file, and every other way is refused', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6833', () => {
   const kindOf = (source) => {
     const root = newProject('kind-forms');
@@ -1193,7 +1418,7 @@ test('the kind is one call at the top of the file, and every other way is refuse
   for (const source of [
     "veridgerKind('UNIT')", "'use strict';\nconst sdk = require('./sdk');\nsdk.veridgerKind('UNIT');", 'veridgerKind(("UNIT"));',
     "import { veridgerKind } from './sdk'\nveridgerKind('UNIT')\n", "#!/usr/bin/env node\nveridgerKind('UNIT');",
-    "function helper() { return 1; }\nveridgerKind('UNIT');"
+    "function helper() { return 1; }\nveridgerKind('UNIT');", "if (a) { run(); } veridgerKind('UNIT');", "function test(name) {}\nveridgerKind('UNIT');"
   ]) {
     assert.strictEqual(kindOf(source + rest), 'UNIT', source);
   }
@@ -1202,6 +1427,9 @@ test('the kind is one call at the top of the file, and every other way is refuse
     ["", /k\.test\.js: the kind of its tests is missing/], ["veridgerKind('UNIT');\nveridgerKind('UNIT');", /called twice/],
     ["veridgerKind('UNIT');\nveridgerKind('INT');", /called twice/], ["if (ci) veridgerKind('UNIT');", place],
     ["if (ci) { veridgerKind('UNIT'); }", place], ["ci && veridgerKind('UNIT');", place], ["if (a) run(); else veridgerKind('UNIT');", place],
+    ["label: veridgerKind('UNIT');", place], ["if (ci) label: veridgerKind('UNIT');", place], ["for (;;) label: veridgerKind('UNIT');", place],
+    ["if (a) run(); else one: two: veridgerKind('UNIT');", place], ["while (a) veridgerKind('UNIT');", place],
+    ["const s = `${veridgerKind('UNIT')}`;", place], ["veridgerKind('UNIT');\nconst s = `${veridgerKind('INT')}`;", place],
     ["function set() { veridgerKind('UNIT'); }", place], ["test('first', () => {});\nveridgerKind('UNIT');", place],
     ["veridgerKind(KIND);", /written in the call as a text/], ["veridgerKind();", /written in the call as a text/],
     ["veridgerKind('UNIT', 'INT');", /written in the call as a text/], ["veridgerKind(['UNIT']);", /written in the call as a text/],
@@ -2085,7 +2313,9 @@ test('a Jest file that only its failureMessage calls failed is an ERROR, and no 
 test('the type declarations name every export of the SDK', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6853', () => {
   const declarations = fs.readFileSync(path.join(__dirname, 'veridger-sdk.d.ts'), 'utf8');
   const declared = Array.from(declarations.matchAll(/^export declare (?:const|function) (\w+)/gm), (m) => m[1]).sort();
-  assert.deepStrictEqual(declared, Object.keys(require('./veridger-sdk.js')).sort());
+  const sdk = require('./veridger-sdk.js');
+  assert.deepStrictEqual(declared, Object.keys(sdk).sort());
+  assert.ok(Object.isFrozen(sdk), 'no file of a run changes the SDK for another one');
 }));
 
 test('static discovery reads regular expressions, template escapes, type arguments and expression suites as JavaScript does', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6854', () => {
@@ -2098,6 +2328,21 @@ test('static discovery reads regular expressions, template escapes, type argumen
     + "test<string>('direct', () => {});"), ['row %i', 'direct']);
   // the tests of an expression-bodied suite carry the name of the suite
   assert.deepStrictEqual(titlesOfSource('arrow', "describe('Outer', () => it('inner', () => {}));\nit('after', () => {});"), ['Outer > inner', 'after']);
+  assert.deepStrictEqual(titlesOfSource('generic-object', "it.each<{ a: number; b: () => void }>([])('row %i', () => {});\n"
+    + "it.each<{ a: number }>`a`('row $a', () => {});\ntest.failing('fails', () => {});"), ['row %i', 'row $a', 'fails']);
+  // the type that a callback gives back is no body of it, whatever arrows and braces it has
+  const child = "t.test('s', () => {})";
+  for (const callback of [`(t): (() => void) => { ${child}; return () => {}; }`, `(t): () => void => { ${child}; return () => {}; }`,
+    `function (t): { a: number } { ${child}; return { a: 1 }; }`, `function (t): void { ${child}; }`, `function (this: Suite, t: Context) { ${child}; }`,
+    `async (t): Promise<{ a: number }> => { await ${child}; }`, `function (t): A | { a: 1 } | (new () => B)[] { ${child}; }`,
+    `(t): t is Array<{ a: 1 }> => ${child}`, `function <T extends { a: 1 }>(t: T): asserts t is T { ${child}; }`,
+    `(t): T extends { a: 1 } ? { b: 2 } : () => void => { ${child}; }`]) {
+    assert.deepStrictEqual(titlesOfSource('return-types', `test('t', ${callback});\ntest('after', () => {});`), ['t > s', 'after'], callback);
+  }
+  assert.throws(() => testsOfSource('return-types', `test('t', veridgerCase('${caseNo(1)}', (t): (() => void) => { t.test('s', veridgerCase('${caseNo(2)}',`
+    + ' () => {})); return () => {}; }));'), /t: a test with a number has a subtest with a number/);
+  assert.deepStrictEqual(testsOfSource('return-types', "describe('S', { skip: true }, function (): { a: number } { it('c', () => {}); return { a: 1 }; });",
+    'node-test').map(({ title, disabled }) => [title, disabled]), [['S > c', true]]);
   // a '/' after a postfix operator divides; the test on the same line is kept
   assert.deepStrictEqual(titlesOfSource('postfix', "let x = 1; const y = x++ / 2; it('after division', () => {});\n"
     + "let z = 4; const w = z-- / 2 / 1; it('after decrement', () => {});"), ['after division', 'after decrement']);
@@ -2162,6 +2407,9 @@ test('--files0-from reads NUL-ended paths exactly as written', veridgerCase('PG_
     assert.strictEqual(readNdjson(out)[0].tool, 'veridger-jest-discover');
   }
   assert.throws(() => scan('--unknown=1', srcDir), /unknown option/);
+  // after `--` everything is a file
+  assert.strictEqual(scan('--', path.join(srcDir, 'plain.test.js')), 1);
+  assert.throws(() => scan('--', '--unknown=1'), (err) => err.code === 'ENOENT');
 }));
 
 test('a slash is a division or a regular expression by the grammar around it, never by the one token before it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6857', () => {
@@ -2176,7 +2424,9 @@ test('a slash is a division or a regular expression by the grammar around it, ne
     'const a = [1].length / 2, b = "/";', 'switch (1) { case { v: 1 } / 2: break; }; const b = "/";',
     'type = 4\n/ 2; const b = "/";', 'type\n/ 2; const b = "/";', 'import.meta.x\n/ 2; const b = "/";', 'type T = A; const a = b\n/ 2, c = "/";',
     'let a = b\n/ 2, c = "/";', 'var a, d = b\n/ 2, c = "/";', 'let a\nb\n/ 2; const c = "/";', 'const a = obj.break\n/ 2, c = "/";',
-    'const a = b as number / 2, c = "/";', 'const a = (b as number\n/ 2), c = "/";', 'const a = (b) / 2, c = "/";', 'const of = 4, a = of / 2, b = "/";'
+    'const a = b as number / 2, c = "/";', 'const a = (b as number\n/ 2), c = "/";', 'const a = (b) / 2, c = "/";', 'const of = 4, a = of / 2, b = "/";',
+    'const a = obj.as\n/ 2; const s = "/";', 'const a = { as: 1 }; a.as\n/ 2; const s = "/";', 'const a = obj.satisfies\n/ 2; const s = "/";',
+    'const a = b as number\n(x)\n/ 2; const s = "/";', 'const a = b as Box<number>\n[x]\n/ 2; const s = "/";'
   ];
   const literal = '/test("GHOST", () => {})/';
   const regexes = [
@@ -2195,7 +2445,9 @@ test('a slash is a division or a regular expression by the grammar around it, ne
     ...['break', 'continue', 'break lbl', 'continue lbl', 'debugger', 'break /* why */', 'if (x) break'].flatMap((jump) => [
       `lbl: for (;;) { ${jump}\n${literal}.test(x); }`, `lbl: for (;;) { ${jump}\n{ run(); } ${literal}.test(x); }`]),
     `function* g() { yield\n{ run(); } ${literal}.test(x); }`, `let a\n${literal}.test(x);`, `var a = 1, b\n${literal}.test(x);`,
-    `let a: A | B\n${literal}.test(x);`, `let a: (x: A) => B\n${literal}.test(x);`
+    `let a: A | B\n${literal}.test(x);`, `let a: (x: A) => B\n${literal}.test(x);`,
+    `function f(): void { run(); } ${literal}.test(x);`, `function f(): { a: 1 } { return { a: 1 }; } ${literal}.test(x);`,
+    `class C { m(): { a: 1 } { return { a: 1 }; } n(): void {} } ${literal}.test(x);`, `declare function f(): void\nif (y) { run(); } ${literal}.test(x);`
   ];
   for (const line of [...divisions, ...regexes]) {
     assert.deepStrictEqual(titlesOfSource('slash', `${line}\ntest('real', () => {});\n`), ['real'], line);
@@ -2231,9 +2483,9 @@ test('a slash is a division or a regular expression by the grammar around it, ne
     assert.deepStrictEqual(titlesOfSource('no-jsx', `${line}\ntest('real', () => {});\n`, 'jest', fileName), ['real'], line);
   }
   // elements that never end are read a bounded number of times: with each one read to the end of the file this takes most of an hour
-  for (const unclosed of ['a = <b c={'.repeat(20), 'a = <b>\n'.repeat(200000)]) {
-    assert.deepStrictEqual(titlesOfSource('unclosed', `test('real', () => {});\n${unclosed}`, 'jest', 'probe.test.tsx'), ['real']);
-  }
+  const unclosed = (text) => titlesOfSource('unclosed', `test('real', () => {});\n${text}`, 'jest', 'probe.test.tsx');
+  assert.deepStrictEqual(unclosed('a = <b>\n'.repeat(200000)), ['real']);
+  assert.throws(() => unclosed('a = <b c={'.repeat(20)), /line 3: the '\{' is never closed/);
   assert.deepStrictEqual(titlesOfSource('code-points', [
     "test('\\u{0000041}', () => {});", "test('\\u{00000000000000000000042}', () => {});", "test(`\\u{1F600}`, () => {});"
   ].join('\n')), ['A', 'B', '\u{1F600}']);
@@ -2254,7 +2506,12 @@ test('the options object marks a test as its runner does', veridgerCase('PG_LEDG
     ["{ skip: +'' }", true, false], ['{ skip: - -1 }', true, true], ['{ skip: true as boolean }', true, true],
     ['{ skip: <boolean>false }', false, false],
     ['<Options>{ skip: true }', true, true], ['<{ skip: boolean }>({ skip: true })', true, true],
-    ['<Options>{ skip: true, skip: false }', false, false]
+    ['<Options>{ skip: true, skip: false }', false, false],
+    ['{ skip: 1 + 0 }', true, true], ['{ skip: 0n + 0n }', true, false], ["{ skip: 'waits for '\n + 'a fix' }", true, true], ["{ skip: '' + '' }", false, false],
+    ['{ skip: () => false }', true, true], ['{ skip: [] }', true, true], ['{ skip: `see ${issue}` }', true, true],
+    // what a run decides is no matter of the source
+    ["{ skip: process.platform === 'win32' }", false, false], ["{ skip: Symbol('x') }", false, false], ['{ skip: BigInt(0) }', false, false],
+    ["{ skip: isCi() && 'not here' }", false, false], ['{ skip: `${issue}` }', false, false], ['{ skip: (isCi() || true) as boolean }', false, false]
   ]) {
     assert.strictEqual(disabled(options, 'node-test'), nodeTest, `node:test ${options}`);
     assert.strictEqual(disabled(options, 'vitest'), others, `vitest ${options}`);
@@ -2269,22 +2526,35 @@ test('the options object marks a test as its runner does', veridgerCase('PG_LEDG
     assert.throws(() => disabled(options, 'node-test'), /src\/probe\.test\.ts:2: the options of a test must be written as names with values/, options);
   }
   assert.strictEqual(disabled('{ timeout, concurrency: 2 }', 'node-test'), false);
+  // a value that every run works out alike is told when it is not worked out here
+  for (const value of ['+[]', '-[]', '+{}', '-{}', '+/a/', 'false || true', '1n - 1n', '2 * 0', 'true ? 0 : 1', '[1].length', '`${1}`', '(false || true) as boolean',
+    'false || true as boolean']) {
+    for (const name of ['skip', 'todo']) {
+      assert.throws(() => disabled(`{ ${name}: ${value} }`, 'node-test'),
+        new RegExp(`src/probe\\.test\\.ts:2: the value of ${name} must be a literal`), value);
+    }
+  }
+  // Vitest takes the options after the callback too; the others do not
+  const late = (framework) => testsOfSource('late-options', "test('t', () => {}, { skip: true });\n", framework)[0].disabled;
+  assert.deepStrictEqual(['vitest', 'node-test'].map(late), [true, false]);
   // what node:test itself says of the same options
   const root = newProject('node-marks');
   const given = ['{ skip: 1 }', '{ skip: 0 }', '{ todo: null }', '{ skip: false }', '{ skip: undefined }', "{ skip: '' }",
     "{ ['skip']: true }", '{ skip: true, skip: false }', '{ skip: false, skip: true }', "{ todo: true, ['todo']: undefined }",
     '{ skip: -1 }', '{ skip: +1 }',
-    '{ skip: -0 }', '{ skip: ~-1 }', '{ skip: !-1 }', "{ skip: +'' }"];
+    '{ skip: -0 }', '{ skip: ~-1 }', '{ skip: !-1 }', "{ skip: +'' }", "{ todo: '' }", '{ skip: 0n }', '{ skip: 1 + 0 }', '{ skip: 0n + 0n }',
+    "{ skip: 'a ' + 'reason' }", "{ skip: '' + '' }", '{ skip: () => false }', '{ skip: [] }', '{ todo: {} }', '{ skip: /a/ }', '{ skip: NaN }'];
   const file = writeFile(root, 'marks.js', ["const test = require('node:test');", 'function veridgerKind() {}', "veridgerKind('UNIT');",
     ...given.map((o, i) => `test('t${i}', ${o}, () => {});`)]);
   const manifestOut = path.join(root, 'out', 'm.ndjson');
-  const run = childProcess.spawnSync(process.execPath,
-    [`--test-reporter=${url.pathToFileURL(path.join(__dirname, 'veridger-node-reporter.js')).href}`, '--test-reporter-destination=stdout', file], {
-      cwd: root, encoding: 'utf8',
-      env: { ...process.env, NODE_TEST_CONTEXT: undefined, VERIDGER_PROJECT_ROOT: root, VERIDGER_MANIFEST_OUT: manifestOut }
-    });
-  assert.strictEqual(run.status, 0, run.stderr);
-  assert.deepStrictEqual(readNdjson(manifestOut).slice(1).map((row) => row.disabled === true), given.map((o) => disabled(o, 'node-test')));
+  const ran = rawNodeTests(root, [file], {
+    args: [`--test-reporter=${url.pathToFileURL(path.join(__dirname, 'veridger-node-reporter.js')).href}`, '--test-reporter-destination=stdout'],
+    env: { VERIDGER_PROJECT_ROOT: root, VERIDGER_MANIFEST_OUT: manifestOut }
+  });
+  const marked = ran.map(({ isMarked }) => isMarked);
+  assert.deepStrictEqual(given.map((o) => disabled(o, 'node-test')), marked);
+  // the reporter says the same of the run
+  assert.deepStrictEqual(readNdjson(manifestOut).slice(1).map((row) => row.disabled === true), marked);
 }));
 
 test('a project of ES modules runs its tests with the copied folder', veridgerCase('PG_LEDGER_MCP-TC-UNIT-7847', () => {
