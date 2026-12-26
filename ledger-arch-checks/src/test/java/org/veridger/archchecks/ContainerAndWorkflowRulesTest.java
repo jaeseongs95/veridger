@@ -233,13 +233,13 @@ class ContainerAndWorkflowRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7006")
     @Test
-    @DisplayName("Every VERIDGER_REQUIRE variable that a workflow sets is read by a test")
-    void everyRequirementOfAWorkflowIsRead() throws IOException {
+    @DisplayName("Every VERIDGER variable that a workflow sets is read by a test")
+    void everyVariableOfAWorkflowIsRead() throws IOException {
         Set<String> set = new TreeSet<>();
         try (Stream<Path> workflows = Files.list(ROOT.resolve(".github/workflows"))) {
             for (Path workflow : workflows.toList()) {
-                Pattern.compile("\\bVERIDGER_REQUIRE_\\w+").matcher(Files.readString(workflow)).results()
-                        .forEach(variable -> set.add(variable.group()));
+                Pattern.compile("(?m)^ +(VERIDGER_\\w+):").matcher(Files.readString(workflow)).results()
+                        .forEach(variable -> set.add(variable.group(1)));
             }
         }
         String readers = TestCodeRulesTest.testCode(ROOT).stream().map(file -> {
@@ -248,8 +248,8 @@ class ContainerAndWorkflowRulesTest {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-        }).filter(source -> source.contains("System.getenv(\"VERIDGER_REQUIRE_")).reduce("", String::concat);
-        assertThat(set).allMatch(variable -> readers.contains("System.getenv(\"" + variable + "\")"));
+        }).filter(source -> source.contains("System.getenv(")).reduce("", String::concat);
+        assertThat(set).isNotEmpty().allMatch(variable -> readers.contains("\"" + variable + "\""));
     }
 
     // ---- the publication of the image ---------------------------------------------------------------------------------
