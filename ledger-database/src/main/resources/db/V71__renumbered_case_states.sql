@@ -3,9 +3,51 @@
 -- V71: a test case that got a number of another kind stands in its milestones as it stood under its earlier number. The renumbering
 -- of earlier releases dropped that, so a case that had passed counted as not run.
 
--- 1. The published results that the earlier numbers of a case have in a milestone since the case was linked to it, for the cases without
---    a latest result there. A case can have been renumbered more than once. The results are numbered from the newest on, once all of
---    them and once those of the runs that are not of CI.
+-- 1. Every earlier number of a case. A case can have been renumbered more than once: each step joins the numbers known so far, which
+--    doubles how many renumberings in a row are followed, so the five steps follow 32.
+CREATE TABLE tca_renumbered (
+  project_id VARCHAR(64) NOT NULL,
+  old_case_id VARCHAR(120) NOT NULL,
+  case_id VARCHAR(120) NOT NULL,
+  CONSTRAINT pk_tca_renumbered PRIMARY KEY (project_id, old_case_id, case_id)
+);
+
+INSERT INTO tca_renumbered (project_id, old_case_id, case_id)
+SELECT project_id, old_case_id, new_case_id FROM test_case_alias;
+
+INSERT INTO tca_renumbered (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tca_renumbered a
+JOIN tca_renumbered b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tca_renumbered c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+INSERT INTO tca_renumbered (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tca_renumbered a
+JOIN tca_renumbered b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tca_renumbered c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+INSERT INTO tca_renumbered (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tca_renumbered a
+JOIN tca_renumbered b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tca_renumbered c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+INSERT INTO tca_renumbered (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tca_renumbered a
+JOIN tca_renumbered b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tca_renumbered c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+INSERT INTO tca_renumbered (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tca_renumbered a
+JOIN tca_renumbered b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tca_renumbered c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+-- 2. The published results that the earlier numbers of a case have in a milestone since the case was linked to it, for the cases without
+--    a latest result there. The results are numbered from the newest on, once all of them and once those of the runs that are not
+--    of CI.
 CREATE TABLE tcs_renumbered (
   project_id VARCHAR(64) NOT NULL,
   milestone_id VARCHAR(200) NOT NULL,
@@ -22,17 +64,11 @@ CREATE TABLE tcs_renumbered (
 
 INSERT INTO tcs_renumbered (project_id, milestone_id, case_id, outcome, flaky_flag, run_id, publish_seq, published_at, place,
   non_ci_place)
-WITH RECURSIVE earlier (project_id, old_case_id, case_id) AS (
-  SELECT a.project_id, a.old_case_id, a.new_case_id FROM test_case_alias a
-  UNION
-  SELECT a.project_id, a.old_case_id, e.case_id FROM test_case_alias a
-  JOIN earlier e ON e.project_id = a.project_id AND e.old_case_id = a.new_case_id
-)
 SELECT l.project_id, l.milestone_id, l.case_id, t.outcome, t.flaky_flag, u.id, u.publish_seq, u.published_at,
   ROW_NUMBER() OVER (PARTITION BY l.project_id, l.milestone_id, l.case_id ORDER BY u.publish_seq DESC, t.case_id DESC),
   CASE WHEN u.source <> 'CI' THEN ROW_NUMBER() OVER (PARTITION BY l.project_id, l.milestone_id, l.case_id,
     CASE WHEN u.source = 'CI' THEN 1 ELSE 0 END ORDER BY u.publish_seq DESC, t.case_id DESC) END
-FROM earlier e
+FROM tca_renumbered e
 JOIN test_case_milestone l ON l.project_id = e.project_id AND l.case_id = e.case_id
 JOIN test_result t ON t.case_id = e.old_case_id
 JOIN test_run u ON u.id = t.run_id AND u.project_id = l.project_id AND u.milestone_id = l.milestone_id
@@ -41,7 +77,7 @@ WHERE e.old_case_id <> e.case_id
   AND NOT EXISTS (SELECT 1 FROM test_case_state s
     WHERE s.project_id = l.project_id AND s.milestone_id = l.milestone_id AND s.case_id = l.case_id);
 
--- 2. The latest of them, of every run and of the runs that are not of CI.
+-- 3. The latest of them, of every run and of the runs that are not of CI.
 INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, last_run_id, publish_seq, result_at,
   non_ci_outcome, non_ci_flaky_flag, non_ci_run_id, non_ci_publish_seq, non_ci_result_at)
 SELECT n.project_id, n.milestone_id, n.case_id, n.outcome, n.flaky_flag, n.run_id, n.publish_seq, n.published_at,
@@ -51,7 +87,7 @@ LEFT JOIN tcs_renumbered o ON o.project_id = n.project_id AND o.milestone_id = n
   AND o.non_ci_place = 1
 WHERE n.place = 1;
 
--- 3. The counts of their milestones: these cases counted as not run until now. Results of CI count where test_cases and test_ci_gate
+-- 4. The counts of their milestones: these cases counted as not run until now. Results of CI count where test_cases and test_ci_gate
 --    are on for the project, by its own value or by the default. A case whose latest result and at least 3 of its last 5 passed on a
 --    retry only is unstable, which counts as failed.
 CREATE TABLE tms_renumbered (
@@ -99,3 +135,4 @@ WHERE EXISTS (SELECT 1 FROM tms_renumbered r
 
 DROP TABLE tms_renumbered;
 DROP TABLE tcs_renumbered;
+DROP TABLE tca_renumbered;
