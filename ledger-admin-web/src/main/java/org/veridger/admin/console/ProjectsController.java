@@ -26,11 +26,11 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class ProjectsController {
 
     /** The inputs of the add form by the wire path of the failure that names them (the domain values and the constraints of the command). */
-    private static final Map<String, String> ADD_INPUTS = Map.of("id", "id", "project_id", "id", "code", "code",
+    static final Map<String, String> ADD_INPUTS = Map.of("id", "id", "project_id", "id", "code", "code",
             "project_code", "code", "project_title", "title", "project_name", "displayName");
 
     /** The inputs of the edit form; the id and the version are hidden, so a failure of them keeps the banner of the failure. */
-    private static final Map<String, String> EDIT_INPUTS = Map.of("project_name", "displayName", "project_title",
+    static final Map<String, String> EDIT_INPUTS = Map.of("project_name", "displayName", "project_title",
             "title");
 
     private final ProjectScreens screens;

@@ -399,6 +399,20 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     /**
+     * What the browser tells a screen reader about the elements that match {@code selector}, in the order of the page: the node of
+     * its accessibility tree, with the computed {@code name} and {@code role} and the {@code properties} such as {@code pressed}.
+     */
+    public List<JsonNode> accessibleNodes(String selector) {
+        int document = call("DOM.getDocument", object().put("depth", 0)).path("root").path("nodeId").asInt();
+        List<JsonNode> nodes = new ArrayList<>();
+        for (JsonNode element : call("DOM.querySelectorAll", object().put("nodeId", document).put("selector", selector)).path("nodeIds")) {
+            nodes.add(call("Accessibility.getPartialAXTree", object().put("nodeId", element.asInt()).put("fetchRelatives", false))
+                    .path("nodes").path(0));
+        }
+        return nodes;
+    }
+
+    /**
      * Runs a script that makes the page load another one (a form that is sent) and waits for that page. An answer with an
      * HTTP error (4xx or 5xx) or a page that breaks off fails at once.
      */

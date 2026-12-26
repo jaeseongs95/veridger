@@ -150,7 +150,7 @@
         </div>
         <div class="form-field">
           <label for="new-rule-sort" th:text="#{rules.field.sortOrder}">Order</label>
-          <input id="new-rule-sort" name="sortOrder" type="number" min="0" max="999999"
+          <input id="new-rule-sort" name="sortOrder" type="number" inputmode="numeric" min="0" max="999999"
                  th:value="${draft != null and draft.sortOrder() != null ? draft.sortOrder() : 10}">
         </div>
         <div class="form-field form-field-full">
@@ -170,12 +170,12 @@
         </div>
         <div class="form-field">
           <label for="new-rule-adr" th:text="#{rules.field.adrRef}">ADR reference (optional)</label>
-          <input id="new-rule-adr" name="adrRef" type="text" maxlength="64"
+          <input id="new-rule-adr" name="adrRef" type="text" spellcheck="false" maxlength="64"
                  th:value="${draft != null ? draft.adrRef() : ''}">
         </div>
         <div class="form-field">
           <label for="new-rule-overrides" th:text="#{rules.field.overrides}">Overrides rule ID (optional)</label>
-          <input id="new-rule-overrides" name="overridesRuleId" type="text" maxlength="64"
+          <input id="new-rule-overrides" name="overridesRuleId" type="text" spellcheck="false" maxlength="64"
                  th:value="${draft != null ? draft.overridesRuleId() : ''}">
         </div>
         <div class="form-field form-field-full">
@@ -548,7 +548,7 @@
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
           <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
           <div class="form-field">
-            <label for="accept-reason" th:for="${'accept-reason-' + p.proposalId()}" th:text="#{rules.proposal.acceptReason}">Accept note (optional)</label>
+            <label for="accept-reason" th:for="${'accept-reason-' + p.proposalId()}" th:text="#{rules.proposal.acceptReason}">Acceptance reason (optional, 10–1000 chars)</label>
             <input id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" type="text" minlength="10" maxlength="1000"
                    th:value="${refusedDecision?.noteOf(p.proposalId(), 'ACCEPT')}">
           </div>
@@ -651,7 +651,7 @@
         </div>
         <div class="form-field">
           <label for="edit-sort" th:for="${'edit-sort-' + r.ruleId()}" th:text="#{rules.field.sortOrder}">Order</label>
-          <input id="edit-sort" th:id="${'edit-sort-' + r.ruleId()}" name="sortOrder" type="number" min="0" max="999999" th:value="${sent != null ? sent.sortOrder() : r.sortOrder()}">
+          <input id="edit-sort" th:id="${'edit-sort-' + r.ruleId()}" name="sortOrder" type="number" inputmode="numeric" min="0" max="999999" th:value="${sent != null ? sent.sortOrder() : r.sortOrder()}">
         </div>
         <div class="form-field form-field-full">
           <fieldset class="attr-choices">
@@ -670,12 +670,12 @@
         </div>
         <div class="form-field">
           <label for="edit-adr" th:for="${'edit-adr-' + r.ruleId()}" th:text="#{rules.field.adrRef}">ADR reference</label>
-          <input id="edit-adr" th:id="${'edit-adr-' + r.ruleId()}" name="adrRef" type="text" maxlength="64"
+          <input id="edit-adr" th:id="${'edit-adr-' + r.ruleId()}" name="adrRef" type="text" spellcheck="false" maxlength="64"
                  th:value="${sent != null ? sent.adrRef() : r.adrRef()}">
         </div>
         <div class="form-field">
           <label for="edit-ovr" th:for="${'edit-ovr-' + r.ruleId()}" th:text="#{rules.field.overrides}">Overrides rule ID</label>
-          <input id="edit-ovr" th:id="${'edit-ovr-' + r.ruleId()}" name="overridesRuleId" type="text" maxlength="64"
+          <input id="edit-ovr" th:id="${'edit-ovr-' + r.ruleId()}" name="overridesRuleId" type="text" spellcheck="false" maxlength="64"
                  th:value="${sent != null ? sent.overridesRuleId() : r.overridesRuleId()}">
         </div>
       </div>

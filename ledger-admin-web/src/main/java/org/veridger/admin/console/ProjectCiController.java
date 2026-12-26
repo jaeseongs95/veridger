@@ -33,12 +33,12 @@ import org.veridger.domain.value.OwnerIdentity;
 public class ProjectCiController {
 
     /** The inputs by the wire path of the failure; the page holds both forms, so the labels have names of their own. */
-    private static final Map<String, String> TOKEN_INPUTS = Map.of(
+    static final Map<String, String> TOKEN_INPUTS = Map.of(
             "label", "tokenLabel",
             "ttl_days", "ttlDays",
             "ttlDays", "ttlDays");
 
-    private static final Map<String, String> TRUST_INPUTS = Map.of(
+    static final Map<String, String> TRUST_INPUTS = Map.of(
             "label", "policyLabel",
             "issuer", "issuer",
             "audience", "audience",

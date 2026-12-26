@@ -26,6 +26,7 @@ import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.TestSql;
@@ -90,6 +91,26 @@ class RefusedInputsTest {
                 .contains("<div class=\"alert-title\">Could not save the form</div>");
     }
 
+    @Test
+    @DisplayName("a new test case with more milestones than it can have is refused at the group of the milestones, which names its "
+            + "sentence")
+    void tooManyMilestonesAreMarkedAtTheirGroup() throws Exception {
+        Browser owner = Browser.signedIn(mvc);
+        Seeded project = projectWithTests();
+        seeds.milestone(project, "First");
+        MultiValueMap<String, String> form = Form.of("project", project.project(), "kind", "UNIT", "title", "Too many",
+                "purpose", "Linked to too many milestones", "operationKey", UUID.randomUUID().toString());
+        for (int i = 0; i <= TestCaseSaveCommand.MAX_MILESTONES; i++) {
+            form.add("milestoneIds", "ms-" + i);
+        }
+
+        String refused = refused(owner, "/tests/new?project=" + project.project(), "/tests", form, status().isBadRequest());
+
+        assertThat(refused).containsPattern("<fieldset(?=[^>]*aria-invalid=\"true\")"
+                        + "(?=[^>]*aria-describedby=\"case-milestoneIds-error\")[^>]*>")
+                .containsPattern("<p id=\"case-milestoneIds-error\" class=\"field-error\">[^<]+</p>");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9769")
     @Test
     @DisplayName("a refused edit of a milestone is told on the page of the milestones")
@@ -148,7 +169,8 @@ class RefusedInputsTest {
                 status().isBadRequest()))).containsExactly(new RefusedInput("preset-editor-name", REQUIRED));
         assertThat(RefusedInput.of(refused(owner, "/grants", "/grants/presets", Form.of("name", preset, "scopes", "read"),
                 status().isConflict()))).containsExactly(
-                        new RefusedInput("preset-editor-name", "grant_preset " + preset + " already exists."));
+                        new RefusedInput("preset-editor-name",
+                                "The same name, code or ID exists already, so nothing was saved. Enter another one."));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9772")

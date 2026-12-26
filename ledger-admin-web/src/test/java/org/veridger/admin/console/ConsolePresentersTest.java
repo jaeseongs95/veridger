@@ -7,7 +7,11 @@ import org.veridger.application.admin.SessionAliasService;
 import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Instant;
@@ -15,27 +19,42 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.util.JdkIdGenerator;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
 import org.springframework.validation.MapBindingResult;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
+import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
+import org.veridger.admin.web.AdminProblems;
 import org.veridger.admin.web.FormErrors;
+import org.veridger.admin.web.SecurityErrorPages;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.LedgerSession.Flag;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -110,7 +129,7 @@ class ConsolePresentersTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0343")
     @Test
     @DisplayName("a page is answered as its view and its model, with the sessions it carries (a page without sessions leaves the labels to read the authors they ask for); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
-    void pages() {
+    void pages() throws Exception {
         // the page carries its sessions, so the service of every session is not asked
         SessionNames names = new SessionNames(mock(SessionAliasService.class));
         Pages pages = new Pages(names, new SafeMarkdown());
@@ -132,26 +151,42 @@ class ConsolePresentersTest {
         assertThat(beta.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
         assertThat(names.label("claude:pages09")).isEqualTo("Pages nine");
         assertThat(Collections.list(request.getAttributeNames())).hasSize(1);
-        // Verify the registered HtmlRecovery supplier for failure pages also injects SafeMarkdown
-        Object recovery = request.getAttribute(request.getAttributeNames().nextElement());
-        try {
-            var modelMethod = Objects.requireNonNull(recovery).getClass().getDeclaredMethod("model");
-            modelMethod.setAccessible(true);
-            var supplier = (java.util.function.Supplier<?>) modelMethod.invoke(recovery);
-            Object failureModelObj = supplier.get();
-            assertThat(failureModelObj).isInstanceOf(Map.class);
-            Map<?, ?> failureModel = (Map<?, ?>) failureModelObj;
-            assertThat(failureModel.get("gamma")).isEqualTo(3);
-            assertThat(failureModel.get("markdown")).isInstanceOf(SafeMarkdown.class);
-        } catch (ReflectiveOperationException ex) {
-            throw new AssertionError("Failed to inspect HtmlRecovery model supplier", ex);
-        }
         MockHttpServletRequest pending = new MockHttpServletRequest();
         assertThatThrownBy(() -> pages.failureAfter(pending, "view", () -> {
             throw new IllegalStateException("the input failed");
         }).show(() -> PageModel.of(Map.of()))).isInstanceOf(IllegalStateException.class);
         assertThat(Collections.list(pending.getAttributeNames())).hasSize(1);
         assertThat(pages.<PageModel>failureFrom(request, "view", page -> page)).isNotNull();
+
+        ModelAndView refused = Objects.requireNonNull(refusedForm(pages));
+        assertThat(refused.getViewName()).isEqualTo("refused-view");
+        assertThat(refused.getModel()).containsEntry("gamma", 3).containsEntry("firstErrorField", "input");
+        assertThat(refused.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
+    }
+
+    /** What a browser gets for a form that registers its page and is then refused. */
+    private static @Nullable ModelAndView refusedForm(Pages pages) throws Exception {
+        StaticMessageSource messages = new StaticMessageSource();
+        messages.setUseCodeAsDefaultMessage(true);
+        AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
+        AdminHttpExceptionAdvice advice = new AdminHttpExceptionAdvice(new AdminProblems(messages, new JdkIdGenerator()), locales,
+                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales));
+        return MockMvcBuilders.standaloneSetup(new RefusedForm(pages)).setControllerAdvice(advice).build()
+                .perform(post("/form").accept(MediaType.TEXT_HTML)).andExpect(status().isBadRequest()).andReturn().getModelAndView();
+    }
+
+    /** A form whose page brings a value under the name of the Markdown renderer. */
+    @RequiredArgsConstructor
+    static class RefusedForm {
+
+        private final Pages pages;
+
+        @PostMapping("/form")
+        void send(HttpServletRequest request) {
+            pages.failure(request, "refused-view", Map.of("path", "input"))
+                    .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow")));
+            throw ValidationException.invalid("path", ValidationReason.REQUIRED);
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0345")
@@ -166,6 +201,22 @@ class ConsolePresentersTest {
         forms.pending(clean).run();
 
         assertThatThrownBy(() -> forms.pending(failed).run()).isInstanceOf(ValidationException.class);
+    }
+
+    @Test
+    @DisplayName("a field that cannot be read as its type is told by its type: only a number is asked for as a number")
+    void aFieldIsRefusedByItsType() {
+        FormErrors forms = new FormErrors(new ViolationTranslator(""));
+        BeanPropertyBindingResult errors = new BeanPropertyBindingResult(null, "form");
+        Map.of("count", int.class, "flag", boolean.class, "status", MilestoneStatus.class).forEach((field, type) -> {
+            errors.recordFieldValue(field, type, "x");
+            errors.addError(new FieldError("form", field, "x", true, null, null, "not read"));
+        });
+
+        assertThatThrownBy(() -> forms.raiseIfAny(errors)).isInstanceOfSatisfying(ValidationException.class,
+                failure -> assertThat(failure.issues()).extracting(ValidationIssue::path, ValidationIssue::reason).containsExactly(
+                        tuple("count", ValidationReason.NOT_AN_INTEGER), tuple("flag", ValidationReason.UNKNOWN_VALUE),
+                        tuple("status", ValidationReason.UNKNOWN_VALUE)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0347")

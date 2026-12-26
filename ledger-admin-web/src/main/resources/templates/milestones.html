@@ -96,7 +96,7 @@
                 <tr th:each="m, row : ${milestones}" role="row" th:data-milestone="${data}"
                     th:with="own=${@milestonePages.listParameters(choice.selected(), statusTab)},data=${@milestonePages.data(m)}">
                   <td role="cell" class="cell-choice">
-                    <input type="checkbox" class="milestone-select-box" th:value="${m.id()}" aria-label="Select this milestone"
+                    <input type="checkbox" class="milestone-select-box" th:value="${m.id()}"
                            th:aria-label="#{milestones.selectRow(${m.name()})}">
                   </td>
                   <td role="cell" class="cell-main">

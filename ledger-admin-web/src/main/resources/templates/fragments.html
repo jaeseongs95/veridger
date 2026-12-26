@@ -399,7 +399,9 @@
     <a class="button secondary btn-sm" th:href="@{/milestones(project=${projectId})}"
        th:text="#{milestones.title}">Milestones</a>
   </div>
-  <p th:if="${formErrorDetail != null and statusFormFailed == null}" class="alert alert-danger" role="alert" th:text="${formErrorDetail}">Could not save the relationship.</p>
+  <th:block th:if="${formErrorDetail != null and statusFormFailed == null}">
+    <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
+  </th:block>
   <ul th:unless="${linkedMilestones.isEmpty()}" class="version-links">
     <li th:each="m : ${linkedMilestones}">
       <span>

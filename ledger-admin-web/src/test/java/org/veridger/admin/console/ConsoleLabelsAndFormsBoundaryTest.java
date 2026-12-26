@@ -17,6 +17,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -109,9 +110,16 @@ class ConsoleLabelsAndFormsBoundaryTest {
         assertThat(flashNone.getFlashAttributes()).doesNotContainKey("flashWarningKey");
 
         RedirectAttributesModelMap flashWarn = new RedirectAttributesModelMap();
-        assertThat(FlashKeys.afterOwnerStatusChange(flashWarn, List.of(new MissingRule("R-1", 2L, "Verify docs")),
+        assertThat(FlashKeys.afterOwnerStatusChange(flashWarn,
+                List.of(new MissingRule("R-1", 2L, "Verify docs"), new MissingRule("R-2", 1L, "Read first")),
                 "/tasks/detail")).isEqualTo("redirect:/tasks/detail");
         assertThat(flashWarn.getFlashAttributes().get("flashKey")).isEqualTo("status.changed");
         assertThat(flashWarn.getFlashAttributes().get("flashWarningKey")).isEqualTo("status.rulesUncheckedWarning");
+        assertThat(flashWarn.getFlashAttributes().get("flashWarningArgs"))
+                .isEqualTo(new Object[] {2, "R-1 v2 (Verify docs), R-2 v1 (Read first)"});
+
+        assertThat(FlashKeys.ruleAllProjectsToggled(true, List.of()).args()).containsExactly(0, "0");
+        assertThat(FlashKeys.ruleAllProjectsToggled(false, List.of(new AffectedProjectRev("p1", 3L, "a"),
+                new AffectedProjectRev("p2", 4L, "b"))).args()).containsExactly(2, "p1 (rev 3), p2 (rev 4)");
     }
 }

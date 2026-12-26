@@ -3,13 +3,16 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.jspecify.annotations.Nullable;
 import java.net.ServerSocket;
+import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.admin.app.LedgerAdminProperties;
+import org.veridger.admin.console.HttpClientConfiguration;
 import org.veridger.admin.console.McpHealthClient;
 import org.veridger.admin.console.McpStatus;
 import org.veridger.admin.support.AdminTestSettings;
@@ -122,10 +126,38 @@ class McpHealthTest {
             closedPort = Integer.toString(socket.getLocalPort());
         }
         LedgerAdminProperties props = properties("http://localhost:" + closedPort + "/healthz", Duration.ofSeconds(1));
-        McpHealthClient client = new McpHealthClient(props,
-                org.veridger.admin.console.ConsoleConfiguration.mcpHealthRestClient(props, RestClient.builder()));
 
-        assertThat(client.status()).isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE));
+        assertThat(client(props).status()).isEqualTo(new McpStatus(McpStatus.State.DOWN, McpStatus.Reason.UNREACHABLE));
+    }
+
+    private static McpHealthClient client(LedgerAdminProperties props) {
+        return new McpHealthClient(props, HttpClientConfiguration.mcpHealthRestClient(props,
+                HttpClientConfiguration.mcpHealthHttpClient(props), RestClient.builder()));
+    }
+
+    @Test
+    @DisplayName("ADM-045: every HTTP client of the console, that of the health check and that of the updates, ends with the application")
+    void theClientsEndWithTheApplication() throws InterruptedException {
+        List<HttpClient> clients = new ArrayList<>();
+        new ApplicationContextRunner().withUserConfiguration(HttpClientConfiguration.class)
+                .withBean(RestClient.Builder.class, RestClient::builder)
+                .withBean(LedgerAdminProperties.class, () -> properties("http://127.0.0.1:1/healthz", Duration.ofSeconds(1)))
+                .run(context -> clients.addAll(context.getBeansOfType(HttpClient.class).values()));
+
+        assertThat(clients).hasSize(2);
+        for (HttpClient client : clients) {
+            // its thread ends on its own after the client was told to stop; the wait ends at once when it has
+            assertThat(client.awaitTermination(Duration.ofSeconds(30))).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("ADM-046: a client made for an address that no request can go to names the setting and prints no address")
+    void anUnusableAddressIsNotPrinted() {
+        LedgerAdminProperties props = properties("http://127.0.0.1:1/healthz?token=secret-pw-0123&bad=%ZZ", Duration.ofSeconds(1));
+
+        assertThatThrownBy(() -> client(props)).hasMessageContaining("ledger.admin.mcp.health-url")
+                .hasMessageNotContaining("secret-pw-0123").hasNoCause();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0019")
@@ -133,8 +165,7 @@ class McpHealthTest {
     @DisplayName("ADM-046: without a configured URL the indicator says not configured and no request is made")
     void adm046_notConfigured() {
         LedgerAdminProperties props = properties(null, Duration.ofSeconds(1));
-        McpHealthClient client = new McpHealthClient(props,
-                org.veridger.admin.console.ConsoleConfiguration.mcpHealthRestClient(props, RestClient.builder()));
+        McpHealthClient client = client(props);
         int before = mcp.seen().size();
 
         assertThat(client.status()).isEqualTo(new McpStatus(McpStatus.State.NOT_CONFIGURED, McpStatus.Reason.NONE));

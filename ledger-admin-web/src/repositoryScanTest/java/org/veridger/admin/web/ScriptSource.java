@@ -15,7 +15,7 @@ import org.jspecify.annotations.Nullable;
  * stands inside every string, template string and regular expression, is blank. A brace, a name or a call that is found in it
  * is a real one.
  */
-final class ScriptSource {
+public final class ScriptSource {
 
     private static final Pattern CATCH = Pattern.compile("(?<![\\w$])catch(?![\\w$])");
     private static final Pattern CAUGHT_NAME = Pattern.compile("\\(?\\s*([\\w$]+)\\s*\\)?\\s*(?:=>)?");
@@ -28,7 +28,7 @@ final class ScriptSource {
     private final char[] code;
     private final char[] withStrings;
 
-    ScriptSource(String source) {
+    public ScriptSource(String source) {
         this.source = source;
         this.code = source.toCharArray();
         this.withStrings = source.toCharArray();
@@ -36,7 +36,7 @@ final class ScriptSource {
     }
 
     /** The source without its comments; the strings are kept. */
-    String withoutComments() {
+    public String withoutComments() {
         return String.valueOf(withStrings);
     }
 

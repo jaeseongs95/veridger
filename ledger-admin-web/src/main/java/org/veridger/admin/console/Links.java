@@ -2,10 +2,13 @@
 
 package org.veridger.admin.console;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.veridger.admin.app.WebAddress;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
@@ -27,15 +30,9 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Component("links")
 public class Links {
 
-
-    /** True for an address that starts with {@code http://} or {@code https://} (any case). */
+    /** True for an address that a page may link to: the one rule of {@link WebAddress}. */
     public boolean isHttp(@Nullable String address) {
-        if (address == null) {
-            return false;
-        }
-        int separator = address.indexOf("://");
-        String scheme = separator < 0 ? "" : address.substring(0, separator);
-        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+        return WebAddress.isUsable(address);
     }
 
     /** True when the history/attention entity token has a dedicated detail page. */
@@ -195,21 +192,32 @@ public class Links {
 
     /** Project-scoped URL to a list page, omitting the project query parameter when all projects are selected. */
     public String projectHref(String path, @Nullable String project) {
-        UriComponentsBuilder builder = UriComponentsBuilder.fromPath(path);
-        if (StringUtils.hasText(project)) {
-            builder.queryParam("project", project);
-        }
-        return builder.build().encode().toUriString();
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+        parameters.put("project", project);
+        return address(path, parameters);
     }
 
     private static String filteredHref(String path, @Nullable String project, String param, @Nullable String value) {
-        UriComponentsBuilder builder = UriComponentsBuilder.fromPath(path);
-        if (StringUtils.hasText(project)) {
-            builder.queryParam("project", project);
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
+        parameters.put("project", project);
+        if (StringUtils.hasText(param)) {
+            parameters.put(param, value);
         }
-        if (StringUtils.hasText(param) && StringUtils.hasText(value)) {
-            builder.queryParam(param, value);
-        }
-        return builder.build().encode().toUriString();
+        return address(path, parameters);
+    }
+
+    /**
+     * The address of a page of the console: {@code path} with the parameters in their order, the blank ones left out. Every
+     * address with a query is made here, so all of them write a value in the same way.
+     */
+    static String address(String path, Map<String, @Nullable String> parameters) {
+        UriComponentsBuilder uri = UriComponentsBuilder.fromPath(path);
+        parameters.forEach((name, value) -> {
+            if (StringUtils.hasText(value)) {
+                uri.queryParam(name, value);
+            }
+        });
+        // the encoding of an address leaves a plus as it is, and the server that reads a query takes it for a space
+        return uri.build().encode().toUriString().replace("+", "%2B");
     }
 }

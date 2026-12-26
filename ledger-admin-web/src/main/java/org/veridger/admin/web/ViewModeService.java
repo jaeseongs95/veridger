@@ -12,6 +12,7 @@ import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Service;
+import org.veridger.domain.value.Tokens;
 
 /**
  * Resolves and persists the desktop/mobile shell mode from the explicit preference cookie ({@value #COOKIE_NAME}), the
@@ -70,11 +71,8 @@ public class ViewModeService {
 
     /** Writes or clears the preference cookie and returns a safe relative redirect back to the current admin page. */
     public String applyPreference(@Nullable String mode, @Nullable String returnTo, HttpServletResponse response) {
-        if ("desktop".equals(mode) || "mobile".equals(mode)) {
-            writeCookie(response, mode, MAX_AGE_SECONDS);
-        } else {
-            writeCookie(response, "", 0L);
-        }
+        Tokens.find(mode, ViewMode.values()).ifPresentOrElse(
+                chosen -> writeCookie(response, chosen.token(), MAX_AGE_SECONDS), () -> writeCookie(response, "", 0L));
         return "redirect:" + sanitizeReturnTo(returnTo);
     }
 
@@ -112,12 +110,9 @@ public class ViewModeService {
         }
         for (Cookie cookie : cookies) {
             if (COOKIE_NAME.equals(cookie.getName())) {
-                String value = cookie.getValue();
-                if ("mobile".equals(value)) {
-                    return ViewMode.MOBILE;
-                }
-                if ("desktop".equals(value)) {
-                    return ViewMode.DESKTOP;
+                ViewMode chosen = Tokens.find(cookie.getValue(), ViewMode.values()).orElse(null);
+                if (chosen != null) {
+                    return chosen;
                 }
             }
         }

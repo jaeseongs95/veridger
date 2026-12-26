@@ -38,10 +38,10 @@ public final class SessionAccessView {
             "adr", "verification", "test", "rule");
 
     /** The token of the project read permission. */
-    public static final String READ = "read";
+    public static final String READ = Scope.READ.token();
 
     /** The token of the verification permission. */
-    public static final String VERIFY = "verify";
+    public static final String VERIFY = Scope.VERIFY.token();
 
     /**
      * How many permissions of one group a project row holds.

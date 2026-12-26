@@ -12,7 +12,6 @@ import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.console.MilestoneWorkspaceController.Shown;
 import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.admin.MilestoneWorkspaceScreens;
@@ -106,18 +105,21 @@ public class MilestonePages {
 
     /** The address of the page that {@code shown} names, to come back to it. */
     static String address(Shown shown) {
-        UriComponentsBuilder uri = UriComponentsBuilder.fromPath(WORKSPACE_PATH);
-        parameters(shown).forEach(uri::queryParam);
-        return uri.build().encode().toUriString().replace("+", "%2B");
+        return Links.address(WORKSPACE_PATH, pageOf(shown));
+    }
+
+    /** The parameters that name a page of a milestone, the empty ones too. */
+    private static Map<String, @Nullable String> pageOf(Shown shown) {
+        Map<String, @Nullable String> all = filters(shown);
+        all.put("cursor", shown.cursor());
+        all.put("back", shown.back());
+        return all;
     }
 
     /** The parameters that name a page of a milestone, without the empty ones. */
     private static Map<String, String> parameters(Shown shown) {
-        Map<String, @Nullable String> all = filters(shown);
-        all.put("cursor", shown.cursor());
-        all.put("back", shown.back());
         Map<String, String> given = new LinkedHashMap<>();
-        all.forEach((name, value) -> {
+        pageOf(shown).forEach((name, value) -> {
             if (StringUtils.hasText(value)) {
                 given.put(name, value);
             }
