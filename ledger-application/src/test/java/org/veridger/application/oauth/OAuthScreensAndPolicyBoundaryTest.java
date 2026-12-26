@@ -243,7 +243,6 @@ class OAuthScreensAndPolicyBoundaryTest {
         // updateSetting validation: null form + failure callback, blank/invalid opState, all boolean tokens, invalid int, splitLines
         AtomicReference<@Nullable Supplier<PageModel>> lastRecovery = new AtomicReference<>();
         FailurePage<PageModel> captureFailure = lastRecovery::set;
-        when(settingService.update(any(), any(), eq(CEILING), eq(ACTOR))).thenReturn(storedOn);
 
         screens.updateSetting(null, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
         assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("settingForm");
@@ -270,7 +269,7 @@ class OAuthScreensAndPolicyBoundaryTest {
                     CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
         }
         ArgumentCaptor<UpdateSettingCommand> updates = ArgumentCaptor.forClass(UpdateSettingCommand.class);
-        verify(settingService, times(6)).update(updates.capture(), eq("seen"), eq(CEILING), eq(ACTOR));
+        verify(settingService, times(6)).update(updates.capture(), eq("seen"), eq(CEILING), eq(ACTOR), any());
         assertThat(updates.getAllValues()).as("the words for on, then the words for off")
                 .extracting(UpdateSettingCommand::dcrEnabled).containsExactly(true, true, true, false, false, false);
         assertThat(updates.getAllValues()).allSatisfy(update -> {
@@ -292,14 +291,13 @@ class OAuthScreensAndPolicyBoundaryTest {
         OidcTrustPolicy pol = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
                 "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 4L, ACTOR.value(), NOW, ACTOR.value(), NOW);
         when(oidcTrustService.findById("tp_1")).thenReturn(Optional.of(pol));
-        when(oidcTrustService.setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR)).thenReturn(pol);
 
         assertThatThrownBy(() -> screens.setCiTrustState("tp_1", "paused", "  ", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("version", ValidationReason.REQUIRED));
-        verify(oidcTrustService, never()).setState(any(), any(), anyLong(), any());
+        verify(oidcTrustService, never()).setState(any(), any(), anyLong(), any(), any());
         screens.setCiTrustState("tp_1", "paused", "4", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR,
                 VERIFIED, captureFailure);
-        verify(oidcTrustService).setState("tp_1", OidcTrustState.PAUSED, 4L, ACTOR);
+        verify(oidcTrustService).setState(eq("tp_1"), eq(OidcTrustState.PAUSED), eq(4L), eq(ACTOR), any());
 
         assertThatThrownBy(() -> screens.setCiTrustState("tp_1", null, "4", CEILING, "https://mcp.example/mcp",
                 ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure)).satisfies(refusal("state", ValidationReason.REQUIRED));

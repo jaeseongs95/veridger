@@ -107,7 +107,8 @@ public class WorkRulePublishService {
 
     /**
      * Owner publish that runs {@code requireGlobalReauth} after acquiring {@code work_rule_lock -> work_rule_set} when
-     * the locked set targets {@code all_projects}, so a concurrent toggle cannot bypass step-up verification.
+     * the locked set targets {@code all_projects}, so a concurrent toggle cannot bypass step-up verification. It is the
+     * last check before the change: a publication that is refused for its drafts keeps the owner's proof.
      */
     public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
             OwnerIdentity actor, Runnable requireGlobalReauth) {
@@ -121,15 +122,15 @@ public class WorkRulePublishService {
         if (set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
-        if (set.allProjects()) {
-            requireGlobalReauth.run();
-        }
         List<DraftRow> drafts = read.draftsOfSet(code.value());
         PublishPlan plan = planner.planPublish(set, drafts, true);
         if (plan.noChange()) {
             throw new TransitionException(TransitionCode.NO_CHANGE, List.of(code.value()));
         }
         planner.requireWithinLimits(plan);
+        if (set.allProjects()) {
+            requireGlobalReauth.run();
+        }
 
         Instant now = clock.instant();
         List<PublishedRuleVer> newVersions = persistSetRevision(plan, actor.value(), reason, false, now);

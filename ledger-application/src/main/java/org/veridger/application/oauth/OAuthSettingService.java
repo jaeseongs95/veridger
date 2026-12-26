@@ -132,10 +132,12 @@ public class OAuthSettingService {
     /**
      * Updates {@code oauth_setting} within {@code ceiling}, refusing any attempt to exceed what {@code local.yaml}
      * allows, and writes {@link OwnerAction#OAUTH_SETTING_SET} to {@code owner_audit}. The stored values have to be those that
-     * the page showed ({@code shown}, see {@link #shown(OAuthSetting)}).
+     * the page showed ({@code shown}, see {@link #shown(OAuthSetting)}). {@code reauthentication} runs when the command changes a
+     * setting of the dynamic registration, as the last check before the change: it spends the owner's proof, or throws when there
+     * is none, and a change that is refused for what it says keeps the proof.
      */
     public OAuthSetting update(@Nullable UpdateSettingCommand command, @Nullable String shown, YamlCeiling ceiling,
-            OwnerIdentity actor) {
+            OwnerIdentity actor, Runnable reauthentication) {
         Objects.requireNonNull(ceiling, "ceiling");
         Objects.requireNonNull(actor, "actor");
         if (command == null || command.opState() == null) {
@@ -190,7 +192,11 @@ public class OAuthSettingService {
 
         OAuthSetting saved = audit.recordFirst(actor, OwnerAction.OAUTH_SETTING_SET, "oauth-setting", () -> {
             SettingRow before = repository.read();
-            Shown.require(shown, shown(toDomain(before)), "oauth-setting", "1");
+            OAuthSetting stored = toDomain(before);
+            Shown.require(shown, shown(stored), "oauth-setting", "1");
+            if (changesDcrSettings(stored, command)) {
+                reauthentication.run();
+            }
             repository.update(command.opState(), finalDcrEnabled, dcrMax, finalPruneSec, hostsJson, actor.value(),
                     now);
             OAuthSetting updated = new OAuthSetting(command.opState(), finalDcrEnabled, dcrMax, finalPruneSec,

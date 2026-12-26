@@ -151,7 +151,7 @@ class RuleApiTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10217")
     @Test
-    @DisplayName("a set becomes one of every project, and is published as one, only with its code repeated and a re-authentication for each of the two: a wrong code is 400 for confirm and keeps the re-authentication, and without one the answer is 403 REAUTH_REQUIRED and nothing changed")
+    @DisplayName("a set becomes one of every project, and is published as one, only with its code repeated and a re-authentication for each of the two: a wrong code is 400 for confirm and keeps the re-authentication, as does a publication without a change, and without one the answer is 403 REAUTH_REQUIRED and nothing changed")
     void aChangeForEveryProjectIsConfirmedAndReauthenticated() throws Exception {
         String code = sharedSet();
         String allProjects = "/api/rule-sets/" + code + "/all-projects";
@@ -178,6 +178,13 @@ class RuleApiTest {
             assertThat(read.findSet(code).latestRevNo()).isNull();
             post(publications, publication).andExpect(status().isCreated());
             assertThat(read.findSet(code).latestRevNo()).isEqualTo(1L);
+
+            reauthenticate();
+            post(publications, Map.of("expectedDraftRev", seeds.shownDraftRev(code), "reason", REASON, "confirm", code))
+                    .andExpect(jsonPath("$.code").value("NO_CHANGE"));
+            seeds.stageDraft(code, draft("For every project too"));
+            post(publications, Map.of("expectedDraftRev", seeds.shownDraftRev(code), "reason", REASON, "confirm", code))
+                    .andExpect(status().isCreated());
         } finally {
             // the other tests of the context have projects of their own, which this set would apply to
             sets.setAllProjects(code, false, "The test of the set is over", TestOwners.OWNER);

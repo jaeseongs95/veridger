@@ -82,7 +82,12 @@ public class OidcTrustService {
     @Qualifier(LedgerIdConfiguration.RANDOM)
     private final SecureRandom random;
 
-    public OidcTrustPolicy create(@Nullable SavePolicyCommand command, OwnerIdentity actor) {
+    /**
+     * Creates a policy. {@code reauthentication} runs as the last check inside the transaction, here and in the other changes of a
+     * policy: it spends the owner's proof, or throws when there is none, and a change that is refused for what it says keeps the
+     * proof.
+     */
+    public OidcTrustPolicy create(@Nullable SavePolicyCommand command, OwnerIdentity actor, Runnable reauthentication) {
         ValidatedPolicy validated = validate(command, true);
         ProjectId projectId = ProjectId.of(validated.projectId());
         if (!projects.existsById(projectId)) {
@@ -97,6 +102,7 @@ public class OidcTrustService {
                 validated.commitClaim(), state, 0L, actor.value(), now, actor.value(), now);
         audit.recordFirst(actor, OwnerAction.OIDC_TRUST_SET, id + "|" + projectId.value(), () -> {
             trusts.insert(row);
+            reauthentication.run();
             return row;
         }, _ -> "action=created issuer=" + validated.issuer() + " allow_sync=" + validated.allowSync()
                 + " state=" + state.name());
@@ -104,7 +110,7 @@ public class OidcTrustService {
     }
 
     public OidcTrustPolicy update(@Nullable String policyId, @Nullable SavePolicyCommand command, long expectedVersion,
-            OwnerIdentity actor) {
+            OwnerIdentity actor, Runnable reauthentication) {
         String trimmedId = requirePolicyId(policyId);
         PolicyRow existing = trusts.findById(trimmedId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", trimmedId)));
@@ -121,6 +127,7 @@ public class OidcTrustService {
                 long currentVersion = trusts.findById(existing.id()).map(PolicyRow::version).orElse(-1L);
                 throw Rows.versionConflict("oidc_trust", existing.id(), expectedVersion, currentVersion);
             }
+            reauthentication.run();
             if (nextState != OidcTrustState.ACTIVE || (!validated.allowSync() && existing.allowSyncFlag() == 1)) {
                 exchanges.revokeByTrustId(existing.id(), now);
             }
@@ -131,7 +138,7 @@ public class OidcTrustService {
     }
 
     public OidcTrustPolicy setState(@Nullable String policyId, @Nullable OidcTrustState nextState, long expectedVersion,
-            OwnerIdentity actor) {
+            OwnerIdentity actor, Runnable reauthentication) {
         String trimmedId = requirePolicyId(policyId);
         if (nextState == null) {
             throw ValidationException.invalid("state", ValidationReason.REQUIRED);
@@ -144,6 +151,7 @@ public class OidcTrustService {
                 long currentVersion = trusts.findById(existing.id()).map(PolicyRow::version).orElse(-1L);
                 throw Rows.versionConflict("oidc_trust", existing.id(), expectedVersion, currentVersion);
             }
+            reauthentication.run();
             if (nextState != OidcTrustState.ACTIVE) {
                 exchanges.revokeByTrustId(existing.id(), now);
             }

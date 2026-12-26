@@ -5,6 +5,7 @@ package org.veridger.application.oauth;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -63,6 +64,21 @@ final class OAuthScreensFixture {
         when(settings.readStored()).thenReturn(OAuthSetting.defaults());
         when(settings.resolveEffective(any())).thenReturn(new EffectiveSetting(OAuthOperationalState.ON, true, 100,
                 Duration.ofDays(7), List.of(), null, null));
+        // as the services do, a change runs the check it is given
+        when(settings.update(any(), any(), any(), any(), any())).thenAnswer(change -> {
+            if (OAuthSettingService.changesDcrSettings(settings.readStored(), change.getArgument(0))) {
+                change.getArgument(4, Runnable.class).run();
+            }
+            return settings.readStored();
+        });
+        when(admin.revokeAllFamilies(any(), any(), any())).thenAnswer(change -> {
+            change.getArgument(2, Runnable.class).run();
+            return 0;
+        });
+        when(oidcTrust.setState(any(), any(), anyLong(), any(), any())).thenAnswer(change -> {
+            change.getArgument(4, Runnable.class).run();
+            return null;
+        });
     }
 
     OAuthScreens screens(Clock clock) {

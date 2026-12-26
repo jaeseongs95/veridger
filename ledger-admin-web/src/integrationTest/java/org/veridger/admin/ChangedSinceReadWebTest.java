@@ -105,7 +105,7 @@ class ChangedSinceReadWebTest {
 
     private void changeSettings(@Nullable Integer dcrMaxClients) {
         settings.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, dcrMaxClients, null, List.of()),
-                OAuthSettingService.shown(settings.readStored()), CEILING, TestOwners.OWNER);
+                OAuthSettingService.shown(settings.readStored()), CEILING, TestOwners.OWNER, () -> { });
     }
 
     private void changeTokenPolicy(String access) {
