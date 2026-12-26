@@ -46,8 +46,8 @@ class ResidentLauncherLifecycleTest {
     }
 
     /**
-     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s, after a program that ended on its own: the
-     * test does not know its pid, so the release of its files cannot be waited for ({@link #terminatePid} waits for that).
+     * Removes the runtime folder of the copies of the jar, retrying for up to 5 s. On Windows a process has its exit code before its
+     * files are closed, and {@link ProcessHandle#onExit()} waits for the code alone, so only the files tell when they are free.
      */
     static void awaitRuntimeCleanup(Path home) throws InterruptedException {
         Path runtimeDir = home.resolve(".veridger").resolve("resident-runtime");

@@ -16,7 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.AfterEach;
@@ -60,18 +59,8 @@ class CommandClientTest {
     @AfterEach
     void endThePrograms() throws Exception {
         hook.stop(0);
-        for (ResidentAddress left : beside().read().stream().toList()) {
-            List<ProcessHandle> running = ProcessHandle.of(left.pid()).stream().toList();
-            setup.processes().destroy(left);
-            for (ProcessHandle process : running) {
-                awaitClosedFiles(process);
-            }
-        }
-    }
-
-    /** On Windows a program that ends is no longer alive before its files are closed, and the folder of the test is deleted then. */
-    private static void awaitClosedFiles(ProcessHandle process) throws Exception {
-        process.onExit().get(1, TimeUnit.MINUTES);
+        beside().read().ifPresent(setup.processes()::destroy);
+        ResidentLauncherLifecycleTest.awaitRuntimeCleanup(setup.home());
     }
 
     /** The address file of the program that runs the commands beside the one of the hook. */
@@ -121,7 +110,6 @@ class CommandClientTest {
         assertThat(out).hasToString("from the program of the jar" + System.lineSeparator());
         assertThat(setup.addressFile().read()).as("the program of the hook is not replaced").contains(address);
         ResidentAddress other = beside().read().orElseThrow();
-        ProcessHandle process = ProcessHandle.of(other.pid()).orElseThrow();
 
         takesCommands(true);
         out.reset();
@@ -131,7 +119,6 @@ class CommandClientTest {
         assertThat(err.toString(StandardCharsets.UTF_8)).isEmpty();
         setup.launcher().awaitGone(other);
         assertThat(setup.processes().isLive(other)).isFalse();
-        awaitClosedFiles(process);
     }
 
     /** A resident program that answers every command with one line and exit code 7. Its jar holds the JDK alone beside it. */

@@ -359,7 +359,7 @@ class ContainerAndWorkflowRulesTest {
             }
             Matcher script = Pattern.compile("source=\\.github/scripts/configure-nexus-gradle-mirror\\.sh,target=(\\S+)")
                     .matcher(instruction);
-            Matcher first = Pattern.compile("^RUN (?:\\s*--\\S+)*\\s+bash (\\S+)").matcher(instruction);
+            Matcher first = Pattern.compile("^RUN(?:\\s+--\\S+)*\\s+bash (\\S+)").matcher(instruction);
             boolean otherTool = DOWNLOADS.matcher(instruction).results().anyMatch(tool -> !tool.group().startsWith("gradle"));
             if (otherTool || !script.find() || !first.find() || !first.group(1).equals(script.group(1))
                     || !MIRROR_LOGIN.stream().allMatch(id -> instruction.contains("--mount=type=secret,id=" + id + ",env=" + id + " "))) {
