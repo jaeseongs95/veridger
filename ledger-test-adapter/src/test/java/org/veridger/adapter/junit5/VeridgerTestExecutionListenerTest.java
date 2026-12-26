@@ -44,16 +44,21 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestTemplate;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.TestTemplateInvocationContext;
 import org.junit.jupiter.api.extension.TestTemplateInvocationContextProvider;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.Parameter;
+import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.launcher.Launcher;
+import org.junit.platform.launcher.TagFilter;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
 import org.junit.platform.launcher.core.LauncherFactory;
@@ -72,10 +77,10 @@ class VeridgerTestExecutionListenerTest {
     /** How long the fixture takes whose duration a test looks at. */
     private static final Duration SLOW = Duration.ofMillis(20);
 
-    /** How often a fixture ran in the thread of a test, which sets it to zero first. */
+    /** How often a fixture ran in the thread of a test. */
     private static final ThreadLocal<AtomicInteger> TRIES = ThreadLocal.withInitial(AtomicInteger::new);
 
-    /** The fixtures that passed in the thread of a test, which clears it first. */
+    /** The fixtures that passed in the thread of a test. */
     private static final ThreadLocal<Set<String>> PASSED = ThreadLocal.withInitial(HashSet::new);
 
     @TempDir
@@ -485,6 +490,130 @@ class VeridgerTestExecutionListenerTest {
         assertThat(byCase).doesNotContainKey("SHOP-TC-UNIT-0136");
         assertResult(byCase.get("SHOP-TC-UNIT-0137"), TestOutcome.ERROR, "source exploded");
         assertResult(byCase.get("SHOP-TC-UNIT-0138"), TestOutcome.ERROR, "source exploded");
+    }
+
+    /** A parameterized class whose values cannot be made: JUnit then never tells of the tests in it. */
+    @Tag("veridger-fixture")
+    @ParameterizedClass
+    @MethodSource("noRows")
+    static class RowlessTestCase {
+
+        @Parameter
+        int row;
+
+        static Stream<Integer> noRows() {
+            return Stream.of();
+        }
+
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0151")
+        void neverRuns() {
+            fail("must not run: " + row);
+        }
+
+        @Test
+        @Tag("slow")
+        @VeridgerCase("SHOP-TC-UNIT-0152")
+        void isNotChosen() {
+            fail("must not run: " + row);
+        }
+
+        @Nested
+        class Inside {
+            @ParameterizedTest
+            @ValueSource(ints = { 1, 2 })
+            @VeridgerCase("SHOP-TC-UNIT-0153")
+            void rowsNeverCome(int inner) {
+                fail("must not run: " + inner);
+            }
+        }
+    }
+
+    /** The parameterized classes stand in a class whose set-up fails, or are skipped by a condition. */
+    @Tag("veridger-fixture")
+    static class UnreachedRowsTestCase {
+
+        @BeforeAll
+        static void failSetUp() {
+            throw new IllegalStateException("set-up exploded");
+        }
+
+        @Nested
+        @ParameterizedClass
+        @ValueSource(ints = { 1, 2 })
+        class Rows {
+
+            @Parameter
+            int row;
+
+            @Test
+            @VeridgerCase("SHOP-TC-UNIT-0154")
+            void neverRuns() {
+                fail("must not run: " + row);
+            }
+        }
+    }
+
+    @Tag("veridger-fixture")
+    @ParameterizedClass
+    @ValueSource(ints = { 1, 2 })
+    @EnabledIfSystemProperty(named = "veridger.no.such.property", matches = "x", disabledReason = "no environment")
+    static class SkippedRowsTestCase {
+
+        @Parameter
+        int row;
+
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0155")
+        void isSkipped() {
+            fail("must not run: " + row);
+        }
+    }
+
+    @Tag("veridger-fixture")
+    @ParameterizedClass
+    @ValueSource(ints = { 1, 2 })
+    static class RowsTestCase {
+
+        @Parameter
+        int row;
+
+        @Test
+        @VeridgerCase("SHOP-TC-UNIT-0156")
+        void ofEveryRow() {
+            assertThat(row).isPositive();
+        }
+    }
+
+    @Test
+    @DisplayName("The tests of a parameterized class have a result and a line in the manifest also when their runs never come: an error when its values or a set-up around it fail, a skip when it is skipped; a test that the filters leave out has none")
+    void testsOfAParameterizedClassWithoutRuns() throws IOException {
+        Path manifest = tmp.resolve("manifest.ndjson");
+        Path results = tmp.resolve("results.ndjson");
+
+        LauncherFactory.create().execute(ListenerRuns.request(ListenerRuns.settings(tmp, manifest, results),
+                TagFilter.excludeTags("slow"), RowlessTestCase.class, UnreachedRowsTestCase.class, SkippedRowsTestCase.class,
+                RowsTestCase.class));
+
+        Map<String, TestCaseResult> byCase = ManifestFiles.results(results);
+        assertThat(byCase).containsOnlyKeys("SHOP-TC-UNIT-0151", "SHOP-TC-UNIT-0153", "SHOP-TC-UNIT-0154", "SHOP-TC-UNIT-0155",
+                "SHOP-TC-UNIT-0156");
+        for (String rowless : List.of("SHOP-TC-UNIT-0151", "SHOP-TC-UNIT-0153")) {
+            assertThat(byCase.get(rowless)).satisfies(result -> {
+                assertThat(result.outcome()).isEqualTo(TestOutcome.ERROR);
+                assertThat(result.message()).contains("at least one");
+                assertThat(result.attempts()).isEqualTo(1);
+            });
+        }
+        assertResult(byCase.get("SHOP-TC-UNIT-0154"), TestOutcome.ERROR, "set-up exploded");
+        assertThat(byCase.get("SHOP-TC-UNIT-0155").outcome()).isEqualTo(TestOutcome.SKIP);
+        assertThat(byCase.get("SHOP-TC-UNIT-0155").message()).contains("no environment");
+        assertThat(byCase.get("SHOP-TC-UNIT-0156").outcome()).isEqualTo(TestOutcome.PASS);
+        assertThat(byCase.get("SHOP-TC-UNIT-0156").parts()).as("one part for each row and none around them").hasSize(2);
+        assertThat(ManifestFiles.tests(manifest)).containsOnlyKeys(RowlessTestCase.class.getName() + ".neverRuns()",
+                RowlessTestCase.class.getName() + "$Inside.rowsNeverCome(int)",
+                UnreachedRowsTestCase.class.getName() + "$Rows.neverRuns()", SkippedRowsTestCase.class.getName() + ".isSkipped()",
+                RowsTestCase.class.getName() + ".ofEveryRow()");
     }
 
     @Tag("veridger-fixture")
