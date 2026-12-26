@@ -114,7 +114,8 @@ public final class PasskeyEndpointGate extends OncePerRequestFilter {
         }
         try {
             chain.doFilter(request, response);
-        } catch (RuntimeException failure) {
+        } catch (AdminException | IllegalStateException failure) {
+            // the refusal as the storage threw it, or in the failure of a step around it
             AdminException refusal = alreadyRegistered(failure);
             if (refusal == null) {
                 throw failure;
