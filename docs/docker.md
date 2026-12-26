@@ -29,13 +29,13 @@ The build downloads the packages of Gradle from the public repositories. To take
 
 ```sh
 docker build \
-  --build-arg VERIDGER_VERSION=18.0.0 \
+  --build-arg VERIDGER_VERSION=18.1.0 \
   --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
   --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --secret id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
   --secret id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
   --secret id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
-  -t veridger:18.0.0 .
+  -t veridger:18.1.0 .
 ```
 
 **Check:** confirm the image user is `10001:10001` and all four JARs are present and read-only (`0444`).

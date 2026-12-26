@@ -29,13 +29,13 @@ docker build \
 
 ```sh
 docker build \
-  --build-arg VERIDGER_VERSION=18.0.0 \
+  --build-arg VERIDGER_VERSION=18.1.0 \
   --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
   --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --secret id=NEXUS_MIRROR_URL,env=NEXUS_MIRROR_URL \
   --secret id=NEXUS_MIRROR_USER,env=NEXUS_MIRROR_USER \
   --secret id=NEXUS_MIRROR_PASSWORD,env=NEXUS_MIRROR_PASSWORD \
-  -t veridger:18.0.0 .
+  -t veridger:18.1.0 .
 ```
 
 **확인:** 이미지 사용자가 `10001:10001`이고 JAR 네 개가 읽기 전용(`0444`)으로 들어 있는지 확인합니다.
