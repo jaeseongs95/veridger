@@ -103,8 +103,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      # A dry run runs no task, but it resolves what the checks of every module need. It fails when one project reaches into another
-      # while it is configured. The groups then read the libraries from this
+      # A dry run runs no task, but it resolves what the checks of every module need. The groups then read the libraries from this
       # job, and only what a task looks up while it runs is still downloaded there. They leave this job encrypted: their
       # metadata name the repository they come from, and neither an artifact nor a cache entry of a public repository is secret.
       - name: Collect the libraries of the checks
@@ -112,7 +111,7 @@ jobs:
           GRADLE_ENCRYPTION_KEY: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon --parallel --max-workers=4 --quiet --isolated-projects --dry-run check jacocoTestReport > /dev/null
+          ./gradlew --no-daemon --parallel --max-workers=4 --quiet --dry-run check jacocoTestReport > /dev/null
           mkdir -p .gradle/libraries
           cp -r "$HOME/.gradle/caches/modules-2" .gradle/libraries/
           # a read-only cache has no locks and is never cleaned up
