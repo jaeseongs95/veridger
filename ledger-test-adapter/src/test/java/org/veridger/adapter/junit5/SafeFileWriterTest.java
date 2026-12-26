@@ -198,6 +198,28 @@ class SafeFileWriterTest {
                 .satisfies(failed -> assertLeft(out.resolve(Objects.requireNonNull(name.get())), failed));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8145")
+    @Test
+    @DisplayName("When another folder replaces the folder of a failed write, the file of the same name in it stays, and the failure names the temporary file that is left")
+    void theCleaningLeavesAFileOfAnotherFolder() throws IOException {
+        Path out = Files.createDirectory(tmp.resolve("out"));
+        Path aside = tmp.resolve("aside");
+        IOException primary = new IOException("the move failed");
+
+        assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
+                (temporary, _) -> {
+                    Files.move(out, aside);
+                    Files.createDirectory(out);
+                    Files.writeString(temporary, "of someone else");
+                    throw primary;
+                }, Files::deleteIfExists)).isSameAs(primary);
+
+        assertThat(fileIn(out)).hasContent("of someone else");
+        assertThat(fileIn(aside)).hasContent("x");
+        assertThat(primary.getSuppressed()).singleElement().satisfies(
+                left -> assertThat(left).hasMessageContaining(fileIn(out).toString()).hasMessageContaining("not removed"));
+    }
+
     /**
      * Puts the temporary file of the folder aside and a link in the place of the folder; behind the link is a file of the same name.
      * The file goes first, for Windows does not rename a folder in which a file is open. Answers the name of the file.
