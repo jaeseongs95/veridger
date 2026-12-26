@@ -15,10 +15,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +53,7 @@ import org.veridger.admin.web.SecurityErrorPages;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.RefusedPages;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationException;
@@ -132,7 +136,21 @@ class ConsolePresentersTest {
     void pages() throws Exception {
         // the page carries its sessions, so the service of every session is not asked
         SessionNames names = new SessionNames(mock(SessionAliasService.class));
-        Pages pages = new Pages(names, new SafeMarkdown());
+        List<String> readings = new ArrayList<>();
+        RefusedPages refusedPages = new RefusedPages() {
+            @Override
+            public <T> T read(Supplier<T> page) {
+                readings.add("read");
+                return super.read(page);
+            }
+
+            @Override
+            public <T> T readAndSave(Supplier<T> page) {
+                readings.add("read and save");
+                return super.readAndSave(page);
+            }
+        };
+        Pages pages = new Pages(names, new SafeMarkdown(), refusedPages);
         LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
                 Instant.parse("2026-11-30T00:00:00Z"));
         MockHttpServletRequest request = new MockHttpServletRequest();
@@ -158,33 +176,41 @@ class ConsolePresentersTest {
         assertThat(Collections.list(pending.getAttributeNames())).hasSize(1);
         assertThat(pages.<PageModel>failureFrom(request, "view", page -> page)).isNotNull();
 
-        ModelAndView refused = Objects.requireNonNull(refusedForm(pages));
+        assertThat(readings).as("the page of a refusal is not read before the refusal").isEmpty();
+        ModelAndView refused = refusedForm(form -> pages.failure(form, "refused-view", Map.of("path", "input"))
+                .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow"))));
         assertThat(refused.getViewName()).isEqualTo("refused-view");
         assertThat(refused.getModel()).containsEntry("gamma", 3).containsEntry("firstErrorField", "input");
         assertThat(refused.getModel().get("markdown")).isInstanceOf(SafeMarkdown.class);
+        // the whole page is read in the one place that has a transaction for it, with what the console adds to it
+        assertThat(refusedForm(form -> pages.<Integer>failureFrom(form, "view",
+                number -> PageModel.of(Map.of("within", readings.size(), "number", number))).show(() -> 7)).getModel())
+                .containsEntry("within", 2).containsEntry("number", 7);
+        assertThat(refusedForm(form -> pages.failureThatSaves(form, "view", Map.of("path", "input"))
+                .show(() -> PageModel.of(Map.of("delta", 4)))).getModel()).containsEntry("delta", 4);
+        assertThat(readings).containsExactly("read", "read", "read and save");
     }
 
     /** What a browser gets for a form that registers its page and is then refused. */
-    private static @Nullable ModelAndView refusedForm(Pages pages) throws Exception {
+    private static ModelAndView refusedForm(Consumer<HttpServletRequest> registration) throws Exception {
         StaticMessageSource messages = new StaticMessageSource();
         messages.setUseCodeAsDefaultMessage(true);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         AdminHttpExceptionAdvice advice = new AdminHttpExceptionAdvice(new AdminProblems(messages, new JdkIdGenerator()), locales,
                 new SecurityErrorPages(new SpringTemplateEngine(), messages, locales));
-        return MockMvcBuilders.standaloneSetup(new RefusedForm(pages)).setControllerAdvice(advice).build()
-                .perform(post("/form").accept(MediaType.TEXT_HTML)).andExpect(status().isBadRequest()).andReturn().getModelAndView();
+        return Objects.requireNonNull(MockMvcBuilders.standaloneSetup(new RefusedForm(registration)).setControllerAdvice(advice).build()
+                .perform(post("/form").accept(MediaType.TEXT_HTML)).andExpect(status().isBadRequest()).andReturn().getModelAndView());
     }
 
-    /** A form whose page brings a value under the name of the Markdown renderer. */
+    /** A form that registers its page and is refused. */
     @RequiredArgsConstructor
     static class RefusedForm {
 
-        private final Pages pages;
+        private final Consumer<HttpServletRequest> registration;
 
         @PostMapping("/form")
         void send(HttpServletRequest request) {
-            pages.failure(request, "refused-view", Map.of("path", "input"))
-                    .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow")));
+            registration.accept(request);
             throw ValidationException.invalid("path", ValidationReason.REQUIRED);
         }
     }

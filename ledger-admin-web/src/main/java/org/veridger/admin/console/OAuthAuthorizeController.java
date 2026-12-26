@@ -110,7 +110,7 @@ public class OAuthAuthorizeController {
     ResponseEntity<Void> submitConsent(@ModelAttribute ConsentForm form, OwnerIdentity actor,
             HttpServletRequest request) {
         String location = screens.submitConsent(form.toSubmission(oauthProperties.mcpResourceUrl()), actor,
-                pages.failure(request, "oauth-consent", CONSENT_INPUTS));
+                pages.failureThatSaves(request, "oauth-consent", CONSENT_INPUTS));
         return ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, location).build();
     }
 
@@ -122,7 +122,7 @@ public class OAuthAuthorizeController {
             OwnerIdentity actor, HttpServletRequest request) {
         ModelAndView page = pages.page("oauth-consent", screens.saveConsentPreset(
                 form.toSubmission(oauthProperties.mcpResourceUrl()), new ConsentPreset(presetName, presetProject), actor,
-                pages.failure(request, "oauth-consent", PRESET_INPUTS)));
+                pages.failureThatSaves(request, "oauth-consent", PRESET_INPUTS)));
         page.addObject("flashKey", "flash.presetCreated");
         return page;
     }

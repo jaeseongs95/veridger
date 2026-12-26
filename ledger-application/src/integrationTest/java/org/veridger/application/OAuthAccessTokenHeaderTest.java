@@ -75,7 +75,9 @@ class OAuthAccessTokenHeaderTest {
                 "\"x5u\":\"https://keys.example.test/cert.pem\"",
                 "\"x5c\":[\"MIIB\"]",
                 "\"cty\":\"JWT\"",
-                "\"b64\":false")) {
+                "\"b64\":false",
+                "\"kid\":\"" + kid + "\"",
+                "\"alg\":\"EdDSA\"")) {
             assertThat(accepted(ctx, "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\",\"kid\":\"" + kid + "\"," + member + "}"))
                     .as(member).isFalse();
         }

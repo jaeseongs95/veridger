@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.LedgerIdConfiguration;
+import org.veridger.application.admin.AuditDetail;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.Shown;
 import org.veridger.application.json.LedgerJson;
@@ -65,6 +66,8 @@ public class OAuthAdminService {
     private static final int MAX_REDIRECT_URIS = 10;
     private static final int MAX_SELECTED_REVOKE = 200;
     private static final int REASON_MAX = 400;
+    /** The most rows of one page of a console list. */
+    private static final int MAX_PAGE = 100;
     private static final int IMMEDIATE_DCR_PRUNE_BATCH = 500;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
     /** The actor of the owner audit row of a dynamic registration, which nobody signs in for (RFC 7591 is anonymous). */
@@ -221,8 +224,8 @@ public class OAuthAdminService {
                                 .filter(type -> type == OAuthResponseType.CODE).isEmpty())) {
             return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }
-        if (request.tokenEndpointAuthMethod() != null && !request.tokenEndpointAuthMethod().isBlank()
-                && OAuthClientAuthMethod.fromWireValue(request.tokenEndpointAuthMethod().strip()).isEmpty()) {
+        String authMethod = VisibleText.token(request.tokenEndpointAuthMethod());
+        if (!authMethod.isEmpty() && OAuthClientAuthMethod.fromWireValue(authMethod).isEmpty()) {
             return Optional.of(OAuthProtocolError.INVALID_CLIENT_METADATA);
         }
         if (!OAuthUriPolicy.isValidDcrClientName(request.clientName())) {
@@ -240,14 +243,13 @@ public class OAuthAdminService {
     }
 
     private static OAuthClientAuthMethod dynamicAuthMethod(@Nullable String wireValue) {
-        if (wireValue == null || wireValue.isBlank()) {
-            return OAuthClientAuthMethod.NONE;
-        }
-        return OAuthClientAuthMethod.fromWireValue(wireValue.strip()).orElseThrow();
+        String method = VisibleText.token(wireValue);
+        return method.isEmpty() ? OAuthClientAuthMethod.NONE : OAuthClientAuthMethod.fromWireValue(method).orElseThrow();
     }
 
     private static String dynamicClientName(@Nullable String clientName) {
-        return clientName == null || clientName.isBlank() ? "Dynamic MCP Client" : clientName.strip();
+        String name = VisibleText.token(clientName);
+        return name.isEmpty() ? "Dynamic MCP Client" : name;
     }
 
     private static String requiredClientName(@Nullable String raw) {
@@ -286,10 +288,10 @@ public class OAuthAdminService {
      */
     public OAuthClient updateManualClient(@Nullable UpdateManualClientCommand command, @Nullable String shown,
             OwnerIdentity actor) {
-        if (command == null || command.clientId() == null || command.clientId().isBlank()) {
+        if (command == null || VisibleText.token(command.clientId()).isEmpty()) {
             throw ValidationException.invalid("client_id", ValidationReason.REQUIRED);
         }
-        String trimmedId = command.clientId().strip();
+        String trimmedId = VisibleText.token(command.clientId());
         String trimmedName = requiredClientName(command.clientName());
         List<String> redirects = OAuthUriPolicy.requireValidManualRedirectUris(command.redirectUris());
         ClientRow existing = clients.findByClientId(trimmedId)
@@ -319,7 +321,7 @@ public class OAuthAdminService {
                     existing.createdBy(),
                     null,
                     null);
-        }, saved -> "client_name=" + saved.clientName() + " redirects=" + saved.redirectUris().size());
+        }, saved -> "client_name=" + AuditDetail.quoted(saved.clientName()) + " redirects=" + saved.redirectUris().size());
         OAuthOperationsLog.clientUpdated(updated.clientId(), updated.redirectUris().size(), actor.value());
         return updated;
     }
@@ -338,10 +340,10 @@ public class OAuthAdminService {
      * @throws LookupException NOT_FOUND when no live client has that ID
      */
     public int revokeClient(@Nullable String clientId, OwnerIdentity actor) {
-        if (clientId == null || clientId.isBlank()) {
+        String trimmedId = VisibleText.token(clientId);
+        if (trimmedId.isEmpty()) {
             throw ValidationException.invalid("client_id", ValidationReason.REQUIRED);
         }
-        String trimmedId = clientId.strip();
         ClientRow existing = clients.findByClientId(trimmedId)
                 .filter(row -> row.revokedAt() == null)
                 .orElseThrow(() -> noLive("oauth_client", trimmedId));
@@ -353,7 +355,7 @@ public class OAuthAdminService {
             }
             return tokens.revokeLiveFamiliesForClient(existing.clientId(), now, actor.value(),
                     OAuthRevocationReason.CLIENT_REVOKED);
-        }, count -> "client_name=" + existing.clientName() + " cascaded_families=" + count);
+        }, count -> "client_name=" + AuditDetail.quoted(Objects.toString(existing.clientName(), "")) + " cascaded_families=" + count);
         OAuthOperationsLog.clientRevoked(existing.clientId(), cascaded, actor.value());
         return cascaded;
     }
@@ -367,10 +369,10 @@ public class OAuthAdminService {
      * @throws LookupException NOT_FOUND when no family with that ID is unrevoked
      */
     public OAuthTokenFamily revokeTokenFamily(@Nullable String familyId, OwnerIdentity actor) {
-        if (familyId == null || familyId.isBlank()) {
+        String trimmedId = VisibleText.token(familyId);
+        if (trimmedId.isEmpty()) {
             throw ValidationException.invalid("family_id", ValidationReason.REQUIRED);
         }
-        String trimmedId = familyId.strip();
         OAuthTokenFamily existing = tokens.findFamily(trimmedId)
                 .filter(family -> family.revokedAt() == null)
                 .orElseThrow(() -> noLive("oauth_token_family", trimmedId));
@@ -395,8 +397,9 @@ public class OAuthAdminService {
         }
         Set<String> unique = new LinkedHashSet<>();
         for (String raw : familyIds) {
-            if (raw != null && !raw.isBlank()) {
-                unique.add(raw.strip());
+            String id = VisibleText.token(raw);
+            if (!id.isEmpty()) {
+                unique.add(id);
             }
         }
         if (unique.isEmpty()) {
@@ -434,13 +437,9 @@ public class OAuthAdminService {
      * refused for its reason keeps the proof.
      */
     public int revokeAllFamilies(@Nullable String reason, OwnerIdentity actor, Runnable reauthentication) {
-        if (reason == null || reason.isBlank()) {
+        String trimmedReason = VisibleText.text("reason", reason, true, true, REASON_MAX);
+        if (trimmedReason == null) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
-        }
-        String trimmedReason = reason.strip();
-        if (trimmedReason.length() > REASON_MAX) {
-            throw ValidationException.invalid("reason", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(REASON_MAX));
         }
         reauthentication.run();
         int revoked = audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_REV_ALL, "all-oauth-grants",
@@ -484,10 +483,8 @@ public class OAuthAdminService {
 
     @Transactional(readOnly = true)
     public Optional<OAuthClient> findClient(@Nullable String clientId) {
-        if (clientId == null || clientId.isBlank()) {
-            return Optional.empty();
-        }
-        return clients.findByClientId(clientId.strip()).map(this::toDomain);
+        String id = VisibleText.token(clientId);
+        return id.isEmpty() ? Optional.empty() : clients.findByClientId(id).map(this::toDomain);
     }
 
     @Transactional(readOnly = true)
@@ -505,9 +502,10 @@ public class OAuthAdminService {
     /** One page of the clients after {@code after} (null: the first); {@code liveOnly} keeps the clients not revoked. */
     @Transactional(readOnly = true)
     public ConsolePage<OAuthClient> clientPage(boolean liveOnly, @Nullable CreatedPosition after, int limit) {
-        List<ClientRow> fetched = clients.page(liveOnly, CreatedPosition.key(after), limit + 1);
-        boolean more = fetched.size() > limit;
-        List<OAuthClient> rows = (more ? fetched.subList(0, limit) : fetched).stream().map(this::toDomain).toList();
+        int bounded = Math.clamp(limit, 1, MAX_PAGE);
+        List<ClientRow> fetched = clients.page(liveOnly, CreatedPosition.key(after), bounded + 1);
+        boolean more = fetched.size() > bounded;
+        List<OAuthClient> rows = (more ? fetched.subList(0, bounded) : fetched).stream().map(this::toDomain).toList();
         OAuthClientRepository.Totals totals = clients.totals();
         CreatedPosition next = more ? new CreatedPosition(rows.getLast().createdAt(), rows.getLast().clientId()) : null;
         return new ConsolePage<>(rows, next, totals.total(), totals.live());
@@ -520,8 +518,9 @@ public class OAuthAdminService {
     @Transactional(readOnly = true)
     public ConsolePage<OAuthTokenFamily> familyPage(boolean liveOnly, @Nullable CreatedPosition after, int limit) {
         Instant now = clock.instant();
-        List<OAuthTokenFamily> fetched = tokens.familyPage(liveOnly, now, CreatedPosition.key(after), limit + 1);
-        return familiesOf(fetched, limit, now);
+        int bounded = Math.clamp(limit, 1, MAX_PAGE);
+        List<OAuthTokenFamily> fetched = tokens.familyPage(liveOnly, now, CreatedPosition.key(after), bounded + 1);
+        return familiesOf(fetched, bounded, now);
     }
 
     /** The page of the first {@code limit} of the families read, which are one more when another page follows. */
@@ -540,15 +539,16 @@ public class OAuthAdminService {
         Instant now = clock.instant();
         FamilyFilter repoFilter = new FamilyFilter(filter.liveOnly(), filter.clientId(), filter.authorId(),
                 filter.projectId(), filter.refreshedAfter());
+        int bounded = Math.clamp(limit, 1, MAX_PAGE);
         List<OAuthTokenFamily> fetched = tokens.familyPageFiltered(repoFilter, now, CreatedPosition.key(after),
-                limit + 1);
-        return familiesOf(fetched, limit, now);
+                bounded + 1);
+        return familiesOf(fetched, bounded, now);
     }
 
     /** Keyset page of OAuth and CI {@code owner_audit} entries, newest first. */
     @Transactional(readOnly = true)
     public AuditPage auditPage(@Nullable Long afterId, int limit) {
-        int bounded = Math.clamp(limit, 1, 100);
+        int bounded = Math.clamp(limit, 1, MAX_PAGE);
         List<OwnerAuditEntry> fetched = auditQuery.pageByActions(OAUTH_AND_CI_AUDIT_ACTIONS, afterId, bounded + 1);
         boolean more = fetched.size() > bounded;
         List<OwnerAuditEntry> rows = List.copyOf(more ? fetched.subList(0, bounded) : fetched);

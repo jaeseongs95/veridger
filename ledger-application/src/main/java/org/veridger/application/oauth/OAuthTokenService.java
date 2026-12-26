@@ -37,6 +37,7 @@ import org.veridger.domain.rule.OAuthGrantType;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * OAuth 2.1 token endpoint ({@code authorization_code} + PKCE {@code S256}, {@code refresh_token} rotation with reuse
@@ -137,7 +138,7 @@ public class OAuthTokenService {
     /** Handles both {@code authorization_code} and {@code refresh_token} grants on {@code POST /oauth/token}. */
     public TokenOutcome exchange(@Nullable TokenRequest request) {
         TokenPolicy policy = request == null ? null : request.policy();
-        if (request == null || policy == null || request.grantType() == null || request.grantType().isBlank()) {
+        if (request == null || policy == null || request.grantType() == null || !VisibleText.hasVisibleGlyph(request.grantType())) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
         ClientAuthResult auth = authenticateClient(request.credentials());
@@ -158,7 +159,7 @@ public class OAuthTokenService {
 
     /** Handles RFC 7009 token revocation ({@code POST /oauth/revoke}). */
     public RevokeOutcome revoke(@Nullable RevokeRequest request) {
-        if (request == null || request.policy() == null || request.token() == null || request.token().isBlank()) {
+        if (request == null || request.policy() == null || request.token() == null || !VisibleText.hasVisibleGlyph(request.token())) {
             return new RevokeOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
         ClientAuthResult auth = authenticateClient(request.credentials());
@@ -166,7 +167,7 @@ public class OAuthTokenService {
             return new RevokeOutcome.Rejected(error);
         }
         ClientRow client = ((Authenticated) auth).client();
-        String rawToken = request.token().strip();
+        String rawToken = VisibleText.stripEdges(request.token());
         Instant now = clock.instant();
         String actor = "client:" + client.clientId();
 
@@ -219,7 +220,7 @@ public class OAuthTokenService {
 
     private Optional<AuthenticatedOAuthCaller> authenticateAccessToken(@Nullable String rawJwt, String expectedIssuer,
             String expectedResourceUri, Duration retiredKeyLifetime) {
-        if (rawJwt == null || rawJwt.isBlank()) {
+        if (rawJwt == null || !VisibleText.hasVisibleGlyph(rawJwt)) {
             return Optional.empty();
         }
         Optional<String> canonicalAudience = OAuthUriPolicy.canonicalHttpUri(expectedResourceUri);
@@ -258,7 +259,7 @@ public class OAuthTokenService {
      */
     @Transactional(readOnly = true)
     public boolean isFamilyLive(@Nullable String familyId, Duration accessTokenTtl) {
-        if (familyId == null || familyId.isBlank()) {
+        if (familyId == null || !VisibleText.hasVisibleGlyph(familyId)) {
             return false;
         }
         Optional<OAuthTokenFamily> family = tokens.findFamily(familyId);
@@ -272,13 +273,13 @@ public class OAuthTokenService {
     }
 
     private TokenOutcome exchangeAuthorizationCode(ClientRow client, TokenRequest request, TokenPolicy policy) {
-        if (request.code() == null || request.code().isBlank()
+        if (request.code() == null || !VisibleText.hasVisibleGlyph(request.code())
                 || request.codeVerifier() == null || !PKCE_VERIFIER.matcher(request.codeVerifier()).matches()
-                || request.redirectUri() == null || request.redirectUri().isBlank()) {
+                || request.redirectUri() == null || !VisibleText.hasVisibleGlyph(request.redirectUri())) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
         Instant now = clock.instant();
-        String codeHash = Sha256.ofText(request.code().strip()).hex();
+        String codeHash = Sha256.ofText(VisibleText.stripEdges(request.code())).hex();
         Optional<OAuthAuthCode> found = authCodes.findByCodeHash(codeHash);
         if (found.isEmpty()) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
@@ -366,11 +367,11 @@ public class OAuthTokenService {
     }
 
     private TokenOutcome exchangeRefreshToken(ClientRow client, TokenRequest request, TokenPolicy policy) {
-        if (request.refreshToken() == null || request.refreshToken().isBlank()) {
+        if (request.refreshToken() == null || !VisibleText.hasVisibleGlyph(request.refreshToken())) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST);
         }
         Instant now = clock.instant();
-        String oldRefreshHash = Sha256.ofText(request.refreshToken().strip()).hex();
+        String oldRefreshHash = Sha256.ofText(VisibleText.stripEdges(request.refreshToken())).hex();
         Optional<OAuthRefreshToken> tokenOpt = tokens.findRefreshToken(oldRefreshHash);
         if (tokenOpt.isEmpty()) {
             return new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT);
@@ -459,8 +460,8 @@ public class OAuthTokenService {
             return new Failed(OAuthProtocolError.INVALID_CLIENT);
         }
         boolean hasBasic = credentials.basicAuthorizationHeader() != null
-                && !credentials.basicAuthorizationHeader().isBlank();
-        boolean hasFormSecret = credentials.formClientSecret() != null && !credentials.formClientSecret().isBlank();
+                && VisibleText.hasVisibleGlyph(credentials.basicAuthorizationHeader());
+        boolean hasFormSecret = credentials.formClientSecret() != null && VisibleText.hasVisibleGlyph(credentials.formClientSecret());
         // RFC 6749 section 2.3: clients MUST NOT use more than one authentication mechanism in each request
         if (hasBasic && hasFormSecret) {
             return new Failed(OAuthProtocolError.INVALID_REQUEST);
@@ -476,18 +477,18 @@ public class OAuthTokenService {
                 return new Failed(OAuthProtocolError.INVALID_CLIENT);
             }
             BasicPair pair = basic.orElseThrow();
-            if (credentials.formClientId() != null && !credentials.formClientId().isBlank()
-                    && !Objects.equals(pair.clientId(), credentials.formClientId().strip())) {
+            if (credentials.formClientId() != null && VisibleText.hasVisibleGlyph(credentials.formClientId())
+                    && !Objects.equals(pair.clientId(), VisibleText.stripEdges(credentials.formClientId()))) {
                 return new Failed(OAuthProtocolError.INVALID_REQUEST);
             }
             resolvedClientId = pair.clientId();
             presentedSecret = pair.clientSecret();
             presentedMethod = OAuthClientAuthMethod.CLIENT_SECRET_BASIC;
         } else {
-            if (credentials.formClientId() == null || credentials.formClientId().isBlank()) {
+            if (credentials.formClientId() == null || !VisibleText.hasVisibleGlyph(credentials.formClientId())) {
                 return new Failed(OAuthProtocolError.INVALID_CLIENT);
             }
-            resolvedClientId = credentials.formClientId().strip();
+            resolvedClientId = VisibleText.stripEdges(credentials.formClientId());
             if (hasFormSecret) {
                 presentedSecret = credentials.formClientSecret();
                 presentedMethod = OAuthClientAuthMethod.CLIENT_SECRET_POST;
@@ -514,13 +515,13 @@ public class OAuthTokenService {
     }
 
     private static Optional<BasicPair> parseBasicHeader(String header) {
-        String trimmed = header.strip();
+        String trimmed = VisibleText.stripEdges(header);
         if (trimmed.length() < 7 || !trimmed.regionMatches(true, 0, "Basic ", 0, 6)) {
             return Optional.empty();
         }
         byte[] decodedBytes;
         try {
-            decodedBytes = Base64.getDecoder().decode(trimmed.substring(6).strip());
+            decodedBytes = Base64.getDecoder().decode(VisibleText.stripEdges(trimmed.substring(6)));
         } catch (IllegalArgumentException badBase64) {
             return Optional.empty();
         }
@@ -576,7 +577,7 @@ public class OAuthTokenService {
         if (canonicalServer.isEmpty() || !Objects.equals(canonicalServer.orElseThrow(), boundResource)) {
             return Optional.empty();
         }
-        if (requestedResource == null || requestedResource.isBlank()) {
+        if (requestedResource == null || !VisibleText.hasVisibleGlyph(requestedResource)) {
             return Optional.of(boundResource);
         }
         Optional<String> canonicalRequested = OAuthUriPolicy.canonicalHttpUri(requestedResource);

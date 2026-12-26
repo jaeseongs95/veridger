@@ -5,6 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -51,7 +52,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * ATA-007 (the expiry is counted from the last chunk; the reaper removes the row and then the file) and ATA-011 (the reaper's conditional
+ * ATA-007 (the expiry is counted from the last chunk; the reaper removes the row and the file) and ATA-011 (the reaper's conditional
  * DELETE against a chunk and against a finish, two connections of the test PostgreSQL). The reaper removes every
  * expired upload of the context, so each test starts with none: what an earlier class left is removed first ({@link #drain}).
  *
@@ -171,6 +172,33 @@ class AttachmentReaperTest {
         Expect.fails(() -> flow.begin(actor, Uploads.begin(key, Uploads.body(300, 4))), ConflictCode.ARTIFACT_OPERATION_CONFLICT);
     }
 
+    @Test
+    @DisplayName("an expired upload whose file cannot be deleted keeps its row and its bytes in the quota for the next run, and the other expired uploads are removed in the same run")
+    void theReaperGoesOnPastAFileThatCannotBeDeleted(Scenario s) throws Exception {
+        LedgerAppContext ctx = s.ctx();
+        AttachmentReaper reaper = s.bean(AttachmentReaper.class);
+        UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
+        Prepared held = prepared(s, 1);
+        Prepared free = prepared(s, 1);
+        // a folder that is not empty stands where the file was: no system deletes it as a file
+        Path stuck = Uploads.fileOf(ctx, held.row().storageKey());
+        Files.move(stuck, stuck.resolveSibling(stuck.getFileName() + ".aside"));
+        Path inside = Files.createFile(Files.createDirectory(stuck).resolve("inside"));
+        ctx.clock().set(TestClock.START.plus(Duration.ofDays(1)));
+
+        assertThat(reaper.reap()).isEqualTo(1);
+
+        assertThat(uploads.findById(held.id())).isPresent();
+        assertThat(uploads.findById(free.id())).isEmpty();
+        assertThat(Uploads.fileOf(ctx, free.row().storageKey())).doesNotExist();
+        assertThat(uploads.quotaCounters().stagingBytes()).isEqualTo(uploads.declaredOpenBytes());
+
+        Files.delete(inside);
+        assertThat(reaper.reap()).as("the next run").isEqualTo(1);
+        assertThat(uploads.findById(held.id())).isEmpty();
+        assertThat(stuck).doesNotExist();
+    }
+
     // ------------------------------------------------------------------------------------------------ ATA-011
 
     /** An upload of 400 bytes in two chunks of 200 whose first chunk is recorded. */
@@ -241,12 +269,12 @@ class AttachmentReaperTest {
         ctx.clock().set(expiry);
         Sha256 sha = Sha256.ofBytes(p.parts().get(1));
 
-        HeldTransaction<Boolean> reaping = HeldTransaction.start(ctx, () -> maintenance.removeExpired(p.id(), expiry));
+        HeldTransaction<Boolean> reaping = HeldTransaction.start(ctx, () -> maintenance.removeExpired(p.id(), expiry,
+                () -> s.bean(AttachmentStore.class).remove(p.row().storageKey())));
         int holder = reaping.awaitHeld();
         Future<Received> chunk = Parallel.start(() -> service.recordChunk(p.actor(), p.row(), stored, 200, sha));
         LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
-        assertThat(reaping.release()).as("one row deleted: the reaper may remove the file").isTrue();
-        s.bean(AttachmentStore.class).remove(p.row().storageKey());
+        assertThat(reaping.release()).as("one row deleted").isTrue();
 
         assertThat(failureOf(chunk)).isInstanceOfSatisfying(LookupException.class,
                 lost -> assertThat(lost.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
@@ -334,12 +362,12 @@ class AttachmentReaperTest {
         Instant expiry = Uploads.row(ctx, p.id()).expiresAt();
         ctx.clock().set(expiry);
 
-        HeldTransaction<Boolean> reaping = HeldTransaction.start(ctx, () -> maintenance.removeExpired(p.id(), expiry));
+        HeldTransaction<Boolean> reaping = HeldTransaction.start(ctx, () -> maintenance.removeExpired(p.id(), expiry,
+                () -> s.bean(AttachmentStore.class).remove(closed.row().storageKey())));
         int holder = reaping.awaitHeld();
         Future<Finished> finish = Parallel.start(() -> closed.complete(s));
         LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
         assertThat(reaping.release()).isTrue();
-        s.bean(AttachmentStore.class).remove(closed.row().storageKey());
 
         assertThat(failureOf(finish)).isInstanceOfSatisfying(LookupException.class,
                 lost -> assertThat(lost.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));

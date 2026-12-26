@@ -3,6 +3,7 @@
 package org.veridger.application.admin;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -47,9 +48,10 @@ public final class SessionCursor {
         }
         String plain;
         try {
-            plain = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(Base64.getUrlDecoder().decode(cursor.substring(PREFIX.length()))))
-                    .toString();
-        } catch (IllegalArgumentException damaged) {
+            // a new decoder reports bytes that are not UTF-8 instead of replacing them
+            plain = StandardCharsets.UTF_8.newDecoder()
+                    .decode(ByteBuffer.wrap(Base64.getUrlDecoder().decode(cursor.substring(PREFIX.length())))).toString();
+        } catch (IllegalArgumentException | CharacterCodingException damaged) {
             return Optional.empty();
         }
         int first = plain.indexOf(SEPARATOR);

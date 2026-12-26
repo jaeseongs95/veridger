@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -85,6 +86,22 @@ class ListCursorTest {
             cursorOf(AT.toString()), cursorOf(AT + "\n"), "c2." + cursor.substring(3)}) {
             assertThat(CreatedCursor.decode(other)).as(String.valueOf(other)).isEmpty();
         }
+    }
+
+    @Test
+    @DisplayName("a cursor that holds bytes that are not UTF-8 is damaged and starts at the first page, not at a place with replaced characters")
+    void bytesThatAreNoTextAreNoPlace() {
+        String created = AT + "\noc_1";
+        String session = "ALIAS\ntteam\nclaude:s1";
+        assertThat(CreatedCursor.decode("c1." + damagedEnd(created))).isEmpty();
+        assertThat(SessionCursor.decode("s2." + damagedEnd(session), SessionListSort.ALIAS)).isEmpty();
+    }
+
+    /** The text in Base64 with a last byte that starts a character of UTF-8 and is not followed by the rest of it. */
+    private static String damagedEnd(String plain) {
+        byte[] bytes = Arrays.copyOf(plain.getBytes(StandardCharsets.UTF_8), plain.length() + 1);
+        bytes[plain.length()] = (byte) 0xC3;
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private static String cursorOf(String plain) {

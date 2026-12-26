@@ -50,6 +50,7 @@ import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleFormat;
@@ -260,7 +261,7 @@ public class WorkRuleScreens {
         failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, "setOrderForm", form));
         String orderedCsv = form.orderedCodes();
         List<String> codes = orderedCsv == null ? List.of()
-                : Arrays.stream(orderedCsv.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+                : Arrays.stream(orderedCsv.split(",")).map(VisibleText::token).filter(s -> !s.isEmpty()).toList();
         sets.reorderLinkedSets(projectId, codes, form.shown(), actor);
     }
 
@@ -459,12 +460,13 @@ public class WorkRuleScreens {
      * A key for each form that stages a draft, and the {@code draft_rev} that the forms on the drafts send with it. A refused
      * form comes back with the key and the {@code draft_rev} it sent: with the current one, sending it again would replace what
      * somebody else staged since. It comes back in the form that sent it: {@code addDraft} in the form of a new rule,
-     * {@code changeDraft} in the one of its rule.
+     * {@code changeDraft} in the one of its rule. The form that retires a rule holds nothing typed and gets its key back.
      */
     private static void putDraftKeys(Map<String, @Nullable Object> model, RuleSetView set, List<RuleItemView> rules,
             @Nullable Object shown) {
         String addKey = FormOperationKey.fresh();
         Map<String, String> changeKeys = new LinkedHashMap<>(freshKeys(rules));
+        Map<String, String> retireKeys = new LinkedHashMap<>(freshKeys(rules));
         Long draftRev = set.draftRev();
         if (shown instanceof RefusedDecision refused) {
             draftRev = refused.expectedDraftRev();
@@ -476,19 +478,22 @@ public class WorkRuleScreens {
             if (Objects.equals(WorkRuleDraftAction.ADD.token(), refused.action()) && set.state() == WorkRuleSetState.ACTIVE) {
                 addKey = sentKey;
                 model.put("addDraft", refused);
-            } else if (Objects.equals(WorkRuleDraftAction.CHANGE.token(), refused.action())
-                    && set.state() == WorkRuleSetState.ACTIVE) {
+            } else if (set.state() == WorkRuleSetState.ACTIVE) {
                 rules.stream().filter(rule -> Objects.equals(rule.setCode(), set.setCode())
                                 && Objects.equals(rule.ruleId(), refused.ruleId())).findFirst().ifPresent(rule -> {
-                            changeKeys.put(rule.ruleId(), sentKey);
-                            model.put("changeDraft", refused);
+                            if (Objects.equals(WorkRuleDraftAction.CHANGE.token(), refused.action())) {
+                                changeKeys.put(rule.ruleId(), sentKey);
+                                model.put("changeDraft", refused);
+                            } else if (Objects.equals(WorkRuleDraftAction.RETIRE.token(), refused.action())) {
+                                retireKeys.put(rule.ruleId(), sentKey);
+                            }
                         });
             }
         }
         model.put(DRAFT_REV, draftRev);
         model.put("addDraftKey", addKey);
         model.put("changeDraftKeys", changeKeys);
-        model.put("retireDraftKeys", freshKeys(rules));
+        model.put("retireDraftKeys", retireKeys);
     }
 
     private static Map<String, String> freshKeys(List<RuleItemView> rules) {
@@ -566,7 +571,7 @@ public class WorkRuleScreens {
                 ? Tokens.find(filter.phase(), WorkRulePhase.values()) : java.util.Optional.<WorkRulePhase>empty();
         var rl = hasText(filter.role())
                 ? Tokens.find(filter.role(), WorkRuleRole.values()) : java.util.Optional.<WorkRuleRole>empty();
-        String kd = hasText(filter.kind()) ? filter.kind().trim() : null;
+        String kd = hasText(filter.kind()) ? VisibleText.token(filter.kind()) : null;
         List<RuleItemView> out = new ArrayList<>();
         for (RuleItemView r : rules) {
             if (lvl.isPresent() && r.level() != lvl.orElseThrow()) {
@@ -622,21 +627,21 @@ public class WorkRuleScreens {
     }
 
     private static String normalizeTab(@Nullable String raw, List<String> allowed) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.token(raw).isEmpty()) {
             return allowed.getFirst();
         }
-        String candidate = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        String candidate = VisibleText.token(raw).toLowerCase(java.util.Locale.ROOT);
         return allowed.contains(candidate) ? candidate : allowed.getFirst();
     }
 
     private static boolean parseDecision(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (VisibleText.token(raw).isEmpty()) {
             throw ValidationException.invalid("decision", ValidationReason.REQUIRED);
         }
         return RuleProposalDecision.parse("decision", raw) == RuleProposalDecision.ACCEPT;
     }
 
     private static boolean hasText(@Nullable String value) {
-        return value != null && !value.isBlank();
+        return !VisibleText.token(value).isEmpty();
     }
 }

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -23,6 +24,7 @@ import org.veridger.application.admin.WorkRuleScreens.RenameSetForm;
 import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
 import org.veridger.application.admin.WorkRuleScreens.RuleGroup;
 import org.veridger.application.admin.WorkRuleScreens.SetOrderForm;
+import org.veridger.application.support.Expect;
 import org.veridger.application.support.LinkedSetOrder;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.WorkRuleContext;
@@ -37,6 +39,7 @@ import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.RuleProposeCommand;
 import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.application.write.WriteResult.RuleProposeResult;
+import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -320,5 +323,26 @@ class WorkRuleScreensBoundaryTest {
                 m -> assertThat(m.containsKey(sharedCode)).isFalse());
         PageModel retiredDetailPage = screens.sharedSetDetailPage(sharedCode, "rules", RuleFilter.EMPTY, null, null);
         assertThat(retiredDetailPage.attributes()).doesNotContainKey("togglePreview");
+    }
+
+    @Test
+    @DisplayName("a refused form that retires a rule comes back with the key it sent, and only that form")
+    void aRefusedRetirementKeepsItsKey(Scenario s) {
+        WorkRuleScreens screens = s.bean(WorkRuleScreens.class);
+        String code = "RTK" + s.code();
+        s.bean(WorkRuleSetService.class).addSharedSet(code, "Retirement", TestOwners.OWNER);
+        String ruleId = s.stageDraft(code, sharedRule(0L).toInput()).ruleId();
+        s.bean(WorkRulePublishService.class).publishAsOwner(code, PUBLISH_REASON, null, TestOwners.OWNER);
+        long shown = s.shownDraftRev(code);
+        s.stageDraft(code, sharedRule(shown).toInput());
+        DraftForm retire = new DraftForm(ruleId, "RETIRE", null, null, null, null, null, null, null, null, null, null,
+                Scenario.uuid(), shown);
+        CapturingFailure fail = new CapturingFailure();
+
+        Expect.fails(() -> screens.saveSharedDraft(code, retire, TestOwners.OWNER, fail), ConflictCode.VERSION_CONFLICT);
+
+        Map<String, @Nullable Object> page = fail.render().attributes();
+        assertThat(page.get("retireDraftKeys")).isEqualTo(Map.of(ruleId, retire.operationKey()));
+        assertThat(page.get("changeDraftKeys")).isNotEqualTo(Map.of(ruleId, retire.operationKey()));
     }
 }

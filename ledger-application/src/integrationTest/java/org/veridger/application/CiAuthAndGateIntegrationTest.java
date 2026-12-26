@@ -74,6 +74,7 @@ import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OidcClaimMatch;
 import org.veridger.domain.rule.OidcTrustState;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
@@ -214,15 +215,29 @@ class CiAuthAndGateIntegrationTest {
         OidcTrustPolicy policy = policies.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline",
                 "https://oidc-race.example.test", "veridger:race-test", "job:build-*", List.of(), false, false, null, null,
                 OidcTrustState.ACTIVE), TestOwners.OWNER, () -> { });
+        // the policy accepts another subject: the token issued for the old one ends, and a new label ends nothing
+        CiCaller first = exchanged(s, policy);
+        OidcTrustPolicy renamed = policies.update(policy.id(), new OidcTrustService.SavePolicyCommand(s.projectId(), "renamed",
+                policy.issuer(), policy.audience(), policy.subjectPattern(), List.of(), false, false, null, null, null),
+                policy.version(), TestOwners.OWNER, () -> { });
+        s.bean(CiAuthService.class).requireLive(first.authorId(), first.credentialId(), s.projectId(), milestone, Scope.TEST_UPLOAD);
+        refusedBehind(s, first, milestone, () -> policies.update(policy.id(), new OidcTrustService.SavePolicyCommand(s.projectId(),
+                "renamed", policy.issuer(), policy.audience(), "job:release-*", List.of(), false, false, null, null, null),
+                renamed.version(), TestOwners.OWNER, () -> { }));
+
+        CiCaller second = exchanged(s, policy);
+        refusedBehind(s, second, milestone, () -> policies.setState(policy.id(), OidcTrustState.REVOKED, renamed.version() + 1,
+                TestOwners.OWNER, () -> { }));
+    }
+
+    /** The caller of a new live exchange token of {@code policy}. */
+    private static CiCaller exchanged(Scenario s, OidcTrustPolicy policy) {
         Instant now = s.bean(Clock.class).instant();
-        CiExchangeToken exchanged = new CiExchangeToken("cx_" + Scenario.uuid(), policy.id(), s.projectId(),
-                Sha256.ofBytes(policy.id().getBytes(StandardCharsets.UTF_8)).hex(), CiExchangeToken.UPLOAD_ONLY, "job:build-1",
-                null, null, now, now.plusSeconds(900), null);
+        String id = "cx_" + Scenario.uuid();
+        CiExchangeToken exchanged = new CiExchangeToken(id, policy.id(), s.projectId(), Sha256.ofText(id).hex(),
+                CiExchangeToken.UPLOAD_ONLY, "job:build-1", null, null, now, now.plusSeconds(900), null);
         s.ctx().txVoid(() -> s.bean(CiExchangeTokenRepository.class).insert(exchanged));
-        CiCaller pipeline = new CiCaller(exchanged.authorId(), exchanged.id(), s.projectId(), null, false, "job:build-1", null,
-                null, true);
-        refusedBehind(s, pipeline, milestone,
-                () -> policies.setState(policy.id(), OidcTrustState.REVOKED, policy.version(), TestOwners.OWNER, () -> { }));
+        return new CiCaller(exchanged.authorId(), exchanged.id(), s.projectId(), null, false, "job:build-1", null, null, true);
     }
 
     /** An upload of {@code caller} that starts while {@code revocation} is done and not committed yet leaves nothing behind. */
@@ -241,7 +256,7 @@ class CiAuthAndGateIntegrationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10259")
     @Test
-    @DisplayName("an exchange that meets the pause of its trust policy issues no token, so none is live when the policy returns")
+    @DisplayName("an exchange that meets the pause or a narrower version of its trust policy issues no token, so none is live afterwards")
     void anExchangeBehindThePauseOfItsPolicyIssuesNothing(Scenario s) throws Exception {
         String issuer = "https://oidc-pause.example.test";
         OidcTrustService policies = s.bean(OidcTrustService.class);
@@ -261,8 +276,23 @@ class CiAuthAndGateIntegrationTest {
                 () -> policies.setState(policy.id(), OidcTrustState.PAUSED, policy.version(), TestOwners.OWNER, () -> { }));
         assertThat(pause.commitAgainst(() -> s.bean(CiOidcExchangeService.class).exchange(s.projectId(), jwt, null)))
                 .contains(TrustCode.CI_OIDC_REJECTED);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id())
-                .query(Long.class).single()).isZero();
+        assertThat(exchangesOf(s, policy)).isZero();
+
+        // the same for a policy that stays active and accepts another subject from now on
+        OidcTrustPolicy again = policies.setState(policy.id(), OidcTrustState.ACTIVE, policy.version() + 1, TestOwners.OWNER,
+                () -> { });
+        HeldTransaction<OidcTrustPolicy> narrowed = HeldTransaction.start(s.ctx(),
+                () -> policies.update(policy.id(), new OidcTrustService.SavePolicyCommand(s.projectId(), "pipeline", issuer,
+                        "veridger:pause", "job:release-*", List.of(), false, false, null, null, null), again.version(),
+                        TestOwners.OWNER, () -> { }));
+        assertThat(narrowed.commitAgainst(() -> s.bean(CiOidcExchangeService.class).exchange(s.projectId(), jwt, null)))
+                .contains(TrustCode.CI_OIDC_REJECTED);
+        assertThat(exchangesOf(s, policy)).isZero();
+    }
+
+    private static long exchangesOf(Scenario s, OidcTrustPolicy policy) {
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id())
+                .query(Long.class).single();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0027")

@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.value.VisibleText;
 
 /** The choices of the "last refreshed" filter of the connections on {@code /oauth}: how far back a refresh counts. */
 @RequiredArgsConstructor
@@ -23,10 +24,7 @@ enum RefreshedWindow {
      * limit, for no parameter, a blank one or one the select list does not offer.
      */
     static @Nullable Instant startBefore(@Nullable String raw, Instant now) {
-        if (raw == null) {
-            return null;
-        }
-        String trimmed = raw.strip();
+        String trimmed = VisibleText.token(raw);
         for (RefreshedWindow window : values()) {
             if (Objects.equals(window.token, trimmed)) {
                 return now.minus(window.length);

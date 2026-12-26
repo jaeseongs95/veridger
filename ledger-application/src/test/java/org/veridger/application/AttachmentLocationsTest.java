@@ -15,6 +15,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -26,6 +27,7 @@ import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.testing.DirectoryLinks;
 import org.springframework.util.unit.DataSize;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -88,6 +90,27 @@ class AttachmentLocationsTest {
         verify(audit).record(eq(OWNER),
                 eq(OwnerAction.ATTACHMENT_LOCATION),
                 eq("attachments"), anyString());
+    }
+
+    @Test
+    @DisplayName("a place that the links of the settings lead to is no place of new uploads: not the folder of the keys, nor the folder of the files")
+    void refusesThePlacesThatLinksLeadTo() throws Exception {
+        Path place = Files.createDirectory(root.resolve("place"));
+        Path link = root.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, place);
+        try {
+            Path other = Files.createDirectory(root.resolve("other"));
+
+            assertThat(locations(root.resolve("attachments"), link, List.of(place, other)).select(place.toString(), NOT_COMPARED, OWNER))
+                    .as("the folder of the keys").isEqualTo(Change.OVERLAPPING);
+            var storageIsLinked = locations(link, root.resolve("keys"), List.of(place, other));
+            assertThat(storageIsLinked.select(place.toString(), NOT_COMPARED, OWNER)).as("the folder of the files")
+                    .isEqualTo(Change.OVERLAPPING);
+            verifyNoInteractions(repository, uploads, audit);
+            assertThat(storageIsLinked.select(other.toString(), storageIsLinked.shown(), OWNER)).isEqualTo(Change.SAVED);
+        } finally {
+            Files.deleteIfExists(link);
+        }
     }
 
     private AttachmentLocations locations(Path directory, Path keys, List<Path> allowed) {
