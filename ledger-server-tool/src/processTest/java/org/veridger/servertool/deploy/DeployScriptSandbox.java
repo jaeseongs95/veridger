@@ -49,7 +49,8 @@ import org.veridger.testing.HostShells;
  *
  * <p>With administrator rights a Windows script stages in the Windows folder. That only happens on a host that is thrown away
  * afterward, which the variable {@value #DISPOSABLE_HOST} says; elsewhere the tests of the Windows scripts are skipped with such
- * rights. With the variable they are never skipped.
+ * rights. With the variable they are never skipped. What a script does for a user without such rights is tested on every host with
+ * the copy of {@link #withoutAdministratorRights}.
  */
 final class DeployScriptSandbox {
 
@@ -99,6 +100,9 @@ final class DeployScriptSandbox {
     private static final Pattern STAGE_NAME = Pattern.compile("=(veridger-[a-z-]+-)%RANDOM%");
     private static final Pattern WINDOWS_CURL = Pattern.compile("\"%V[IH]_CURL%\" -");
     private static final Pattern WINDOWS_WHOAMI = Pattern.compile("%V[IHU]_SYS32%\\\\whoami\\.exe");
+    /** The place in the Windows folder where a script first tries to make its private folder, which only an administrator can. */
+    private static final Pattern IN_WINDOWS_FOLDER =
+            Pattern.compile("set \"(V[IHU]_OUTER)=%SystemRoot%(\\\\%V[IHU]_(?:NAME|ID)%)\"");
     private static final Pattern URL = Pattern.compile("https://[^\\s\"]+");
     /** The place in a script where its functions can be called and nothing of the command line is read yet. */
     private static final Pattern BEFORE_ARGUMENTS = Pattern.compile("(?m)^call :make_stage \\|\\| exit /b 1\\r\\n"
@@ -248,6 +252,17 @@ final class DeployScriptSandbox {
         assertThat(result.exitCode()).as(result.output()).isEqualTo(1);
         return result.output().lines().filter(line -> line.startsWith(ACCEPTED))
                 .map(line -> texts.get(Integer.parseInt(line.substring(ACCEPTED.length())))).toList();
+    }
+
+    /**
+     * A copy of the copied Windows script that runs as for a user without administrator rights, whoever runs the tests: it cannot make
+     * a folder in the place of the Windows folder, which is a file here.
+     */
+    Path withoutAdministratorRights(Path script) throws IOException {
+        String text = Files.readString(script, NATIVE);
+        assertThat(IN_WINDOWS_FOLDER.matcher(text).results().count()).as("folders in the Windows folder of %s", script).isEqualTo(1);
+        return Files.writeString(script.resolveSibling("user-" + script.getFileName()), IN_WINDOWS_FOLDER.matcher(text)
+                .replaceFirst("set \"$1=" + Matcher.quoteReplacement(fakeJar.toString()) + "$2\""), NATIVE);
     }
 
     /** Lets the copied Windows script take the user of this process for one whose name has a comma. */

@@ -460,12 +460,12 @@ class DeployScriptsBoundaryTest {
         FileTime untouched = FileTime.from(Instant.parse("2020-01-01T00:00:00Z"));
         Files.setLastModifiedTime(target, untouched);
 
-        Result result = sandbox.run(Shell.CMD, script, base, Map.of("LOCALAPPDATA", link.toString()));
+        Map<String, String> linked = Map.of("LOCALAPPDATA", link.toString());
+        Result result = sandbox.run(Shell.CMD, sandbox.withoutAdministratorRights(script), base, linked);
+        assertRefused(result);
+        assertThat(result.output()).contains("\"LOCALAPPDATA\" crosses a link or junction");
         if (DeployScriptSandbox.stagesInWindowsFolder(Shell.CMD)) {
-            assertThat(result.exitCode()).as(result.output()).isZero();
-        } else {
-            assertRefused(result);
-            assertThat(result.output()).contains("\"LOCALAPPDATA\" crosses a link or junction");
+            assertDoesNotNeedLocalData(sandbox.run(Shell.CMD, script, base, linked));
         }
         assertThat(Files.getLastModifiedTime(target)).isEqualTo(untouched);
     }
@@ -482,16 +482,22 @@ class DeployScriptsBoundaryTest {
         refused.remove("NUL");
         refused.addAll(List.of(sandbox.root() + "&" + DeployScriptSandbox.MARKER_COMMAND,
                 sandbox.root() + "\"&" + DeployScriptSandbox.MARKER_COMMAND + "&\""));
+        Path ofUser = sandbox.withoutAdministratorRights(script);
         for (String folder : refused) {
-            Result result = sandbox.run(Shell.CMD, script, base, Map.of("LOCALAPPDATA", folder));
+            Map<String, String> localData = Map.of("LOCALAPPDATA", folder);
+            Result result = sandbox.run(Shell.CMD, ofUser, base, localData);
+            assertRefused(result);
+            assertThat(result.output()).as(folder).containsAnyOf("\"LOCALAPPDATA\" uses a refused",
+                    "\"LOCALAPPDATA\" must be an absolute drive path", "LOCALAPPDATA has a quote");
             if (DeployScriptSandbox.stagesInWindowsFolder(Shell.CMD)) {
-                assertThat(result.exitCode()).as(result.output()).isZero();
-            } else {
-                assertRefused(result);
-                assertThat(result.output()).as(folder).containsAnyOf("\"LOCALAPPDATA\" uses a refused",
-                        "\"LOCALAPPDATA\" must be an absolute drive path", "LOCALAPPDATA has a quote");
+                assertDoesNotNeedLocalData(sandbox.run(Shell.CMD, script, base, localData));
             }
         }
+    }
+
+    /** With administrator rights the private folder is in the Windows folder, so the local data of the user is not looked at. */
+    private static void assertDoesNotNeedLocalData(Result result) {
+        assertThat(result.exitCode()).as(result.output()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1498")
@@ -502,7 +508,7 @@ class DeployScriptsBoundaryTest {
         Path script = sandbox.copy(Shell.CMD, windows.script);
         sandbox.nameUserWithComma(script);
 
-        assertPrivate(Shell.CMD, script, windows.arguments(this));
+        assertPrivate(Shell.CMD, sandbox.withoutAdministratorRights(script), windows.arguments(this), false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1499")
@@ -610,7 +616,11 @@ class DeployScriptsBoundaryTest {
     }
 
     private void assertPrivate(Shell shell, Path script, List<String> arguments) throws Exception {
-        boolean windowsFolder = DeployScriptSandbox.stagesInWindowsFolder(shell);
+        assertPrivate(shell, script, arguments, DeployScriptSandbox.stagesInWindowsFolder(shell));
+    }
+
+    /** {@code windowsFolder}: the script makes its folder in the Windows folder, which the user of this process gets no entry for. */
+    private void assertPrivate(Shell shell, Path script, List<String> arguments, boolean windowsFolder) throws Exception {
         if (!windowsFolder) {
             BroadAccess.open(sandbox.stagingParent(shell));
         }
