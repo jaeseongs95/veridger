@@ -69,11 +69,17 @@ final class TransportFixture implements AfterEachCallback {
         when(tokens.isFamilyLive(anyString(), any())).thenAnswer(call -> check.get().test(call.getArgument(0)));
         when(tokens.liveFamilies(any(), any())).thenAnswer(call -> call.<Collection<String>>getArgument(0).stream()
                 .filter(check.get()).collect(Collectors.toSet()));
-        BoundedStreamableServerTransportProvider transport = closedAfterTest(
-                new BoundedStreamableServerTransportProvider(mapper, streamable(disallowDelete, keepAlive),
-                        settings(secret, sessionIdleTimeout, maxSessions), clock, tokens, oauthOn(), new SecureRandom()));
+        BoundedStreamableServerTransportProvider transport = closedAfterTest(transport(mapper,
+                streamable(disallowDelete, keepAlive), settings(secret, sessionIdleTimeout, maxSessions), clock, tokens, oauthOn()));
         checks.put(transport, check);
         return transport;
+    }
+
+    /** A transport with its one constructor and its own session store and session IDs, as the server wires it. */
+    static BoundedStreamableServerTransportProvider transport(JsonMapper mapper, McpServerStreamableHttpProperties streamable,
+            LedgerMcpProperties settings, Clock clock, OAuthTokenService tokens, OAuthEndpointPolicy policy) {
+        return new BoundedStreamableServerTransportProvider(mapper, streamable, settings, tokens, policy,
+                new McpSessions(settings, clock), new RecoverableSessionIds(settings, new SecureRandom()));
     }
 
     /** Has a transport that the test made itself closed after the test, as those of the fixture are. */
