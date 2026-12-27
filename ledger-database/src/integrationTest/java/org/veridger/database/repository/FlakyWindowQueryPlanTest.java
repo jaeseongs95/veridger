@@ -46,6 +46,7 @@ class FlakyWindowQueryPlanTest {
     private static final String SHA = "c".repeat(64);
     /** An executed index scan of the results in a plan: one loop is one probe. */
     private static final Pattern RESULT_PROBES = Pattern.compile("Scan using \\w+ on test_result\\b.*\\bloops=(\\d+)\\)");
+    private static final Pattern RUN_PROBES = Pattern.compile("Scan using pk_test_run on test_run\\b.*\\bloops=(\\d+)\\)");
     /** What only the statement has that finds the results from the runs, and only the one that reads those of the cases. */
     private static final String FROM_RUNS = "r.run_id = n.id";
     private static final String OWN_RESULTS = "u.id = r.run_id";
@@ -268,6 +269,11 @@ class FlakyWindowQueryPlanTest {
         long ownRows = (long) old * ownOfOld + (long) (InLists.CHUNK_SIZE - LAST_OLD) * RUNS / SPARSE;
         assertThat(rootSharedBuffers(ownPlan)).as("shared buffers for %d own results, %s", ownRows, label)
                 .isLessThanOrEqualTo(ownRows * 10L);
+        // the run of a result is looked up once for that result at most, not once for every run of the milestone
+        List<Long> runLookups = ownPlan.stream().flatMap(line -> RUN_PROBES.matcher(line).results())
+                .map(probe -> Long.parseLong(probe.group(1))).toList();
+        assertThat(runLookups).as("probes of pk_test_run, %s", label).isNotEmpty().allSatisfy(
+                loops -> assertThat(loops).isLessThanOrEqualTo(ownRows));
     }
 
     /** The rows of the table that the current transaction has read, by an index or in the order of the table. */

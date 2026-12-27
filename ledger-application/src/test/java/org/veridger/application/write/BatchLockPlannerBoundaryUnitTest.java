@@ -256,7 +256,7 @@ class BatchLockPlannerBoundaryUnitTest {
                 new BatchOpInput.Purpose("p1", "propose", null, "what it is for", null, "r")));
 
         verify(rows).pinProject(project);
-        verify(rows, never()).pinSpec(any());
+        verify(rows, never()).tryPinSpec(any());
         ArgumentCaptor<Collection<Target>> asked = ArgumentCaptor.captor();
         verify(gate).authorizeAvailable(any(), asked.capture());
         assertThat(asked.getValue()).containsExactlyInAnyOrder(new Target(project, Scope.TEST_SYNC),

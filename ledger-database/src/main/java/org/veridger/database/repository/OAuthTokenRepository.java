@@ -232,10 +232,13 @@ public class OAuthTokenRepository {
                 .list();
     }
 
-    /** Atomically marks an unrotated refresh token as rotated; returns true only for the single winning caller. */
+    /**
+     * Atomically marks an unrotated refresh token as rotated, never before it was issued; returns true only for the single
+     * winning caller.
+     */
     public boolean markRefreshTokenRotated(String tokenHash, Instant rotatedAt) {
-        return jdbc.sql("UPDATE oauth_refresh_token SET rotated_at = :at "
-                + "WHERE token_hash = :hash AND rotated_at IS NULL")
+        return jdbc.sql("UPDATE oauth_refresh_token SET " + EndTime.ROTATED_SINCE_ISSUED
+                + " WHERE token_hash = :hash AND rotated_at IS NULL")
                 .param("at", UtcTime.toDb(rotatedAt))
                 .param("hash", tokenHash)
                 .update() == 1;

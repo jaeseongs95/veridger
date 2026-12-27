@@ -96,14 +96,19 @@ public class Rows {
 
     /** Pins a spec in its current project in a bounded loop and returns the pinned project id. */
     public ProjectId pinSpec(SpecId id) {
+        return tryPinSpec(id).orElseThrow(() -> new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
+                List.of(HistoryEntity.SPEC.token(), id.value())));
+    }
+
+    /** As {@link #pinSpec}, answering empty when the spec moved away at every attempt. */
+    public Optional<ProjectId> tryPinSpec(SpecId id) {
         for (int attempt = 0; attempt < ProjectPinner.MAX_PIN_ATTEMPTS; attempt++) {
             ProjectId current = spec(id).projectId();
             if (specs.pinProject(id, current)) {
-                return current;
+                return Optional.of(current);
             }
         }
-        throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                List.of(HistoryEntity.SPEC.token(), id.value()));
+        return Optional.empty();
     }
 
     /** Attempts once to pin a spec in {@code project}, returning false if a concurrent move changed it. */
@@ -113,14 +118,19 @@ public class Rows {
 
     /** Pins a task in its current project in a bounded loop and returns the pinned project id. */
     public ProjectId pinTask(TaskId id) {
+        return tryPinTask(id).orElseThrow(() -> new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
+                List.of(HistoryEntity.TASK.token(), id.value())));
+    }
+
+    /** As {@link #pinTask}, answering empty when the task moved away at every attempt. */
+    public Optional<ProjectId> tryPinTask(TaskId id) {
         for (int attempt = 0; attempt < ProjectPinner.MAX_PIN_ATTEMPTS; attempt++) {
             ProjectId current = task(id).projectId();
             if (tasks.pinProject(id, current)) {
-                return current;
+                return Optional.of(current);
             }
         }
-        throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                List.of(HistoryEntity.TASK.token(), id.value()));
+        return Optional.empty();
     }
 
     /** Guards an issue entering MERGED via its owning {@link IssueRepository}. */

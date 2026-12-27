@@ -27,6 +27,8 @@ else
     COMPONENT="${VERIDGER_COMPONENT:-mcp-server}"
 fi
 
+# The registration of the JDBC driver is read from ETC_DIR and then from ETC_DIR/driver-state, which wins: the first file is
+# where versions before 4.3.1 wrote it, and it stays listed so an installation that was not registered again still starts.
 case "$COMPONENT" in
     mcp-server)
         JAR="${LIB_DIR}/ledger-mcp-server.jar"

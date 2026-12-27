@@ -12,9 +12,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +33,7 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
+import org.veridger.application.support.Parallel;
 import org.veridger.application.support.SavedItems;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
@@ -252,6 +256,46 @@ class SaveAndRowsEdgeTest {
         assertThat(s.task(freeTask.id()).projectId().value()).isEqualTo(other);
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("task", freeTask.id(), 2, Map.of("title", "movable-task"))),
                 TransitionCode.NOTHING_CHANGES);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-6")
+    @Test
+    @DisplayName("a specification that moves twice while its own move is pinning it ends that move with CONCURRENT_MODIFICATION and "
+            + "stays where the second move put it")
+    void aSpecificationThatMovesTwiceWhileItIsPinned(Scenario s) {
+        List<ProjectId> ordered = new ArrayList<>(List.of(ProjectId.of(s.projectId()),
+                ProjectId.of(s.otherProject()), ProjectId.of(s.otherProject())));
+        ordered.sort(LockOrder.PROJECT);
+        String from = ordered.get(0).value();
+        String to = ordered.get(1).value();
+        String third = ordered.get(2).value();
+        ordered.forEach(project -> s.grant(Scenario.AUTHOR, project.value(), "spec"));
+        Map<String, String> fields = s.specFields("moves-twice");
+        fields.put("project_id", from);
+        String spec = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", s.code() + ":TWICE", fields)).id();
+
+        Rows real = s.bean(Rows.class);
+        Deque<String> moves = new ArrayDeque<>(List.of(third, to));
+        Rows rows = mock(Rows.class, delegatesTo(real));
+        doAnswer(call -> {
+            moveOnAnotherConnection(s, spec, moves.removeFirst());
+            return real.pinSpecInProject(call.getArgument(0), call.getArgument(1));
+        }).when(rows).pinSpecInProject(any(), any());
+
+        assertThatThrownBy(() -> s.ctx().tx(() -> saveOperationWith(s, rows).run(Scenario.AUTHOR, Channel.AUTHOR,
+                s.edit("spec", spec, 1, Map.of("project_id", to)))))
+                .isInstanceOfSatisfying(ConflictException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
+                    assertThat(e.args()).containsExactly("spec", spec);
+                });
+        assertThat(moves).as("both moves happened").isEmpty();
+        assertThat(real.spec(SpecId.of(spec)).projectId().value()).isEqualTo(to);
+    }
+
+    /** Puts the specification into {@code project} in a transaction of its own, which commits before this method returns. */
+    private static void moveOnAnotherConnection(Scenario s, String spec, String project) throws Exception {
+        Parallel.start(() -> s.ctx().tx(() -> s.ctx().jdbc().sql("UPDATE spec SET project_id = :project WHERE id = :id")
+                .param("project", project).param("id", spec).update())).get(60, TimeUnit.SECONDS);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8912")

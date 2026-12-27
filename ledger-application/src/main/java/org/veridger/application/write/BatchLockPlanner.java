@@ -98,8 +98,8 @@ class BatchLockPlanner {
             }
         }
         Map<String, ProjectId> specProjects = new HashMap<>();
-        // A specification that another transaction moved meanwhile stays unpinned: nobody is authorized yet, so the refusal is
-        // left to its operation, which answers a caller without a grant there as it does for an id that no record has.
+        // A specification or a task that another transaction moved meanwhile stays unpinned: nobody is authorized yet, so the
+        // refusal is left to its operation, which answers a caller without a grant there as it does for an id that no record has.
         List<SpecId> movedAway = new ArrayList<>();
         for (SpecId s : specIds) {
             ProjectId expected = hierarchySpecs.get(s);
@@ -115,14 +115,16 @@ class BatchLockPlanner {
                     }
                 }
             } else {
-                specProjects.put(s.value(), rows.pinSpec(s));
+                rows.tryPinSpec(s).ifPresentOrElse(project -> specProjects.put(s.value(), project), () -> movedAway.add(s));
             }
         }
         movedAway.forEach(specIds::remove);
         Map<String, ProjectId> taskProjects = new HashMap<>();
+        List<TaskId> movedTasks = new ArrayList<>();
         for (TaskId t : taskIds) {
-            taskProjects.put(t.value(), rows.pinTask(t));
+            rows.tryPinTask(t).ifPresentOrElse(project -> taskProjects.put(t.value(), project), () -> movedTasks.add(t));
         }
+        movedTasks.forEach(taskIds::remove);
 
         // Phase 1.5: collect all (project, scope) targets after Phase 1 pins and lock live grants once in canonical order
         List<Set<Target>> targetsByOp = collectGrantTargets(ops, issueProjects, specProjects, taskProjects);

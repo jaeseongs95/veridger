@@ -17,7 +17,7 @@ const MAX_PART_MESSAGE_CHARS = 500;
 /** What the server reads in one line: a result line lists its parts, the failed ones first, as long as it stays within it. */
 const MAX_LINE_BYTES = 1024 * 1024;
 
-const LEDGER_ID_RE = /(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/g;
+const LEDGER_ID_RE = /(?<![A-Za-z0-9])(?<![A-Z0-9]_)[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/g;
 /** The number of a test case, as the server issues it; the group is its kind. */
 const CASE_ID_RE = /^[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}$/;
 const KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
