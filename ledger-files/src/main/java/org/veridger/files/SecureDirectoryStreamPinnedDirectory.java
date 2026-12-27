@@ -164,30 +164,33 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         NewFile.Protection protection = file.protection();
         FileAttribute<?>[] creation = protection == null
                 ? FileModes.creation(path, file.permissions()) : protection.fileAttributes();
-        // the file stays open until it has the name: the key of an open file is given to no other file
-        try (Unfinished unfinished = new Unfinished(temp); SeekableByteChannel channel = stream.newByteChannel(
+        // the file stays open until it has the name or is deleted: the key of an open file is given to no other file
+        try (SeekableByteChannel channel = stream.newByteChannel(
                 temp,
                 Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
                 creation)) {
             Object written = requirePlainRegularFile(temp).fileKey();
-            if (protection != null) {
-                protection.settle(path.resolve(temp.toString()));
+            try (Unfinished unfinished = new Unfinished(temp, written)) {
+                if (protection != null) {
+                    protection.settle(path.resolve(temp.toString()));
+                    requireSameFile(temp, written);
+                }
+                try (ContentOutput out = new ContentOutput(
+                        (bytes, offset, length) -> writeAll(channel, bytes, offset, length))) {
+                    content.writeTo(out);
+                }
                 requireSameFile(temp, written);
+                giveAccess(temp, file);
+                if (channel instanceof FileChannel fileChannel) {
+                    fileChannel.force(true);
+                }
+                verifyUnchanged();
+                requireReplaceable(target, file.existing());
+                requireSameFile(temp, written);
+                stream.move(temp, stream, target);
+                requireSameFile(target, written);
+                unfinished.finish();
             }
-            try (ContentOutput out = new ContentOutput((bytes, offset, length) -> writeAll(channel, bytes, offset, length))) {
-                content.writeTo(out);
-            }
-            requireSameFile(temp, written);
-            giveAccess(temp, file);
-            if (channel instanceof FileChannel fileChannel) {
-                fileChannel.force(true);
-            }
-            verifyUnchanged();
-            requireReplaceable(target, file.existing());
-            requireSameFile(temp, written);
-            stream.move(temp, stream, target);
-            requireSameFile(target, written);
-            unfinished.finish();
         }
     }
 
@@ -409,12 +412,15 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
 
     /**
      * The temporary file of a write, deleted unless the write finished; a failure to delete it is kept as a suppressed exception
-     * of what stopped the write.
+     * of what stopped the write. Only the file that was created is deleted: when its name leads to another file since, or when
+     * the file system told no key for it, what has the name is left. The JDK deletes an entry by its name only, not by an open
+     * file, so a file that takes the name between the look at its key and the deletion is deleted all the same.
      */
     @RequiredArgsConstructor
     private final class Unfinished implements AutoCloseable {
 
         private final Path temp;
+        private final @Nullable Object written;
         private boolean finished;
 
         void finish() {
@@ -423,11 +429,11 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
 
         @Override
         public void close() throws IOException {
-            if (finished) {
+            if (finished || written == null) {
                 return;
             }
             BasicFileAttributes attrs = readChildAttributesIfPresent(temp);
-            if (attrs != null && !PathGuards.isLinkOrReparse(attrs) && !attrs.isDirectory()) {
+            if (attrs != null && Objects.equals(written, attrs.fileKey())) {
                 stream.deleteFile(temp);
             }
         }
