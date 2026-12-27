@@ -130,6 +130,7 @@
 
 <!-- Reusable ADD draft form -->
 <section th:fragment="addDraftCard" class="card">
+  <!--/*@thymesVar id="limits" type="org.veridger.admin.console.InputLimits"*/-->
   <!--/*@thymesVar id="draftAction" type="java.lang.String"*/-->
   <!--/*@thymesVar id="addKey" type="java.lang.String"*/-->
   <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
@@ -234,7 +235,7 @@
         </div>
         <div class="form-field form-field-full">
           <label for="new-rule-quote" th:text="#{rules.field.sourceQuote}">Source quote (optional)</label>
-          <input id="new-rule-quote" name="sourceQuote" type="text" th:maxlength="${@inputLimits.ruleSourceQuote()}"
+          <input id="new-rule-quote" name="sourceQuote" type="text" th:maxlength="${limits.ruleSourceQuote()}"
                  th:value="${draft != null ? draft.sourceQuote() : ''}"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sourceQuote')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sourceQuote')} ? 'new-rule-quote-error'">

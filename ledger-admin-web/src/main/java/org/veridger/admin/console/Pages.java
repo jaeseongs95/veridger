@@ -44,11 +44,12 @@ public class Pages {
         return new ModelAndView(view, attributes(page));
     }
 
-    /** What the template reads: the attributes of the page and the Markdown renderer; the labels take the sessions of the page. */
+    /** What the template reads: the page, the Markdown renderer and the input limits; the labels take the sessions of the page. */
     private Map<String, @Nullable Object> attributes(PageModel page) {
         sessionNames.use(page.sessions());
         Map<String, @Nullable Object> attributes = new LinkedHashMap<>(page.attributes());
         attributes.put("markdown", markdown);
+        attributes.put("limits", InputLimits.OF_THE_SERVER);
         return attributes;
     }
 
