@@ -813,17 +813,15 @@
   <!--/*@thymesVar id="page" type="org.veridger.application.read.Page"*/-->0 shown · 0 matching</p>
 
 <!-- previous and next of a paged list -->
-<!--/* pagerAnchor: the part of the page that holds the list, so that the next rows open its tab (tabs.js) */-->
 <nav th:fragment="pager" class="pager" th:attr="aria-label=#{paging.label}">
   <!--/*@thymesVar id="pages" type="org.veridger.admin.console.Paging"*/-->
-  <!--/*@thymesVar id="pagerAnchor" type="java.lang.String"*/-->
   <div class="pager-meta">
     <p class="page-info" th:text="#{paging.info(${pages.number()}, ${pages.limit()})}">Page 1, 50 rows per page</p>
   </div>
   <div class="pager-nav">
-    <a th:if="${pages.hasPrevious()}" th:href="${pages.previousHref() + (pagerAnchor != null ? pagerAnchor : '')}" rel="prev" th:text="#{paging.previous}">Previous</a>
+    <a th:if="${pages.hasPrevious()}" th:href="${pages.previousHref()}" rel="prev" th:text="#{paging.previous}">Previous</a>
     <span th:unless="${pages.hasPrevious()}" class="disabled" aria-disabled="true" th:text="#{paging.previous}">Previous</span>
-    <a th:if="${pages.hasNext()}" th:href="${pages.nextHref() + (pagerAnchor != null ? pagerAnchor : '')}" rel="next" th:text="#{paging.next}">Next</a>
+    <a th:if="${pages.hasNext()}" th:href="${pages.nextHref()}" rel="next" th:text="#{paging.next}">Next</a>
     <span th:unless="${pages.hasNext()}" class="disabled" aria-disabled="true" th:text="#{paging.next}">Next</span>
   </div>
 </nav>

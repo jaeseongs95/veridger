@@ -19,10 +19,11 @@ import { elementOfHash } from "./dom.js";
 const NEEDS_ATTENTION = '[data-refusal], [data-form-result], [data-spa-write-error], [aria-invalid="true"], '
   + '[role="alert"]:not([hidden]), dialog[data-open-on-load="true"]';
 
-// The tab chosen last, with the address (without the fragment) it was chosen on: a saved change draws the same page anew.
+// The tab chosen last, with the path of the page it was chosen on: a saved change, or the next rows of a list in a tab, draw
+// the same page anew with another query, and the same tab stays chosen.
 let chosen = { page: "", panel: "" };
 
-const addressWithoutHash = () => window.location.pathname + window.location.search;
+const addressWithoutHash = () => window.location.pathname;
 
 /** Connects the tab group {@code container}. */
 export function connectTabs(container, signal) {
