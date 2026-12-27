@@ -154,7 +154,7 @@
                       th:text="${@labels.testCasePriority(c.priority())}">P1</span>
               </div>
             </td>
-            <td class="cell-nowrap col-p1" role="cell">
+            <td class="cell-tight col-p1" role="cell">
               <span class="cell-label" th:text="#{tests.cases.kind}">Kind</span>
               <span class="badge" th:title="${c.kindCode()}"
                     th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span>
@@ -173,7 +173,7 @@
                     th:text="#{tests.cases.milestones}">Linked milestones</span></a>
               </span>
             </td>
-            <td class="cell-nowrap col-p1" role="cell">
+            <td class="cell-tight col-p1" role="cell">
               <span class="cell-label" th:text="#{common.state}">State</span>
               <span th:class="${@testPages.badgeClass(c.state())}" th:text="${@labels.testCaseState(c.state())}">Active</span>
             </td>

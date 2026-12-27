@@ -79,8 +79,8 @@
             th:with="groupLabel=${@labels.codeGroup(c.group())},displayName=${@labels.code(c)}"
             th:attr="data-code-group=${c.group()},data-code-state=${c.state()},data-search-text=${c.group() + ' ' + groupLabel + ' ' + c.code() + ' ' + c.nameKo() + ' ' + (c.nameEn() != null ? c.nameEn() : '')}">
           <td class="col-p1" role="cell"><span class="cell-label" th:text="#{codes.nameKo}">Name (ko)</span><span th:text="${c.nameKo()}">name</span></td>
-          <td class="cell-nowrap col-p2" role="cell" th:attr="title=${c.group()}"><span class="cell-label" th:text="#{codes.group}">Group</span><span th:text="${groupLabel}">Issue category</span></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
+          <td class="cell-tight col-p2" role="cell" th:attr="title=${c.group()}"><span class="cell-label" th:text="#{codes.group}">Group</span><span th:text="${groupLabel}">Issue category</span></td>
+          <td class="cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{common.state}">State</span><span class="badge" th:data-state="${c.state()}" th:text="${@labels.codeState(c.state())}">Active</span></td>
           <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{codes.code}">Code</span><span th:text="${c.code()}">ARC</span></td>
           <td class="col-p2" role="cell"><span class="cell-label" th:text="#{codes.nameEn}">Name (en)</span><span th:text="${c.nameEn() != null} ? ${c.nameEn()} : #{common.noneValue}">name</span></td>
           <td class="col-p3" role="cell">

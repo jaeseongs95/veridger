@@ -133,7 +133,7 @@
                  th:text="${r.id()}">VER-0001</a>
               <span th:if="${r.id() == null}" class="muted" th:text="#{common.noneValue}">—</span>
             </td>
-            <td class="cell-nowrap col-p1" role="cell" th:attr="aria-describedby=${r.kind() == 'waiver'} ? ${waiverId}">
+            <td class="cell-tight col-p1" role="cell" th:attr="aria-describedby=${r.kind() == 'waiver'} ? ${waiverId}">
               <span class="cell-label" th:text="#{verifications.result}">Result</span>
               <span>
                 <span th:if="${r.kind() == 'waiver'}" class="badge badge-PENDING"><span aria-hidden="true">&#9888; </span><span th:text="#{verifications.show.WAIVED}">Waived</span></span>
@@ -165,7 +165,7 @@
                 </ul>
               </div>
             </td>
-            <td class="cell-nowrap cell-checks col-p2" role="cell">
+            <td class="cell-tight cell-checks col-p2" role="cell">
               <span class="cell-label" th:text="#{verifications.checks}">Checks</span>
               <span th:if="${r.kind() != 'waiver'}">
                 <span th:text="#{verifications.checks.summary(${r.passed()}, ${r.items()})}">3 of 4 passed</span>
@@ -178,7 +178,7 @@
               <time th:replace="~{fragments :: time(${r.at()})}">t</time>
             </td>
             <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{verifications.actor}">Recorded by</span><th:block th:text="${@sessionNames.label(r.actor(), r.at())}">author</th:block></td>
-            <td class="cell-nowrap num col-p3" role="cell"><span class="cell-label" th:text="#{verifications.evidence}">Evidence</span><th:block th:text="${r.kind() == 'waiver'} ? #{common.noneValue} : ${r.evidence()}">0</th:block></td>
+            <td class="cell-tight num col-p3" role="cell"><span class="cell-label" th:text="#{verifications.evidence}">Evidence</span><th:block th:text="${r.kind() == 'waiver'} ? #{common.noneValue} : ${r.evidence()}">0</th:block></td>
           </tr>
           <tr th:if="${r.kind() == 'waiver'}" class="waiver-row" role="row">
             <td colspan="7" role="cell" th:id="${'waiver-' + it.index}">

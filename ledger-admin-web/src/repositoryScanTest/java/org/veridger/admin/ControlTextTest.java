@@ -46,6 +46,7 @@ import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleSetState;
+import org.veridger.release.UpdateState;
 
 /**
  * What the templates tell about their controls, with the sentences of both message bundles: the accessible name of a control
@@ -157,7 +158,8 @@ class ControlTextTest {
         String states = Stream.of(AdrStatus.values(), CodeState.values(), IssueStatus.values(),
                 MilestoneStatus.values(), OAuthKeyState.values(), OAuthOperationalState.values(), OidcTrustState.values(),
                 RulesEnforce.values(), SpecStatus.values(), TaskState.values(), TestCaseState.values(), TestRunState.values(),
-                TestTagState.values(), VerificationVerdict.values(), WorkRuleProposalState.values(), WorkRuleSetState.values())
+                TestTagState.values(), UpdateState.values(), VerificationVerdict.values(), WorkRuleProposalState.values(),
+                WorkRuleSetState.values())
                 .flatMap(Arrays::stream).map(Enum::name).distinct().collect(Collectors.joining("|", "(", ")"));
         Pattern stored = Pattern.compile("(?<![A-Za-z_])" + states + "(?![A-Za-z_])");
         List<String> held = new ArrayList<>();

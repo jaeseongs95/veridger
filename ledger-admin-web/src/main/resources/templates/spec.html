@@ -101,15 +101,15 @@
                   <span class="cell-label" th:text="#{col.title}">Title</span>
                   <a th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.title()}">Title</a>
                 </td>
-                <td class="cell-nowrap col-p2" role="cell">
+                <td class="cell-tight col-p2" role="cell">
                   <span class="cell-label" th:text="#{tests.cases.kind}">Kind</span>
                   <span class="badge" th:title="${c.kind()}" th:text="${@labels.codeName('TEST_CASE_KIND', c.kind())}">Unit</span>
                 </td>
-                <td class="cell-nowrap col-p2" role="cell">
+                <td class="cell-tight col-p2" role="cell">
                   <span class="cell-label" th:text="#{common.state}">State</span>
                   <span th:class="${@testPages.badgeClass(c.state())}" th:text="${@labels.testCaseState(c.state())}">Active</span>
                 </td>
-                <td class="cell-nowrap col-p2" role="cell">
+                <td class="cell-tight col-p2" role="cell">
                   <span class="cell-label" th:text="#{spec.testCases.test}">Test</span>
                   <span th:text="${c.withoutTest()} ? #{spec.testCases.test.none} : #{spec.testCases.test.linked}">Linked</span>
                 </td>

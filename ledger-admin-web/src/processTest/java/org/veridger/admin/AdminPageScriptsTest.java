@@ -2498,7 +2498,7 @@ class AdminPageScriptsTest {
     private static String attachmentTable(boolean inForms) {
         String row = """
                 <tr><td class="cell-title">Communications acknowledgment checklist for the backup channel handoff</td>
-                <td class="cell-nowrap"><span class="attachment-actions">
+                <td class="cell-tight"><span class="attachment-actions">
                 %s
                 </span></td>
                 <td>Harbor Response Drill</td><td>codex:drill-coordinator</td></tr>

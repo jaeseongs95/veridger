@@ -37,4 +37,4 @@ Run `./gradlew generateLicenseReport` to generate the machine-readable dependenc
 
 | Package | Location in Repository / Jar | License |
 |---|---|---|
-| `tabulator-tables` `6.7.1` (SHA-256 `4e218e8d309e9b704089e7808f5484f5257ea645ba4e4808c0ae13969500d55c`) | `ledger-admin-web/src/main/resources/static/js/vendor/tabulator.min.js` (full license text in `tabulator.LICENSE.txt`) | MIT |
+| `tabulator-tables` `6.7.1` (SHA-256 `4e218e8d309e9b704089e7808f5484f5257ea645ba4e4808c0ae13969500d55c`) | `ledger-admin-web/src/main/resources/static/js/vendor/tabulator.min.js` and its source map `tabulator.min.js.map` of the same release (SHA-256 `a8f747f513c07e415ecf6515882f810f6349489c4cfc70b714e19d2ef2e18a30`) (full license text in `tabulator.LICENSE.txt`) | MIT |
