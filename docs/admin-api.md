@@ -59,7 +59,8 @@ request that is refused for what it says (`400`) or for the state of the record 
 - **Secrets.** A secret that the server makes is in one answer only, the one of the request that made it. The API does not issue the
   one-time codes that register a passkey; `ledger-server-tool passkey-code` does.
 - **Size.** A request larger than `ledger.admin.max-request-size` (64 KB by default) is refused with `413` and the code
-  `PAYLOAD_TOO_LARGE`. The endpoints that take a [rule document](#work-rules) accept more.
+  `PAYLOAD_TOO_LARGE`. The endpoints that take a [rule document](#work-rules) accept more, and so does the console form that
+  saves the review guidelines (`/reviews/guidelines`), which has room for its 200,000 characters.
 
 ### Errors
 

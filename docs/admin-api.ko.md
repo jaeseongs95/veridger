@@ -54,7 +54,8 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 - **비밀.** 서버가 만든 비밀은 그것을 만든 요청의 답에 한 번만 나옵니다. 패스키를 등록하는 일회용 코드는 이 API가 아니라
   `ledger-server-tool passkey-code`가 발급합니다.
 - **크기.** `ledger.admin.max-request-size`(기본 64 KB)보다 큰 요청은 `413`과 코드 `PAYLOAD_TOO_LARGE`로 거절합니다.
-  [규칙 문서](#작업-규칙)를 받는 API는 더 큰 요청을 받습니다.
+  [규칙 문서](#작업-규칙)를 받는 API는 더 큰 요청을 받습니다. 검수 지침을 저장하는 콘솔 폼(`/reviews/guidelines`)도 200,000자가
+  들어가도록 더 큰 요청을 받습니다.
 
 ### 오류
 
