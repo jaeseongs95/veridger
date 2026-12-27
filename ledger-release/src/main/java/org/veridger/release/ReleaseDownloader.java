@@ -198,12 +198,9 @@ public final class ReleaseDownloader implements AutoCloseable {
     }
 
     private HttpResponse<InputStream> send(URI valid, ResponseDeadline deadline) throws ReleaseDownloadException {
+        // the request is built apart, so that an IllegalArgumentException below is one of the exchange
+        HttpRequest request = request(valid, deadline);
         try {
-            HttpRequest request = HttpRequest.newBuilder(valid)
-                    .GET()
-                    .timeout(deadline.remaining())
-                    .header("User-Agent", USER_AGENT)
-                    .build();
             return httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -216,6 +213,18 @@ public final class ReleaseDownloader implements AutoCloseable {
             // the client parses Content-Length itself and throws this unchecked for a value that is no long
             throw new ReleaseDownloadException(Reason.INVALID_CONTENT_LENGTH,
                     "response contains an invalid Content-Length header", unusableAnswer);
+        }
+    }
+
+    private static HttpRequest request(URI valid, ResponseDeadline deadline) throws ReleaseDownloadException {
+        try {
+            return HttpRequest.newBuilder(valid)
+                    .GET()
+                    .timeout(deadline.remaining())
+                    .header("User-Agent", USER_AGENT)
+                    .build();
+        } catch (HttpTimeoutException timedOut) {
+            throw timeout(timedOut);
         }
     }
 
