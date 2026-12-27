@@ -4,15 +4,18 @@ package org.veridger.application.read;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.read.TestReadService.GapRow;
 import org.veridger.application.read.TestReadService.TestRow;
+import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.TestCaseRepository;
@@ -35,6 +38,7 @@ class CaseRows {
     private final TestScopeRepository links;
     private final TestTagRepository tags;
     private final LinkRepository relations;
+    private final EntityLookupRepository lookup;
 
     /** The rows of the cases of a page, with what is known of each: its kind and title and its test. */
     Function<Map.Entry<String, TestStanding>, GapRow> gapRows(String project,
@@ -89,9 +93,10 @@ class CaseRows {
 
     /**
      * The row with the records that the case checks one step away: those linked to a record that names it, by the links between
-     * issues, specifications and tasks. A record that names the case itself is not repeated.
+     * issues, specifications and tasks. A record that names the case itself is not repeated, and only records of the projects in
+     * {@code readable} are named: a link may lead into a project that the reader may not read.
      */
-    CaseRow withIndirect(CaseRow row) {
+    CaseRow withIndirect(CaseRow row, Set<String> readable) {
         List<TestReadService.CheckRef> out = new ArrayList<>();
         for (TestReadService.CheckRef direct : row.checks()) {
             List<TestReadService.CheckRef> near = new ArrayList<>();
@@ -111,6 +116,11 @@ class CaseRows {
             }
             near.stream().filter(r -> !row.checks().contains(r) && !out.contains(r)).forEach(out::add);
         }
+        Set<String> shown = new HashSet<>();
+        lookup.findAny(out.stream().map(TestReadService.CheckRef::id).toList()).stream()
+                .filter(found -> readable.contains(found.row().projectId()))
+                .forEach(found -> shown.add(found.row().id()));
+        out.removeIf(r -> !shown.contains(r.id()));
         return new CaseRow(row.id(), row.kind(), row.title(), row.summary(), row.purpose(), row.preconditions(), row.inputs(),
                 row.steps(), row.expectedResult(), row.postconditions(), row.environment(), row.priority(), row.tags(),
                 row.priorId(), row.state(), row.version(), row.test(), row.milestoneIds(), row.checks(), row.createdBy(),

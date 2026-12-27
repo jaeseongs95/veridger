@@ -19,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.AdrRepository;
+import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.PurposeRepository;
 import org.veridger.database.repository.SpecRepository;
@@ -27,9 +29,12 @@ import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.model.Adr;
+import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
+import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneItemView;
@@ -38,18 +43,20 @@ import org.veridger.domain.rule.PurposeState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.value.AdrId;
+import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
 /**
  * How far the records of a project are checked by their test cases: one standing per record, by kind, never merged across kinds.
- * The issues, specifications and tasks of a milestone are read with the results of that milestone (for an issue or a task, only
- * those after a reviewer last returned it, as its completion gate reads them); the decision records, work rules, purposes and
- * observed cases of issues belong to no milestone and read each case in the latest active milestone that counts it.
+ * The issues, specifications and tasks of a milestone are read with the results of that milestone, only those after a reviewer
+ * last returned the record; the decision records, work rules, purposes and observed cases of issues belong to no milestone, are
+ * all listed whether or not a case is linked to them, and read each case in the latest active milestone that counts it.
  *
- * <p>Left out, and counted apart: issues that are not one or were merged, cancelled specifications and tasks, and cases that are
- * retired, disabled or not of the milestone. Every count comes from the rows it lists, so the two always agree.
+ * <p>Left out, and counted apart: issues that are not one or were merged and their observed cases, cancelled specifications and
+ * tasks, decision records that are rejected, superseded or deprecated, retired purposes, work rules that are no longer in effect
+ * although a case is linked to them, and cases that are retired, disabled or not of the milestone. Every count comes from the
+ * rows it lists, so the two always agree.
  */
 @Service
 @RequiredArgsConstructor
@@ -76,16 +83,19 @@ public class RecordChecks {
     private final TaskRepository tasks;
     private final AdrRepository adrs;
     private final PurposeRepository purposes;
+    private final IssueCaseRepository issueCases;
+    private final WorkRuleReadRepository workRules;
+    private final EntityLookupRepository lookup;
 
     /** Where a record stands. The order is the order of the decision: the first that holds is the standing. */
     public enum Standing {
         /** Completed without test cases, for a reason. */
         WAIVED,
-        /** No link of it names a test case, and its test scope holds none. */
+        /** It has no link to a test case or to a rule that selects cases, and its test scope holds none. */
         NO_CASE,
         /** A case failed, errored or is unstable. */
         FAILED,
-        /** A case was not run, or skipped, or none of the cases that it names counts. */
+        /** A case was not run, or skipped, or it has a link but no case that counts. */
         NOT_RUN,
         /** All cases passed, but an item has no case, a link names an item that changed, or the text lost an item. */
         PARTIAL,
@@ -125,27 +135,21 @@ public class RecordChecks {
         return new Coverage(project, milestoneId, kinds);
     }
 
-    /** The decision records, work rules, purposes and observed cases of issues that test cases are linked to. */
+    /** The decision records, work rules, purposes and observed cases of issues of a project, with a link or without. */
     public Coverage project(String project) {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOfProject(project,
                 PROJECT_KINDS.stream().map(HistoryEntity::name).toList());
         Set<String> caseIds = new LinkedHashSet<>();
         linked.values().forEach(list -> caseIds.addAll(caseIdsOf(list)));
         Map<String, TestStanding> standing = latestActiveStandings(project, caseIds);
-        Map<String, String> titles = titles(linked.keySet());
         List<OfKind> kinds = new ArrayList<>();
         for (HistoryEntity kind : PROJECT_KINDS) {
-            List<Row> rows = new ArrayList<>();
-            int leftOut = 0;
-            for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : linked.entrySet()) {
-                if (!Objects.equals(e.getKey().entity(), kind.name())) {
-                    continue;
-                }
-                if (kind == HistoryEntity.PURPOSE && titles.get(e.getKey().id()) == null) {
-                    leftOut++;
-                    continue;
-                }
-                Set<String> ids = caseIdsOf(e.getValue());
+            Outside found = outside(project, kind, linked.keySet());
+            List<Row> rows = new ArrayList<>(found.records().size());
+            for (Subject subject : found.records()) {
+                List<TestScopeRepository.Link> own = linked.getOrDefault(
+                        new TestScopeRepository.Owner(kind.name(), subject.id()), List.of());
+                Set<String> ids = caseIdsOf(own);
                 Map<String, TestStanding> of = new HashMap<>();
                 ids.forEach(id -> {
                     TestStanding s = standing.get(id);
@@ -153,10 +157,10 @@ public class RecordChecks {
                         of.put(id, s);
                     }
                 });
-                rows.add(new Row(kind, e.getKey().id(), Objects.requireNonNullElse(titles.get(e.getKey().id()), ""), "",
-                        decide(null, ids.size(), of, false, 0, 0, 0), of.size(), ids.size() - of.size(), 0, 0, 0, null, null));
+                rows.add(new Row(kind, subject.id(), subject.title(), subject.state(),
+                        decide(null, !own.isEmpty(), of, false, 0, 0, 0), of.size(), ids.size() - of.size(), 0, 0, 0, null, null));
             }
-            kinds.add(ofKind(kind, rows, leftOut));
+            kinds.add(ofKind(kind, rows, found.leftOut()));
         }
         return new Coverage(project, null, kinds);
     }
@@ -168,8 +172,8 @@ public class RecordChecks {
     }
 
     /**
-     * The cases that count for a record in a milestone, each with how it stands there, as its row is decided on: for an issue or a
-     * task returned by a reviewer, a case without a later result has not run.
+     * The cases that count for a record in a milestone, each with how it stands there, as its row is decided on: for a record
+     * returned by a reviewer, a case without a later result has not run.
      */
     public Map<String, TestStanding> caseStandings(String project, String milestoneId, HistoryEntity kind, String id) {
         return readings(project, milestoneId, kind, List.of(id)).standings().getOrDefault(id, Map.of());
@@ -204,7 +208,7 @@ public class RecordChecks {
         Map<String, Map<String, TestStanding>> out = new HashMap<>();
         for (String id : ids) {
             Set<String> caseIds = casesOf.get(id);
-            Instant since = kind == HistoryEntity.SPEC || caseIds.isEmpty() ? null : testGate.returnedAt(kind, id).orElse(null);
+            Instant since = caseIds.isEmpty() ? null : testGate.returnedAt(kind, id).orElse(null);
             Map<String, TestStanding> of = new HashMap<>();
             for (String caseId : caseIds) {
                 TestStanding s = base.get(caseId);
@@ -252,7 +256,8 @@ public class RecordChecks {
             int withoutCase = (int) parts.stream().filter(p -> !named.contains(p.key())).count();
             int dropped = drops.getOrDefault(item.id(), 0);
             TestCompletionWaiverRepository.Waiver waiver = DONE.contains(item.state()) ? waived.get(item.id()) : null;
-            Standing standing = decide(waiver, caseIds.size(), of, !parts.isEmpty(), withoutCase, recheck, dropped);
+            Standing standing = decide(waiver, !own.isEmpty() || !caseIds.isEmpty(), of, !parts.isEmpty(), withoutCase, recheck,
+                    dropped);
             rows.add(new Row(kind, item.id(), item.title(), item.state(), standing, of.size(), caseIds.size() - of.size(),
                     withoutCase, recheck, dropped, kind == HistoryEntity.ISSUE ? !caseIdsOf(own).isEmpty() : null,
                     waiver == null ? null : waiver.reason()));
@@ -260,13 +265,16 @@ public class RecordChecks {
         return rows;
     }
 
-    /** The standing of a record that names {@code named} cases, of which those of {@code of} count. */
-    private static Standing decide(TestCompletionWaiverRepository.@Nullable Waiver waiver, int named,
+    /**
+     * The standing of a record: {@code linked} tells that it has a link or a case in its test scope, {@code of} holds the cases
+     * that count for it.
+     */
+    private static Standing decide(TestCompletionWaiverRepository.@Nullable Waiver waiver, boolean linked,
             Map<String, TestStanding> of, boolean itemized, int withoutCase, int recheck, int dropped) {
         if (waiver != null) {
             return Standing.WAIVED;
         }
-        if (named == 0) {
+        if (!linked) {
             return Standing.NO_CASE;
         }
         if (of.isEmpty()) {
@@ -335,17 +343,60 @@ public class RecordChecks {
         return out;
     }
 
-    /** The titles of the records outside milestones; a retired purpose has none, so it is left out. */
-    private Map<String, String> titles(Collection<TestScopeRepository.Owner> owners) {
-        Map<String, String> out = new HashMap<>();
-        List<AdrId> adrIds = owners.stream().filter(o -> Objects.equals(o.entity(), HistoryEntity.ADR.name()))
-                .map(o -> AdrId.of(o.id())).toList();
-        for (Adr a : adrs.findAll(adrIds)) {
-            out.put(a.id().value(), a.title());
-        }
-        owners.stream().filter(o -> Objects.equals(o.entity(), HistoryEntity.PURPOSE.name()))
-                .forEach(o -> purposes.find(o.id()).filter(p -> p.state() != PurposeState.RETIRED)
-                        .ifPresent(p -> out.put(p.id(), p.text())));
-        return out;
+    /** A record outside milestones as it is listed. */
+    private record Subject(String id, String title, String state) {
+    }
+
+    /** The records of one kind outside milestones that are listed, and how many are left out. */
+    private record Outside(List<Subject> records, int leftOut) {
+    }
+
+    private Outside outside(String project, HistoryEntity kind, Set<TestScopeRepository.Owner> linked) {
+        return switch (kind) {
+            case ADR -> decisions(project);
+            case RULE -> rules(project, linked);
+            case PURPOSE -> purposes(project);
+            case ISSUE_CASE -> observedCases(project);
+            default -> throw new IllegalStateException("not a kind outside milestones: " + kind);
+        };
+    }
+
+    private Outside decisions(String project) {
+        List<Adr> all = adrs.ofProject(ProjectId.of(project));
+        List<Subject> listed = all.stream().filter(a -> AdrStatus.VALID.contains(a.status()))
+                .map(a -> new Subject(a.id().value(), a.title(), a.status().name())).toList();
+        return new Outside(listed, all.size() - listed.size());
+    }
+
+    /** The rules in effect in the project; a linked one that no longer is counts as left out. */
+    private Outside rules(String project, Set<TestScopeRepository.Owner> linked) {
+        long revision = workRules.findHead(project).map(WorkRuleReadRepository.HeadRow::revNo).orElse(0L);
+        List<Subject> listed = workRules.rulesOfProjectRev(project, revision).stream()
+                .map(r -> new Subject(r.ruleId(), r.title(), "")).toList();
+        Set<String> inEffect = new HashSet<>();
+        listed.forEach(r -> inEffect.add(r.id()));
+        int gone = (int) linked.stream()
+                .filter(o -> Objects.equals(o.entity(), HistoryEntity.RULE.name()) && !inEffect.contains(o.id())).count();
+        return new Outside(listed, gone);
+    }
+
+    private Outside purposes(String project) {
+        List<PurposeRepository.Purpose> all = purposes.ofProject(project);
+        List<Subject> listed = all.stream().filter(p -> p.state() != PurposeState.RETIRED)
+                .map(p -> new Subject(p.id(), p.text(), p.state().name())).toList();
+        return new Outside(listed, all.size() - listed.size());
+    }
+
+    /** The observed cases of the issues of the project, each by the first line of what was observed and the state of its issue. */
+    private Outside observedCases(String project) {
+        List<IssueCase> all = issueCases.ofProject(project);
+        Map<String, String> states = new HashMap<>();
+        lookup.findAny(all.stream().map(c -> c.issueId().value()).distinct().toList())
+                .forEach(f -> states.put(f.row().id(), f.row().state()));
+        List<Subject> listed = all.stream().filter(c -> !LEFT_OUT.contains(states.get(c.issueId().value())))
+                .map(c -> new Subject(Long.toString(c.id()), c.observation().lines().findFirst().orElse(""),
+                        states.get(c.issueId().value())))
+                .toList();
+        return new Outside(listed, all.size() - listed.size());
     }
 }

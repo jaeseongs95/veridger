@@ -91,7 +91,7 @@ class TestReadServiceBoundaryTest {
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
         TestReadService service = new TestReadService(projects, milestones, cases,
-                new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class)),
+                new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class), mock(EntityLookupRepository.class)),
                 new LinkReads(scopes, testGate, lookup, mock(IssueCaseRepository.class), mock(SpecRepository.class),
                         mock(TaskRepository.class), mock(PurposeRepository.class)),
                 tags, runs, standings, mock(CoverageReads.class), mock(PurposeChecks.class), mock(RecordChecks.class),

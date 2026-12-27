@@ -3,9 +3,11 @@
 package org.veridger.application.read;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -234,7 +236,16 @@ public class TestReadService {
     private final RecordChecks recordChecks;
     private final Cursors cursors;
 
+    /** Reads a view for a reader of the project of the query alone: the answer names no record of another project. */
     public View read(Query q) {
+        return read(q, Set.of());
+    }
+
+    /**
+     * Reads a view for a reader who may also read the projects of {@code readable}: a record that a case checks through a link
+     * into another project is named only when the reader may read that project.
+     */
+    public View read(Query q, Set<String> readable) {
         String project = VisibleText.text("project_id", q.project(), false, true);
         if (project == null) {
             throw ValidationException.invalid("project_id", ValidationReason.REQUIRED);
@@ -250,7 +261,7 @@ public class TestReadService {
         boolean unmetOnly = view == TestView.RUN && Boolean.TRUE.equals(q.unmetOnly());
         return switch (view) {
             case CATALOG -> catalog(project, q, contains, limit);
-            case CASE -> singleCase(project, id);
+            case CASE -> singleCase(project, id, readable);
             case RUNS -> runList(project, q, limit);
             case RUN -> run(project, id, unmetOnly, limit, q.cursor());
             case GAPS -> gaps(project, q, limit);
@@ -288,7 +299,7 @@ public class TestReadService {
                 page.truncated(), page.nextCursor(), null, null);
     }
 
-    private View singleCase(String project, @Nullable String id) {
+    private View singleCase(String project, @Nullable String id, Set<String> readable) {
         if (id == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
@@ -302,7 +313,9 @@ public class TestReadService {
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         }
         CaseRow row = CaseRows.caseRow(found, caseRows.links(project, List.of(found)));
-        return new View("case", project, null, null, caseRows.withIndirect(row), null, null, null,
+        Set<String> shown = new HashSet<>(readable);
+        shown.add(project);
+        return new View("case", project, null, null, caseRows.withIndirect(row, shown), null, null, null,
                 null, null, false, null, null, null);
     }
 

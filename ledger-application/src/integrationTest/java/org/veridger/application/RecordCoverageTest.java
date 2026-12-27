@@ -22,6 +22,7 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.history.Change;
 import org.veridger.application.read.DeliverableService;
+import org.veridger.application.read.McpCatalogReadService;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -33,8 +34,12 @@ import org.veridger.application.tests.RecordChecks.Standing;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.RecordItems;
+import org.veridger.application.write.AdrSaveCommand;
+import org.veridger.application.write.AdrService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.RecordCaseCommand;
+import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
@@ -233,12 +238,14 @@ class RecordCoverageTest {
         assertThatThrownBy(() -> reviews.review(Scenario.REVIEWER, ret(s, spec, version, keyOf("Pays"))))
                 .satisfies(refusal("items_to_return[0]", ValidationReason.ITEM_NOT_DROPPED, keyOf("Pays")));
         reviews.review(Scenario.REVIEWER, ret(s, spec, version, keyOf("Ships")));
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         assertThatThrownBy(() -> completeSpec(s, spec)).isInstanceOfSatisfying(TransitionException.class, e -> {
             assertThat(e.code()).isEqualTo(TransitionCode.ITEMS_NOT_RETURNED);
             assertThat(e.details()).containsEntry("items", List.of("Ships"));
         });
 
         edit(s, spec, "1. Pays\n2. Ships\n");
+        TestRuns.publish(s, MILESTONE, "PASS", "d::one");
         assertThat(s.bean(TestItemRepository.class).dropsOf(owner)).isEmpty();
         assertThat(row(s, spec).standing()).isEqualTo(Standing.CONFIRMED);
         completeSpec(s, spec);
@@ -313,6 +320,12 @@ class RecordCoverageTest {
         for (String caseId : List.of(kept, TestRuns.caseId(s, "x::disabled"), outside)) {
             link(s, "spec", spec, caseId, null);
         }
+        String returnedSpec = specIn(s, "returned specification", "Works");
+        link(s, "spec", returnedSpec, kept, null);
+        completeSpec(s, returnedSpec);
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "spec", returnedSpec,
+                s.spec(returnedSpec).version(), "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.REVIEWER), null, null, null));
         String task = taskIn(s, "returned", "Done when it works");
         link(s, "task", task, kept, null);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, completion(s, "task", task, s.task(task).version(), null));
@@ -328,9 +341,11 @@ class RecordCoverageTest {
         assertThat(row(s, spec)).extracting(Row::standing, Row::cases, Row::casesLeftOut)
                 .containsExactly(Standing.CONFIRMED_UNSPLIT, 1, 2);
         assertThat(row(s, task).standing()).as("the pass came before the return").isEqualTo(Standing.NOT_RUN);
+        assertThat(row(s, returnedSpec).standing()).as("the pass came before the return").isEqualTo(Standing.NOT_RUN);
 
         TestRuns.publish(s, MILESTONE, "PASS", "x::kept");
         assertThat(row(s, task).standing()).isEqualTo(Standing.CONFIRMED_UNSPLIT);
+        assertThat(row(s, returnedSpec).standing()).isEqualTo(Standing.CONFIRMED_UNSPLIT);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10386")
@@ -410,10 +425,75 @@ class RecordCoverageTest {
         assertThat(kind(outside, HistoryEntity.PURPOSE).leftOut()).isEqualTo(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d7-1")
+    @Test
+    @DisplayName("every record outside milestones is listed although no case is linked to it, with its title and state, and rejected "
+            + "decisions, retired purposes and observed cases of what is not an issue are counted apart")
+    void recordsOutsideMilestonesWithoutALink(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String adr = RecordLinksTest.adr(s);
+        s.bean(AdrService.class).save(Scenario.AUTHOR, new AdrSaveCommand(Scenario.uuid(), null, null, s.projectId(),
+                "Refused", "the context", "the decision", null, null, null, null, "REJECTED", null, null, null,
+                Scenario.REASON));
+        String rule = RecordLinksTest.publishedRule(s);
+        String purpose = RecordLinksTest.purpose(s, "Buyers pay");
+        RecordLinksTest.ownerDecides(s, RecordLinksTest.purpose(s, "Buyers haggle"), "retire");
+        String observed = RecordLinksTest.observedCase(s);
+        String notOne = s.newIssue("not one").id();
+        s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                new RecordCaseCommand(Scenario.uuid(), notOne, "seen once", Scenario.REASON, null, null, null, null)));
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                s.move("issue", notOne, s.issue(notOne).version(), "NOT_AN_ISSUE", Scenario.EVIDENCE)));
+
+        RecordChecks.Coverage outside = s.bean(RecordChecks.class).project(s.projectId());
+
+        assertThat(outside.kinds()).allSatisfy(k -> assertThat(k.counts()).as(k.kind().name())
+                .containsEntry(Standing.NO_CASE, 1));
+        assertThat(kind(outside, HistoryEntity.ADR).rows()).extracting(Row::id, Row::title, Row::state)
+                .containsExactly(tuple(adr, "Keep one link table", "PROPOSED"));
+        assertThat(kind(outside, HistoryEntity.RULE).rows()).extracting(Row::id, Row::title)
+                .containsExactly(tuple(rule, "Linked rule"));
+        assertThat(kind(outside, HistoryEntity.PURPOSE).rows()).extracting(Row::id, Row::title, Row::state)
+                .containsExactly(tuple(purpose, "Buyers pay", "CONFIRMED"));
+        assertThat(kind(outside, HistoryEntity.ISSUE_CASE).rows()).extracting(Row::id, Row::title)
+                .containsExactly(tuple(observed, "seen"));
+        assertThat(outside.kinds()).extracting(RecordChecks.OfKind::kind, RecordChecks.OfKind::leftOut).containsExactly(
+                tuple(HistoryEntity.ADR, 1), tuple(HistoryEntity.RULE, 0), tuple(HistoryEntity.PURPOSE, 1),
+                tuple(HistoryEntity.ISSUE_CASE, 1));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d7-2")
+    @Test
+    @DisplayName("a case names a record of another project that it checks indirectly only for a reader of that project")
+    void indirectChecksNameOnlyReadableProjects(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "h::one");
+        String one = TestRuns.caseId(s, "h::one");
+        String spec = specIn(s, "shared", "Works");
+        link(s, "spec", spec, one, null);
+        String other = s.otherProject();
+        s.grant(Scenario.AUTHOR, other, "read", "task");
+        String foreign = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+                Fields.of(Scenario.taskFieldsIn(other, "elsewhere")), Scenario.REASON)).id();
+        s.link("spec_task", spec, foreign);
+        String reader = s.actorWith("read");
+        TestReadService.Query query = new TestReadService.Query(s.projectId(), null, null, "case", one, null, null, null, null);
+
+        TestReadService.CaseRow hidden = Objects.requireNonNull(s.bean(McpCatalogReadService.class).tests(reader, query)
+                .testCase());
+        s.grant(reader, other, "read");
+        TestReadService.CaseRow shown = Objects.requireNonNull(s.bean(McpCatalogReadService.class).tests(reader, query)
+                .testCase());
+
+        assertThat(hidden.indirect()).isEmpty();
+        assertThat(shown.indirect()).containsExactly(new TestReadService.CheckRef("task", foreign));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10389")
     @Test
     @DisplayName("with the coverage gate on, a record that is not checked is not completed: a reason of the author lets through "
-            + "only one that names no case, the owner lets the others through, both kept as waivers, and a milestone with an "
+            + "only one that has no link to a case, not even by a rule, the owner lets the others through, both kept as waivers, "
+            + "and a milestone with an "
             + "unchecked record does not close; with the gate off the author completes it")
     void theCoverageGateHoldsCompletions(Scenario s) {
         TestRuns.enable(s, MILESTONE);
@@ -454,6 +534,20 @@ class RecordCoverageTest {
         s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "spec", unreached, s.spec(unreached).version(),
                 "COMPLETED", Scenario.REASON, null, why);
         assertThat(row(s, unreached).standing()).isEqualTo(Standing.WAIVED);
+
+        String byRule = taskIn(s, "linked by a tag", "Done when it works");
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(TestRuns.rule(s, "task", byRule, null, "TAG",
+                "unused")));
+        assertThat(row(s, byRule)).extracting(Row::standing, Row::cases).containsExactly(Standing.NOT_RUN, 0);
+        assertThatThrownBy(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                completion(s, "task", byRule, s.task(byRule).version(), why)))
+                .isInstanceOfSatisfying(TransitionException.class, e -> {
+                    assertThat(e.code()).isEqualTo(TransitionCode.COVERAGE_INCOMPLETE);
+                    assertThat(e.details()).containsEntry("standing", List.of("NOT_RUN"));
+                });
+        s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", byRule, s.task(byRule).version(),
+                "COMPLETED", Scenario.REASON, null, why);
+        assertThat(row(s, byRule).standing()).isEqualTo(Standing.WAIVED);
 
         String open = taskIn(s, "open", "Done when it works");
         assertThatThrownBy(() -> s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(milestoneId(s)),
