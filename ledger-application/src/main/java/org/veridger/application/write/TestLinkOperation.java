@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 import java.util.function.LongConsumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -17,19 +16,9 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.tests.RecordItems;
-import org.veridger.application.workrule.WorkRuleAckGate;
-import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.application.write.WriteResult.TestLinkResult;
-import org.veridger.database.repository.AdrRepository;
-import org.veridger.database.repository.IssueCaseRepository;
-import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.PurposeRepository;
-import org.veridger.database.repository.TestCaseDemandRepository;
-import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
-import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -37,8 +26,6 @@ import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ReceiptOperation;
-import org.veridger.domain.model.Spec;
-import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
@@ -76,6 +63,9 @@ import org.veridger.domain.workrule.WorkRuleId;
  *
  * <p>The owner links a case to a specification at the admin console as well ({@link ConsoleTestCaseOperation}).
  *
+ * <p>A change of the test scope of an issue or a task is made by {@link ScopeLinkChange}. The links of a record that leaves its
+ * project are ended by {@link MovedRecordLinks}.
+ *
  * <p>Locks, in this order: the row of the project, the grant {@code test_scope} of the project, and for an issue or a task the
  * summary row of the milestone. One history row of entity {@code test_scope} on the record records the change.
  */
@@ -86,39 +76,21 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     public static final int MAX_REASON = 1000;
 
     private final TestMilestones milestones;
-    private final MilestoneRepository milestoneRows;
-    private final TestCaseRepository cases;
-    private final TestTags tags;
     private final TestScopeRepository scopes;
-    private final TestScopes scoping;
-    private final CaseMilestones caseMilestones;
-    private final TestCaseDemandRepository demands;
-    private final IssueCaseRepository issueCases;
-    private final AdrRepository adrs;
-    private final WorkRuleReadRepository workRules;
-    private final WorkRuleAckGate ackGate;
     private final TestItemRepository items;
-    private final PurposeRepository purposes;
+    private final LinkSubjects subjects;
+    private final NewLinks newLinks;
+    private final ScopeLinkChange scopeChange;
 
-    TestLinkOperation(WriteTools tools, TestMilestones milestones, MilestoneRepository milestoneRows, TestCaseRepository cases,
-            TestTags tags, TestScopeRepository scopes, TestScopes scoping, CaseMilestones caseMilestones,
-            TestCaseDemandRepository demands, IssueCaseRepository issueCases, AdrRepository adrs, WorkRuleReadRepository workRules,
-            WorkRuleAckGate ackGate, TestItemRepository items, PurposeRepository purposes) {
+    TestLinkOperation(WriteTools tools, TestMilestones milestones, TestScopeRepository scopes, TestItemRepository items,
+            LinkSubjects subjects, NewLinks newLinks, ScopeLinkChange scopeChange) {
         super(tools, ReceiptOperation.BATCH, TestLinkResult.class);
         this.milestones = milestones;
-        this.milestoneRows = milestoneRows;
-        this.cases = cases;
-        this.tags = tags;
         this.scopes = scopes;
-        this.scoping = scoping;
-        this.caseMilestones = caseMilestones;
-        this.demands = demands;
-        this.issueCases = issueCases;
-        this.adrs = adrs;
-        this.workRules = workRules;
-        this.ackGate = ackGate;
         this.items = items;
-        this.purposes = purposes;
+        this.subjects = subjects;
+        this.newLinks = newLinks;
+        this.scopeChange = scopeChange;
     }
 
     /** The records that test cases are linked to. */
@@ -133,6 +105,11 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         PURPOSE(HistoryEntity.PURPOSE);
 
         private final HistoryEntity entity;
+
+        /** The entity of the record in the history. */
+        HistoryEntity entity() {
+            return entity;
+        }
 
         @Override
         public String token() {
@@ -169,7 +146,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     }
 
     /** What the change of a link is done to: the record, its project, and its items. */
-    private record Subject(ProjectId project, TestScopeRepository.Owner owner, OwnerKind kind, List<RecordItems.Item> items,
+    record Subject(ProjectId project, TestScopeRepository.Owner owner, OwnerKind kind, List<RecordItems.Item> items,
             @Nullable Long ruleVerNo) {
     }
 
@@ -217,59 +194,13 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
             throw ValidationException.invalid("item", ValidationReason.EXISTS_ONLY_FOR,
                     OwnerKind.SPEC.token() + ", " + OwnerKind.TASK.token());
         }
-        Subject subject = subject(ctx, project, owner, kind);
+        Subject subject = subjects.of(ctx, project, owner, kind);
         List<TestScopeRepository.Link> current = scopes.links(project.value(), owner);
         if (change.action() == TestLinkAction.CARRY) {
             return carry(ctx, subject, current, change, reason);
         }
-        return kind.judged() ? changeScope(ctx, subject, c, current, change, reason)
+        return kind.judged() ? scopeChange.apply(ctx, subject, c, current, change, reason)
                 : changeLink(ctx, subject, current, change, reason);
-    }
-
-    /** Adds or takes away a link of an issue or a task, and counts its test scope again. */
-    private TestLinkResult changeScope(WriteContext ctx, Subject subject, TestLinkCommand c,
-            List<TestScopeRepository.Link> current, Change change, @Nullable String reason) {
-        String project = subject.project().value();
-        TestScopeRepository.Owner owner = subject.owner();
-        TestMilestones.Milestone milestone = change.adds() || current.isEmpty() ? milestone(project, owner, c, current)
-                : milestoneOfRules(project, c, current);
-        List<TestScopeRepository.Link> after = new ArrayList<>(current);
-        TestScopeRepository.Link touched;
-        if (change.adds()) {
-            touched = added(ctx, subject, current, change, milestone.id());
-            after.add(touched);
-        } else {
-            touched = numbered(owner, current, Objects.requireNonNull(change.linkNo()));
-            after.remove(touched);
-        }
-
-        caseMilestones.hold(project, milestone.id());
-        List<TestCaseRepository.ScopeCandidate> matched = scoping.matchedBy(touched);
-        Set<String> selected = scoping.select(project, TestScopes.rules(after), matched);
-        Set<String> present = scopes.membersAmong(owner,
-                matched.stream().map(TestCaseRepository.ScopeCandidate::id).toList());
-        List<String> gained = selected.stream().filter(id -> !present.contains(id)).toList();
-        List<String> lost = present.stream().filter(id -> !selected.contains(id)).toList();
-        int before = scopes.memberCount(owner);
-        int members = before + gained.size() - lost.size();
-        TestScopes.Owed owed = scoping.owed(project, milestone.id(), lost);
-
-        if (change.adds()) {
-            scopes.insertLink(touched);
-        } else {
-            scopes.deleteLink(project, owner, touched.linkNo());
-        }
-        scoping.changeMembers(owner, project, milestone.id(), gained, lost);
-        ChangeSet changes = ChangeSet.empty()
-                .with("milestone", null, milestone.name())
-                .with("link", change.adds() ? null : describe(touched), change.adds() ? describe(touched) : null)
-                .withIfChanged("item", change.adds() ? null : touched.itemText(), change.adds() ? touched.itemText() : null)
-                .with("members", Integer.toString(before), Integer.toString(members))
-                .with("reason", null, reason);
-        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(),
-                HistoryOp.EDIT, changes).withOwner(owner.id()).withProject(project).ofMilestone(milestone.id()));
-        scoping.recordDropped(ctx, owed, historyId);
-        return result(ctx, subject, milestone.id(), change, touched.linkNo(), members, lost.size(), historyId);
     }
 
     /** Adds or takes away the link of one case to a record that has no test scope. */
@@ -278,7 +209,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         TestScopeRepository.Owner owner = subject.owner();
         TestScopeRepository.Link touched;
         if (change.adds()) {
-            touched = added(ctx, subject, current, change, null);
+            touched = newLinks.of(ctx, subject, current, change, null);
             scopes.insertLink(touched);
         } else {
             touched = numbered(owner, current, Objects.requireNonNull(change.linkNo()));
@@ -328,40 +259,13 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         return result(ctx, subject, link.milestoneId(), change, link.linkNo(), members, 0, historyId);
     }
 
-    /** The link that an added change makes; for a record without a test scope, an equal link that it has changes nothing. */
-    private TestScopeRepository.Link added(WriteContext ctx, Subject subject, List<TestScopeRepository.Link> current,
-            Change change, @Nullable String milestoneId) {
-        String project = subject.project().value();
-        String pattern = Objects.requireNonNull(change.pattern());
-        TestPatternKind kind = Objects.requireNonNull(change.kind());
-        TestSelectorMode mode = Objects.requireNonNull(change.mode());
-        if (kind == TestPatternKind.CASE && cases.findCase(project, pattern).isEmpty()) {
-            throw Rows.notFound("test_case", pattern);
-        }
-        if (kind == TestPatternKind.TAG) {
-            tags.requireForRule(project, pattern);
-        }
-        RecordItems.Item item = change.item() == null ? null : item(subject, change.item());
-        String itemKey = item == null ? null : item.key();
-        // a rule of a test scope may be given twice, and a case stays in the scope until every rule that holds it is gone; a link
-        // of another record names one case, which it names once
-        if (!subject.kind().judged() && current.stream().anyMatch(l -> l.mode() == mode && l.kind() == kind
-                && Objects.equals(l.pattern(), pattern) && Objects.equals(l.itemKey(), itemKey))) {
-            throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
-        }
-        TestScopeRepository.Owner owner = subject.owner();
-        return new TestScopeRepository.Link(project, owner.entity(), owner.id(), scopes.nextLinkNo(project, owner), milestoneId, mode,
-                kind, pattern, itemKey, item == null ? null : item.text(), null, subject.ruleVerNo(), ctx.author().value(),
-                now());
-    }
-
-    private static TestScopeRepository.Link numbered(TestScopeRepository.Owner owner, List<TestScopeRepository.Link> current,
+    static TestScopeRepository.Link numbered(TestScopeRepository.Owner owner, List<TestScopeRepository.Link> current,
             int linkNo) {
         return current.stream().filter(l -> l.linkNo() == linkNo).findFirst()
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_link", owner.id() + "#" + linkNo)));
     }
 
-    private static RecordItems.Item item(Subject subject, int no) {
+    static RecordItems.Item item(Subject subject, int no) {
         return RecordItems.numbered(subject.items(), no).orElseThrow(
                 () -> new LookupException(LookupCode.NOT_FOUND, List.of("item", subject.owner().id() + "#" + no)));
     }
@@ -375,67 +279,16 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
                 ? entry.withMilestonesOf(new EntryMilestones.Item(HistoryEntity.SPEC, owner.id())) : entry;
     }
 
-    private static TestLinkResult result(WriteContext ctx, Subject subject, @Nullable String milestoneId, Change change,
+    static TestLinkResult result(WriteContext ctx, Subject subject, @Nullable String milestoneId, Change change,
             int linkNo, int members, int left, long historyId) {
         return new TestLinkResult(WriteStatus.COMMITTED, subject.project().value(), subject.kind().token(),
                 subject.owner().id(), milestoneId, change.action().token(), linkNo, members, left, historyId,
                 ctx.author().value(), ctx.login());
     }
 
-    /** Refuses to move open work that still has cases in its scope: the project it goes to does not have them. */
-    private void requireNoCases(String project, String milestoneId, TestScopeRepository.Owner owner, List<String> members) {
-        if (members.isEmpty() || scoping.openOwners(List.of(owner)).isEmpty()) {
-            return;
-        }
-        int unmet = scoping.owed(project, milestoneId, members).byOwner().getOrDefault(owner, List.of()).size();
-        throw ValidationException.invalid("project_id", ValidationReason.TEST_SCOPE_REDUCED, Integer.toString(unmet),
-                Integer.toString(members.size()), "0");
-    }
-
-    /**
-     * Ends the links of a specification or a task that moves to another project: the cases they name are of the project it leaves.
-     * The test scope of a task is of a milestone of that project too: open work does not move while its scope holds a case, nor
-     * while a reviewer asks for a case back. Nor does work move while a reviewer asks for an item of its text back; the items it lost
-     * are forgotten with its links. Each link is one history row in the project it leaves. The caller holds the rows of both
-     * projects.
-     */
-    void endMoved(WriteContext ctx, ProjectId left, HistoryEntity entity, String id) {
-        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
-        List<String> itemsAsked = items.demandsOf(owner).stream().map(TestItemRepository.Change::text).toList();
-        if (!itemsAsked.isEmpty()) {
-            throw ValidationException.invalid("project_id", ValidationReason.CASES_ASKED_BACK, String.join(" | ", itemsAsked));
-        }
-        items.deleteAll(owner);
-        if (entity == HistoryEntity.TASK) {
-            List<String> asked = demands.ofOwner(owner).stream().map(TestCaseDemandRepository.Demand::caseId).toList();
-            if (!asked.isEmpty()) {
-                if (!scoping.openOwners(List.of(owner)).isEmpty()) {
-                    throw ValidationException.invalid("project_id", ValidationReason.CASES_ASKED_BACK, String.join(", ", asked));
-                }
-                demands.delete(owner, asked);
-            }
-        }
-        String project = left.value();
-        List<TestScopeRepository.Link> links = scopes.links(project, owner);
-        if (links.isEmpty()) {
-            return;
-        }
-        // the links of one task all read the same milestone; those of a specification read none
-        String milestoneId = links.getFirst().milestoneId();
-        TestMilestones.Milestone milestone = milestoneId == null ? null : milestones.milestone(project, milestoneId, null);
-        if (milestone != null) {
-            List<String> members = List.copyOf(scopes.members(owner));
-            requireNoCases(project, milestone.id(), owner, members);
-            scopes.changeMembers(owner, project, milestone.id(), List.of(), members);
-        }
-        for (TestScopeRepository.Link link : links) {
-            scopes.deleteLink(project, owner, link.linkNo());
-            ChangeSet changes = ChangeSet.empty().with("milestone", milestone == null ? null : milestone.name(), null)
-                    .with("link", describe(link), null);
-            HistoryWriter.Entry entry = HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(), HistoryOp.EDIT, changes)
-                    .withOwner(owner.id()).withProject(project);
-            append(ctx, milestone == null ? entry : entry.ofMilestone(milestone.id()));
-        }
+    /** Whether the command names a milestone. */
+    static boolean named(TestLinkCommand c) {
+        return !VisibleText.isBlank("milestone_id", c.milestoneId()) || !VisibleText.isBlank("milestone", c.milestone());
     }
 
     /** How a link reads in the history: its number, mode, kind and pattern. */
@@ -532,114 +385,5 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
             case TAG -> TestCaseText.tagCode(raw, "pattern");
             case KIND -> TestCaseText.requiredKindCode(raw, "pattern");
         };
-    }
-
-    /**
-     * The record of the change as it is now: it must be of the project of the command, and a work rule must be in effect in it. A
-     * specification or a task is read with its items.
-     */
-    private Subject subject(WriteContext ctx, ProjectId project, TestScopeRepository.Owner owner, OwnerKind kind) {
-        String id = owner.id();
-        List<RecordItems.Item> items = List.of();
-        Long ruleVerNo = null;
-        ProjectId of = switch (kind) {
-            case ISSUE -> rows().issue(IssueId.of(id)).projectId();
-            case TASK -> {
-                Task task = rows().task(TaskId.of(id));
-                items = RecordItems.of(task.successCondition());
-                yield task.projectId();
-            }
-            case SPEC -> {
-                Spec spec = rows().spec(SpecId.of(id));
-                items = RecordItems.of(spec.acceptanceCriteria());
-                yield spec.projectId();
-            }
-            case ISSUE_CASE -> rows().issue(issueCases.findById(Long.valueOf(id))
-                    .orElseThrow(() -> Rows.notFound(OwnerKind.ISSUE_CASE.token(), id)).issueId()).projectId();
-            case ADR -> adrs.findById(AdrId.of(id)).orElseThrow(() -> Rows.notFound(OwnerKind.ADR.token(), id)).projectId();
-            case RULE -> {
-                ruleVerNo = ruleVersion(ctx, project, id);
-                yield project;
-            }
-            case PURPOSE -> ProjectId.of(purposes.find(id).orElseThrow(() -> Rows.notFound(OwnerKind.PURPOSE.token(), id))
-                    .projectId());
-        };
-        if (!Objects.equals(project, of)) {
-            throw gate().elsewhere(ctx.session(), new Resolution.Found(of, kind.entity.token(), id),
-                    ValidationException.invalid("id", ValidationReason.TARGET_IN_OTHER_PROJECT, project.value()));
-        }
-        return new Subject(project, owner, kind, items, ruleVerNo);
-    }
-
-    /** The version of the work rule that is in effect in the project; a rule that is not is refused. */
-    private long ruleVersion(WriteContext ctx, ProjectId project, String ruleId) {
-        HeadSnapshot head = ctx.workRuleHead(project, ackGate::loadHead);
-        return (head.revNo() > 0 ? workRules.rulesOfProjectRev(project.value(), head.revNo()) : List.<RuleVerRow>of()).stream()
-                .filter(rule -> Objects.equals(rule.ruleId(), ruleId)).map(RuleVerRow::verNo).findFirst()
-                .orElseThrow(() -> ValidationException.invalid("id", ValidationReason.WORK_RULE_NOT_APPLICABLE, ruleId));
-    }
-
-    /**
-     * The milestone that the links of the record read, for taking one of them away. A milestone that the record is still an item
-     * of must accept work, as for an added link; one that it left does not count the record any more, whatever its state.
-     */
-    private TestMilestones.Milestone milestoneOfRules(String project, TestLinkCommand c, List<TestScopeRepository.Link> current) {
-        TestScopeRepository.Link rule = current.getFirst();
-        String ruleMilestone = Objects.requireNonNull(rule.milestoneId());
-        HistoryEntity kind = HistoryEntity.valueOf(rule.ownerEntity());
-        if (milestoneRows.milestonesForItem(project, kind, rule.ownerId()).stream()
-                .anyMatch(m -> Objects.equals(m.id(), ruleMilestone))) {
-            return milestone(project, new TestScopeRepository.Owner(rule.ownerEntity(), rule.ownerId()), c, current);
-        }
-        if (named(c)) {
-            TestMilestones.Milestone given = milestones.milestone(project, c.milestoneId(), c.milestone());
-            if (!Objects.equals(given.id(), ruleMilestone)) {
-                throw ValidationException.invalid("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, given.name());
-            }
-        }
-        return milestones.milestone(project, ruleMilestone, null);
-    }
-
-    private static boolean named(TestLinkCommand c) {
-        return !VisibleText.isBlank("milestone_id", c.milestoneId()) || !VisibleText.isBlank("milestone", c.milestone());
-    }
-
-    /**
-     * The milestone whose linked cases the scope reads: the one the command names, else the one of the links the record has, else
-     * the only milestone of the record. The record must be an item of it, it must still accept work, and a record whose links read
-     * one milestone cannot add a link that reads another.
-     */
-    private TestMilestones.Milestone milestone(String project, TestScopeRepository.Owner owner, TestLinkCommand c,
-            List<TestScopeRepository.Link> current) {
-        HistoryEntity kind = HistoryEntity.valueOf(owner.entity());
-        List<MilestoneRepository.Stored> of = milestoneRows.milestonesForItem(project, kind, owner.id());
-        String id;
-        String label;
-        if (named(c)) {
-            TestMilestones.Milestone m = milestones.milestone(project, c.milestoneId(), c.milestone());
-            id = m.id();
-            label = m.name();
-        } else if (!current.isEmpty()) {
-            id = Objects.requireNonNull(current.getFirst().milestoneId());
-            label = id;
-        } else if (of.size() == 1) {
-            id = of.getFirst().id();
-            label = of.getFirst().name();
-        } else {
-            throw ValidationException.invalid("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE,
-                    of.isEmpty() ? "-" : String.join(", ", of.stream().map(MilestoneRepository.Stored::name).toList()));
-        }
-        String wanted = id;
-        MilestoneRepository.Stored stored = of.stream().filter(m -> Objects.equals(m.id(), wanted)).findFirst()
-                .orElseThrow(() -> ValidationException.invalid("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE,
-                        label));
-        if (!current.isEmpty() && !Objects.equals(current.getFirst().milestoneId(), stored.id())) {
-            throw ValidationException.invalid("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, stored.name());
-        }
-        if (!stored.status().acceptsWork()) {
-            throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                    List.of(stored.name(), stored.status().name()));
-        }
-        return new TestMilestones.Milestone(stored.id(), stored.name());
     }
 }

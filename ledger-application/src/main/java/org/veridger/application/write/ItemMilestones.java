@@ -27,7 +27,7 @@ class ItemMilestones {
     private final WriteTools tools;
     private final MilestoneRepository milestones;
     private final MilestoneRefs milestoneRefs;
-    private final TestLinkOperation testLinks;
+    private final MovedRecordLinks movedLinks;
 
     /** The milestone that the caller names by its id or its name; one that takes no more work is refused. */
     MilestoneService.Milestone requireOpen(String project, @Nullable String id, @Nullable String name) {
@@ -59,6 +59,6 @@ class ItemMilestones {
                         .withProject(left).unlinking(left, entity, id, milestone.id()));
             }
         }
-        testLinks.endMoved(ctx, project, entity, id);
+        movedLinks.endMoved(ctx, project, entity, id);
     }
 }
