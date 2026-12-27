@@ -134,7 +134,8 @@ class TestCaseBulkPlanTest {
     @DisplayName("the scope candidates of a tag are found by the cases that carry it and not by those of the project, in the transaction that inserted the cases, their links and their tags in writes too small to refresh the statistics")
     void scopeCandidatesOfATagReadTheCasesOfTheTag() {
         int size = PlannerStatistics.LARGE_WRITE / 5;
-        int writes = 10;
+        // a tenth of the cases carry the tag, which is more than one list of ids holds
+        int writes = 30;
         try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
             Seed seed = new Seed(ctx);
             TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
@@ -154,6 +155,7 @@ class TestCaseBulkPlanTest {
                 tag(ctx, added, size * writes, 10);
                 String project = added.id().value();
                 int tagged = size * writes / 10;
+                assertThat(tagged).isGreaterThan(InLists.CHUNK_SIZE);
                 long before = readCases(jdbc);
                 assertThat(cases.scopeCandidatesOfRule(project, "ms-" + project, TestPatternKind.TAG, "BULK")).hasSize(tagged);
                 assertThat(readCases(jdbc) - before).as("rows of test_case read for %d cases of the tag among %d", tagged,

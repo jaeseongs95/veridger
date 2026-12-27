@@ -8,13 +8,14 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.AdminSessionRepository.FamilyRow;
+import org.veridger.database.repository.AdminSessionRepository;
 import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.Counter;
@@ -22,11 +23,11 @@ import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.HostKeyRepository;
 import org.veridger.database.repository.HostKeyStateRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
+import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
-import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.database.repository.OidcTrustRepository.PolicyRow;
+import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -35,6 +36,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.HostKey;
+import org.veridger.domain.model.OAuthRefreshToken;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.AdminSessionRevocationReason;
@@ -123,6 +125,20 @@ class EndTimeTest {
 
         assertThat(revocation.read().from(ctx.jdbc()).param("key", key)
                 .query((rs, _) -> UtcTime.readPresent(rs, "revoked_at")).single()).isEqualTo(BEGAN);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-1")
+    @Test
+    @DisplayName("a refresh token that is rotated after the clock was set back is rotated at the time it was issued, not before it")
+    void aRefreshTokenIsNotRotatedBeforeItWasIssued(LedgerTestContext ctx) {
+        OAuthTokenRepository tokens = ctx.bean(OAuthTokenRepository.class);
+        String hash = Sha256.ofText(unique()).hex();
+        ctx.txVoid(() -> tokens.insertRefreshToken(new OAuthRefreshToken(hash, tokenFamily(ctx), BEGAN, null)));
+
+        assertThat(ctx.tx(() -> tokens.markRefreshTokenRotated(hash, BEGAN.minusSeconds(1)))).isTrue();
+
+        assertThat(ctx.jdbc().sql("SELECT rotated_at FROM oauth_refresh_token WHERE token_hash = :key").param("key", hash)
+                .query((rs, _) -> UtcTime.readPresent(rs, "rotated_at")).single()).isEqualTo(BEGAN);
     }
 
     private static String unique() {

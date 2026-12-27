@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -77,6 +78,24 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.Save("spec", Fields.of("project_id", targetProject), Scenario.REASON, movedId.value(), 1L))));
         assertThat(buffer.hasPinnedSpec(movedId)).isFalse();
         assertThat(buffer.hasPinnedProject(ProjectId.of(targetProject))).isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-2")
+    @Test
+    @DisplayName("Planner refuses nothing for a specification or a task that moved away at every attempt to pin it: it leaves both unpinned")
+    void plannerLeavesARecordThatKeepsMovingUnpinned(Scenario s) {
+        SaveResult spec = s.newSpec("keeps-moving-spec");
+        SaveResult task = s.newTask("keeps-moving-task");
+        Rows rows = mock(Rows.class, delegatesTo(s.bean(Rows.class)));
+        doReturn(Optional.empty()).when(rows).tryPinSpec(any());
+        doReturn(Optional.empty()).when(rows).tryPinTask(any());
+
+        BatchBuffer buffer = s.ctx().tx(() -> plannerWith(s, rows).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
+                new BatchOpInput.Transition("spec", spec.id(), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
+                new BatchOpInput.Transition("task", task.id(), 1L, "ACTIVE", Scenario.REASON, null, null, null, null))));
+
+        assertThat(buffer.hasPinnedSpec(SpecId.of(spec.id()))).isFalse();
+        assertThat(buffer.hasPinnedTask(TaskId.of(task.id()))).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8893")

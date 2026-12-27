@@ -101,7 +101,7 @@ set "VH_RC=0" & goto :done
 echo install-hook.cmd: missing value for %VH_KEY%
 goto :done
 :refused
-echo install-hook.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or a backslash at its end
+echo install-hook.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or two backslashes at its end
 goto :done
 
 :parsed

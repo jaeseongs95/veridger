@@ -110,13 +110,13 @@ set "VI_FORWARD=%VI_FORWARD% "%VI_KEY%=%VI_VALUE%""
 exit /b 0
 
 :usage
-echo Usage: deploy\install.cmd --java ^<path-to-java.exe^> [--stdin] [--jars=^<dir^>] [--winsw=^<exe^>] [--driver-jar=^<jar^>] [--driver-class=^<class^>] [--owner-account=^<acct^>] [--app-account=^<acct^>] [--jdbc-url=^<url^>] [--name=^<name^>] [--version=latest^|vX.Y.Z] [--repo=^<owner/name^>] [--non-interactive]
+echo Usage: deploy\install.cmd --java ^<path-to-java.exe^> [--stdin] [--jars=^<dir^>] [--winsw=^<exe^>] [--driver-jar=^<jar^>] [--driver-class=^<class^>] [--owner-account=^<acct^>] [--app-account=^<acct^>] [--jdbc-url=^<url^>] [--name=^<name^>] [--version=latest^|vX.Y.Z] [--repo=^<owner/name^>] [--download [vX.Y.Z^|latest]] [--non-interactive]
 set "VI_RC=0" & goto :done
 :missing
 echo install.cmd: missing value for %VI_KEY%
 goto :done
 :refused
-echo install.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or a backslash at its end
+echo install.cmd: refused argument: it is empty or too long, or it has one of ^& ^| ^< ^> ^^ %% ^!, a quote inside, or two backslashes at its end
 echo install.cmd: leave out a --jdbc-url that needs such a character and answer the question for it
 goto :done
 

@@ -11,6 +11,10 @@
 -- Until now the selectors of the test scope of issues and tasks (test_selector) and the links of cases to specifications
 -- (test_case_spec) were two ways. Their rows move here unchanged, and the two tables go. The members of the test scope of an issue
 -- or a task (test_scope_member) stay as they are: the same links pick the same cases.
+--
+-- One kind of row does not move: a selector, a link to a specification or a member whose record is not in the project of the
+-- row. Earlier versions left such rows behind when a record moved to another project: they name cases and a milestone of the
+-- project that the record left, so they pick nothing for it, and no later operation of either project would end them.
 -- MigrationDataCheckRepository locks test_selector and test_case_spec before the first statement of this file, so no row written in
 -- between is lost.
 --
@@ -41,8 +45,11 @@ CREATE INDEX ix_tlink_pattern ON test_link (project_id, pattern_kind, pattern);
 
 INSERT INTO test_link (project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, pattern_kind, pattern, linked_by,
     linked_at)
-SELECT project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, pattern_kind, pattern, created_by, created_at
-FROM test_selector;
+SELECT s.project_id, s.owner_entity, s.owner_id, s.selector_no, s.milestone_id, s.sel_mode, s.pattern_kind, s.pattern,
+       s.created_by, s.created_at
+FROM test_selector s
+WHERE EXISTS (SELECT 1 FROM issue i WHERE s.owner_entity = 'ISSUE' AND i.id = s.owner_id AND i.project_id = s.project_id)
+   OR EXISTS (SELECT 1 FROM task t WHERE s.owner_entity = 'TASK' AND t.id = s.owner_id AND t.project_id = s.project_id);
 
 INSERT INTO test_link (project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, pattern_kind, pattern, linked_by,
     linked_at)
@@ -50,7 +57,14 @@ SELECT s.project_id, 'SPEC', s.spec_id,
        ROW_NUMBER() OVER (PARTITION BY s.spec_id ORDER BY s.linked_at, c.kind_code, c.kind_seq),
        NULL, 'INCLUDE', 'CASE', s.case_id, s.linked_by, s.linked_at
 FROM test_case_spec s
+JOIN spec p ON p.id = s.spec_id AND p.project_id = s.project_id
 JOIN test_case c ON c.project_id = s.project_id AND c.id = s.case_id;
+
+DELETE FROM test_scope_member
+WHERE NOT EXISTS (SELECT 1 FROM issue i WHERE test_scope_member.owner_entity = 'ISSUE' AND i.id = test_scope_member.owner_id
+        AND i.project_id = test_scope_member.project_id)
+  AND NOT EXISTS (SELECT 1 FROM task t WHERE test_scope_member.owner_entity = 'TASK' AND t.id = test_scope_member.owner_id
+        AND t.project_id = test_scope_member.project_id);
 
 DROP TABLE test_case_spec;
 DROP TABLE test_selector;

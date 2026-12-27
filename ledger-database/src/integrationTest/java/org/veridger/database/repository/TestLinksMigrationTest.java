@@ -63,6 +63,15 @@ class TestLinksMigrationTest {
         }
     }
 
+    /** A task or an issue of the project {@code projectId}, which owns selectors. */
+    private void record(String table, String id, String projectId) {
+        String columns = "issue".equals(table) ? "category, severity, status" : "status";
+        String values = "issue".equals(table) ? "'BUG', 'P2', 'OPEN'" : "'PLANNED'";
+        jdbc.sql("INSERT INTO " + table + " (id, id_key, project_id, title, " + columns + ", version, created_at, updated_at, "
+                + "created_by) VALUES (:id, :id, :project, 'A record', " + values + ", 1, :at, :at, 'claude:a')")
+                .param("id", id).param("project", projectId).param("at", UtcTime.toDb(T0)).update();
+    }
+
     private void caseOf(String kind, int seq, int no) {
         String id = "PA-TC-" + kind + "-000" + seq;
         jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, state, version, "
@@ -88,6 +97,42 @@ class TestLinksMigrationTest {
         return jdbc.sql(sql).query((rs, _) -> rs.getString(1)).list();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEW-d12-1")
+    @Test
+    @DisplayName("the selectors, links to a specification and members that a record left behind when it moved to another project "
+            + "do not move to the new table and members, and those of the records that stayed do")
+    void rowsOfARecordThatLeftItsProjectDoNotMove() {
+        project();
+        jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('b', 'PB', 'Other', 1, 'user:owner')")
+                .update();
+        record("task", "PA:STAYED", "a");
+        record("task", "PA:MOVED", "b");
+        record("issue", "PA-I-0001", "a");
+        record("issue", "PA-I-0002", "b");
+        for (String owner : List.of("PA:STAYED", "PA:MOVED")) {
+            selector("TASK", owner, 1, "INCLUDE", "TAG", "SLOW");
+            member("TASK", owner);
+        }
+        for (String owner : List.of("PA-I-0001", "PA-I-0002")) {
+            selector("ISSUE", owner, 1, "INCLUDE", "KIND", "E2E");
+            member("ISSUE", owner);
+        }
+        jdbc.sql("UPDATE spec SET project_id = 'b' WHERE id = 'PA-S-0002'").update();
+        specLink("PA-S-0001", "PA-TC-INT-0001", 0);
+        specLink("PA-S-0002", "PA-TC-INT-0001", 0);
+
+        assertThat(migrator.migrate()).containsExactly(80);
+
+        assertThat(texts("SELECT owner_id FROM test_link ORDER BY owner_id"))
+                .containsExactly("PA-I-0001", "PA-S-0001", "PA:STAYED");
+        assertThat(texts("SELECT owner_id FROM test_scope_member ORDER BY owner_id")).containsExactly("PA-I-0001", "PA:STAYED");
+    }
+
+    private void member(String entity, String owner) {
+        jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
+                + "VALUES (:entity, :owner, 'PA-TC-UNIT-0001', 'a', 'a|1.0')").param("entity", entity).param("owner", owner).update();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0441")
     @Test
     @DisplayName("the selectors of the test scopes become links with their numbers, the links of cases to a specification become "
@@ -95,6 +140,8 @@ class TestLinksMigrationTest {
             + "are there")
     void bothWaysBecomeLinksOfOneTable() {
         project();
+        record("task", "PA-T-0001", "a");
+        record("issue", "PA-I-0001", "a");
         selector("TASK", "PA-T-0001", 2, "INCLUDE", "CASE", "PA-TC-UNIT-0001");
         selector("TASK", "PA-T-0001", 5, "EXCLUDE", "TAG", "SLOW");
         selector("ISSUE", "PA-I-0001", 1, "INCLUDE", "KIND", "E2E");

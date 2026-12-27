@@ -51,6 +51,7 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -391,6 +392,45 @@ class TestScopeReviewTest {
         assertThat(s.task(task).projectId().value()).isEqualTo(s.projectId());
         assertThat(scopes.links(s.projectId(), owner)).isEqualTo(selectors);
         assertThat(scopes.members(owner)).hasSize(2);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-3")
+    @ParameterizedTest(name = "in a batch: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("an open task whose cases are all met does not move to another project either: the scope would be emptied")
+    void aTaskWhoseCasesAreAllMetDoesNotMove(boolean batched, Scenario s) {
+        enable(s);
+        sync(s, "m::one", "m::two");
+        String task = movableTask(s);
+        scope(s, add(s, task, null, "TAG", "m"));
+        pass(s, "m::one", "m::two");
+        String other = projectForTests(s);
+
+        assertThatThrownBy(() -> move(s, task, other, batched))
+                .satisfies(refusal(batched ? "ops[0].project_id" : "project_id", ValidationReason.TEST_SCOPE_REDUCED, "0", "2", "0"));
+
+        assertThat(s.task(task).projectId().value()).isEqualTo(s.projectId());
+        assertThat(s.bean(TestScopeRepository.class).members(new TestScopeRepository.Owner("TASK", task))).hasSize(2);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-4")
+    @ParameterizedTest(name = "in a batch: {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("a task with a selector that picks no case, in a milestone that is closed, moves to another project without it")
+    void aTaskWithAnEmptyScopeInAClosedMilestoneMoves(boolean batched, Scenario s) {
+        enable(s);
+        String task = movableTask(s);
+        scope(s, add(s, task, null, "TAG", "m"));
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        String closed = milestones.list(s.projectId(), true).stream().filter(m -> MILESTONE.equals(m.name())).findFirst()
+                .orElseThrow().id();
+        milestones.changeStatus(s.projectId(), s.readMilestone(closed), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        String other = projectForTests(s);
+
+        move(s, task, other, batched);
+
+        assertThat(s.task(task).projectId().value()).isEqualTo(other);
+        assertThat(s.bean(TestScopeRepository.class).links(s.projectId(), new TestScopeRepository.Owner("TASK", task))).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10013")

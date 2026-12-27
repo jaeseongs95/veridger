@@ -392,6 +392,13 @@ class TestReadServiceBoundaryTest {
                 .satisfies(refusal("kind", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
         assertThatThrownBy(() -> h.service.read(catalog("UNIT", "P2", "\t", null)))
                 .satisfies(refusal("spec_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(new Query("P1", "\t", null, "catalog", null, null, null, 10, null)))
+                .satisfies(refusal("milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "catalog", null, null, "\t", null, null, null, null,
+                null, null, 10, null)))
+                .satisfies(refusal("state", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> h.service.read(catalog("UNIT", "\t", null, null)))
+                .satisfies(refusal("priority", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8158")

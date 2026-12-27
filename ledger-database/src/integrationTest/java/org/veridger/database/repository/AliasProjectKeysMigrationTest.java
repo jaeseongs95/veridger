@@ -131,8 +131,9 @@ class AliasProjectKeysMigrationTest {
         testCase("a", 4, "UNIT", HANGUL_FILLER, "a purpose");
         testCase("b", 3, "UNIT", "a title", HANGUL_FILLER);
         testCase("b", 4, "UNIT", HANGUL_FILLER + "x" + HANGUL_FILLER, "a purpose");
+        testCase("b", 5, "UNIT", "", "a purpose");
 
-        assertRefused("test_case.blank_text=3", "3", "three blank texts");
+        assertRefused("test_case.blank_text=4", "4", "four blank texts, one of them empty");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9840")

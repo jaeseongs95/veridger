@@ -69,7 +69,7 @@ class AnsiRulesTest {
     private static final Pattern NEW_COLUMN_TYPE = Pattern.compile(
             "(?i)SET\\s+DATA\\s+TYPE\\s+(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)");
     /** What a schema file takes away: a table or an index, by its plain name (ANSI-003). */
-    private static final Pattern DROP = Pattern.compile("(?i)DROP\\s+(TABLE|INDEX)\\s+[a-z][a-z0-9_]{0,29}");
+    private static final Pattern DROP = Pattern.compile("(?i)DROP\\s+(TABLE|INDEX)\\s+(?<name>[a-z][a-z0-9_]{0,29})");
     /** A plain column type, then the options (default, NOT NULL) of the column. */
     private static final Pattern COLUMN_DEFINITION = Pattern.compile(
             "(?is)(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)(\\s.*)?");
@@ -230,7 +230,13 @@ class AnsiRulesTest {
                 .allMatch(kind -> "TABLE".equals(kind) || "INDEX".equals(kind) || "UNIQUE".equals(kind));
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("DROP")))
-                .allMatch(s -> DROP.matcher(s).matches());
+                .allMatch(AnsiRulesTest::isPlainDrop);
+    }
+
+    /** A drop of a table or an index under a plain name that is no reserved word, with nothing after the name. */
+    private static boolean isPlainDrop(String statement) {
+        Matcher drop = DROP.matcher(statement);
+        return drop.matches() && !RESERVED.contains(drop.group("name").toLowerCase(Locale.ROOT));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6454")
@@ -240,16 +246,32 @@ class AnsiRulesTest {
     void alterStatements(SqlText sql) {
         List<String> alters = Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("ALTER")).toList();
-        for (String alter : alters) {
-            Matcher statement = ALTER_TABLE.matcher(alter);
-            assertThat(statement.matches()).as(sql.name() + ": " + alter).isTrue();
-            assertThat(Stream.of(statement.group("table"), statement.group("name")))
-                    .as(sql.name() + ": the names of " + alter)
-                    .allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30 && !RESERVED.contains(n));
-            String action = WHITESPACE.matcher(statement.group("action")).replaceAll(" ").toUpperCase(Locale.ROOT);
-            String rest = statement.group("rest");
-            assertThat(PLAIN_REST.getOrDefault(action, String::isEmpty).test(rest)).as(alter).isTrue();
+        assertThat(alters).as(sql.name()).allMatch(AnsiRulesTest::isPlainAlter);
+    }
+
+    /** An {@code ALTER TABLE} of one of the allowed actions, under plain names, with nothing but what the action takes. */
+    private static boolean isPlainAlter(String alter) {
+        Matcher statement = ALTER_TABLE.matcher(alter);
+        if (!statement.matches() || !Stream.of(statement.group("table"), statement.group("name"))
+                .allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30 && !RESERVED.contains(n))) {
+            return false;
         }
+        String action = WHITESPACE.matcher(statement.group("action")).replaceAll(" ").toUpperCase(Locale.ROOT);
+        return PLAIN_REST.getOrDefault(action, String::isEmpty).test(statement.group("rest"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d12-8")
+    @Test
+    @DisplayName("ANSI-003/015: a drop or a table change with CASCADE, IF EXISTS, IF NOT EXISTS, USING or a reserved name is refused")
+    void vendorClausesAndReservedNamesAreRefused() {
+        assertThat(List.of("DROP TABLE t", "DROP INDEX ix_t")).allMatch(AnsiRulesTest::isPlainDrop);
+        assertThat(List.of("DROP TABLE t CASCADE", "DROP TABLE IF EXISTS t", "DROP INDEX IF EXISTS ix_t", "DROP TABLE user",
+                "DROP INDEX order")).noneMatch(AnsiRulesTest::isPlainDrop);
+        assertThat(List.of("ALTER TABLE t DROP COLUMN c", "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT"))
+                .allMatch(AnsiRulesTest::isPlainAlter);
+        assertThat(List.of("ALTER TABLE t DROP COLUMN c CASCADE", "ALTER TABLE t DROP CONSTRAINT IF EXISTS c",
+                "ALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT", "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT USING c",
+                "ALTER TABLE t DROP COLUMN user")).noneMatch(AnsiRulesTest::isPlainAlter);
     }
 
     private static boolean isPlainConstraint(String definition) {

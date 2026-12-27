@@ -64,7 +64,8 @@ public final class ManifestFormat {
     private static final String EXAMPLE = "such as \"SHOP-TC-UNIT-0001\"";
 
     private static final Pattern LEDGER_ID = Pattern.compile(
-            "(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
+            "(?<![A-Za-z0-9])(?<![A-Z0-9]_)[A-Z][A-Z0-9_]{0,31}"
+                    + "-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
 
     /** The number of a test case, as the server issues it; the group is its kind. */
     private static final Pattern CASE_ID = Pattern.compile("[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}");
