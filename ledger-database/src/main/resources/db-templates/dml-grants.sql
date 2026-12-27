@@ -86,6 +86,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON test_case_test TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_tag TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_case_tag TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON test_link TO ${dml_account};
+GRANT SELECT, INSERT, DELETE ON test_item_drop TO ${dml_account};
+GRANT SELECT, INSERT, DELETE ON test_item_demand TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_scope_member TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_scope_drop TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_case_demand TO ${dml_account};

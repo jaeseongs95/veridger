@@ -5,7 +5,15 @@ package org.veridger.application.read;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.veridger.application.tests.RecordItems;
+import org.veridger.database.repository.TestItemRepository;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.rule.TestStanding;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.TestScopeDropRepository;
@@ -39,21 +47,33 @@ public class VerifiedDetailService {
     public record AskedCase(String caseId, String title, String by, Instant at, String reason, long historyId, boolean met) {
     }
 
+    /**
+     * An item of the text of a specification or a task: one that a save took out ({@code met} is false), or one that a reviewer
+     * asked back ({@code met} tells whether the text has it again with a test case linked to it). {@code key} is what
+     * {@code items_to_return} of a return names.
+     */
+    public record ItemChange(String key, String text, String by, Instant at, String reason, long historyId, boolean met) {
+    }
+
     public record Issue(DetailService.IssueDetail detail, VerificationReadService.ForTarget verification,
             List<DroppedCase> droppedCases, List<AskedCase> askedCases) {
     }
 
-    public record Spec(DetailService.SpecDetail detail, VerificationReadService.ForTarget verification) {
+    public record Spec(DetailService.SpecDetail detail, VerificationReadService.ForTarget verification,
+            List<ItemChange> droppedItems, List<ItemChange> askedItems) {
     }
 
     public record Task(DetailService.TaskDetail detail, VerificationReadService.ForTarget verification,
-            List<DroppedCase> droppedCases, List<AskedCase> askedCases) {
+            List<DroppedCase> droppedCases, List<AskedCase> askedCases, List<ItemChange> droppedItems,
+            List<ItemChange> askedItems) {
     }
 
     private final DetailService details;
     private final VerificationReadService verifications;
     private final TestScopeDropRepository drops;
     private final TestGate testGate;
+    private final TestItemRepository items;
+    private final TestScopeRepository links;
 
     public Issue issue(String rawId) {
         return issue(rawId, null);
@@ -72,7 +92,9 @@ public class VerifiedDetailService {
 
     public Spec spec(String rawId, @Nullable Set<ProjectId> allowedProjects) {
         DetailService.SpecDetail detail = details.spec(rawId, allowedProjects);
-        return new Spec(detail, verifications.forTarget(HistoryEntity.SPEC, detail.id(), detail.projectId(), RECENT));
+        return new Spec(detail, verifications.forTarget(HistoryEntity.SPEC, detail.id(), detail.projectId(), RECENT),
+                droppedItems(HistoryEntity.SPEC, detail.id()),
+                askedItems(HistoryEntity.SPEC, detail.id(), detail.projectId(), detail.acceptanceCriteria()));
     }
 
     public Task task(String rawId) {
@@ -83,7 +105,34 @@ public class VerifiedDetailService {
         DetailService.TaskDetail detail = details.task(rawId, allowedProjects);
         return new Task(detail, verifications.forTarget(HistoryEntity.TASK, detail.id(), detail.projectId(), RECENT),
                 droppedCases(HistoryEntity.TASK, detail.id(), detail.projectId()),
-                askedCases(HistoryEntity.TASK, detail.id(), detail.projectId()));
+                askedCases(HistoryEntity.TASK, detail.id(), detail.projectId()),
+                droppedItems(HistoryEntity.TASK, detail.id()),
+                askedItems(HistoryEntity.TASK, detail.id(), detail.projectId(), detail.successCondition()));
+    }
+
+    private List<ItemChange> droppedItems(HistoryEntity entity, String id) {
+        return items.dropsOf(new TestScopeRepository.Owner(entity.name(), id)).stream()
+                .map(d -> new ItemChange(d.key(), d.text(), d.by(), d.at(), d.reason(), d.historyId(), false)).toList();
+    }
+
+    /** The items asked back, each met when the text has it and a link names it with a case (for a task, one met in its scope). */
+    private List<ItemChange> askedItems(HistoryEntity entity, String id, String project, @Nullable String text) {
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
+        List<TestItemRepository.Change> asked = items.demandsOf(owner);
+        if (asked.isEmpty()) {
+            return List.of();
+        }
+        Set<String> present = new HashSet<>();
+        RecordItems.of(text).forEach(item -> present.add(item.key()));
+        List<TestScopeRepository.Link> linked = links.links(owner);
+        Map<String, TestStanding> standing = entity != HistoryEntity.TASK || linked.isEmpty() ? Map.of()
+                : testGate.standingsOf(owner, project, Objects.requireNonNull(linked.getFirst().milestoneId()));
+        return asked.stream().map(d -> new ItemChange(d.key(), d.text(), d.by(), d.at(), d.reason(), d.historyId(),
+                present.contains(d.key()) && linked.stream()
+                        .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
+                        .filter(l -> d.key().equals(l.itemKey()))
+                        .anyMatch(l -> entity != HistoryEntity.TASK
+                                || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN).satisfied()))).toList();
     }
 
     private List<AskedCase> askedCases(HistoryEntity entity, String id, String project) {

@@ -50,3 +50,32 @@ JOIN test_case c ON c.project_id = s.project_id AND c.id = s.case_id;
 
 DROP TABLE test_case_spec;
 DROP TABLE test_selector;
+
+-- An item that the text of a specification or a task lost when it was saved: the digest and the text of the item, and the history
+-- row of the save. A reviewer sees what the record no longer asks for, and may return the work until it does again. The row goes
+-- when an item of the same text is back.
+CREATE TABLE test_item_drop (
+  owner_entity VARCHAR(20)   NOT NULL,
+  owner_id     VARCHAR(200)  NOT NULL,
+  item_key     VARCHAR(64)   NOT NULL,
+  project_id   VARCHAR(64)   NOT NULL,
+  item_text    VARCHAR(4000) NOT NULL,
+  history_id   BIGINT        NOT NULL,
+  CONSTRAINT pk_test_item_drop PRIMARY KEY (owner_entity, owner_id, item_key),
+  CONSTRAINT fk_tidrop_project FOREIGN KEY (project_id) REFERENCES project (id),
+  CONSTRAINT fk_tidrop_history FOREIGN KEY (history_id) REFERENCES history (id)
+);
+
+-- An item that a reviewer asked back when they returned a specification or a task, with the history row of the return, which tells
+-- who asked for it, when and why. The work is not complete until its text has the item again and a test case is linked to it.
+CREATE TABLE test_item_demand (
+  owner_entity VARCHAR(20)   NOT NULL,
+  owner_id     VARCHAR(200)  NOT NULL,
+  item_key     VARCHAR(64)   NOT NULL,
+  project_id   VARCHAR(64)   NOT NULL,
+  item_text    VARCHAR(4000) NOT NULL,
+  history_id   BIGINT        NOT NULL,
+  CONSTRAINT pk_test_item_demand PRIMARY KEY (owner_entity, owner_id, item_key),
+  CONSTRAINT fk_tidem_project FOREIGN KEY (project_id) REFERENCES project (id),
+  CONSTRAINT fk_tidem_history FOREIGN KEY (history_id) REFERENCES history (id)
+);

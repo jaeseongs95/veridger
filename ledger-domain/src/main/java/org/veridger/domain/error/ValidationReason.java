@@ -190,10 +190,14 @@ public enum ValidationReason {
      * keep: open work whose scope holds cases does not move to another project.
      */
     TEST_SCOPE_REDUCED("reason.TEST_SCOPE_REDUCED"),
-    /** {0} = the cases that a reviewer asked back: open work that owes them does not move to another project. */
+    /** {0} = the cases or items that a reviewer asked back: work that owes them does not move to another project. */
     CASES_ASKED_BACK("reason.CASES_ASKED_BACK"),
     /** {0} = a case that a reviewer asks back although the work did not lose it before it was met, or has it again. */
     CASE_NOT_DROPPED("reason.CASE_NOT_DROPPED"),
+    /** {0} = an item that a reviewer asks back although the text of the work did not lose it, or has it again. */
+    ITEM_NOT_DROPPED("reason.ITEM_NOT_DROPPED"),
+    /** {0} = the text of an item that a text holds twice: an item is known by its text, so each must differ. */
+    DUPLICATE_ITEM("reason.DUPLICATE_ITEM"),
     /** {0} = a case that the corrected return does not ask for. */
     CASE_NOT_ASKED_BACK("reason.CASE_NOT_ASKED_BACK"),
     /** The argument is about the test cases that a return of reported work asks back, and there is no such return. */

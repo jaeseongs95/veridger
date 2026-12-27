@@ -46,6 +46,11 @@ public enum TransitionCode implements ErrorCode {
      * of these cases is not in its test scope again or is not met there. Arguments: the entity, the id, the cases.
      */
     CASES_NOT_RETURNED("error.CASES_NOT_RETURNED"),
+    /**
+     * A specification or a task is completed while a reviewer who returned it asked for items of its text back, and one of them is
+     * not in the text again or has no test case linked to it. Arguments: the entity, the id, the texts of the items.
+     */
+    ITEMS_NOT_RETURNED("error.ITEMS_NOT_RETURNED"),
     /** A test case tool or operation is used in a project whose attribute {@code test_cases} is off. Argument: the project. */
     TESTS_DISABLED("error.TESTS_DISABLED"),
     /**

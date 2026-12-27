@@ -24,6 +24,7 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
@@ -93,11 +94,12 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     private final AdrRepository adrs;
     private final WorkRuleReadRepository workRules;
     private final WorkRuleAckGate ackGate;
+    private final TestItemRepository items;
 
     TestLinkOperation(WriteTools tools, TestMilestones milestones, MilestoneRepository milestoneRows, TestCaseRepository cases,
             TestTags tags, TestScopeRepository scopes, TestScopes scoping, CaseMilestones caseMilestones,
             TestCaseDemandRepository demands, IssueCaseRepository issueCases, AdrRepository adrs, WorkRuleReadRepository workRules,
-            WorkRuleAckGate ackGate) {
+            WorkRuleAckGate ackGate, TestItemRepository items) {
         super(tools, ReceiptOperation.BATCH, TestLinkResult.class);
         this.milestones = milestones;
         this.milestoneRows = milestoneRows;
@@ -111,6 +113,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         this.adrs = adrs;
         this.workRules = workRules;
         this.ackGate = ackGate;
+        this.items = items;
     }
 
     /** The records that test cases are linked to. */
@@ -370,11 +373,17 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     /**
      * Ends the links of a specification or a task that moves to another project: the cases they name are of the project it leaves.
      * The test scope of a task is of a milestone of that project too: open work does not move while its scope holds a case, nor
-     * while a reviewer asks for a case back. Each link is one history row in the project it leaves. The caller holds the rows of
-     * both projects.
+     * while a reviewer asks for a case back. Nor does work move while a reviewer asks for an item of its text back; the items it lost
+     * are forgotten with its links. Each link is one history row in the project it leaves. The caller holds the rows of both
+     * projects.
      */
     void endMoved(WriteContext ctx, HistoryEntity entity, String id) {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
+        List<String> itemsAsked = items.demandsOf(owner).stream().map(TestItemRepository.Change::text).toList();
+        if (!itemsAsked.isEmpty()) {
+            throw ValidationException.invalid("project_id", ValidationReason.CASES_ASKED_BACK, String.join(" | ", itemsAsked));
+        }
+        items.deleteAll(owner);
         if (entity == HistoryEntity.TASK) {
             List<String> asked = demands.ofOwner(owner).stream().map(TestCaseDemandRepository.Demand::caseId).toList();
             if (!asked.isEmpty()) {

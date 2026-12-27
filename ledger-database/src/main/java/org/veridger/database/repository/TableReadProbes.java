@@ -40,6 +40,8 @@ final class TableReadProbes {
         TEST_TAG("test_tag", "SELECT COUNT(*) FROM test_tag WHERE 1 = 0"),
         TEST_CASE_TAG("test_case_tag", "SELECT COUNT(*) FROM test_case_tag WHERE 1 = 0"),
         TEST_LINK("test_link", "SELECT COUNT(*) FROM test_link WHERE 1 = 0"),
+        TEST_ITEM_DROP("test_item_drop", "SELECT COUNT(*) FROM test_item_drop WHERE 1 = 0"),
+        TEST_ITEM_DEMAND("test_item_demand", "SELECT COUNT(*) FROM test_item_demand WHERE 1 = 0"),
         TEST_SCOPE_MEMBER("test_scope_member", "SELECT COUNT(*) FROM test_scope_member WHERE 1 = 0"),
         TEST_SCOPE_DROP("test_scope_drop", "SELECT COUNT(*) FROM test_scope_drop WHERE 1 = 0"),
         TEST_CASE_DEMAND("test_case_demand", "SELECT COUNT(*) FROM test_case_demand WHERE 1 = 0"),

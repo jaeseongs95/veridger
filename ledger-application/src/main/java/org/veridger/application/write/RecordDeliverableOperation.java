@@ -84,11 +84,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     private final AttachmentLinks attachments;
     private final VerificationGate verificationGate;
     private final TestGate testGate;
+    private final ItemChecks itemChecks;
     private final WorkRuleCheckGate workRuleCheckGate;
 
     public RecordDeliverableOperation(WriteTools tools, CodeRules codeRules, DeliverableRepository deliverables, IdAllocator ids,
             AttachmentLinks attachments, HistoryRepository historyRows, VerificationGate verificationGate, TestGate testGate,
-            WorkRuleCheckGate workRuleCheckGate) {
+            WorkRuleCheckGate workRuleCheckGate, ItemChecks itemChecks) {
         super(tools, ReceiptOperation.RECORD_DELIVERABLE, RecordDeliverableResult.class);
         this.codeRules = codeRules;
         this.deliverables = deliverables;
@@ -98,6 +99,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         this.verificationGate = verificationGate;
         this.testGate = testGate;
         this.workRuleCheckGate = workRuleCheckGate;
+        this.itemChecks = itemChecks;
     }
 
     @Override
@@ -366,6 +368,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         boolean canComplete = row.status() == SpecStatus.DRAFT || row.status() == SpecStatus.PLANNED
                 || row.status() == SpecStatus.ACTIVE || row.status() == SpecStatus.BLOCKED;
         if (canComplete && mark.done()) {
+            itemChecks.requireReturned(ctx, HistoryEntity.SPEC, id.value(), pinnedProject.value(), row.acceptanceCriteria(),
+                    null);
             Spec after = row.transitioned(SpecStatus.COMPLETED, now).ownedBy(author, now);
             long version = rows().saveSpec(after).version();
             return new TargetUpdate(row.projectId(), true, row.status().name(), SpecStatus.COMPLETED.name(), oldOwner,
@@ -398,6 +402,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             TestGate.Status testsWaived = testGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject,
                     TaskState.COMPLETED, mark.testsWaiver());
             workRuleCheckGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, TaskState.COMPLETED, null);
+            itemChecks.requireReturned(ctx, HistoryEntity.TASK, id.value(), pinnedProject.value(), row.successCondition(),
+                    null);
             long version = rows().saveTask(written(row, TaskState.COMPLETED, author, now)).version();
             return new TargetUpdate(row.projectId(), true, row.state().name(), TaskState.COMPLETED.name(), oldOwner,
                     author.value(), version, before, known, testsWaived);
