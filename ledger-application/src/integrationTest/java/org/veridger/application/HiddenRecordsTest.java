@@ -419,7 +419,8 @@ class HiddenRecordsTest {
             case BatchOpInput.Save o -> s.bean(SaveService.class).save(actor,
                     new SaveCommand(key, o.entity(), o.id(), o.expectedVersion(), o.fields(), o.reason()));
             case BatchOpInput.Transition o -> s.bean(TransitionService.class).transition(actor, new TransitionCommand(key, o.entity(),
-                    o.id(), o.expectedVersion(), o.to(), o.reason(), null, null, o.mergedInto()));
+                    o.id(), o.expectedVersion(), o.to(), o.reason(), null, null, o.mergedInto(),
+                    null, null, null, null, null, null));
             case BatchOpInput.RecordDeliverable o -> s.bean(RecordDeliverableService.class).recordDeliverable(actor,
                     new RecordDeliverableCommand(key, o.targetEntity(), o.targetId(), o.kind(), o.deliverableRef(), o.reason(),
                             o.location(), o.summary(), null, null, null, null));

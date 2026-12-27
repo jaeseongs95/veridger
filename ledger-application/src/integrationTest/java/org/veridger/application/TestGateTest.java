@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -108,7 +109,7 @@ class TestGateTest {
     private static TransitionResult complete(Scenario s, String task, @Nullable String testsWaiver) {
         return s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 task, s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, testsWaiver));
+                s.archivedAttachment(Scenario.AUTHOR), null, testsWaiver, null, null, null));
     }
 
     /** Completes the issue or task as the owner at the admin console, with the reasons given there. */
@@ -330,7 +331,7 @@ class TestGateTest {
     /** Whether the scope view of {@code ledger_tests} shows every case of the task as met. */
     private static boolean satisfied(Scenario s, String task) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "links", task, null, null, null, null)).tally()).satisfied();
+                "links", task, null, null, null, null), Set.of()).tally()).satisfied();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")

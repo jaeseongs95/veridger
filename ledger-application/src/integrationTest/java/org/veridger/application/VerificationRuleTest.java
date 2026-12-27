@@ -118,7 +118,7 @@ class VerificationRuleTest {
         return switch (path) {
             case TRANSITION -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                     new TransitionCommand(Scenario.uuid(), kind.token(), id, version(s, kind, id), done(kind),
-                            Scenario.REASON, Scenario.EVIDENCE, null, null, attachment)).historyId();
+                            Scenario.REASON, Scenario.EVIDENCE, null, null, attachment, null, null, null, null, null)).historyId();
             case DELIVERABLE -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                     s.withEvidence(Scenario.AUTHOR, s.justRead(deliverable(kind.token(), id, 'b', true))))
                     .transitionHistoryId();
@@ -232,7 +232,8 @@ class VerificationRuleTest {
         String before = state(s, kind, id);
         long version = version(s, kind, id);
         TransitionCommand reasoned = new TransitionCommand(Scenario.uuid(), kind.token(), id, version, done(kind),
-                Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), WAIVER);
+                Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), WAIVER,
+                null, null, null, null);
 
         Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, reasoned),
                 TransitionCode.VERIFICATION_REQUIRED);
@@ -1091,7 +1092,8 @@ class VerificationRuleTest {
         // 1. Completion via transition and deliverable must fail with LATEST_FAILED naming newerFail
         LedgerException transFail = Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "task", movedTask, s.task(movedTask).version(), "COMPLETED",
-                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null)),
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
+                        null, null, null, null)),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(transFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 

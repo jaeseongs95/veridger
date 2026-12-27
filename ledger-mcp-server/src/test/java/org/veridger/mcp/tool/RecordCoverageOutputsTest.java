@@ -48,7 +48,7 @@ class RecordCoverageOutputsTest {
                 List.of(new RecordEvidence.LastResult("A", "FAIL", "r-1", 3, "abc1234", at)));
 
         TestOutputs.Links answered = Objects.requireNonNull(TestOutputs.of(new TestReadService.View("links", "p", "m", null, null,
-                null, null, null, null, null, false, null, links, null)).links());
+                null, null, null, null, null, false, null, links, null, null, null, null)).links());
 
         assertThat(answered.items()).singleElement().extracting(TestOutputs.Item::standing).isEqualTo("FAILED");
         assertThat(answered.lastResults()).containsExactly(new TestOutputs.CaseLastResult("A", "FAIL", "r-1", 3, "abc1234", at));

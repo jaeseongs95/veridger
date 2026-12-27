@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -66,7 +67,7 @@ class TestCaseSpecLinkTest {
     /** The specifications that a case checks, as the case reads. */
     private static List<String> specsOf(Scenario s, String caseId) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "case", caseId, null, null, null, null)).testCase()).checks().stream()
+                "case", caseId, null, null, null, null), Set.of()).testCase()).checks().stream()
                 .filter(c -> "spec".equals(c.entity())).map(TestReadService.CheckRef::id).toList();
     }
 
@@ -217,7 +218,7 @@ class TestCaseSpecLinkTest {
         TestRuns.publish(s, MILESTONE, "FAIL", "a::failed");
 
         String milestoneId = Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(
-                s.projectId(), null, MILESTONE, "catalog", null, null, null, null, null)).milestoneId());
+                s.projectId(), null, MILESTONE, "catalog", null, null, null, null, null), Set.of()).milestoneId());
         assertThat(casesOf(s, specId)).containsExactly(
                 new SpecCase(1, met, "UNIT", "a::met", "ACTIVE", false, null, null, false,
                         List.of(new CaseStanding(milestoneId, MILESTONE, "MET"))),

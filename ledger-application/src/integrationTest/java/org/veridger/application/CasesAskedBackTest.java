@@ -92,7 +92,8 @@ class CasesAskedBackTest {
     private static TransitionResult review(Scenario s, String entity, String id, long version, String to,
             @Nullable List<@Nullable String> asked) {
         return s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), entity, id, version, to,
-                Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null, null, asked));
+                Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null, null, asked,
+                null));
     }
 
     private static TransitionResult returned(Scenario s, String task, String... asked) {

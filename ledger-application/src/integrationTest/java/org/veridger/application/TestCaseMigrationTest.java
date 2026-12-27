@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -77,7 +78,7 @@ class TestCaseMigrationTest {
 
     private static CaseRow read(Scenario s, String caseId) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "case", caseId, null, null, null, null)).testCase());
+                "case", caseId, null, null, null, null), Set.of()).testCase());
     }
 
     private static void specLink(Scenario s, String spec, String caseId) {
@@ -87,7 +88,7 @@ class TestCaseMigrationTest {
 
     private static TestReadService.View scopeOf(Scenario s, String task) {
         return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, "links", task, null,
-                null, null, null));
+                null, null, null), Set.of());
     }
 
     private static List<HistoryEntry> history(Scenario s, HistoryEntity entity, String id) {
@@ -286,7 +287,7 @@ class TestCaseMigrationTest {
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.REVIEWER), null, null, null, List.of(old)));
+                s.archivedAttachment(Scenario.REVIEWER), null, null, null, List.of(old), null));
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
 
         renumber(s, new RenumberRequest(old, "INT"));

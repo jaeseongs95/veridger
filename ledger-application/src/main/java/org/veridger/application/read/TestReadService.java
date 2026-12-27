@@ -44,21 +44,12 @@ public class TestReadService {
             @Nullable String contains,
             @Nullable Boolean unmetOnly, @Nullable Integer maxRows, @Nullable String cursor, @Nullable Boolean unlinked) {
 
-        /** A query without the filter of the cases that no record links. */
-        public Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
-                @Nullable String view, @Nullable String id, @Nullable String kind, @Nullable String state,
-                @Nullable String priority, @Nullable String specId, @Nullable String tag, @Nullable Boolean withoutTest,
-                @Nullable String contains, @Nullable Boolean unmetOnly, @Nullable Integer maxRows, @Nullable String cursor) {
-            this(project, milestoneId, milestone, view, id, kind, state, priority, specId, tag, withoutTest, contains, unmetOnly,
-                    maxRows, cursor, null);
-        }
-
         /** Convenience constructor without the filters of the catalog other than a text. */
         public Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
                 @Nullable String view, @Nullable String id, @Nullable String contains, @Nullable Boolean unmetOnly,
                 @Nullable Integer maxRows, @Nullable String cursor) {
             this(project, milestoneId, milestone, view, id, null, null, null, null, null, null, contains, unmetOnly, maxRows,
-                    cursor);
+                    cursor, null);
         }
     }
 
@@ -161,35 +152,6 @@ public class TestReadService {
             boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links,
             @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage, @Nullable List<PurposeRow> purposes,
             RecordChecks.@Nullable Coverage records) {
-
-        /** A view with the purposes of a project and without the coverage of its records. */
-        public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
-                @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
-                @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
-                boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links, @Nullable List<TagRow> tags,
-                @Nullable MilestoneCoverage coverage, @Nullable List<PurposeRow> purposes) {
-            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, links,
-                    tags, coverage, purposes, null);
-        }
-
-        /** A view with the code coverage of a milestone and without purposes. */
-        public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
-                @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
-                @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
-                boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links, @Nullable List<TagRow> tags,
-                @Nullable MilestoneCoverage coverage) {
-            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, links,
-                    tags, coverage, null);
-        }
-
-        /** A view without the code coverage of a milestone, which only the list of its runs has. */
-        public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
-                @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
-                @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
-                boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links, @Nullable List<TagRow> tags) {
-            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, links,
-                    tags, null, null);
-        }
     }
 
     private final ProjectRepository projects;
@@ -198,11 +160,6 @@ public class TestReadService {
     private final TestRunReads runs;
     private final TestStandingReads standings;
     private final TestCheckReads checks;
-
-    /** Reads a view for a reader of the project of the query alone: the answer names no record of another project. */
-    public View read(Query q) {
-        return read(q, Set.of());
-    }
 
     /**
      * Reads a view for a reader who may also read the projects of {@code readable}: a record that a case checks through a link

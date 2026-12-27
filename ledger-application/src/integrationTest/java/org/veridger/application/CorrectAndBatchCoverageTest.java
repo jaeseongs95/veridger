@@ -158,7 +158,8 @@ class CorrectAndBatchCoverageTest {
 
         // 2. MERGED issue transition correction (resolves both issueA and mergedInto=issueB)
         long mergeHistoryId = s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(
-                Scenario.uuid(), "issue", issueA.id(), 1L, "MERGED", Scenario.REASON, null, null, issueB.id(), null))
+                Scenario.uuid(), "issue", issueA.id(), 1L, "MERGED", Scenario.REASON, null, null, issueB.id(), null,
+                null, null, null, null, null))
                 .historyId();
         assertThat(correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), mergeHistoryId, Scenario.REASON)).corrects())

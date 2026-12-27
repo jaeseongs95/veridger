@@ -149,7 +149,8 @@ class TransitionTest {
         SaveResult i = s.resolvedIssue("i");
         String operationKey = Scenario.uuid();
         TransitionResult result = s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
-                operationKey, "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null)));
+                operationKey, "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                null, null, null, null, null, null)));
         assertThat(result.from()).isEqualTo("RESOLVED");
         assertThat(result.to()).isEqualTo("VERIFIED");
         assertThat(result.version()).isEqualTo(3);
@@ -352,7 +353,7 @@ class TransitionTest {
         String reviewer = s.actorWith("verify");
         s.grant(reviewer, destinationProject, "issue_update");
         var merge = new TransitionCommand(Scenario.uuid(), "issue", source.id(), 3L, "MERGED", Scenario.REASON,
-                Scenario.EVIDENCE, null, destination.id());
+                Scenario.EVIDENCE, null, destination.id(), null, null, null, null, null, null);
         needsScopeOfTheProject(s, reviewer, "issue_update", merge);
     }
 
@@ -412,7 +413,8 @@ class TransitionTest {
     void trn18_sha(Scenario s) {
         SaveResult i = s.newIssue("i");
         Expect.refused(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
-                Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null))),
+                Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null,
+                null, null, null, null, null, null))),
                 "sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");
     }
 }

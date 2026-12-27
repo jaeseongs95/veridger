@@ -108,7 +108,7 @@ class NormTest {
                     SaveResult i = s.newIssue("i");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
                             "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, " ", " ",
-                            s.archivedAttachment(Scenario.AUTHOR)));
+                            s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
                     return i.id();
                 }, (s, param) -> s.ctx().jdbc()
                         .sql("SELECT COUNT(*) FROM history WHERE entity = 'ISSUE' AND entity_id = ? AND op = 'TRANSITION' "
@@ -191,7 +191,8 @@ class NormTest {
     void norm03_blankEvidence(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
         Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
-                Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null))),
+                Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null,
+                null, null, null, null, null, null))),
                 TransitionCode.EVIDENCE_REQUIRED);
     }
 }

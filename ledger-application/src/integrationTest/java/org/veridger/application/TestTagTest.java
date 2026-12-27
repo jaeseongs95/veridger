@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -75,7 +76,7 @@ class TestTagTest {
 
     private static TestReadService.View tags(Scenario s, int maxRows, @Nullable String cursor) {
         return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, "tags", null, null, null,
-                maxRows, cursor));
+                maxRows, cursor), Set.of());
     }
 
     /** The last change of the tags of the case in its history. */
@@ -263,7 +264,7 @@ class TestTagTest {
         Expect.fails(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(rule(s, task(s), "SLOW"))),
                 ValidationCode.CODE_INVALID);
         TestReadService.View scope = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE,
-                "links", task, null, null, null, null));
+                "links", task, null, null, null, null), Set.of());
         assertThat(scope.gaps()).extracting(TestReadService.GapRow::caseId).containsExactly(saved.id());
     }
 }

@@ -243,7 +243,7 @@ public class ConsoleTransitionService {
         }
         WriteOperation.Answer<TransitionResult> answer = operation.answerAsConsole(new TransitionCommand(operationKey, entity, id,
                 version, to, reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
-                rulesWaivedReason));
+                rulesWaivedReason, null, null));
         // the waiver was decided while the move held the row; a move that needed none (all rules checked, a return undone) has none
         Optional<WaiverRow> waiver = answer.replayed() ? Optional.empty() : workRuleCheckGate.waiver(answer.result().historyId());
         waiver.ifPresent(row -> audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id, "entity=" + entity + ", to=" + to

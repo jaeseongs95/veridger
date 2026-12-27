@@ -350,7 +350,7 @@ class AttestationGateRowsTest {
         String reviewer = s.actorWith("issue");
         SaveResult issue = s.newIssue("to review");
         TransitionCommand move = s.withEvidence(reviewer, new TransitionCommand(newKey(), "issue", issue.id(), 1L,
-                "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null));
+                "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null, null, null, null, null, null, null));
         String reviewToken = keys.token(reviewer, "ledger_review", move.operationKey(), DIGEST, now(s));
         LedgerException wrongTool = Expect.failure(() -> asTool("ledger_transition", DIGEST,
                 () -> s.bean(ReviewService.class).review(reviewToken, move)), TrustCode.ATTESTATION_BINDING_MISMATCH);

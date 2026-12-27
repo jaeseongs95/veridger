@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -134,7 +135,7 @@ class RecordCoverageTest {
 
     private static TestReadService.View read(Scenario s, String view, @Nullable String id) {
         return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, view, id, null, null, null,
-                null));
+                null), Set.of());
     }
 
     private static TestReadService.LinksRow links(Scenario s, String id) {
@@ -153,7 +154,7 @@ class RecordCoverageTest {
 
     private static TransitionCommand completion(Scenario s, String entity, String id, long version, @Nullable String testsWaiver) {
         return new TransitionCommand(Scenario.uuid(), entity, id, version, "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null,
-                null, s.archivedAttachment(Scenario.AUTHOR), null, testsWaiver);
+                null, s.archivedAttachment(Scenario.AUTHOR), null, testsWaiver, null, null, null);
     }
 
     private static String keyOf(String item) {
@@ -383,13 +384,13 @@ class RecordCoverageTest {
         completeSpec(s, returnedSpec);
         s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "spec", returnedSpec,
                 s.spec(returnedSpec).version(), "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.REVIEWER), null, null, null));
+                s.archivedAttachment(Scenario.REVIEWER), null, null, null, null, null));
         String task = taskIn(s, "returned", "Done when it works");
         link(s, "task", task, kept, null);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, completion(s, "task", task, s.task(task).version(), null));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.REVIEWER), null, null, null));
+                s.archivedAttachment(Scenario.REVIEWER), null, null, null, null, null));
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
 
         RecordChecks.Coverage coverage = coverage(s);
@@ -441,7 +442,7 @@ class RecordCoverageTest {
         assertThat(shown.checks()).containsExactly(new TestReadService.CheckRef("spec", spec));
         assertThat(shown.indirect()).containsExactly(new TestReadService.CheckRef("task", task));
         TestReadService.View runs = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE,
-                "runs", null, null, null, null, null));
+                "runs", null, null, null, null, null), Set.of());
         String run = Objects.requireNonNull(runs.runs()).getFirst().id();
         assertThat(Objects.requireNonNull(read(s, "run", run).results())).filteredOn(r -> r.caseId().equals(one))
                 .extracting(TestReadService.ResultRow::outcome).containsExactly("PASS");
@@ -458,7 +459,7 @@ class RecordCoverageTest {
         link(s, "issue", in(s, "issue", s.issueFields("checked")), cases.get(1), null);
 
         TestReadService.View unlinked = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "catalog", null, null, null, null, null, null, null, null, null, 50, null, true));
+                "catalog", null, null, null, null, null, null, null, null, null, 50, null, true), Set.of());
         assertThat(Objects.requireNonNull(unlinked.cases())).extracting(TestReadService.CaseRow::id).containsExactly(cases.get(2));
     }
 

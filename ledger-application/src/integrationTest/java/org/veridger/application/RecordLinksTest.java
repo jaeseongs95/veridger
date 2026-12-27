@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -104,7 +105,7 @@ class RecordLinksTest {
 
     private static TestReadService.View read(Scenario s, String view, String id) {
         return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, view, id, null, null, null,
-                null));
+                null), Set.of());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10376")

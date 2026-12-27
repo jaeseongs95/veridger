@@ -493,7 +493,7 @@ class TestsConsoleTest {
                     null, null, null, true, seeds.archivedAttachment(), null, 1L)).version();
             long returned = reviews.review("codex:asking-reviewer", new TransitionCommand(UUID.randomUUID().toString(),
                     kind.token(), id, version, issue ? "OPEN" : "ACTIVE", Seeds.REASON, "https://evidence.example/1", null, null,
-                    seeds.archivedAttachment("codex:asking-reviewer"), null, null, null, List.of(gone))).historyId();
+                    seeds.archivedAttachment("codex:asking-reviewer"), null, null, null, List.of(gone), null)).historyId();
             String page = issue ? "/issues/" + id : "/tasks/detail?id=" + id;
             String action = issue ? "/issues/" + id + "/cases/withdraw" : "/tasks/cases/withdraw?id=" + id;
 

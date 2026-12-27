@@ -60,14 +60,6 @@ public class OAuthConsentScreens {
             @Nullable String codeChallengeMethod, @Nullable String resource, @Nullable String scope, String author,
             Set<String> selectedProjectScopes, String note, String consentId) {
 
-        public ConsentFormState(@Nullable String clientId, @Nullable String redirectUri, @Nullable String responseType,
-                @Nullable String state, @Nullable String codeChallenge, @Nullable String codeChallengeMethod,
-                @Nullable String resource, @Nullable String scope, String author, Set<String> selectedProjectScopes,
-                String note) {
-            this(clientId, redirectUri, responseType, state, codeChallenge, codeChallengeMethod, resource, scope,
-                    author, selectedProjectScopes, note, "");
-        }
-
         public boolean hasProjectScope(String projectId, String scopeToken) {
             return selectedProjectScopes.contains(projectId + ":" + scopeToken);
         }

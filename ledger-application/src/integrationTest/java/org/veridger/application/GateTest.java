@@ -622,7 +622,7 @@ class GateTest {
         SaveResult target = createIn(s, "issue", other);
         java.util.function.BiFunction<String, String, TransitionCommand> merge =
                 (id, into) -> new TransitionCommand(Scenario.uuid(), "issue", id, 1L, "MERGED", Scenario.REASON, null,
-                        null, into);
+                        null, into, null, null, null, null, null, null);
         String firstOnly = newActor("mg");
         s.grant(firstOnly, s.projectId(), "issue");
         s.grant(firstOnly, other, "read");

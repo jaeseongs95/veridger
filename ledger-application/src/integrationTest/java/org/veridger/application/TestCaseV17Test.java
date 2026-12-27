@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.IntStream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
@@ -155,7 +156,7 @@ class TestCaseV17Test {
 
     private static TestReadService.CaseRow caseRow(Scenario s, String id) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "case", id, null, null, null, null)).testCase());
+                "case", id, null, null, null, null), Set.of()).testCase());
     }
 
     /** The call is refused with this one issue. */
@@ -172,7 +173,7 @@ class TestCaseV17Test {
         String id = save(s, withSummary(s, null, null, "Expired token")).id();
         assertThat(caseRow(s, id).summary()).isEqualTo("Expired token");
         assertThat(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, "catalog", null,
-                "expired TOKEN", null, null, null)).cases()).extracting(TestReadService.CaseRow::id).containsExactly(id);
+                "expired TOKEN", null, null, null), Set.of()).cases()).extracting(TestReadService.CaseRow::id).containsExactly(id);
 
         save(s, edit(s, id, 0L, null, "Another title", null));
         assertThat(caseRow(s, id).summary()).as("an edit that does not name the summary").isEqualTo("Expired token");
@@ -276,7 +277,7 @@ class TestCaseV17Test {
         assertThat(single.milestoneIds()).containsExactly(milestoneId(s, MS1));
 
         TestReadService.View byKind = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "catalog", null, "UNIT", "ACTIVE", null, null, null, null, null, null, 20, null));
+                "catalog", null, "UNIT", "ACTIVE", null, null, null, null, null, null, 20, null, null), Set.of());
         assertThat(byKind.cases()).extracting(TestReadService.CaseRow::id).containsExactly(first.id(), second.id());
     }
 

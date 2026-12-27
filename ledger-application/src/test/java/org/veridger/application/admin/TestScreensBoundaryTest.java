@@ -139,7 +139,7 @@ class TestScreensBoundaryTest {
     /** The catalog of the project that the screen chooses with the filters that are given, ten cases a page. */
     private static CaseListRequest list(@Nullable String kind, @Nullable String state, @Nullable String priority,
             @Nullable String q) {
-        return new CaseListRequest(null, null, kind, state, priority, null, false, q, 10, null);
+        return new CaseListRequest(null, null, kind, state, priority, null, false, q, 10, null, false);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5823")
@@ -175,11 +175,11 @@ class TestScreensBoundaryTest {
         TestCaseRepository.Case c1 = TestCases.active("ACME-TC-MANUAL-0001", "P1");
         TestCaseRepository.Case c2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
         when(h.cases.casePage("P1", new TestCaseRepository.CaseFilter("M1", "UNIT", TestCaseState.RETIRED,
-                TestCasePriority.P2, null, "SMOKE", true, "pkg"), 0L, 2)).thenReturn(List.of(c1, c2));
+                TestCasePriority.P2, null, "SMOKE", true, "pkg", false), 0L, 2)).thenReturn(List.of(c1, c2));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-MANUAL-0001"))).thenReturn(Map.of(
                 "ACME-TC-MANUAL-0001", List.of(new TestCaseRepository.CaseMilestone("M1", false, 0L, "author", NOW))));
         var listView = h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", " SMOKE ", true, " pkg ", 1,
-                null));
+                null, false));
         assertThat(listView.page().truncated()).isTrue();
         assertThat(listView.page().nextCursor()).isNotNull();
         assertThat(listView.page().items()).singleElement().satisfies(item -> {
@@ -190,13 +190,13 @@ class TestScreensBoundaryTest {
         // Cursor encoded for q="pkg" must be rejected when reused with a different search query q="other"
         String cursorForPkg = listView.page().nextCursor();
         assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", "SMOKE", true, "other",
-                1, cursorForPkg)))
+                1, cursorForPkg, false)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason())
                                 .isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
         // so must the cursor of the cases without a test, when every case is asked for
         assertThatThrownBy(() -> h.screens.cases(new CaseListRequest(null, "M1", "UNIT", "retired", "P2", "SMOKE", false, "pkg",
-                1, cursorForPkg)))
+                1, cursorForPkg, false)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason())
                                 .isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
@@ -385,7 +385,7 @@ class TestScreensBoundaryTest {
         when(h.cases.casePage("P1", TestCaseRepository.CaseFilter.ALL, 0L, 11)).thenReturn(List.of(nullTagCase));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of());
         var untruncCases = h.screens.cases(
-                new CaseListRequest("  P1  ", "   ", "   ", "   ", "   ", "   ", false, "   ", 10, null));
+                new CaseListRequest("  P1  ", "   ", "   ", "   ", "   ", "   ", false, "   ", 10, null, false));
         assertThat(untruncCases.page().truncated()).isFalse();
         assertThat(untruncCases.page().items().getFirst().tags()).isEmpty();
 

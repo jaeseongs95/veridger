@@ -47,7 +47,8 @@ class AttentionLinksTest {
         String issue = seeds.issue(project, "attention issue without an owner");
         String task = seeds.task(project, "attention task done and not verified");
         transitions.transition(Seeds.AUTHOR, new TransitionCommand(UUID.randomUUID().toString(), "task", task, 1L,
-                "COMPLETED", Seeds.REASON, "https://ci.example/attention", null, null, seeds.archivedAttachment()));
+                "COMPLETED", Seeds.REASON, "https://ci.example/attention", null, null, seeds.archivedAttachment(),
+                null, null, null, null, null));
         Browser browser = Browser.signedIn(mvc);
 
         String html = browser.perform(browser.get("/?project=" + project.project())).andExpect(status().isOk())

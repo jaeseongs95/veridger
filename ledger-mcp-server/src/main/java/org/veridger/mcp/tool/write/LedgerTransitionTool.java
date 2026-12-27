@@ -47,6 +47,6 @@ public class LedgerTransitionTool implements ToolAdapter {
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.transitioned(transition.transition(_hostAttestation,
                 new TransitionCommand(operationKey, entity, id, expected_version, to, reason, evidence_uri,
-                        evidence_sha256, merged_into, attachment_id, null, tests_waived_reason)));
+                        evidence_sha256, merged_into, attachment_id, null, tests_waived_reason, null, null, null)));
     }
 }

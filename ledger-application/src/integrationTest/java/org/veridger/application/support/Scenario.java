@@ -331,7 +331,8 @@ public final class Scenario {
     }
 
     public TransitionCommand move(String entity, String id, long version, String to, @Nullable String evidence) {
-        return new TransitionCommand(uuid(), entity, id, version, to, REASON, evidence, null, null);
+        return new TransitionCommand(uuid(), entity, id, version, to, REASON, evidence, null, null,
+                null, null, null, null, null, null);
     }
 
     public String archivedAttachment(String actor) {
@@ -346,7 +347,7 @@ public final class Scenario {
         }
         return new TransitionCommand(c.operationKey(), c.entity(), c.id(), c.expectedVersion(), c.to(), c.reason(),
                 c.evidenceUri(), c.evidenceSha256(), c.mergedInto(), archivedAttachment(actor), c.verificationWaivedReason(),
-                c.testsWaivedReason(), c.rulesWaivedReason());
+                c.testsWaivedReason(), c.rulesWaivedReason(), null, null);
     }
 
     public RecordDeliverableCommand withEvidence(@Nullable String actor, RecordDeliverableCommand c) {

@@ -83,7 +83,7 @@ class LinkedSeqBoundaryTest {
         later(s);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
 
         // b::one passes in the newest run, then a sync disables it and enables it again: its link starts at that run
         publish(s, "PASS", "b::one");
@@ -140,7 +140,7 @@ class LinkedSeqBoundaryTest {
         later(s);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
         assertThat(queue(s)).isEmpty();
 
         publish(s, "FAIL", "c::one");

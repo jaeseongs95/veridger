@@ -14,6 +14,6 @@ public final class MergeFixture {
 
     public static TransitionResult merge(Scenario s, String source, long version, String target) {
         return s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
-                "issue", source, version, "MERGED", Scenario.REASON, null, null, target));
+                "issue", source, version, "MERGED", Scenario.REASON, null, null, target, null, null, null, null, null, null));
     }
 }

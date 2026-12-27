@@ -82,7 +82,8 @@ class ItemStatusTest {
 
     private String completed(String entity, String id) {
         transitions.transition(Seeds.AUTHOR, new TransitionCommand(UUID.randomUUID().toString(), entity, id, 1L,
-                "COMPLETED", Seeds.REASON, "https://ci.example/1", null, null, seeds.archivedAttachment()));
+                "COMPLETED", Seeds.REASON, "https://ci.example/1", null, null, seeds.archivedAttachment(),
+                null, null, null, null, null));
         return id;
     }
 
