@@ -206,4 +206,44 @@ class CoveragePagesTest {
                 .getResponse().getContentAsString();
         assertThat(checked).containsSubsequence("data-purpose-reference", "href=\"/tests/" + unit + "\"", "</details>");
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h2-2")
+    @Test
+    @DisplayName("after a decision the purposes page comes back to a milestone whose name holds a plus")
+    void aDecisionKeepsThePlusOfAMilestoneName() throws Exception {
+        Seeded project = projectWithCases();
+        String milestone = "1.0.0+rc";
+        seeds.milestone(project, milestone);
+        PurposeResult proposed = (PurposeResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                new BatchOpInput.Purpose(project.project(), "propose", null, "Owners see the plus", null, Seeds.REASON)))
+                .results().getFirst();
+        Browser browser = Browser.signedIn(mvc);
+        long version = purposes.find(proposed.id()).orElseThrow().version();
+        MultiValueMap<String, String> form = Form.of("project", project.project(), "milestone", milestone, "id", proposed.id(),
+                "version", Long.toString(version), "action", "confirm", "operationKey", UUID.randomUUID().toString());
+
+        String back = browser.perform(browser.form("/purposes/decide", form,
+                browser.csrfOf("/purposes?project=" + project.project()))).andExpect(status().is3xxRedirection()).andReturn()
+                .getResponse().getRedirectedUrl();
+
+        assertThat(back).isEqualTo("/purposes?project=" + project.project() + "&milestone=1.0.0%2Brc");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h2-3")
+    @Test
+    @DisplayName("a milestone that the chosen project does not have is said on the coverage and purposes pages, which show no "
+            + "count for it; their project choice reloads the milestone choices")
+    void aMilestoneOfAnotherProjectIsNoError() throws Exception {
+        Seeded project = projectWithCases();
+        Browser browser = Browser.signedIn(mvc);
+
+        for (String path : List.of("/coverage", "/purposes")) {
+            String page = browser.perform(browser.get(path + "?project=" + project.project() + "&milestone=Elsewhere"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+            assertThat(page).as(path).contains("data-milestone-missing").containsPattern("name=\"project\"[^>]*data-milestone-source")
+                    .contains("data-options-url=\"/milestones/options\"")
+                    .doesNotContain("id=\"coverage-counts\"").doesNotContain("id=\"purpose-checks-heading\"");
+        }
+    }
 }

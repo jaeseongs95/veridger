@@ -22,15 +22,18 @@
     <div class="filter-grid">
       <div class="filter-field">
         <label for="project" th:text="#{common.project}">Project</label>
-        <select id="project" name="project">
+        <select id="project" name="project" data-milestone-source>
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}"
                   th:selected="${p.id() == choice.selected()}">p1</option>
         </select>
       </div>
       <div class="filter-field">
         <label for="milestone" th:text="#{purposes.milestone}">Milestone</label>
-        <select id="milestone" name="milestone">
+        <select id="milestone" name="milestone"
+                th:attr="data-options-url=@{/milestones/options},data-any=#{purposes.milestone.none},
+                         data-unscoped=#{purposes.milestone.none},data-load-error=#{milestones.loadError}">
           <option value="" th:text="#{purposes.milestone.none}">No milestone</option>
+          <option th:unless="${milestoneListed}" th:value="${milestone}" th:text="${milestone}" selected>Milestone</option>
           <option th:each="m : ${milestones}" th:value="${m}" th:text="${m}" th:selected="${m == milestone}">1.0.0</option>
         </select>
       </div>
@@ -41,8 +44,10 @@
       </div>
     </div>
   </form>
+  <p th:unless="${milestoneListed}" class="hint" role="status" data-milestone-missing
+     th:text="#{milestones.notInProject(${milestone})}">The project has no such milestone.</p>
 
-  <section th:if="${milestone != null}" class="card" aria-labelledby="purpose-checks-heading">
+  <section th:if="${milestone != null and milestoneListed}" class="card" aria-labelledby="purpose-checks-heading">
     <div class="card-header">
       <h2 id="purpose-checks-heading" th:text="#{purposes.checks(${milestone})}">Where the purposes stand</h2>
     </div>

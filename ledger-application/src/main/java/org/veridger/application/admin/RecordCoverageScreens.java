@@ -84,14 +84,14 @@ public class RecordCoverageScreens {
         String record = VisibleText.text("record", request.record(), false, true);
         model.put("listing", listing == null ? null : listing.name());
         model.put("listedRecord", record);
-        RecordChecks.Coverage coverage = project == null ? null : milestone == null ? checks.project(project)
+        RecordChecks.Coverage coverage = project == null || !asked.listed() ? null : milestone == null ? checks.project(project)
                 : checks.milestone(project, milestones.milestone(project, null, milestone).id());
         model.put("coverage", coverage);
         model.put("standings", List.of(RecordChecks.Standing.values()));
         model.put("rows", coverage == null ? List.of() : coverage.kinds().stream().filter(k -> kind == null || k.kind() == kind)
                 .flatMap(k -> k.rows().stream()).filter(r -> standing == null || r.standing() == standing)
                 .filter(r -> !request.withoutRegression() || Boolean.FALSE.equals(r.regression())).toList());
-        model.put("entries", project == null || listing == null ? List.of()
+        model.put("entries", coverage == null || listing == null ? List.of()
                 : withLastResults(project, coverage.kinds().stream().filter(k -> kind == null || k.kind() == kind)
                         .flatMap(k -> entries(k, listing, record)).toList()));
         return PageModel.of(model);

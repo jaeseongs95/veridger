@@ -28,6 +28,7 @@ import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.domain.model.ReviewGuidelines;
 import org.veridger.web.RequestBodyLimit;
 
 /**
@@ -165,6 +166,42 @@ class RequestSizeFilterUnitTest {
         });
         assertThat(resolved.get()).isInstanceOfSatisfying(AdminException.class,
                 e -> assertThat(e.code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-h2-1")
+    @Test
+    @DisplayName("the form of the review guidelines takes the longest text of the page URL encoded; other routes keep their limit")
+    void theLongestGuidelinesFit() throws Exception {
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
+        long configured = DataSize.ofKilobytes(64).toBytes();
+        RequestSizeFilter filter = filter(configured, resolved);
+        // a Korean character is nine bytes of a URL encoded form, after the name of the field and beside the CSRF token
+        long longest = 9L * ReviewGuidelines.MAX_LENGTH + "_csrf=token&version=0&guidelines=".length();
+
+        AtomicReference<@Nullable HttpServletRequest> seen = new AtomicReference<>();
+        filter.doFilter(declared("/reviews/guidelines", longest), new MockHttpServletResponse(),
+                (req, _) -> seen.set((HttpServletRequest) req));
+        assertThat(resolved.get()).isNull();
+        assertThat(seen.get()).isNotNull();
+
+        for (MockHttpServletRequest refused : List.of(declared("/reviews/guidelines", longest + configured),
+                declared("/reviews", configured + 1))) {
+            resolved.set(null);
+            filter.doFilter(refused, new MockHttpServletResponse(), (_, _) -> {
+                throw new AssertionError("should not pass");
+            });
+            assertThat(resolved.get()).isInstanceOfSatisfying(AdminException.class,
+                    e -> assertThat(e.code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE));
+        }
+    }
+
+    private static MockHttpServletRequest declared(String path, long length) {
+        return new MockHttpServletRequest("POST", path) {
+            @Override
+            public long getContentLengthLong() {
+                return length;
+            }
+        };
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7490")

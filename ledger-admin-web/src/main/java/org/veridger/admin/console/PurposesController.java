@@ -2,8 +2,9 @@
 
 package org.veridger.admin.console;
 
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -13,7 +14,6 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.application.admin.PurposeScreens;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -43,9 +43,10 @@ public class PurposesController {
     String decide(@ModelAttribute DecisionInput input, OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
         PurposeScreens.Decided decided = screens.decide(new PurposeScreens.DecisionForm(input.project(), input.id(), input.action(), input.version(),
                 input.milestone(), input.operationKey()), owner, pages.failure(request, "purposes"));
-        String back = UriComponentsBuilder.fromPath("/purposes").queryParamIfPresent("project",
-                Optional.ofNullable(input.project())).queryParamIfPresent("milestone",
-                Optional.ofNullable(input.milestone())).build().encode().toUriString();
+        Map<String, @Nullable String> shown = new LinkedHashMap<>();
+        shown.put("project", input.project());
+        shown.put("milestone", input.milestone());
+        String back = Links.address("/purposes", shown);
         return FlashKeys.redirect(flash, new FlashKeys.FlashMessage("purposes.decided." + decided.action(), List.of(decided.id())),
                 back);
     }

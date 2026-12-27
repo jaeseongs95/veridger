@@ -93,7 +93,10 @@ class ReviewGuidelinesScriptTest {
                 const keptAfterTooLong = text.value;
                 document.querySelector("#review-guidelines-form").requestSubmit();
                 await new Promise((resolve) => setTimeout(resolve, 100));
-                window.awm.done({ shown, taken, errorAfterUtf8, notUtf8, keptAfterNotUtf8, tooLong, keptAfterTooLong,
+                // as long as the box allows once each CRLF is one line break
+                await pick(new TextEncoder().encode("a\\r\\n".repeat(text.maxLength / 2)));
+                const crlfTaken = error.hidden && text.value === "a\\n".repeat(text.maxLength / 2);
+                window.awm.done({ crlfTaken, shown, taken, errorAfterUtf8, notUtf8, keptAfterNotUtf8, tooLong, keptAfterTooLong,
                   told, alert: error.getAttribute("role"), posts: window.awm.posts });
               } catch (failure) {
                 window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
@@ -136,6 +139,7 @@ class ReviewGuidelinesScriptTest {
         assertThat(result.path("keptAfterTooLong").asString()).isEqualTo(taken);
         assertThat(result.path("told").asBoolean()).as("the focus is on the field that the sentence describes").isTrue();
         assertThat(result.path("alert").isNull()).as("the sentence is no alert of its own").isTrue();
+        assertThat(result.path("crlfTaken").asBoolean()).as("a CRLF file is measured as the box counts it").isTrue();
         JsonNode post = result.path("posts").get(0);
         assertThat(post.path("path").asString()).isEqualTo("/reviews/guidelines");
         assertThat(post.path("fields").valueStream().map(JsonNode::asString)).contains("guidelines=" + taken);
