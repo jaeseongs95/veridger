@@ -126,8 +126,9 @@ class OAuthServicesBoundaryTest {
         when(clients.findByClientId("oc_1")).thenReturn(Optional.of(liveClient));
 
         // Full constructor with settings that hold a list of hosts and settings that hold none
-        OAuthConsentService service = new OAuthConsentService(clients, authCodes, projects, pinner, sessions,
-                sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK, pending, settings, new SecureRandom());
+        OAuthConsentService service = new OAuthConsentService(new AuthorizeRequests(clients, settings, JSON),
+                new ConsentGrants(projects, pinner, sessions, sessionGrants, grantState, ids), clients, authCodes, ids, audit,
+                FIXED_CLOCK, pending, new SecureRandom());
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
                 JsonDocument.of("[\"app.example.com\"]"), null, null));
         assertThat(service.validateAuthorizeRequest(sampleQuery()).client()

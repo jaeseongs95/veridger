@@ -26,7 +26,6 @@ import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
 import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
@@ -35,8 +34,6 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestMilestonePin;
-import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ValidationReason;
@@ -60,6 +57,7 @@ class UserTextInputTest {
     private final HistoryWriter history = mock(HistoryWriter.class);
     private final AttachmentLinks attachments = mock(AttachmentLinks.class);
     private final IdAllocator ids = mock(IdAllocator.class);
+    private final WriteTools tools = new WriteTools(gate, receipts, rows, history, CLOCK);
 
     private static SaveCommand save(@Nullable String id) {
         return new SaveCommand("op", "issue", id, 0L, null, REASON);
@@ -91,15 +89,15 @@ class UserTextInputTest {
     @Test
     @DisplayName("the merge target of a transition and the time of a case are left out when they show nothing and refused with a control character")
     void optionalFieldsOfATransitionAndACase() {
-        TransitionOperation transition = new TransitionOperation(gate, receipts, rows,
-                mock(HistoryRepository.class), history, attachments, mock(ReviewReversals.class), mock(WorkParticipants.class),
-                mock(VerificationGate.class), mock(TestGate.class), mock(WorkRuleCheckGate.class), CLOCK);
+        TransitionOperation transition = new TransitionOperation(tools, mock(HistoryRepository.class), attachments,
+                mock(ReviewReversals.class), mock(WorkParticipants.class), mock(VerificationGate.class), mock(TestGate.class),
+                mock(WorkRuleCheckGate.class));
         assertThat(transition.prepare(transition(FILLER)).payload()).isEqualTo(transition.prepare(transition(null)).payload());
         assertThatThrownBy(() -> transition.prepare(transition("\t")))
                 .satisfies(refusal("merged_into", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
 
-        RecordCaseOperation recordCase = new RecordCaseOperation(gate, receipts, rows, mock(IssueRepository.class),
-                mock(IssueCaseRepository.class), ids, history, attachments, CLOCK);
+        RecordCaseOperation recordCase = new RecordCaseOperation(tools, mock(IssueRepository.class),
+                mock(IssueCaseRepository.class), ids, attachments);
         assertThat(recordCase.prepare(caseAt(FILLER)).payload()).isEqualTo(recordCase.prepare(caseAt(null)).payload());
         assertThatThrownBy(() -> recordCase.prepare(caseAt("\t")))
                 .satisfies(refusal("observed_at", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
@@ -117,9 +115,8 @@ class UserTextInputTest {
     @Test
     @DisplayName("a control character at the edge of the rule id of a check item is refused and not trimmed away")
     void ruleIdOfACheckItem() {
-        RecordVerificationOperation operation = new RecordVerificationOperation(gate, receipts, rows, ids,
-                mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), history,
-                attachments, CLOCK);
+        RecordVerificationOperation operation = new RecordVerificationOperation(tools, ids,
+                mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), attachments);
         assertThatThrownBy(() -> operation.prepare(checked(
                 new RecordVerificationCommand.ItemInput("what", null, null, "seen", "PASS", "S-R-0001\u0007"))))
                 .satisfies(refusal("items[0].rule_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007"));
@@ -130,9 +127,8 @@ class UserTextInputTest {
     @CsvSource({"what,0", "how,1", "expected,2", "actual,3"})
     @DisplayName("a character that does not show is refused in each text of a check item, under the path of that text")
     void textsOfACheckItem(String field, int position) {
-        RecordVerificationOperation operation = new RecordVerificationOperation(gate, receipts, rows, ids,
-                mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), history,
-                attachments, CLOCK);
+        RecordVerificationOperation operation = new RecordVerificationOperation(tools, ids,
+                mock(VerificationRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), attachments);
         String[] texts = {"what", "how", "expected", "actual"};
         for (char hidden : new char[] {'\u202E', '\u000B', '\f', '\u001F', '\uD800'}) {
             texts[position] = "0 " + hidden + "deliaf";
@@ -155,8 +151,7 @@ class UserTextInputTest {
     void consoleKeepsTheTypedTexts() {
         TestCaseSaveOperation saves = mock(TestCaseSaveOperation.class);
         ConsoleTestCaseOperation console = new ConsoleTestCaseOperation(rows, saves, mock(LinkOperation.class),
-                mock(TestMilestones.class), mock(TestCaseRepository.class), mock(TestRunRepository.class),
-                mock(TestMilestonePin.class), mock(TestScopes.class), mock(TestStandings.class), history, CLOCK);
+                mock(TestMilestones.class), mock(TestCaseRepository.class), mock(CaseMilestones.class), history, CLOCK);
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         console.create(owner, new CreateCaseCommand("P1", "FUN", "T", "Purpose", null, null, "\u001Fstep", null, null, null, null,
                 Arrays.asList(FILLER, null, " UI ", "\u001FAPI"), null, null, "op-1"));

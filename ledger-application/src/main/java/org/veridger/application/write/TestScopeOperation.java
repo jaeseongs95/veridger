@@ -2,9 +2,7 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -13,15 +11,11 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestMilestonePin;
-import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -62,36 +56,24 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     /** The most characters of the reason of a change. */
     public static final int MAX_REASON = 1000;
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final TestMilestones milestones;
     private final MilestoneRepository milestoneRows;
     private final TestCaseRepository cases;
     private final TestTags tags;
     private final TestScopeRepository scopes;
     private final TestScopes scoping;
-    private final TestRunRepository runs;
-    private final TestMilestonePin milestonePin;
-    private final HistoryWriter history;
-    private final Clock clock;
+    private final CaseMilestones caseMilestones;
 
-    TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
-            MilestoneRepository milestoneRows, TestCaseRepository cases, TestTags tags, TestScopeRepository scopes,
-            TestScopes scoping, TestRunRepository runs, TestMilestonePin milestonePin, HistoryWriter history,
-            Clock clock) {
-        super(gate, receipts, ReceiptOperation.BATCH, TestScopeResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    TestScopeOperation(WriteTools tools, TestMilestones milestones, MilestoneRepository milestoneRows, TestCaseRepository cases,
+            TestTags tags, TestScopeRepository scopes, TestScopes scoping, CaseMilestones caseMilestones) {
+        super(tools, ReceiptOperation.BATCH, TestScopeResult.class);
         this.milestones = milestones;
         this.milestoneRows = milestoneRows;
         this.cases = cases;
         this.tags = tags;
         this.scopes = scopes;
         this.scoping = scoping;
-        this.runs = runs;
-        this.milestonePin = milestonePin;
-        this.history = history;
-        this.clock = clock;
+        this.caseMilestones = caseMilestones;
     }
 
     /** The records that own a scope. */
@@ -136,13 +118,13 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
 
     private TestScopeResult execute(WriteContext ctx, ProjectId project, TestScopeRepository.Owner owner, TestScopeCommand c,
             Change change, @Nullable String reason) {
-        ctx.pinProject(rows, project);
-        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SCOPE)));
+        ctx.pinProject(rows(), project);
+        authorize(ctx, List.of(new Target(project, Scope.TEST_SCOPE)));
         milestones.requireEnabled(project.value());
         requireInProject(ctx, project, owner);
         List<TestScopeRepository.Selector> current = scopes.selectors(owner);
         TestMilestones.Milestone milestone = milestone(project.value(), owner, c, current);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant now = now();
 
         List<TestScopeRepository.Selector> after = new ArrayList<>(current);
         TestScopeRepository.Selector touched;
@@ -167,8 +149,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             after.remove(touched);
         }
 
-        runs.ensureSummary(project.value(), milestone.id());
-        milestonePin.pin(project.value(), milestone.id());
+        caseMilestones.hold(project.value(), milestone.id());
         List<TestCaseRepository.ScopeCandidate> matched = scoping.matchedBy(touched);
         Set<String> selected = scoping.select(project.value(), TestScopes.rules(after), matched);
         Set<String> present = scopes.membersAmong(owner,
@@ -191,7 +172,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                 .with("selector", change.adds() ? null : text, change.adds() ? text : null)
                 .with("members", Integer.toString(before), Integer.toString(members))
                 .with("reason", null, reason);
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(),
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(),
                 HistoryOp.EDIT, changes).withOwner(owner.id()).withProject(project.value()).ofMilestone(milestone.id()));
         scoping.recordDropped(ctx, owed, historyId);
         return new TestScopeResult(WriteStatus.COMMITTED, project.value(),
@@ -230,7 +211,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             scopes.deleteSelector(owner, selector.selectorNo());
             ChangeSet changes = ChangeSet.empty().with("milestone", milestone.name(), null)
                     .with("selector", describe(selector), null);
-            ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(), HistoryOp.EDIT, changes)
+            append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(), HistoryOp.EDIT, changes)
                     .withOwner(owner.id()).withProject(project).ofMilestone(milestone.id()));
         }
     }
@@ -304,11 +285,11 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
 
     private void requireInProject(WriteContext ctx, ProjectId project, TestScopeRepository.Owner owner) {
         boolean issue = Objects.equals(HistoryEntity.ISSUE.name(), owner.entity());
-        ProjectId of = issue ? rows.issue(IssueId.of(owner.id())).projectId()
-                : rows.task(TaskId.of(owner.id())).projectId();
+        ProjectId of = issue ? rows().issue(IssueId.of(owner.id())).projectId()
+                : rows().task(TaskId.of(owner.id())).projectId();
         if (!Objects.equals(project, of)) {
             HistoryEntity kind = issue ? HistoryEntity.ISSUE : HistoryEntity.TASK;
-            throw gate.elsewhere(ctx.session(), new Resolution.Found(of, kind.token(), owner.id()),
+            throw gate().elsewhere(ctx.session(), new Resolution.Found(of, kind.token(), owner.id()),
                     ValidationException.invalid("id", ValidationReason.TARGET_IN_OTHER_PROJECT, project.value()));
         }
     }

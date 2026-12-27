@@ -7,16 +7,14 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.application.attachment.AttachmentReaders;
+import org.veridger.application.attachment.KeptAttachments;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.attachment.UploadCommands.Finished;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadService;
 import org.veridger.application.gate.WriteGate;
-import org.veridger.database.repository.AttachmentFileRepository;
-import org.veridger.database.repository.AttachmentRepository;
-import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.application.json.LedgerJson;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.value.Sha256;
@@ -36,10 +34,8 @@ public class FailingUploadService extends UploadService {
         super(
                 ctx.bean(WriteGate.class),
                 ctx.bean(UploadStagingRepository.class),
-                ctx.bean(AttachmentRepository.class),
-                ctx.bean(AttachmentFileRepository.class),
-                ctx.bean(AttachmentStorageRepository.class),
-                ctx.bean(HistoryQueryRepository.class),
+                ctx.bean(KeptAttachments.class),
+                ctx.bean(AttachmentReaders.class),
                 ctx.bean(LedgerJson.class),
                 ctx.bean(AttachmentProperties.class),
                 ctx.bean(StorageKeys.class),

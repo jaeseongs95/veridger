@@ -112,8 +112,8 @@ class UploadServiceBranchTest {
                 DataSize.ofKilobytes(200), DataSize.ofKilobytes(300));
         storageKeys = new StorageKeys(new SecureRandom());
         clock = Clock.fixed(NOW, ZoneOffset.UTC);
-        service = new UploadService(gate, uploads, attachments, files, storages, history, json, properties,
-                storageKeys, clock);
+        service = new UploadService(gate, uploads, new KeptAttachments(attachments, files, storages),
+                new AttachmentReaders(gate, attachments, history, json), json, properties, storageKeys, clock);
 
         when(gate.openWithAnyGrant(OWNER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OWNER, Channel.AUTHOR));
         when(gate.openWithAnyGrant(OTHER.value(), Channel.AUTHOR)).thenReturn(new GateSession(OTHER, Channel.AUTHOR));
@@ -213,8 +213,9 @@ class UploadServiceBranchTest {
         for (@Nullable String badKey : new @Nullable String[] {null, "   "}) {
             AttachmentProperties noKeyProps = propertiesWith(badKey, DataSize.ofKilobytes(100), DataSize.ofKilobytes(200),
                     DataSize.ofKilobytes(300));
-            UploadService noKeyService = new UploadService(gate, uploads, attachments, files, storages, history, json,
-                    noKeyProps, storageKeys, clock);
+            UploadService noKeyService = new UploadService(gate, uploads,
+                    new KeptAttachments(attachments, files, storages),
+                    new AttachmentReaders(gate, attachments, history, json), json, noKeyProps, storageKeys, clock);
             when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-nokey")).thenReturn(List.of());
             assertThatThrownBy(() -> noKeyService.begin(OWNER.value(), new Begin("op-nokey", List.of(file), "evidence")))
                     .isInstanceOf(IllegalStateException.class)

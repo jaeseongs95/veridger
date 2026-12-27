@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
@@ -25,6 +26,7 @@ import org.veridger.servertool.database.DatabaseBeans;
 public class OAuthClientListCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<OAuthAdminService> oauth;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -39,7 +41,7 @@ public class OAuthClientListCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         CliLedger target = DatabaseBeans.require(ledger);
-        List<OAuthClient> live = target.call(() -> target.oauth().listClients()).stream()
+        List<OAuthClient> live = target.call(() -> DatabaseBeans.require(oauth).listClients()).stream()
                 .filter(OAuthClient::isLive)
                 .toList();
         if (live.isEmpty()) {

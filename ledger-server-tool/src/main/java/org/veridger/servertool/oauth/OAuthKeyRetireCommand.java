@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthKeyAdminService;
 import org.veridger.application.oauth.OAuthKeyAdminService.RetireOutcome;
 import org.veridger.application.oauth.OAuthKeyAdminService.Retired;
 import org.veridger.commandline.CliMessages;
@@ -28,6 +29,7 @@ import org.veridger.servertool.database.DatabaseBeans;
 public class OAuthKeyRetireCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<OAuthKeyAdminService> oauthKeys;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -40,7 +42,7 @@ public class OAuthKeyRetireCommand implements Command {
     public void run(List<String> operands, ApplicationArguments arguments, CommandCall call) {
         String keyId = CliOptions.onlyOperand(operands);
         CliLedger target = DatabaseBeans.require(ledger);
-        Retired retired = target.call(() -> target.oauthKeys().retire(keyId, target.actor()));
+        Retired retired = target.call(() -> DatabaseBeans.require(oauthKeys).retire(keyId, target.actor()));
         String key = retired.outcome() == RetireOutcome.RETIRED ? "oauth-key-retire.retired" : "oauth-key-retire.already";
         output.info(messages.get(key, retired.keyId(), String.valueOf(retired.retiredAt())));
     }

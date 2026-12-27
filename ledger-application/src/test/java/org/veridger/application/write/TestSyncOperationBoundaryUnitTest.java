@@ -46,8 +46,6 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
-import org.veridger.testformat.TestNames;
-import org.veridger.testformat.TestNdjsonReader;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TestSyncResult.CaseWithoutTest;
@@ -56,10 +54,12 @@ import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.LinkedTestRepository.LinkedTest;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationReason;
@@ -81,6 +81,8 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.VisibleText;
+import org.veridger.testformat.TestNames;
+import org.veridger.testformat.TestNdjsonReader;
 
 @VeridgerKind("UNIT")
 class TestSyncOperationBoundaryUnitTest {
@@ -105,13 +107,14 @@ class TestSyncOperationBoundaryUnitTest {
     private final TestScopes scopes = mock(TestScopes.class);
     private final HistoryWriter history = mock(HistoryWriter.class);
     private final TestIngestRepository ingests = mock(TestIngestRepository.class);
-    private final TestIngestRoom room = mock(TestIngestRoom.class);
     private final CiCaller ci = mock(CiCaller.class);
     private final ObjectProvider<TestIngestStore> store = mock();
 
-    private final TestSyncOperation op = new TestSyncOperation(mock(WriteGate.class), mock(ReceiptService.class), rows, codes,
-            attributes, milestones, caseRepo, linkedTests, runs, mock(TestMilestonePin.class), standings, scopes,
-            history, CLOCK, ingests, store, TestIngestProperties.defaults(), room);
+    private final TestSyncOperation op = new TestSyncOperation(
+            new WriteTools(mock(WriteGate.class), mock(ReceiptService.class), rows, history, CLOCK), codes, attributes,
+            milestones, caseRepo, linkedTests,
+            new CaseMilestones(caseRepo, runs, mock(TestMilestonePin.class), mock(MilestoneRepository.class), scopes, standings),
+            new TestIngestRoom(ingests, store, mock(UploadStagingRepository.class), TestIngestProperties.defaults()));
 
     @BeforeEach
     void aProjectWithThreeActiveCases() {
@@ -364,8 +367,7 @@ class TestSyncOperationBoundaryUnitTest {
     @Test
     @DisplayName("a CI caller syncs only the milestone it was given, whether it stages a file or sends the tests")
     void ciSyncsItsMilestoneOnly() {
-        when(room.answer(any())).thenReturn(new WriteResult.TestResultsResult.Upload("ing-1", 128L, "a".repeat(64),
-                "MANIFEST_NDJSON", 0L, "STAGED", null));
+        when(ingests.received(any())).thenReturn(new TestIngestRepository.Received(0L, 0, null));
         IllegalStateException other = new IllegalStateException("another milestone");
         doThrow(other).when(ci).requireMilestone("ms1");
         for (TestSyncCommand command : List.of(staged("ms1", null, null), inline("ms1", test("one", C1)))) {
@@ -386,8 +388,7 @@ class TestSyncOperationBoundaryUnitTest {
         verify(ingests, never()).insert(any());
 
         when(milestones.activeMilestones(eq("p1"), any(), any(), eq(List.of("fits")), any())).thenReturn(targets(135));
-        when(room.answer(any())).thenReturn(new WriteResult.TestResultsResult.Upload("ing-1", 128L, "a".repeat(64),
-                "MANIFEST_NDJSON", 0L, "STAGED", null));
+        when(ingests.received(any())).thenReturn(new TestIngestRepository.Received(0L, 0, null));
         assertThat(sync(staged(null, List.of("fits"), null)).milestoneIds()).hasSize(20);
         assertThat(stagedTargets()).hasSize(TestSyncOperation.MAX_ENCODED_TARGETS);
     }

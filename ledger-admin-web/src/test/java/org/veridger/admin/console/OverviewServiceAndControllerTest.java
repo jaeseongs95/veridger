@@ -222,7 +222,7 @@ class OverviewServiceAndControllerTest {
         SessionNames sessionNames = new SessionNames(aliasService);
 
         OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions,
-                labels, links, sessionNames, bundle);
+                links, new AttentionRows(pageSessions, labels, links, sessionNames, bundle));
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         ProjectView p1 = new ProjectView("p1", "P1", "Primary Project", "Primary Project", true, 1L, true, Map.of(),
@@ -315,8 +315,10 @@ class OverviewServiceAndControllerTest {
         ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
         bundle.setBasename("messages/admin");
         bundle.setDefaultEncoding("UTF-8");
-        return new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, new Labels(bundle, choices),
-                new Links(), new SessionNames(mock(SessionAliasService.class)), bundle);
+        Links links = new Links();
+        return new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, links,
+                new AttentionRows(pageSessions, new Labels(bundle, choices), links,
+                        new SessionNames(mock(SessionAliasService.class)), bundle));
     }
 
     private static MilestoneService.Readiness ready(String name, long sortOrder) {

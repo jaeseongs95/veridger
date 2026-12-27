@@ -5,15 +5,12 @@ package org.veridger.application.read;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
@@ -23,10 +20,7 @@ import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
-import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
-import org.veridger.database.repository.LinkRepository;
-import org.veridger.database.repository.MergeChainRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
@@ -34,7 +28,6 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
-import org.veridger.domain.model.IssueCase;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
@@ -130,11 +123,9 @@ public class DetailService {
     private final SpecRepository specs;
     private final TaskRepository tasks;
     private final DeliverableRepository deliverables;
-    private final IssueCaseRepository cases;
-    private final LinkRepository links;
-    private final MergeChainRepository mergeChain;
+    private final LinkedRecords links;
+    private final IssueObservations observations;
     private final HistoryQueryRepository historyQueries;
-    private final EntityLookupRepository entityLookup;
     private final MilestoneRepository milestones;
     private final SpecCases specCases;
 
@@ -206,12 +197,12 @@ public class DetailService {
         requireAll(HistoryEntity.ISSUE, rawIds, rows);
         Map<String, List<Deliverable>> delivRows = deliverablesOf(DeliverableTarget.ISSUE, rawIds);
         Map<String, List<String>> taskIds = links.tasksOfIssues(rawIds);
-        Map<String, EntityLookupRepository.TaskSummaryRow> taskRows = taskSummariesOf(taskIds, allowedProjects);
+        Map<String, EntityLookupRepository.TaskSummaryRow> taskRows = links.taskSummariesOf(taskIds, allowedProjects);
         Map<String, List<IssueRelation>> relationRows = links.relationsOfIssues(rawIds);
-        Map<String, List<String>> specIds = filterLinkedIds(HistoryEntity.SPEC, links.specsOfIssues(rawIds), allowedProjects);
+        Map<String, List<String>> specIds = links.specsOfIssues(rawIds, allowedProjects);
         Set<String> allowedOtherIssues = allowedOtherIssues(rows, relationRows, allowedProjects);
         Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.ISSUE, rawIds);
-        Map<String, List<CaseView>> caseViews = casesOf(rawIds.stream().map(rows::get).toList(), allowedProjects);
+        Map<String, List<CaseView>> caseViews = observations.of(rawIds.stream().map(rows::get).toList(), allowedProjects);
         Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.ISSUE,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, IssueDetail> out = new LinkedHashMap<>();
@@ -267,8 +258,8 @@ public class DetailService {
                         _ -> new ArrayList<>()).add(child.id().value());
             }
         }
-        Map<String, List<String>> taskIds = filterLinkedIds(HistoryEntity.TASK, links.tasksOfSpecs(rawIds), allowedProjects);
-        Map<String, List<String>> issueIds = filterLinkedIds(HistoryEntity.ISSUE, links.issuesOfSpecs(rawIds), allowedProjects);
+        Map<String, List<String>> taskIds = links.tasksOfSpecs(rawIds, allowedProjects);
+        Map<String, List<String>> issueIds = links.issuesOfSpecs(rawIds, allowedProjects);
         Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.SPEC,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, List<SpecCases.SpecCase>> testCases = new HashMap<>();
@@ -312,8 +303,8 @@ public class DetailService {
         Map<String, List<Deliverable>> delivRows = deliverablesOf(DeliverableTarget.TASK, rawIds);
         Map<String, List<HistoryQueryRepository.TransitionRow>> transitionRows = historyQueries
                 .transitionsOfEntities(HistoryEntity.TASK, rawIds);
-        Map<String, List<String>> issueIds = filterLinkedIds(HistoryEntity.ISSUE, links.issuesOfTasks(rawIds), allowedProjects);
-        Map<String, List<String>> specIds = filterLinkedIds(HistoryEntity.SPEC, links.specsOfTasks(rawIds), allowedProjects);
+        Map<String, List<String>> issueIds = links.issuesOfTasks(rawIds, allowedProjects);
+        Map<String, List<String>> specIds = links.specsOfTasks(rawIds, allowedProjects);
         Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.TASK,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, TaskDetail> out = new LinkedHashMap<>();
@@ -347,22 +338,6 @@ public class DetailService {
         }
     }
 
-    private Map<String, List<String>> filterLinkedIds(HistoryEntity kind, Map<String, List<String>> linked,
-            @Nullable Set<ProjectId> allowedProjects) {
-        if (allowedProjects == null || linked.isEmpty()) {
-            return linked;
-        }
-        Set<String> all = new LinkedHashSet<>();
-        linked.values().forEach(all::addAll);
-        if (all.isEmpty()) {
-            return linked;
-        }
-        Set<String> permitted = allowedEntityIds(kind, all, allowedProjects);
-        Map<String, List<String>> filtered = new HashMap<>(linked.size());
-        linked.forEach((owner, ids) -> filtered.put(owner, ids.stream().filter(permitted::contains).toList()));
-        return filtered;
-    }
-
     private @Nullable Set<String> allowedOtherIssues(Map<String, Issue> rows,
             Map<String, List<IssueRelation>> relationRows, @Nullable Set<ProjectId> allowedProjects) {
         if (allowedProjects == null) {
@@ -377,26 +352,7 @@ public class DetailService {
                 candidates.add((Objects.equals(rel.a(), issue.id()) ? rel.b() : rel.a()).value());
             }
         }
-        return allowedEntityIds(HistoryEntity.ISSUE, candidates, allowedProjects);
-    }
-
-    private Set<String> allowedEntityIds(HistoryEntity kind, Collection<String> ids, Set<ProjectId> allowedProjects) {
-        if (ids.isEmpty()) {
-            return Set.of();
-        }
-        List<EntityLookupRepository.Found> found = switch (kind) {
-            case ISSUE -> entityLookup.issues(ids);
-            case SPEC -> entityLookup.specs(ids);
-            case TASK -> entityLookup.tasks(ids);
-            default -> List.of();
-        };
-        Set<String> permitted = new LinkedHashSet<>();
-        for (EntityLookupRepository.Found row : found) {
-            if (row.projectId() != null && allowedProjects.contains(ProjectId.of(row.projectId()))) {
-                permitted.add(row.id());
-            }
-        }
-        return permitted;
+        return links.allowedEntityIds(HistoryEntity.ISSUE, candidates, allowedProjects);
     }
 
     /** The rows by their id as the row holds it: an id that only differs in case from the one asked is another row. */
@@ -421,18 +377,6 @@ public class DetailService {
             out.computeIfAbsent(deliverable.targetId(), _ -> new ArrayList<>()).add(deliverable);
         }
         return out;
-    }
-
-    private Map<String, EntityLookupRepository.TaskSummaryRow> taskSummariesOf(Map<String, List<String>> taskIds,
-            @Nullable Set<ProjectId> allowedProjects) {
-        List<String> all = taskIds.values().stream().flatMap(List::stream).distinct().toList();
-        List<EntityLookupRepository.TaskSummaryRow> rows = entityLookup.taskSummaries(all);
-        if (allowedProjects != null) {
-            rows = rows.stream()
-                    .filter(row -> row.projectId() != null && allowedProjects.contains(ProjectId.of(row.projectId())))
-                    .toList();
-        }
-        return byId(rows, EntityLookupRepository.TaskSummaryRow::id);
     }
 
     /** The project of each id, for the one read of the milestones of each project. */
@@ -495,64 +439,6 @@ public class DetailService {
             }
         }
         return new HistoryDigest(last, recent);
-    }
-
-    /**
-     * The cases of each issue, with those of the issues merged into it: the merge chains of all the roots are followed
-     * level by level at once, and the cases, the merged issues and the attachments of the cases are read once for all of
-     * them. Each list is sorted by the observed instant (the instant of a merged symptom is its creation), the case id
-     * and the issue.
-     */
-    private Map<String, List<CaseView>> casesOf(List<Issue> roots, @Nullable Set<ProjectId> allowedProjects) {
-        List<IssueId> rootIds = roots.stream().map(Issue::id).toList();
-        Map<IssueId, Set<IssueId>> chains = mergeChain.mergedIntoEach(rootIds);
-        Set<IssueId> sources = new LinkedHashSet<>(rootIds);
-        chains.values().forEach(sources::addAll);
-        Map<IssueId, Issue> known = new HashMap<>();
-        roots.forEach(root -> known.put(root.id(), root));
-        List<IssueId> merged = sources.stream().filter(source -> !known.containsKey(source)).toList();
-        InLists.read(merged, issues::findByIdIn).forEach(issue -> known.put(issue.id(), issue));
-        if (allowedProjects != null) {
-            sources.removeIf(source -> {
-                Issue issue = known.get(source);
-                return issue == null || !allowedProjects.contains(issue.projectId());
-            });
-        }
-        Map<IssueId, List<IssueCase>> observations = new HashMap<>();
-        List<String> caseKeys = new ArrayList<>();
-        for (IssueCase observed : InLists.read(sources, cases::findByIssueIdInOrderById)) {
-            observations.computeIfAbsent(observed.issueId(), _ -> new ArrayList<>()).add(observed);
-            caseKeys.add(observed.issueId().value() + "|" + observed.id());
-        }
-        Map<String, String> attachments = historyQueries.caseAttachments(caseKeys);
-        Map<String, List<CaseView>> out = new HashMap<>();
-        for (Issue root : roots) {
-            List<CaseView> views = new ArrayList<>();
-            List<IssueId> own = new ArrayList<>(List.of(root.id()));
-            for (IssueId chained : chains.get(root.id())) {
-                if (sources.contains(chained)) {
-                    own.add(chained);
-                }
-            }
-            for (IssueId source : own) {
-                for (IssueCase c : observations.getOrDefault(source, List.of())) {
-                    views.add(new CaseView("case", source.value(), c.id(), c.observation(), c.evidence(),
-                            c.sourceQuote(), c.observedAt(), c.recordedBy().value(), c.recordedAt(),
-                            attachments.get(source.value() + "|" + c.id())));
-                }
-                if (!Objects.equals(source, root.id())) {
-                    Issue mergedIssue = Optional.ofNullable(known.get(source)).orElseThrow();
-                    views.add(new CaseView("merged_symptom", source.value(), null,
-                            Texts.orEmpty(mergedIssue.symptom()), null, null, null, null, mergedIssue.createdAt(),
-                            null));
-                }
-            }
-            views.sort(Comparator.comparing((CaseView c) -> c.observedAt() != null ? c.observedAt() : c.at())
-                    .thenComparing(c -> c.caseId() == null ? Long.MIN_VALUE : c.caseId())
-                    .thenComparing(CaseView::issue));
-            out.put(root.id().value(), views);
-        }
-        return out;
     }
 
     private static LastChange lastChange(HistoryQueryRepository.SummaryRow h) {

@@ -45,6 +45,7 @@ public class RulesImportCommand implements Command {
     static final String DRY_RUN = "dry-run";
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<WorkRuleDraftService> workRuleDrafts;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -70,7 +71,7 @@ public class RulesImportCommand implements Command {
         String markdown = readStrictUtf8NoFollow(fromPath);
         CliLedger target = DatabaseBeans.require(ledger);
         List<DraftItemView> items = target.call(
-                () -> target.workRuleDrafts().importMarkdownAsOwner(setCode, markdown, dryRun, target.actor()));
+                () -> DatabaseBeans.require(workRuleDrafts).importMarkdownAsOwner(setCode, markdown, dryRun, target.actor()));
         output.info(messages.get(dryRun ? "rules-import.dry-run" : "rules-import.imported",
                 setCode, Integer.toString(items.size())));
         for (DraftItemView item : items) {

@@ -23,16 +23,16 @@ import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.ItemStatusService;
+import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneWorkspaceScreens;
 import org.veridger.application.admin.MilestoneWorkspaceScreens.CasesLinked;
 import org.veridger.application.admin.MilestoneWorkspaceScreens.WorkspaceRequest;
-import org.veridger.application.admin.MilestoneService;
-import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.admin.TestScreens;
-import org.veridger.application.admin.TestScreens.EditCaseForm;
-import org.veridger.application.admin.TestScreens.NewCaseForm;
+import org.veridger.application.admin.TestCaseScreens;
+import org.veridger.application.admin.TestCaseScreens.EditCaseForm;
+import org.veridger.application.admin.TestCaseScreens.NewCaseForm;
 import org.veridger.application.admin.VerificationScreens;
 import org.veridger.application.admin.VerificationScreens.RetractForm;
 import org.veridger.application.read.DetailService;
@@ -309,7 +309,7 @@ class ConsoleFormOperationKeyTest {
         enableTests(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).createCase(TestOwners.OWNER, newCase(s, BLANK), failure));
+        assertKeyRequired(BLANK, () -> s.bean(TestCaseScreens.class).createCase(TestOwners.OWNER, newCase(s, BLANK), failure));
 
         assertThat(cases(s)).isZero();
         NewCaseForm shown = (NewCaseForm) Objects.requireNonNull(failure.read().attributes().get("caseForm"));
@@ -323,7 +323,7 @@ class ConsoleFormOperationKeyTest {
     void newCaseResubmissionReplays(Scenario s) {
         enableTests(s);
         NewCaseForm form = newCase(s, Scenario.uuid());
-        TestScreens screens = s.bean(TestScreens.class);
+        TestCaseScreens screens = s.bean(TestCaseScreens.class);
 
         String first = screens.createCase(TestOwners.OWNER, form, new Registered<>());
         String second = screens.createCase(TestOwners.OWNER, form, new Registered<>());
@@ -340,7 +340,7 @@ class ConsoleFormOperationKeyTest {
         TestCaseSaveResult stored = storedCase(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).editCase(TestOwners.OWNER, editCase(s, stored, BLANK),
+        assertKeyRequired(BLANK, () -> s.bean(TestCaseScreens.class).editCase(TestOwners.OWNER, editCase(s, stored, BLANK),
                 failure));
 
         TestCaseRepository.Case after = s.bean(TestCaseRepository.class).findCase(stored.id()).orElseThrow();
@@ -358,7 +358,7 @@ class ConsoleFormOperationKeyTest {
         enableTests(s);
         TestCaseSaveResult stored = storedCase(s);
         EditCaseForm form = editCase(s, stored, Scenario.uuid());
-        TestScreens screens = s.bean(TestScreens.class);
+        TestCaseScreens screens = s.bean(TestCaseScreens.class);
 
         screens.editCase(TestOwners.OWNER, form, new Registered<>());
         // written again, the second edit would be refused as VERSION_CONFLICT: it names the version before the first
@@ -428,7 +428,7 @@ class ConsoleFormOperationKeyTest {
         CaseToLink link = CaseToLink.create(s);
         Registered<PageModel> failure = new Registered<>();
 
-        assertKeyRequired(BLANK, () -> s.bean(TestScreens.class).changeCaseMilestone(TestOwners.OWNER, link.stored().id(),
+        assertKeyRequired(BLANK, () -> s.bean(TestCaseScreens.class).changeCaseMilestone(TestOwners.OWNER, link.stored().id(),
                 link.milestone(), false, BLANK, failure));
 
         link.assertNothingLinked(s);
@@ -442,7 +442,7 @@ class ConsoleFormOperationKeyTest {
         CaseToLink link = CaseToLink.create(s);
         String caseId = link.stored().id();
         String key = Scenario.uuid();
-        TestScreens screens = s.bean(TestScreens.class);
+        TestCaseScreens screens = s.bean(TestCaseScreens.class);
 
         screens.changeCaseMilestone(TestOwners.OWNER, caseId, link.milestone(), false, key, new Registered<>());
         screens.changeCaseMilestone(TestOwners.OWNER, caseId, link.milestone(), false, key, new Registered<>());

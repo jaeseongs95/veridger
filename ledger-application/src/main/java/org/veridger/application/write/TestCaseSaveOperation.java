@@ -2,33 +2,21 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestMilestonePin;
-import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
@@ -43,7 +31,6 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
-import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
@@ -62,43 +49,24 @@ import org.veridger.domain.value.VisibleText;
 @Component
 public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, TestCaseSaveResult> {
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final IdAllocator ids;
     private final CommonCodeRepository codes;
     private final TestMilestones milestones;
-    private final MilestoneRepository milestoneRepo;
     private final TestCaseRepository cases;
     private final TestCaseSpecs specs;
     private final TestTags testTags;
-    private final TestRunRepository runs;
-    private final TestMilestonePin milestonePin;
-    private final TestScopes scopes;
-    private final TestStandings standings;
-    private final HistoryWriter history;
-    private final Clock clock;
+    private final CaseMilestones caseMilestones;
 
-    TestCaseSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
-            CommonCodeRepository codes, TestMilestones milestones,
-            MilestoneRepository milestoneRepo, TestCaseRepository cases, TestCaseSpecs specs, TestTags testTags,
-            TestRunRepository runs, TestMilestonePin milestonePin, TestScopes scopes,
-            TestStandings standings, HistoryWriter history, Clock clock) {
-        super(gate, receipts, ReceiptOperation.TEST_CASE_SAVE, TestCaseSaveResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    TestCaseSaveOperation(WriteTools tools, IdAllocator ids, CommonCodeRepository codes, TestMilestones milestones,
+            TestCaseRepository cases, TestCaseSpecs specs, TestTags testTags, CaseMilestones caseMilestones) {
+        super(tools, ReceiptOperation.TEST_CASE_SAVE, TestCaseSaveResult.class);
         this.ids = ids;
         this.codes = codes;
         this.milestones = milestones;
-        this.milestoneRepo = milestoneRepo;
         this.cases = cases;
         this.specs = specs;
         this.testTags = testTags;
-        this.runs = runs;
-        this.milestonePin = milestonePin;
-        this.scopes = scopes;
-        this.standings = standings;
-        this.history = history;
-        this.clock = clock;
+        this.caseMilestones = caseMilestones;
     }
 
     @Override
@@ -189,15 +157,15 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         List<SpecId> specIds = TestCaseSpecs.ids(c.specIds());
 
-        ctx.pinProject(rows, project);
-        Project row = rows.project(project);
+        ctx.pinProject(rows(), project);
+        Project row = rows().project(project);
         specs.pin(ctx, project, specIds);
         openForTestWrites(ctx, project, c);
         List<TestTagRepository.Tag> tags = testTags.forCase(project.value(), tagCodes, List.of());
         List<TestMilestones.Milestone> targets = milestones.activeMilestones(project.value(), null, null,
                 c.milestoneIds(), c.milestones());
 
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant now = now();
         long kindSeq = ids.nextTestCaseKindNos(project.value(), kind, 1);
         long caseNo = ids.nextTestCaseNos(row.code(), 1);
         String caseId = TestCaseId.of(row.code(), kind, kindSeq).value();
@@ -211,12 +179,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         List<String> linkedMilestoneIds = new ArrayList<>(targets.size());
         List<String> linkedMilestoneNames = new ArrayList<>(targets.size());
         for (TestMilestones.Milestone m : targets) {
-            TestRunRepository.Summary summary = runs.ensureSummary(project.value(), m.id());
-            milestonePin.pin(project.value(), m.id());
-            cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(project.value(), caseId, m.id(), false,
-                    summary.publishSeq(), ctx.author().value(), now)));
-            scopes.updateCaseInMilestone(project.value(), m.id(), created, tagCodes, true);
-            standings.recountCase(project.value(), m.id(), caseId, Map.of());
+            caseMilestones.link(caseMilestones.hold(project.value(), m.id()), created, tagCodes, ctx.author().value(), now);
             linkedMilestoneIds.add(m.id());
             linkedMilestoneNames.add(m.name());
         }
@@ -235,11 +198,11 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 .withIfChanged("tags", null, TestTags.names(tags))
                 .withIfChanged("milestones", null,
                         linkedMilestoneNames.isEmpty() ? null : String.join(", ", linkedMilestoneNames));
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId,
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId,
                 HistoryOp.CREATE, changes).withOwner(caseId).withProject(project.value()));
         // each link is a row of its milestone, as a later link is (the milestone is its owner)
         for (TestMilestones.Milestone m : targets) {
-            ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId, HistoryOp.LINK,
+            append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId, HistoryOp.LINK,
                     ChangeSet.empty().with("milestone", null, m.name())).withOwner(m.id()).withProject(project.value())
                     .ofMilestone(m.id()).linking(project.value(), HistoryEntity.TEST_CASE, caseId, m.id()));
         }
@@ -253,13 +216,13 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     /** Authorizes a caller outside the console for the save and requires tests to be enabled; the project is pinned already. */
     private void openForTestWrites(WriteContext ctx, ProjectId project, TestCaseSaveCommand c) {
         if (!ctx.session().console()) {
-            ctx.authorize(gate, targets(project, c));
+            authorize(ctx, targets(project, c));
         }
         milestones.requireEnabled(project.value());
     }
 
     private TestCaseSaveResult edit(WriteContext ctx, ProjectId project, String caseId, TestCaseSaveCommand c) {
-        ctx.pinProject(rows, project);
+        ctx.pinProject(rows(), project);
         openForTestWrites(ctx, project, c);
 
         TestCaseRepository.Case existing = cases.findCase(project.value(), caseId)
@@ -295,7 +258,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         TestCaseState state = VisibleText.isBlank("state", c.state()) ? existing.state()
                 : TestCaseState.parse("state", c.state());
 
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant now = now();
         TestCaseRepository.Case updated = new TestCaseRepository.Case(existing.id(), existing.projectId(),
                 existing.kindCode(), existing.kindSeq(), existing.caseNo(), title, purpose, preconditions, inputs, steps,
                 expectedResult, postconditions, environment, priority, existing.testRef(), existing.testRefHash(),
@@ -320,39 +283,14 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
         }
 
-        boolean retiring = existing.state() == TestCaseState.ACTIVE && state == TestCaseState.RETIRED;
-        boolean reactivating = existing.state() == TestCaseState.RETIRED && state == TestCaseState.ACTIVE;
-        boolean selectorFieldsChanged = tagsChanged || existing.state() != state;
-
-        List<TestCaseRepository.CaseMilestone> linked = cases.caseMilestones(project.value(), caseId);
-        List<TestCaseRepository.CaseMilestone> activeLinked = new ArrayList<>(linked.size());
-        Map<String, TestRunRepository.Summary> summaries = new LinkedHashMap<>(linked.size());
-        // Pin all linked milestones in the ascending order of their ids
-        for (TestCaseRepository.CaseMilestone lm : linked.stream()
-                .sorted(Comparator.comparing(TestCaseRepository.CaseMilestone::milestoneId)).toList()) {
-            milestoneRepo.findById(project.value(), lm.milestoneId()).ifPresent(ms -> {
-                if (ms.status().acceptsWork()) {
-                    activeLinked.add(lm);
-                }
-            });
-            summaries.put(lm.milestoneId(), runs.ensureSummary(project.value(), lm.milestoneId()));
-            milestonePin.pin(project.value(), lm.milestoneId());
-        }
-
-        Map<String, Map<String, TestStanding>> countedBefore = new HashMap<>();
-        if (existing.state() != state) {
-            for (TestCaseRepository.CaseMilestone lm : activeLinked) {
-                countedBefore.put(lm.milestoneId(),
-                        standings.ofScope(project.value(), lm.milestoneId(), List.of(caseId), null));
-            }
-        }
+        boolean stateChanges = existing.state() != state;
+        boolean selectorFieldsChanged = tagsChanged || stateChanges;
+        CaseMilestones.Before before = caseMilestones.beforeEdit(existing, stateChanges, selectorFieldsChanged);
 
         if (!ctx.session().console() && selectorFieldsChanged) {
-            milestones.requireAccepting(project.value(), TestMilestones.recordsTouched(linked, reactivating));
+            milestones.requireAccepting(project.value(), TestMilestones.recordsTouched(before.linked(),
+                    stateChanges && state == TestCaseState.ACTIVE));
         }
-        List<TestScopes.Owed> owed = selectorFieldsChanged
-                ? activeLinked.stream().map(lm -> scopes.owed(project.value(), lm.milestoneId(), List.of(caseId))).toList()
-                : List.of();
 
         if (!cases.updateCase(updated, expectedVersion)) {
             long current = cases.findCase(project.value(), caseId).map(TestCaseRepository.Case::version).orElse(-1L);
@@ -360,39 +298,12 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         }
         testTags.change(project.value(), caseId, tagsBefore, tags);
 
-        if (retiring) {
-            for (TestCaseRepository.CaseMilestone lm : activeLinked) {
-                scopes.removeCaseFromMilestone(project.value(), lm.milestoneId(), caseId);
-            }
-        } else {
-            // a case that comes back into the count counts only results published from now on; new tags leave its results
-            // as they are (docs/mcp.md, test gates)
-            if (reactivating) {
-                for (TestCaseRepository.CaseMilestone lm : activeLinked) {
-                    long seq = summaries.get(lm.milestoneId()).publishSeq();
-                    cases.updateMilestoneLink(project.value(), caseId, lm.milestoneId(), lm.disabled(), seq,
-                            ctx.author().value(), now);
-                    runs.deleteCaseStates(project.value(), lm.milestoneId(), List.of(caseId));
-                }
-            }
-            if (selectorFieldsChanged) {
-                for (TestCaseRepository.CaseMilestone lm : activeLinked) {
-                    scopes.updateCaseInMilestone(project.value(), lm.milestoneId(), updated, TestTags.codes(tags),
-                            !lm.disabled());
-                }
-            }
-        }
-        if (existing.state() != state) {
-            for (TestCaseRepository.CaseMilestone lm : activeLinked) {
-                standings.recountCase(project.value(), lm.milestoneId(), caseId,
-                        countedBefore.get(lm.milestoneId()));
-            }
-        }
+        caseMilestones.afterEdit(before, updated, TestTags.codes(tags), selectorFieldsChanged, ctx.author().value(), now);
 
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId,
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId,
                 HistoryOp.EDIT, changes).withOwner(caseId).withProject(project.value()));
-        owed.forEach(before -> scopes.recordDropped(ctx, before, historyId));
-        List<String> milestoneIds = linked.stream().map(TestCaseRepository.CaseMilestone::milestoneId).toList();
+        before.owed().forEach(owed -> caseMilestones.recordDropped(ctx, owed, historyId));
+        List<String> milestoneIds = before.linked().stream().map(TestCaseRepository.CaseMilestone::milestoneId).toList();
         return new TestCaseSaveResult(WriteStatus.COMMITTED, project.value(), caseId, updated.kindCode(), title,
                 state.name(), updated.version(), milestoneIds, historyId, ctx.author().value(), ctx.login());
     }

@@ -2,9 +2,7 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -12,21 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.testformat.IngestLimits;
-import org.veridger.application.tests.ingest.TestIngestProperties;
-import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.write.SuiteTests.SuiteTest;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TestSyncResult.CaseWithoutTest;
@@ -36,12 +27,9 @@ import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.LinkedTestRepository.LinkedTest;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
-import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeCatalog;
@@ -77,47 +65,24 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
      */
     static final int MAX_ENCODED_TARGETS = 4000;
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final CommonCodeRepository codes;
     private final ProjectAttributeService attributes;
     private final TestMilestones milestones;
     private final TestCaseRepository caseRepo;
     private final LinkedTestRepository linkedTests;
-    private final TestRunRepository runs;
-    private final TestMilestonePin milestonePin;
-    private final TestStandings standings;
-    private final TestScopes scopes;
-    private final HistoryWriter history;
-    private final Clock clock;
-    private final TestIngestRepository ingests;
-    private final ObjectProvider<TestIngestStore> store;
-    private final TestIngestProperties limits;
+    private final CaseMilestones caseMilestones;
     private final TestIngestRoom room;
 
-    TestSyncOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
-            ProjectAttributeService attributes, TestMilestones milestones, TestCaseRepository caseRepo,
-            LinkedTestRepository linkedTests, TestRunRepository runs,
-            TestMilestonePin milestonePin, TestStandings standings, TestScopes scopes, HistoryWriter history,
-            Clock clock, TestIngestRepository ingests, ObjectProvider<TestIngestStore> store,
-            TestIngestProperties limits, TestIngestRoom room) {
-        super(gate, receipts, ReceiptOperation.TEST_SYNC, TestSyncResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    TestSyncOperation(WriteTools tools, CommonCodeRepository codes, ProjectAttributeService attributes,
+            TestMilestones milestones, TestCaseRepository caseRepo, LinkedTestRepository linkedTests,
+            CaseMilestones caseMilestones, TestIngestRoom room) {
+        super(tools, ReceiptOperation.TEST_SYNC, TestSyncResult.class);
         this.codes = codes;
         this.attributes = attributes;
         this.milestones = milestones;
         this.caseRepo = caseRepo;
         this.linkedTests = linkedTests;
-        this.runs = runs;
-        this.milestonePin = milestonePin;
-        this.standings = standings;
-        this.scopes = scopes;
-        this.history = history;
-        this.clock = clock;
-        this.ingests = ingests;
-        this.store = store;
-        this.limits = limits;
+        this.caseMilestones = caseMilestones;
         this.room = room;
     }
 
@@ -200,36 +165,25 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     private void begin(WriteContext ctx, ProjectId project) {
-        ctx.pinProject(rows, project);
-        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
+        ctx.pinProject(rows(), project);
+        authorize(ctx, List.of(new Target(project, Scope.TEST_SYNC)));
         milestones.requireEnabled(project.value());
     }
 
     private TestSyncResult stage(WriteContext ctx, ProjectId project, TestSyncCommand c,
             TestResultsOperation.Upload upload) {
         begin(ctx, project);
-        if (store.getIfAvailable() == null) {
-            throw ValidationException.invalid("upload", ValidationReason.TEST_INGEST_OFF);
-        }
+        room.requireStore();
         List<TestMilestones.Milestone> targets = milestones.activeMilestones(project.value(), c.milestoneId(),
                 c.milestone(), c.milestoneIds(), c.milestones());
         requireTargetsAllowed(ctx, targets);
         String stagedMilestone = targets.size() == 1 ? targets.getFirst().id() : null;
         List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
         String encodedTargets = msIds.isEmpty() ? null : encodedTargets(c, msIds);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        var staged = ingests.stagedManifest(project.value(), stagedMilestone, encodedTargets, false,
-                ctx.author().value(), upload.sha256().hex(), upload.size()).filter(f -> f.purgeAfter().isAfter(now));
-        if (staged.isPresent()) {
-            return TestSyncResult.staged(project.value(), msIds, ctx.author().value(), ctx.login(),
-                    room.answer(staged.orElseThrow()));
-        }
-        room.require(project.value(), ctx.author().value(), upload.size());
-        TestIngestRepository.Ingest file = new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.value(),
-                stagedMilestone, null, upload.sha256().hex(), upload.size(), TestIngestFormat.MANIFEST_NDJSON,
-                IngestLimits.PARSER_VERSION, TestIngestState.STAGED, null, null, ctx.author().value(), now,
-                now.plus(limits.abandonAfter()), encodedTargets, false);
-        ingests.insert(file);
+        Instant now = now();
+        TestIngestRoom.Destination destination = new TestIngestRoom.Destination(stagedMilestone, null, encodedTargets);
+        TestIngestRepository.Ingest file = room.stagedManifest(project.value(), ctx.author().value(), upload, destination, now)
+                .orElseGet(() -> room.stage(project.value(), ctx.author().value(), upload, destination, now));
         return TestSyncResult.staged(project.value(), msIds, ctx.author().value(), ctx.login(), room.answer(file));
     }
 
@@ -259,14 +213,11 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     private TestSyncResult fromFile(WriteContext ctx, ProjectId project, TestSyncCommand c, String ingestId,
             SuiteTests suite, @Nullable String sourceRef, String digest) {
         begin(ctx, project);
-        TestIngestRepository.Ingest file = ingests.find(ingestId)
-                .filter(i -> Objects.equals(i.projectId(), project.value())
-                        && Objects.equals(i.createdBy(), ctx.author().value()) && i.runId() == null)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
+        TestIngestRepository.Ingest file = room.require(project.value(), ctx.author().value(), ingestId, false);
         if (file.state() != TestIngestState.STAGED && file.state() != TestIngestState.PARSED) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, file.state().name());
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant now = now();
         if (!file.purgeAfter().isAfter(now)) {
             throw new ConflictException(ConflictCode.ARTIFACT_EXPIRED, List.of(file.id()));
         }
@@ -285,11 +236,8 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             targets = milestones.activeMilestones(project.value(), file.milestoneId(), null, null, null);
         }
         TestSyncResult synced = sync(ctx, project, targets, suite, sourceRef, digest);
-        if (file.state() == TestIngestState.STAGED) {
-            ingests.markParsed(file.id(), IngestLimits.PARSER_VERSION, now.plus(limits.retention()));
-        }
-        return synced.withUpload(new WriteResult.TestResultsResult.Upload(file.id(), file.byteSize(), file.fileSha256(),
-                file.format().name(), file.byteSize(), TestIngestState.PARSED.name(), null));
+        return synced.withUpload(file.state() == TestIngestState.STAGED ? room.parsed(file, now)
+                : TestIngestRoom.answerParsed(file));
     }
 
     /**
@@ -329,7 +277,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         // every milestone is held before anything is written to one
         List<MilestonePlan> plans = targets.stream().map(m -> plan(project, m, wanted)).toList();
 
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant now = now();
         List<LinkedTest> before = linkedTests.ofSuite(project.value(), suite.suite());
         boolean relinked = !Objects.equals(new HashSet<>(before), new HashSet<>(wanted.values()));
         if (relinked) {
@@ -416,12 +364,11 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
 
     /** Holds a target milestone and reads what the sync is about to change in it. */
     private MilestonePlan plan(ProjectId project, TestMilestones.Milestone m, Map<String, LinkedTest> wanted) {
-        TestRunRepository.Summary summary = runs.ensureSummary(project.value(), m.id());
-        milestonePin.pin(project.value(), m.id());
+        TestRunRepository.Summary summary = caseMilestones.hold(project.value(), m.id());
         Map<String, TestCaseRepository.MilestoneLink> links = caseRepo.milestoneLinks(project.value(), m.id());
         List<String> turnedOff = wanted.values().stream().filter(LinkedTest::disabled).map(LinkedTest::caseId)
                 .filter(id -> links.containsKey(id) && !links.get(id).disabled()).toList();
-        return new MilestonePlan(m, summary, links, scopes.owed(project.value(), m.id(), turnedOff));
+        return new MilestonePlan(m, summary, links, caseMilestones.owed(project.value(), m.id(), turnedOff));
     }
 
     /** Links the cases of the tests to the milestone, enabled or disabled as their test is, and refreshes what it counts. */
@@ -452,8 +399,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             caseRepo.linkCases(added);
         }
         if (tally.any()) {
-            scopes.refreshMilestone(project.value(), milestoneId);
-            standings.refreshSummary(project.value(), milestoneId);
+            caseMilestones.refresh(project.value(), milestoneId);
         }
         total.linked += tally.linked;
         total.enabled += tally.enabled;
@@ -469,16 +415,16 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     private long appendSyncHistory(WriteContext ctx, ProjectId project, List<MilestonePlan> plans,
             ChangeSet changes) {
         if (plans.isEmpty()) {
-            return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN, project.value(),
+            return append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN, project.value(),
                     HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
         }
         long historyId = 0L;
         for (int i = 0; i < plans.size(); i++) {
             TestMilestones.Milestone target = plans.get(i).milestone();
-            long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN,
+            long hid = append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN,
                     target.id(), HistoryOp.EDIT, changes).withOwner(target.id())
                     .withProject(project.value()).ofMilestone(target.id()));
-            scopes.recordDropped(ctx, plans.get(i).owed(), hid);
+            caseMilestones.recordDropped(ctx, plans.get(i).owed(), hid);
             if (i == 0) {
                 historyId = hid;
             }

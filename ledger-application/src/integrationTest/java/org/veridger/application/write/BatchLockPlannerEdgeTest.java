@@ -63,8 +63,8 @@ class BatchLockPlannerEdgeTest {
     private static BatchLockPlanner planner(Scenario s, Rows rows, TestMilestonePin pin) {
         return new BatchLockPlanner(rows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
                 s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class),
-                s.bean(TestCaseRepository.class), s.bean(TestScopeRepository.class),
-                s.bean(MilestoneRepository.class), pin);
+                s.bean(TestCaseRepository.class), new BatchMilestonePins(s.bean(TestCaseRepository.class),
+                        s.bean(TestScopeRepository.class), s.bean(MilestoneRepository.class), pin));
     }
 
     /** The planner refuses nothing for the moved specification: it leaves it unpinned, and its operation answers. */

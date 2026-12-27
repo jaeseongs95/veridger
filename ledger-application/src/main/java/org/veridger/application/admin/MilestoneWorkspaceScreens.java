@@ -7,27 +7,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.admin.MilestoneCasesTab.DroppedCase;
+import org.veridger.application.admin.MilestoneCasesTab.MilestoneTestsView;
 import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.LinkCandidate;
 import org.veridger.application.admin.MilestoneService.ReadMilestone;
 import org.veridger.application.admin.MilestoneService.Readiness;
-import org.veridger.application.admin.TestScreens.RunItemView;
-import org.veridger.application.admin.TestScreens.RunListRequest;
+import org.veridger.application.admin.TestRunScreens.RunItemView;
+import org.veridger.application.admin.TestRunScreens.RunListRequest;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestService;
-import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneCaseView;
@@ -59,13 +57,10 @@ public class MilestoneWorkspaceScreens {
 
     private static final int MAX_CANDIDATES = 20;
 
-    /** The choice of the test cases that the milestone, or work in it, lost before they were met. */
-    private static final String DROPPED_VIEW = "dropped";
-
     /**
      * What a page of a milestone shows: the kind of its rows (null: issues), which of them ({@code view}: a
-     * {@link MilestoneItemView} or, for test cases, a {@link MilestoneCaseView} or {@code dropped}; null: the ones still to be done), a text in their
-     * id or title, for test runs their state and source, and where the page starts.
+     * {@link MilestoneItemView} or, for test cases, a {@link MilestoneCaseView} or {@code dropped}; null: the ones still to be
+     * done), a text in their id or title, for test runs their state and source, and where the page starts.
      */
     public record WorkspaceRequest(String project, String milestoneId, @Nullable String kind,
             @Nullable String view, @Nullable String q, @Nullable String runState, @Nullable String runSource, @Nullable String cursor) {
@@ -79,30 +74,19 @@ public class MilestoneWorkspaceScreens {
     public record ViewChoice(String token, long count) {
     }
 
-    /** A test case that a milestone, or work in it, lost before it was met: what each of them lost it by. */
-    public record DroppedCase(String caseId, String title, List<DroppedTestView> drops) {
-    }
-
-    /** The test cases of a milestone: whether the project keeps them, whether they keep a milestone from being closed, counts. */
-    public record MilestoneTestsView(boolean enabled, boolean gateEnabled, boolean ciCounted, int members, int met, int failed,
-            int notRun, int unmet) {
-    }
-
     /** How many test cases an action linked to the milestone, and how many were linked to it already. */
     public record CasesLinked(int linkedCount, int skippedCount) {
     }
 
     /** What makes a cursor of the items of a milestone fit only the page it was made for. */
-    private record ItemsFilter(String project, String milestoneId, String kind, String view, @Nullable String contains) {
+    record ItemsFilter(String project, String milestoneId, String kind, String view, @Nullable String contains) {
     }
 
     private final ChoiceLists choices;
     private final MilestoneService milestones;
-    private final ProjectAttributeService attributes;
-    private final TestStandings testStandings;
-    private final TestScopeDropRepository testScopeDrops;
+    private final MilestoneCasesTab casesTab;
     private final PageSessions pageSessions;
-    private final TestScreens testScreens;
+    private final TestRunScreens runScreens;
     private final WorkRuleReadService workRules;
     private final ConsoleTestService consoleTests;
     private final Cursors cursors;
@@ -205,7 +189,7 @@ public class MilestoneWorkspaceScreens {
         List<Readiness> all = milestones.readiness(project, true);
         Readiness milestone = all.stream().filter(entry -> Objects.equals(entry.id(), milestoneId)).findFirst()
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", milestoneId)));
-        MilestoneTestsView tests = tests(project, milestone.id());
+        MilestoneTestsView tests = casesTab.tests(project, milestone.id());
         HistoryEntity kind = kind(request.kind());
         if (!tests.enabled() && (kind == HistoryEntity.TEST_CASE || kind == HistoryEntity.TEST_RUN)) {
             // the project keeps no tests (any more), so it has no such tab
@@ -222,7 +206,7 @@ public class MilestoneWorkspaceScreens {
         model.put("q", TestScreens.cleanQuery(request.q()));
         model.put("operationKey", FormOperationKey.fresh());
         switch (kind) {
-            case TEST_CASE -> putCases(model, request, project, milestone, tests, all);
+            case TEST_CASE -> casesTab.put(model, request, project, milestone, tests, all);
             case TEST_RUN -> putRuns(model, request, project, milestone);
             default -> putItems(model, request, project, milestone, kind);
         }
@@ -236,7 +220,7 @@ public class MilestoneWorkspaceScreens {
         tabs.add(new TabView(HistoryEntity.SPEC.token(), milestone.totalSpecs()));
         if (tests.enabled()) {
             tabs.add(new TabView(HistoryEntity.TEST_CASE.token(), tests.members()));
-            tabs.add(new TabView(HistoryEntity.TEST_RUN.token(), testScreens.milestoneRunCount(project, milestone.id())));
+            tabs.add(new TabView(HistoryEntity.TEST_RUN.token(), runScreens.milestoneRunCount(project, milestone.id())));
         }
         return tabs;
     }
@@ -284,71 +268,8 @@ public class MilestoneWorkspaceScreens {
                 : List.of(openItems, new ViewChoice(MilestoneItemView.UNVERIFIED.token(), unverified), allItems);
     }
 
-    private void putCases(Map<String, @Nullable Object> model, WorkspaceRequest request, String project, Readiness milestone,
-            MilestoneTestsView tests, List<Readiness> all) {
-        long dropped = testScopeDrops.countOfMilestone(milestone.id());
-        List<ViewChoice> views = new ArrayList<>(List.of(new ViewChoice(MilestoneCaseView.UNMET.token(), tests.unmet()),
-                new ViewChoice(MilestoneCaseView.FAILED.token(), tests.failed()),
-                new ViewChoice(MilestoneCaseView.NOT_RUN.token(), tests.notRun()),
-                new ViewChoice(MilestoneCaseView.ALL.token(), tests.members())));
-        boolean showsDropped = Objects.equals(request.view(), DROPPED_VIEW);
-        if (dropped > 0 || showsDropped) {
-            // the last choice stays the one of every case
-            views.add(views.size() - 1, new ViewChoice(DROPPED_VIEW, dropped));
-        }
-        model.put("views", views);
-        model.put("dropped", dropped);
-        model.put("caseSources",
-                all.reversed().stream().filter(entry -> !Objects.equals(entry.id(), milestone.id())).toList());
-        model.put("linkCasesKey", FormOperationKey.fresh());
-        model.put("carryOverKey", FormOperationKey.fresh());
-        if (showsDropped) {
-            putDroppedCases(model, request, project, milestone.id(), dropped);
-            return;
-        }
-        MilestoneCaseView view = view(request.view(), MilestoneCaseView.UNMET, MilestoneCaseView.values());
-        String contains = TestScreens.cleanQuery(request.q());
-        ItemsFilter filter = new ItemsFilter(project, milestone.id(), HistoryEntity.TEST_CASE.token(), view.token(), contains);
-        String after = cursors.decode(request.cursor(), PageCursor.Kind.MILESTONE_ITEMS, filter).map(Cursors.Position::id)
-                .orElse("");
-        var found = testStandings.milestoneCases(project, milestone.id(), view, contains, after, PAGE_SIZE);
-        long counted = switch (view) {
-            case UNMET -> tests.unmet();
-            case FAILED -> tests.failed();
-            case NOT_RUN -> tests.notRun();
-            case ALL -> tests.members();
-        };
-        model.put("cases", found.cases());
-        // the summary of the milestone holds no count of a searched text
-        model.put("total", contains == null ? counted : null);
-        model.put("startsOver", after.isEmpty());
-        model.put("next", found.next() == null ? null
-                : cursors.encode(PageCursor.Kind.MILESTONE_ITEMS, filter, null, found.next()));
-        model.put("view", view.token());
-    }
-
-    private void putDroppedCases(Map<String, @Nullable Object> model, WorkspaceRequest request, String project,
-            String milestoneId, long dropped) {
-        String contains = TestScreens.cleanQuery(request.q());
-        ItemsFilter filter = new ItemsFilter(project, milestoneId, HistoryEntity.TEST_CASE.token(), DROPPED_VIEW, contains);
-        String after = cursors.decode(request.cursor(), PageCursor.Kind.MILESTONE_ITEMS, filter).map(Cursors.Position::id)
-                .orElse("");
-        List<String> found = testScopeDrops.casePage(milestoneId, contains, after, PAGE_SIZE + 1);
-        List<String> page = found.size() > PAGE_SIZE ? found.subList(0, PAGE_SIZE) : found;
-        Map<String, List<DroppedTestView>> byCase = testScopeDrops.ofMilestone(milestoneId, page).stream()
-                .map(DroppedTestView::of)
-                .collect(Collectors.groupingBy(DroppedTestView::caseId, LinkedHashMap::new, Collectors.toList()));
-        model.put("droppedCases", byCase.entrySet().stream()
-                .map(e -> new DroppedCase(e.getKey(), e.getValue().getFirst().title(), e.getValue())).toList());
-        model.put("total", contains == null ? dropped : null);
-        model.put("startsOver", after.isEmpty());
-        model.put("next", found.size() > PAGE_SIZE
-                ? cursors.encode(PageCursor.Kind.MILESTONE_ITEMS, filter, null, page.getLast()) : null);
-        model.put("view", DROPPED_VIEW);
-    }
-
     private void putRuns(Map<String, @Nullable Object> model, WorkspaceRequest request, String project, Readiness milestone) {
-        Page<RunItemView> found = testScreens.milestoneRuns(new RunListRequest(project, milestone.id(), request.runState(),
+        Page<RunItemView> found = runScreens.milestoneRuns(new RunListRequest(project, milestone.id(), request.runState(),
                 request.runSource(), PAGE_SIZE, request.cursor()));
         model.put("runs", found.items());
         model.put("total", found.matchingCount());
@@ -356,16 +277,6 @@ public class MilestoneWorkspaceScreens {
         model.put("next", found.nextCursor());
         model.put("runStates", List.of(TestRunState.values()));
         model.put("runSources", List.of(TestRunSource.values()));
-    }
-
-    private MilestoneTestsView tests(String project, String milestoneId) {
-        ProjectAttributes attrs = attributes.of(project);
-        if (!attrs.testsEnabled()) {
-            return new MilestoneTestsView(false, false, false, 0, 0, 0, 0, 0);
-        }
-        TestStandings.MilestoneCounts counts = testStandings.milestoneCounts(project, milestoneId);
-        return new MilestoneTestsView(true, attrs.testGate(), attrs.testCiGate(), counts.members(), counts.met(),
-                counts.failed(), counts.notRun(), counts.unmet());
     }
 
     private static HistoryEntity kind(@Nullable String token) {
@@ -378,7 +289,7 @@ public class MilestoneWorkspaceScreens {
         return Tokens.parse("kind", token, KINDS.subList(0, KINDS.indexOf(HistoryEntity.TEST_CASE)).toArray(HistoryEntity[]::new));
     }
 
-    private static <T extends Enum<T> & Token> T view(@Nullable String token, T usual, T[] values) {
+    static <T extends Enum<T> & Token> T view(@Nullable String token, T usual, T[] values) {
         return VisibleText.token(token).isEmpty() ? usual : Tokens.parse("view", token, values);
     }
 }

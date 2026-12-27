@@ -2,9 +2,7 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -12,11 +10,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.TestTagResult;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -50,22 +46,13 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
 
     private static final String ENTITY = HistoryEntity.TEST_TAG.token();
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final TestMilestones milestones;
     private final TestTagRepository tags;
-    private final HistoryWriter history;
-    private final Clock clock;
 
-    TestTagOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones, TestTagRepository tags,
-            HistoryWriter history, Clock clock) {
-        super(gate, receipts, ReceiptOperation.BATCH, TestTagResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    TestTagOperation(WriteTools tools, TestMilestones milestones, TestTagRepository tags) {
+        super(tools, ReceiptOperation.BATCH, TestTagResult.class);
         this.milestones = milestones;
         this.tags = tags;
-        this.history = history;
-        this.clock = clock;
     }
 
     /** The request as read: a name to make or rename a tag, the version of an existing one. */
@@ -86,9 +73,9 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
                 .text("expected_version", r.expectedVersion() == null ? null : r.expectedVersion().toString())
                 .text("reason", c.reason());
         return new Prepared<>(payload, ctx -> {
-            ctx.pinProject(rows, project);
+            ctx.pinProject(rows(), project);
             if (!ctx.session().console()) {
-                ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
+                authorize(ctx, List.of(new Target(project, Scope.TEST_SYNC)));
             }
             milestones.requireEnabled(project.value());
             return r.action() == TestTagAction.CREATE ? create(ctx, project.value(), r) : change(ctx, project.value(), r);
@@ -101,7 +88,7 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(ENTITY, r.code()));
         }
         requireFreeName(project, name);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        Instant now = now();
         TestTagRepository.Tag made = new TestTagRepository.Tag(project, r.code(), name, TestTagState.ACTIVE, 0L,
                 ctx.author().value(), now);
         tags.insert(made);
@@ -145,7 +132,7 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
 
     private TestTagResult recorded(WriteContext ctx, TestTagRepository.Tag tag, HistoryOp op, ChangeSet changes) {
         String id = HistoryKey.tagEntityId(tag.projectId(), tag.code());
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_TAG, id, op, changes)
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.TEST_TAG, id, op, changes)
                 .withOwner(id).withProject(tag.projectId()));
         return new TestTagResult(WriteStatus.COMMITTED, tag.projectId(), tag.code(), tag.name(), tag.state().token(),
                 tag.version(), historyId, ctx.author().value(), ctx.login());

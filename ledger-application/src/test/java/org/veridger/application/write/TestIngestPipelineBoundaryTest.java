@@ -39,11 +39,8 @@ import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.WriteGate;
-import org.veridger.testformat.IngestFormatException;
-import org.veridger.testformat.IngestProblem;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
-import org.veridger.testformat.TestRecord;
 import org.veridger.application.write.TestIngestSteps.ChunkRecorded;
 import org.veridger.application.write.TestIngestSteps.ManifestStart;
 import org.veridger.application.write.TestIngestSteps.Start;
@@ -72,6 +69,9 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
+import org.veridger.testformat.TestRecord;
 
 @VeridgerKind("UNIT")
 class TestIngestPipelineBoundaryTest {
@@ -568,12 +568,14 @@ class TestIngestPipelineBoundaryTest {
     @Test
     void theRoomRefusesAnAuthorWithTooManyStagedFiles() {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
-        TestIngestRoom room = new TestIngestRoom(ingests, mock(UploadStagingRepository.class),
-                TestIngestProperties.defaults(), CLOCK);
+        TestIngestRoom room = new TestIngestRoom(ingests, mock(), mock(UploadStagingRepository.class),
+                TestIngestProperties.defaults());
+        TestResultsOperation.Upload upload = new TestResultsOperation.Upload(10, Sha256.ofText("x"), TestIngestFormat.TEST_NDJSON);
+        TestIngestRoom.Destination run = new TestIngestRoom.Destination("M1", "ACME-TR-0001", null);
         when(ingests.stagedInProject("P1", NOW)).thenReturn(0);
         when(ingests.stagedByAuthor(AUTHOR.value(), NOW)).thenReturn(TestIngestProperties.defaults().stagedPerAuthor());
 
-        assertThatThrownBy(() -> room.require("P1", AUTHOR.value(), 10))
+        assertThatThrownBy(() -> room.stage("P1", AUTHOR.value(), upload, run, NOW))
                 .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_author"));
     }
 

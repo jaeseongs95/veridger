@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.IssuedCode;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
@@ -42,6 +43,7 @@ public class PasskeyCodeCommand implements Command {
     static final String REMOVE_EXISTING = "remove-existing";
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<PasskeyService> passkeys;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -63,7 +65,7 @@ public class PasskeyCodeCommand implements Command {
         boolean removeExisting = CliOptions.flag(arguments, REMOVE_EXISTING);
         CliLedger target = DatabaseBeans.require(ledger);
         IssuedCode issued = target.call(LedgerRefusals.Context.PASSKEY_CODE,
-                () -> target.passkeys().issueCode(target.actor(), removeExisting));
+                () -> DatabaseBeans.require(passkeys).issueCode(target.actor(), removeExisting));
         if (removeExisting) {
             output.info(messages.get("passkey-code.removed", String.valueOf(issued.closedPasskeys())));
         }

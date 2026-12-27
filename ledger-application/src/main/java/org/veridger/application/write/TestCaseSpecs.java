@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
@@ -63,6 +64,11 @@ public class TestCaseSpecs {
             }
         }
         return List.copyOf(out);
+    }
+
+    /** The specifications that each of the cases is linked to. */
+    Map<String, List<TestCaseSpecRepository.Link>> ofCases(String project, List<String> caseIds) {
+        return links.specsOfCases(project, caseIds);
     }
 
     /** Pins the specifications of a new case, each of which must be one of {@code project}. */

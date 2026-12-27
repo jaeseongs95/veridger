@@ -53,7 +53,7 @@ class CodeSetCommandBoundaryTest {
         CliMessages messages = mock(CliMessages.class);
         CliOutput output = mock(CliOutput.class);
         ObjectProvider<CliLedger> provider = singletonProvider(ledger);
-        when(ledger.codes()).thenReturn(codes);
+        ObjectProvider<CommonCodeService> codesProvider = singletonProvider(codes);
         when(ledger.actor()).thenReturn(OwnerIdentity.of("cli:test"));
         when(ledger.call(any())).thenAnswer(inv -> {
             Supplier<?> supplier = inv.getArgument(0);
@@ -64,7 +64,7 @@ class CodeSetCommandBoundaryTest {
         when(codes.set(any(), any())).thenReturn(new CodeResult(saved, 0L, 1L));
         when(messages.get(anyString(), any(String[].class))).thenReturn("saved");
 
-        CodeSetCommand command = new CodeSetCommand(provider, output, messages);
+        CodeSetCommand command = new CodeSetCommand(provider, codesProvider, output, messages);
 
         // Duplicate --atrb01 option fails with TOO_MANY_ARGUMENTS
         DefaultApplicationArguments duplicate = new DefaultApplicationArguments(
@@ -88,10 +88,10 @@ class CodeSetCommandBoundaryTest {
         assertThat(capturedAtrb.subList(1, 10)).containsOnlyNulls();
     }
 
-    private static ObjectProvider<CliLedger> singletonProvider(CliLedger value) {
+    private static <T> ObjectProvider<T> singletonProvider(T value) {
         return new ObjectProvider<>() {
             @Override
-            public CliLedger getIfAvailable() {
+            public T getIfAvailable() {
                 return value;
             }
         };

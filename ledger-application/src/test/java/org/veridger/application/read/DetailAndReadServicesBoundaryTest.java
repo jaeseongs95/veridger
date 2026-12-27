@@ -25,8 +25,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
-import org.veridger.database.repository.DefaultProjectRepository;
+import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.CommonCodeRepository;
+import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -45,7 +46,6 @@ import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.VerificationQueryRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
-import org.veridger.database.repository.AdrRepository;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.CodeCatalog;
@@ -98,8 +98,9 @@ class DetailAndReadServicesBoundaryTest {
         EntityLookupRepository entityLookup = mock(EntityLookupRepository.class);
         MilestoneRepository milestones = mock(MilestoneRepository.class);
 
-        DetailService service = new DetailService(issues, specs, tasks, deliverables, cases, links,
-                mergeChain, historyQueries, entityLookup, milestones, mock(SpecCases.class));
+        DetailService service = new DetailService(issues, specs, tasks, deliverables,
+                new LinkedRecords(links, entityLookup),
+                new IssueObservations(issues, cases, mergeChain, historyQueries), historyQueries, milestones, mock(SpecCases.class));
 
         // 1. Issue with mergedInto in disallowed project P2, relations in both directions (one allowed, one disallowed),
         //    task summary with null projectId + disallowed projectId, empty specs map, and merge chain with disallowed & missing issues

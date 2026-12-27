@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.HostKeyService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
@@ -29,6 +30,7 @@ import org.veridger.servertool.database.DatabaseBeans;
 public class HostKeyListCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<HostKeyService> hostKeys;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -43,7 +45,7 @@ public class HostKeyListCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         CliLedger target = DatabaseBeans.require(ledger);
-        List<HostKey> live = target.call(() -> target.hostKeys().liveKeys());
+        List<HostKey> live = target.call(() -> DatabaseBeans.require(hostKeys).liveKeys());
         if (live.isEmpty()) {
             output.info(messages.get("host-key-list.none"));
             return;

@@ -14,7 +14,7 @@
 <!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="newTag" type="org.veridger.application.admin.TestScreens.NewTagView"*/-->
-<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.CaseItemView>"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.admin.TestCaseViews.CaseItemView>"*/-->
 <!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
 <!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
 <!--/*@thymesVar id="renameTag" type="org.veridger.application.admin.TestScreens.RenameTagView"*/-->
@@ -139,7 +139,7 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" role="row">
-            <!--/*@thymesVar id="c" type="org.veridger.application.admin.TestScreens.CaseItemView"*/-->
+            <!--/*@thymesVar id="c" type="org.veridger.application.admin.TestCaseViews.CaseItemView"*/-->
             <td class="cell-id col-p1" role="cell">
               <span class="cell-label" th:text="#{col.id}">ID</span>
               <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-UNIT-0001</a>

@@ -99,10 +99,10 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private final HistoryWriter history = mock(HistoryWriter.class);
     private final TestCaseSpecs specs = new TestCaseSpecs(gate, rows, specLinks, history);
 
-    private final TestCaseSaveOperation op = new TestCaseSaveOperation(gate, mock(ReceiptService.class), rows,
-            ids, codes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs,
-            new TestTags(mock(TestTagRepository.class)), runs,  mock(TestMilestonePin.class),
-            scopes, standings, history, CLOCK);
+    private final TestCaseSaveOperation op = new TestCaseSaveOperation(
+            new WriteTools(gate, mock(ReceiptService.class), rows, history, CLOCK), ids, codes,
+            new TestMilestones(attributes, milestoneRepo), cases, specs, new TestTags(mock(TestTagRepository.class)),
+            new CaseMilestones(cases, runs, mock(TestMilestonePin.class), milestoneRepo, scopes, standings));
 
     @BeforeEach
     void aProjectWithTests() {

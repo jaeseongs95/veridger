@@ -2,64 +2,36 @@
 
 package org.veridger.application.admin;
 
-import java.time.Instant;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
-import java.util.TreeMap;
 import java.util.function.Function;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
-import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.application.admin.TestCaseViews.CaseItemView;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
-import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
-import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
-import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.LinkedTestRepository;
-import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
-import org.veridger.database.repository.TestIngestRepository;
-import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
-import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
-import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestCaseState;
-import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.rule.TestResultPart;
-import org.veridger.domain.rule.TestRunSource;
-import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestTagState;
-import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
-import org.veridger.domain.value.SpecId;
-import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseText;
-import org.veridger.domain.value.TestRunId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
 
@@ -76,64 +48,11 @@ public class TestScreens {
     private static final int MAX_QUERY_LEN = 200;
     /** A milestone id that a page address carries is cut here; an id is far shorter, so a cut one names no milestone. */
     private static final int MAX_FILTER_ID = 200;
-    private static final int DETAIL_LIST_LIMIT = 50;
 
     /** Request parameters for {@code GET /tests}. */
     public record CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String kind,
             @Nullable String state, @Nullable String priority, @Nullable String tag, boolean withoutTest,
             @Nullable String q, int limit, @Nullable String cursor) {
-    }
-
-    /** Which runs of a milestone a page shows; {@code cursor} is where it starts. */
-    public record RunListRequest(String project, String milestoneId, @Nullable String state, @Nullable String source,
-            int limit, @Nullable String cursor) {
-    }
-
-    /** Request parameters for {@code GET /tests/runs/{id}}. */
-    public record RunDetailRequest(@Nullable String id, boolean unmetOnly, @Nullable String outcome,
-            @Nullable String q, int limit, @Nullable String cursor) {
-    }
-
-    /** Submitted form values for {@code POST /tests}. */
-    public record NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
-            @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
-            @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
-            @Nullable String priority, List<String> tags, List<String> milestoneIds, @Nullable String operationKey) {
-
-        public NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
-                @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
-                @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
-                @Nullable String priority, @Nullable List<String> tags,
-                @Nullable List<String> milestoneIds, @Nullable String operationKey) {
-            this.project = project;
-            this.kind = kind;
-            this.title = title;
-            this.purpose = purpose;
-            this.preconditions = preconditions;
-            this.inputs = inputs;
-            this.steps = steps;
-            this.expectedResult = expectedResult;
-            this.postconditions = postconditions;
-            this.environment = environment;
-            this.priority = priority;
-            this.tags = tags == null ? List.of() : List.copyOf(tags);
-            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
-            this.operationKey = operationKey;
-        }
-
-        /** The same form with another operation key: the one its page shows again after a refusal. */
-        NewCaseForm withOperationKey(@Nullable String key) {
-            return new NewCaseForm(project, kind, title, purpose, preconditions, inputs, steps, expectedResult,
-                    postconditions, environment, priority, tags, milestoneIds, key);
-        }
-    }
-
-    /** Submitted form values for {@code POST /tests/{id}/edit}. */
-    public record EditCaseForm(@Nullable String projectId, @Nullable String id, @Nullable Long expectedVersion,
-            @Nullable String title, @Nullable String purpose, @Nullable String preconditions,
-            @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
-            @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
-            @Nullable List<String> tags, @Nullable String state, @Nullable String reason, @Nullable String operationKey) {
     }
 
     /** Submitted form values for {@code POST /tests/tags}: a tag to make. */
@@ -165,83 +84,6 @@ public class TestScreens {
     public record RenameTagView(@Nullable String code, @Nullable String name, String operationKey, boolean nameTaken) {
     }
 
-    /** One tag that a case can be given on its form: an active one, or a retired one that the case has. */
-    public record TagChoiceView(String code, String name, boolean retired, boolean chosen) {
-    }
-
-    /** Result of resolving {@code GET /tests/{id}}: either a page model or a 302 redirect target for a pre-v17 id. */
-    public record CaseDetailResult(@Nullable PageModel page, @Nullable String redirectToId) {
-    }
-
-    /** One milestone chip linked to a case. */
-    public record CaseMilestoneView(String milestoneId, String milestoneName, boolean disabled, long linkedSeq) {
-    }
-
-    /** The test that checks a case, as the last sync of its suite gave it. */
-    public record CaseTestView(String name, String suite, @Nullable String framework, @Nullable String path,
-            boolean disabled) {
-    }
-
-    /** One specification that a case checks. */
-    public record CaseSpecView(String id, String title, String status) {
-    }
-
-    /** One catalog case row (used in both list and detail views); {@code test} is null when no test is linked to it. */
-    public record CaseItemView(String id, String projectId, String kindCode, long caseNo, String title, String purpose,
-            @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
-            @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
-            @Nullable String priority, @Nullable CaseTestView test, List<String> tags, @Nullable String priorId,
-            String state, long version, List<CaseMilestoneView> milestones, String createdBy, Instant createdAt,
-            String updatedBy, Instant updatedAt) {
-    }
-
-    /** One rename alias row on a case detail page. */
-    public record CaseAliasView(String oldCaseId, String newCaseId, String recordedBy, Instant recordedAt,
-            boolean incoming) {
-    }
-
-    /** One issue or task whose scope includes a case. */
-    public record CaseScopeOwnerView(String entity, String id) {
-    }
-
-    /** One published result row on a case detail page. */
-    public record CaseResultView(String runId, long runNo, String milestoneId, String milestoneName,
-            String outcome, boolean flaky, int attempts, @Nullable Long durationMs, @Nullable String message,
-            Instant runAt) {
-    }
-
-    /** Upload/parse failure details attached to a {@code FAILED_IMPORT} test run. */
-    public record IngestErrorView(String ingestId, String format, String state, @Nullable Long errorLine,
-            @Nullable String errorText) {
-    }
-
-    /** One test run row. */
-    public record RunItemView(String id, long runNo, String milestoneId, String milestoneName,
-            String runKey, @Nullable String environment, String source, @Nullable String ciSubject,
-            @Nullable String ciRef, @Nullable String ciCommit,
-            int expectedShards, String state, int pass, int fail, int error, int skip, int flaky, String createdBy,
-            Instant createdAt, @Nullable Instant publishedAt, @Nullable IngestErrorView ingestError,
-            boolean ciGateExcluded) {
-    }
-
-    /** One recorded shard on a run detail page. */
-    public record ShardView(int shardNo, String payloadSha256, int rowCount) {
-    }
-
-    /** What the test of a case gave for one set of values or one environment. */
-    public record ResultPartView(@Nullable String variant, @Nullable String name, String outcome, boolean flaky,
-            @Nullable Long durationMs, @Nullable String message) {
-    }
-
-    /**
-     * One test result row on a run detail page. {@code partCount} counts every part of the result; {@code parts} are those that
-     * are kept, the gravest first, and are empty when the test gave one result that names neither values nor an environment.
-     */
-    public record RunResultView(String caseId, @Nullable String kindCode, String title, int shardNo, String outcome,
-            boolean flaky, int attempts, @Nullable Long durationMs, @Nullable String message, int partCount,
-            List<ResultPartView> parts) {
-    }
-
     /** Screen result wrapper for a list view whose paging links are built by {@code TestPages}. */
     public record ListView<T>(ProjectChoice choice, boolean testsEnabled, Map<String, @Nullable Object> data,
             Page<T> page, List<LedgerSession> sessions) {
@@ -254,24 +96,11 @@ public class TestScreens {
     private record CasesFilter(String project, TestCaseRepository.CaseFilter filter) {
     }
 
-    private record RunsFilter(String project, @Nullable String milestoneId, @Nullable String state, @Nullable String source) {
-    }
-
-    private record RunResultsFilter(String runId, boolean unmetOnly, @Nullable String outcome, @Nullable String q) {
-    }
-
     private final ChoiceLists choices;
     private final MilestoneService milestones;
-    private final MilestoneRepository milestoneRepo;
-    private final ProjectAttributeService attributes;
     private final TestCaseRepository caseRepo;
-    private final LinkedTestRepository linkedTests;
-    private final TestCaseSpecRepository caseSpecs;
+    private final TestCaseViews caseViews;
     private final TestTagRepository testTags;
-    private final SpecRepository specs;
-    private final TestRunRepository runs;
-    private final TestScopeRepository scopes;
-    private final TestIngestRepository ingests;
     private final Cursors cursors;
     private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
@@ -311,13 +140,14 @@ public class TestScreens {
         List<TestCaseRepository.Case> slice = truncated ? found.subList(0, req.limit()) : found;
         List<String> ids = TestCaseRepository.ids(slice);
         Map<String, List<TestCaseRepository.CaseMilestone>> msByCase = caseRepo.milestonesByCases(project, ids);
-        Map<String, LinkedTestRepository.LinkedTest> testByCase = linkedTests.ofCases(project, ids);
-        Map<String, List<TestTagRepository.Tag>> tagsByCase = testTags.tagsOfCases(project, ids);
+        Map<String, LinkedTestRepository.LinkedTest> testByCase = caseViews.testsOf(project, ids);
+        Map<String, List<TestTagRepository.Tag>> tagsByCase = caseViews.tagsOf(project, ids);
         // the names are in the order of the project, the newest milestone first
         List<String> newestFirst = List.copyOf(milestoneNames.keySet());
         Comparator<TestCaseRepository.CaseMilestone> byAge = Comparator.comparingInt(m -> newestFirst.indexOf(m.milestoneId()));
         List<CaseItemView> items = slice.stream()
-                .map(c -> caseView(c, msByCase.getOrDefault(c.id(), List.of()).stream().sorted(byAge).toList(), milestoneNames,
+                .map(c -> TestCaseViews.caseView(c,
+                        msByCase.getOrDefault(c.id(), List.of()).stream().sorted(byAge).toList(), milestoneNames,
                         testByCase.get(c.id()), tagsByCase.getOrDefault(c.id(), List.of())))
                 .toList();
         String next = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
@@ -328,206 +158,6 @@ public class TestScreens {
         data.put("priorities", List.of(TestCasePriority.values()));
         return new ListView<>(head.choice(), true, data, new Page<>(items, truncated, next),
                 pageSessions.of(items.stream().map(CaseItemView::createdBy)));
-    }
-
-    /** Single test case detail ({@code GET /tests/{id}}); redirects 302 to the canonical v17 id if queried by pre-v17 {@code prior_id}. */
-    @Transactional(readOnly = true)
-    public CaseDetailResult caseDetail(@Nullable String id, int limit, @Nullable String cursor) {
-        String raw = id == null ? null : VisibleText.token(id);
-        if (TestCaseId.isPreV17Format(raw)) {
-            return new CaseDetailResult(null, numberOfPriorId(raw));
-        }
-        String canonical = TestCaseId.of(raw).value();
-        return new CaseDetailResult(caseDetailModel(canonical, limit, cursor, null), null);
-    }
-
-    /** Updates a test case from the detail page edit modal. */
-    public String editCase(OwnerIdentity owner, EditCaseForm form, FailurePage<PageModel> failure) {
-        String canonical = resolveMutableCaseId(form.id());
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, form));
-        String key = FormOperationKey.required(form.operationKey());
-        return consoleTests.editCase(owner, new EditCaseCommand(form.projectId(), canonical, form.expectedVersion(),
-                form.title(), form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
-                form.postconditions(), form.environment(), form.priority(), form.tags(), form.state(), form.reason(),
-                key)).id();
-    }
-
-    /** Links or unlinks a single case and milestone from the detail page sidebar. */
-    public String changeCaseMilestone(OwnerIdentity owner, @Nullable String caseId, String milestoneId,
-            boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
-        String canonical = resolveMutableCaseId(caseId);
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
-        consoleTests.changeCaseMilestone(owner, canonical, milestoneId, remove,
-                FormOperationKey.required(operationKey));
-        return canonical;
-    }
-
-    /** Links or unlinks a single case and a specification that it checks from the detail page. */
-    public String changeCaseSpec(OwnerIdentity owner, @Nullable String caseId, @Nullable String specId,
-            boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
-        String canonical = resolveMutableCaseId(caseId);
-        failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
-        consoleTests.changeCaseSpec(owner, canonical, specId, remove, FormOperationKey.required(operationKey));
-        return canonical;
-    }
-
-    /** The number of a case from its number or from the id that it had before release 17. */
-    private String resolveMutableCaseId(@Nullable String rawId) {
-        String raw = rawId == null ? null : VisibleText.token(rawId);
-        return TestCaseId.isPreV17Format(raw) ? numberOfPriorId(raw) : TestCaseId.of(raw).value();
-    }
-
-    private String numberOfPriorId(String priorId) {
-        return caseRepo.findByPriorId(priorId).map(TestCaseRepository.Case::id)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", priorId)));
-    }
-
-    private PageModel caseDetailModel(String canonical, int limit, @Nullable String cursor,
-            @Nullable EditCaseForm failedEdit) {
-        TestCaseRepository.Case found = caseRepo.findCase(canonical)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
-        String project = found.projectId();
-
-        List<TestCaseRepository.CaseAlias> rawAliases = caseRepo.aliasesByCase(project, canonical);
-        List<CaseAliasView> aliasViews = rawAliases.stream()
-                .map(a -> new CaseAliasView(a.oldCaseId(), a.newCaseId(), a.recordedBy(), a.recordedAt(),
-                        Objects.equals(canonical, a.newCaseId())))
-                .toList();
-        List<TestCaseRepository.CaseMilestone> rawMilestones = caseRepo.caseMilestones(project, canonical);
-        List<TestScopeRepository.Owner> rawOwners = scopes.ownersOfCase(project, canonical, DETAIL_LIST_LIMIT);
-
-        FilterKey key = new FilterKey("case_results", canonical);
-        long beforeRunNo = cursors.decode(cursor, PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
-                .orElse(Long.MAX_VALUE);
-        List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> rawResults = runs.caseResultsPage(project,
-                canonical, beforeRunNo, limit + 1);
-        boolean truncated = rawResults.size() > limit;
-        List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> resultSlice = truncated
-                ? rawResults.subList(0, limit) : rawResults;
-        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
-                Long.toString(resultSlice.getLast().getKey().runNo())) : null;
-
-        Set<String> milestoneIds = new LinkedHashSet<>();
-        rawMilestones.forEach(m -> milestoneIds.add(m.milestoneId()));
-        resultSlice.forEach(e -> milestoneIds.add(e.getKey().milestoneId()));
-        Map<String, String> milestoneNames = milestoneIds.isEmpty() ? Map.of() : milestoneRepo.names(milestoneIds);
-
-        List<TestTagRepository.Tag> caseTags = testTags.tagsOfCases(project, List.of(canonical))
-                .getOrDefault(canonical, List.of());
-        CaseItemView caseView = caseView(found, rawMilestones, milestoneNames,
-                linkedTests.ofCases(project, List.of(canonical)).get(canonical), caseTags);
-        List<CaseSpecView> specViews = specViews(project, canonical);
-        Set<String> linkedIds = new LinkedHashSet<>();
-        rawMilestones.forEach(m -> linkedIds.add(m.milestoneId()));
-        List<MilestoneService.Milestone> availableMilestones = milestones.list(project, false).reversed().stream()
-                .filter(m -> !linkedIds.contains(m.id())).toList();
-
-        List<CaseScopeOwnerView> ownerViews = rawOwners.stream()
-                .map(o -> new CaseScopeOwnerView(o.entity().toLowerCase(Locale.ROOT), o.id())).toList();
-        List<CaseResultView> resultViews = resultSlice.stream().map(e -> {
-            TestRunRepository.Run r = e.getKey();
-            TestRunRepository.Result res = e.getValue();
-            return new CaseResultView(r.id(), r.runNo(), r.milestoneId(),
-                    milestoneNames.getOrDefault(r.milestoneId(), r.milestoneId()), res.outcome().name(),
-                    res.flaky(), res.attempts(), res.durationMs(), res.message(),
-                    r.publishedAt() != null ? r.publishedAt() : r.createdAt());
-        }).toList();
-
-        // a refused form keeps the version it sent: with the current one, sending it again would undo the edit of somebody else
-        EditCaseForm editForm = failedEdit != null
-                ? new EditCaseForm(project, found.id(), failedEdit.expectedVersion(), failedEdit.title(),
-                        failedEdit.purpose(), failedEdit.preconditions(), failedEdit.inputs(), failedEdit.steps(),
-                        failedEdit.expectedResult(), failedEdit.postconditions(), failedEdit.environment(),
-                        failedEdit.priority(), failedEdit.tags(), failedEdit.state(), failedEdit.reason(),
-                        FormOperationKey.forForm(failedEdit.operationKey()))
-                : new EditCaseForm(project, found.id(), found.version(), found.title(), found.purpose(),
-                        found.preconditions(), found.inputs(), found.steps(), found.expectedResult(),
-                        found.postconditions(), found.environment(),
-                        found.priority() == null ? "" : found.priority().token(),
-                        caseTags.stream().map(TestTagRepository.Tag::code).toList(),
-                        found.state().token(), "", FormOperationKey.fresh());
-        Map<String, String> unlinkKeys = new LinkedHashMap<>();
-        rawMilestones.forEach(m -> unlinkKeys.put(m.milestoneId(), FormOperationKey.fresh()));
-        Map<String, String> specUnlinkKeys = new LinkedHashMap<>();
-        specViews.forEach(s -> specUnlinkKeys.put(s.id(), FormOperationKey.fresh()));
-
-        Map<String, @Nullable Object> model = new LinkedHashMap<>();
-        model.put("testCase", caseView);
-        model.put("caseSpecs", specViews);
-        model.put("specLinkOperationKey", FormOperationKey.fresh());
-        model.put("specUnlinkOperationKeys", specUnlinkKeys);
-        model.put("editForm", editForm);
-        model.put("editFormFailed", failedEdit != null);
-        model.put("tagChoices", tagChoices(project, caseTags, editForm.tags()));
-        model.put("projectName", choices.projectName(project));
-        model.put("availableMilestones", availableMilestones);
-        model.put("milestoneLinkOperationKey", FormOperationKey.fresh());
-        model.put("milestoneUnlinkOperationKeys", unlinkKeys);
-        model.put("priorities", List.of(TestCasePriority.values()));
-        model.put("caseStates", List.of(TestCaseState.values()));
-        model.put("aliases", aliasViews);
-        model.put("scopeOwners", ownerViews);
-        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
-        model.put("testsNavProject", project);
-
-        Stream<@Nullable String> authors = Stream.of(found.createdBy(), found.updatedBy());
-        return new PageModel(model, pageSessions.of(authors));
-    }
-
-    /** New test case form ({@code GET /tests/new}). */
-    @Transactional(readOnly = true)
-    public PageModel newCaseForm(@Nullable String requestedProject) {
-        return newCaseFormModel(requestedProject, null);
-    }
-
-    /** Creates a test case ({@code POST /tests}); on error re-renders the form with submitted values. */
-    public String createCase(OwnerIdentity owner, NewCaseForm form, FailurePage<PageModel> failure) {
-        failure.show(() -> newCaseFormModel(form.project(),
-                form.withOperationKey(FormOperationKey.forForm(form.operationKey()))));
-        String key = FormOperationKey.required(form.operationKey());
-        return consoleTests.createCase(owner, new CreateCaseCommand(form.project(), form.kind(), form.title(),
-                form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
-                form.postconditions(), form.environment(), form.priority(), form.tags(), form.milestoneIds(), null,
-                key)).id();
-    }
-
-    private PageModel newCaseFormModel(@Nullable String requestedProject, @Nullable NewCaseForm submitted) {
-        ProjectChoice choice = selectProject(requestedProject);
-        boolean enabled = isTestsEnabled(choice);
-        List<ProjectView> enabledProjects = choice.projects().stream().filter(ProjectView::testsEnabled).toList();
-        List<MilestoneService.Milestone> activeMilestones = enabled && choice.selected() != null
-                ? milestones.list(choice.selected(), false).reversed() : List.of();
-        List<CodeView> kinds = choices.codes(CodeGroup.TEST_CASE_KIND);
-        Map<String, @Nullable Object> model = new LinkedHashMap<>();
-        model.put("choice", choice);
-        model.put("enabledProjects", enabledProjects);
-        model.put("testsEnabled", enabled);
-        model.put("activeMilestones", activeMilestones);
-        model.put("caseKinds", kinds);
-        model.put("priorities", List.of(TestCasePriority.values()));
-        model.put("caseForm", submitted != null ? submitted
-                : new NewCaseForm(choice.selected(), "MANUAL", "", "", "", "", "", "", "", "", "", List.of(), List.of(),
-                        FormOperationKey.fresh()));
-        model.put("tagChoices", enabled && choice.selected() != null
-                ? tagChoices(choice.selected(), List.of(), submitted == null ? null : submitted.tags()) : List.of());
-        model.put("testsNavProject", choice.selected());
-        return PageModel.of(model);
-    }
-
-    /**
-     * The tags that the form of a case offers: the active tags of the project and those the case has ({@code held}), the ones
-     * that are {@code chosen} first, so that they are seen among some hundred.
-     */
-    private List<TagChoiceView> tagChoices(String project, List<TestTagRepository.Tag> held,
-            @Nullable List<String> chosen) {
-        Map<String, TestTagRepository.Tag> offered = new TreeMap<>();
-        testTags.active(project).forEach(tag -> offered.put(tag.code(), tag));
-        held.forEach(tag -> offered.put(tag.code(), tag));
-        Set<String> picked = chosen == null ? Set.of() : new HashSet<>(chosen);
-        return offered.values().stream()
-                .map(tag -> new TagChoiceView(tag.code(), tag.name(), tag.state() == TestTagState.RETIRED,
-                        picked.contains(tag.code())))
-                .sorted(Comparator.comparing(TagChoiceView::chosen).reversed()).toList();
     }
 
     /** Makes a tag from the dialog of the tags; answers its code. */
@@ -581,88 +211,6 @@ public class TestScreens {
                 .filter(tag -> !Objects.equals(tag.code(), exceptCode)).isPresent();
     }
 
-    /** The runs of a milestone, the newest first, with how many it has in all ({@code matchingCount}). */
-    @Transactional(readOnly = true)
-    public Page<RunItemView> milestoneRuns(RunListRequest req) {
-        String project = req.project();
-        String milestoneId = req.milestoneId();
-        TestRunState state = parseRunState(req.state());
-        TestRunSource source = parseRunSource(req.source());
-
-        FilterKey key = new FilterKey("runs", new RunsFilter(project, milestoneId, state == null ? null : state.name(),
-                source == null ? null : source.name()));
-        long beforeNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
-                .orElse(Long.MAX_VALUE);
-        List<TestRunRepository.Run> found = runs.runPage(project, milestoneId, state, source, beforeNo,
-                req.limit() + 1);
-        boolean truncated = found.size() > req.limit();
-        List<TestRunRepository.Run> slice = truncated ? found.subList(0, req.limit()) : found;
-        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
-                Long.toString(slice.getLast().runNo())) : null;
-
-        List<String> failedRunIds = slice.stream().filter(r -> r.state() == TestRunState.FAILED_IMPORT)
-                .map(TestRunRepository.Run::id).toList();
-        Map<String, TestIngestRepository.Ingest> ingestByRun = failedRunIds.isEmpty() ? Map.of()
-                : ingests.latestOfRuns(project, failedRunIds);
-        boolean ciGateOff = isCiGateOff(project);
-        Map<String, String> names = milestoneRepo.names(List.of(milestoneId));
-        List<RunItemView> items = slice.stream()
-                .map(r -> runView(r, names, ingestByRun.get(r.id()), ciGateOff)).toList();
-        return new Page<>(items, truncated, nextCursor, runs.runCount(project, milestoneId, state, source));
-    }
-
-    /** How many runs the milestone has. */
-    @Transactional(readOnly = true)
-    public long milestoneRunCount(String project, String milestoneId) {
-        return runs.runCount(project, milestoneId, null, null);
-    }
-
-    /** Single test run detail ({@code GET /tests/runs/{id}}) with shards, ingest error, and keyset-paged results. */
-    @Transactional(readOnly = true)
-    public PageModel runDetail(RunDetailRequest req) {
-        String runId = TestRunId.of(req.id() == null ? null : VisibleText.token(req.id())).value();
-        TestRunRepository.Run run = runs.run(runId)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_run", runId)));
-        TestOutcome outcome = parseOutcome(req.outcome());
-        String q = cleanQuery(req.q());
-        Map<String, String> milestoneNames = milestoneRepo.names(List.of(run.milestoneId()));
-        Optional<TestIngestRepository.Ingest> ingestOpt = ingests.ofRun(run.projectId(), runId);
-        TestIngestRepository.Ingest ingest = ingestOpt.isPresent() ? ingestOpt.orElseThrow() : null;
-        RunItemView runView = runView(run, milestoneNames, ingest, isCiGateOff(run.projectId()));
-
-        List<ShardView> shards = runs.shardsOf(runId).stream()
-                .map(s -> new ShardView(s.shardNo(), s.payloadSha256(), s.rowCount())).toList();
-
-        FilterKey key = new FilterKey("run_results", new RunResultsFilter(runId, req.unmetOnly(),
-                outcome == null ? null : outcome.name(), q));
-        String after = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::id).orElse("");
-        List<TestRunRepository.Result> rawResults = runs.resultPage(runId, after, req.unmetOnly(), outcome, q,
-                req.limit() + 1);
-        boolean truncated = rawResults.size() > req.limit();
-        List<TestRunRepository.Result> slice = truncated ? rawResults.subList(0, req.limit()) : rawResults;
-        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null, slice.getLast().caseId())
-                : null;
-        List<String> caseIds = slice.stream().map(TestRunRepository.Result::caseId).toList();
-        Map<String, TestCaseRepository.Case> cases = caseRepo.cases(caseIds);
-        Map<String, TestCaseResult> results = runs.resultsAmong(runId, caseIds);
-        List<RunResultView> resultViews = slice.stream().map(r -> {
-            TestCaseRepository.Case c = cases.get(r.caseId());
-            TestCaseResult result = results.get(r.caseId());
-            return new RunResultView(r.caseId(), c == null ? null : c.kindCode(),
-                    c == null ? r.caseId() : c.title(), r.shardNo(), result.outcome().name(), result.flaky(),
-                    result.attempts(), result.durationMs(), result.message(), result.partCount(), partViews(result));
-        }).toList();
-
-        Map<String, @Nullable Object> model = new LinkedHashMap<>();
-        model.put("run", runView);
-        model.put("projectId", run.projectId());
-        model.put("projectName", choices.projectName(run.projectId()));
-        model.put("shards", shards);
-        model.put("outcomes", List.of(TestOutcome.values()));
-        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
-        return new PageModel(model, pageSessions.of(Stream.of(run.createdBy())));
-    }
-
     /**
      * What every list page of the tests starts with: the chosen project, the names of its milestones, and the page data with
      * the navigation and the milestones.
@@ -673,7 +221,7 @@ public class TestScreens {
 
     /** The page of the chosen project; an empty one when no project is chosen or the chosen one keeps no tests. */
     private <T> ListView<T> listPage(@Nullable String requested, Function<ListHead, ListView<T>> page) {
-        ProjectChoice choice = selectProject(requested);
+        ProjectChoice choice = selectProject(choices, requested);
         boolean enabled = isTestsEnabled(choice);
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("testsNavProject", choice.selected());
@@ -688,7 +236,8 @@ public class TestScreens {
         return page.apply(new ListHead(choice, project, names, data));
     }
 
-    private ProjectChoice selectProject(@Nullable String requested) {
+    /** The chosen project of a page of the tests: without a choice, the first that keeps tests. */
+    static ProjectChoice selectProject(ChoiceLists choices, @Nullable String requested) {
         List<ProjectView> all = ChoiceLists.orderDefaultFirst(choices.projects());
         if (!VisibleText.token(requested).isEmpty()) {
             return ChoiceLists.activeOf(all, VisibleText.token(requested));
@@ -700,61 +249,8 @@ public class TestScreens {
         return ChoiceLists.activeOf(all, null);
     }
 
-    private boolean isTestsEnabled(ProjectChoice choice) {
+    static boolean isTestsEnabled(ProjectChoice choice) {
         return choice.selectedProject() != null && choice.selectedProject().testsEnabled();
-    }
-
-    private boolean isCiGateOff(String project) {
-        ProjectAttributes attrs = attributes.of(project);
-        return attrs.definition("test_ci_gate").isPresent() && !attrs.flag("test_ci_gate");
-    }
-
-    private static CaseItemView caseView(TestCaseRepository.Case c, List<TestCaseRepository.CaseMilestone> linked,
-            Map<String, String> milestoneNames, LinkedTestRepository.@Nullable LinkedTest test,
-            List<TestTagRepository.Tag> tags) {
-        List<CaseMilestoneView> msViews = linked.stream()
-                .map(m -> new CaseMilestoneView(m.milestoneId(),
-                        milestoneNames.getOrDefault(m.milestoneId(), m.milestoneId()), m.disabled(), m.linkedSeq()))
-                .toList();
-        return new CaseItemView(c.id(), c.projectId(), c.kindCode(), c.caseNo(), c.title(), c.purpose(),
-                c.preconditions(), c.inputs(), c.steps(), c.expectedResult(), c.postconditions(), c.environment(),
-                c.priority() == null ? null : c.priority().token(),
-                test == null ? null : new CaseTestView(test.testName(), test.suite(), test.framework(),
-                        test.sourcePath(), test.disabled()),
-                tags.stream().map(TestTagRepository.Tag::name).toList(), c.priorId(), c.state().token(),
-                c.version(), msViews, c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());
-    }
-
-    /** The specifications that a case checks, in the order of their ids. */
-    private List<CaseSpecView> specViews(String project, String caseId) {
-        List<SpecId> ids = caseSpecs.specsOfCases(project, List.of(caseId)).getOrDefault(caseId, List.of()).stream()
-                .map(link -> SpecId.of(link.specId())).toList();
-        return InLists.read(ids, specs::findByIdIn).stream()
-                .map(s -> new CaseSpecView(s.id().value(), s.title(), s.status().name()))
-                .sorted(Comparator.comparing(CaseSpecView::id, IdOrder.BY_NUMBER)).toList();
-    }
-
-    private static List<ResultPartView> partViews(TestCaseResult result) {
-        TestResultPart first = result.parts().getFirst();
-        if (result.partCount() == 1 && first.variant() == null && first.name() == null) {
-            return List.of();
-        }
-        return result.parts().stream().map(part -> new ResultPartView(part.variant(), part.name(),
-                part.outcome().name(), part.flaky(), part.durationMs(), part.message())).toList();
-    }
-
-    private static RunItemView runView(TestRunRepository.Run r, Map<String, String> milestoneNames,
-            TestIngestRepository.@Nullable Ingest ingest, boolean ciGateOff) {
-        IngestErrorView error = ingest != null && (r.state() == TestRunState.FAILED_IMPORT || ingest.errorText() != null)
-                ? new IngestErrorView(ingest.id(), ingest.format().name(), ingest.state().name(), ingest.errorLine(),
-                        ingest.errorText())
-                : null;
-        boolean excluded = ciGateOff && r.source() == TestRunSource.CI;
-        return new RunItemView(r.id(), r.runNo(), r.milestoneId(),
-                milestoneNames.getOrDefault(r.milestoneId(), r.milestoneId()), r.runKey(),
-                r.environment(), r.source().name(), r.ciSubject(), r.ciRef(), r.ciCommit(), r.expectedShards(),
-                r.state().name(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.createdBy(), r.createdAt(),
-                r.publishedAt(), error, excluded);
     }
 
     /** The text that a list is searched for, without the space around it; null when there is none. */
@@ -799,24 +295,4 @@ public class TestScreens {
         return Tokens.parse("priority", raw, TestCasePriority.values());
     }
 
-    private static @Nullable TestRunState parseRunState(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return Tokens.parse("state", raw, TestRunState.values());
-    }
-
-    private static @Nullable TestRunSource parseRunSource(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return Tokens.parse("source", raw, TestRunSource.values());
-    }
-
-    private static @Nullable TestOutcome parseOutcome(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            return null;
-        }
-        return Tokens.parse("outcome", raw, TestOutcome.values());
-    }
 }

@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.write.TestCaseMigration;
 import org.veridger.application.write.TestCaseMigration.MigrationCase;
 import org.veridger.application.write.TestCaseMigration.RenumberRequest;
 import org.veridger.commandline.CliOptions;
@@ -42,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class TestsMigrateCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<TestCaseMigration> testCaseMigration;
     private final JsonMapper json;
     private final StepFiles files;
     private final CliOutput output;
@@ -75,7 +77,7 @@ public class TestsMigrateCommand implements Command {
         String projectId = CliOptions.required(arguments, MigrationStep.PROJECT);
         Path target = NewTarget.checked(call, CliOptions.required(arguments, MigrationStep.OUT));
         CliLedger database = DatabaseBeans.require(ledger);
-        writeCases(target, projectId, () -> database.call(() -> database.testCaseMigration().migrationCases(projectId)));
+        writeCases(target, projectId, () -> database.call(() -> DatabaseBeans.require(testCaseMigration).migrationCases(projectId)));
     }
 
     private void renumber(String raw, ApplicationArguments arguments, CommandCall call) {
@@ -85,7 +87,7 @@ public class TestsMigrateCommand implements Command {
                 .map(wanted -> new RenumberRequest(wanted.caseId(), wanted.kind())).toList();
         CliLedger database = DatabaseBeans.require(ledger);
         writeCases(target, request.projectId(), () -> database.call(() ->
-                database.testCaseMigration().renumber(request.projectId(), requests, database.actor())));
+                DatabaseBeans.require(testCaseMigration).renumber(request.projectId(), requests, database.actor())));
     }
 
     /** Asks the ledger for the cases once the new file is open, so nothing is asked of it when the file cannot be made. */

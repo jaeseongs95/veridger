@@ -7,8 +7,6 @@ import java.util.Objects;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRulePublishService;
@@ -39,17 +37,13 @@ import org.veridger.domain.value.Reason;
 @Component
 public class RulesPublishOperation extends WriteOperation<RulesPublishCommand, RulesPublishResult> {
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final WorkRuleReadRepository read;
     private final WorkRulePublishService publishService;
     private final WorkRuleAckGate ackGate;
 
-    public RulesPublishOperation(WriteGate gate, ReceiptService receipts, Rows rows, WorkRuleReadRepository read,
-            WorkRulePublishService publishService, WorkRuleAckGate ackGate) {
-        super(gate, receipts, ReceiptOperation.RULES_PUBLISH, RulesPublishResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    public RulesPublishOperation(WriteTools tools, WorkRuleReadRepository read, WorkRulePublishService publishService,
+            WorkRuleAckGate ackGate) {
+        super(tools, ReceiptOperation.RULES_PUBLISH, RulesPublishResult.class);
         this.read = read;
         this.publishService = publishService;
         this.ackGate = ackGate;
@@ -81,7 +75,7 @@ public class RulesPublishOperation extends WriteOperation<RulesPublishCommand, R
 
     private RulesPublishResult execute(WriteContext ctx, ProjectId projectId, long expectedDraftRev, String reason) {
         // Lockless pre-check BEFORE touching work_rule_lock sentinel (keeps sentinel n unchanged on fast failures)
-        gate.requireLive(ctx.author(), new Target(projectId, Scope.RULE_PUBLISH));
+        gate().requireLive(ctx.author(), new Target(projectId, Scope.RULE_PUBLISH));
         SetRow preSet = read.findProjectSet(projectId.value())
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", projectId.value())));
         if (preSet.draftRev() != expectedDraftRev) {
@@ -94,12 +88,12 @@ public class RulesPublishOperation extends WriteOperation<RulesPublishCommand, R
         }
 
         // Canonical lock order: project pin -> work_rule_lock -> work_rule_set -> project_rules_head -> session_grant
-        ctx.pinProject(rows, projectId);
+        ctx.pinProject(rows(), projectId);
         DelegatedPublishOutcome outcome = publishService.publishDelegatedProjectSet(projectId.value(),
                 preSet.setCode(), expectedDraftRev, reason, ctx.author().value(),
                 (lockedRev, lockedSha) -> ackGate.requireAcknowledgedForLockedHead(ctx.author(), projectId, lockedRev,
                         lockedSha));
-        ctx.authorize(gate, List.of(new Target(projectId, Scope.RULE_PUBLISH)));
+        authorize(ctx, List.of(new Target(projectId, Scope.RULE_PUBLISH)));
 
         publishService.appendRuleHistory(ctx, projectId.value(), outcome.result().setRevNo(),
                 outcome.changedVersions(), outcome.retiredRuleIds());

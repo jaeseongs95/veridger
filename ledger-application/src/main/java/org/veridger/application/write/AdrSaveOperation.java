@@ -4,7 +4,6 @@ package org.veridger.application.write;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,12 +18,10 @@ import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.AdrResult;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AdrRepository.LinkKind;
@@ -83,29 +80,20 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
 
     private static final String CLEARED = "\u0000";
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final AdrRepository adrs;
     private final IdAllocator ids;
-    private final HistoryWriter history;
     private final MilestoneRepository milestones;
     private final Validator validator;
     private final ViolationTranslator translator;
-    private final Clock clock;
 
-    public AdrSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, AdrRepository adrs, IdAllocator ids,
-            HistoryWriter history, MilestoneRepository milestones, Validator validator,
-            ViolationTranslator translator, Clock clock) {
-        super(gate, receipts, ReceiptOperation.ADR_SAVE, AdrResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    public AdrSaveOperation(WriteTools tools, AdrRepository adrs, IdAllocator ids, MilestoneRepository milestones,
+            Validator validator, ViolationTranslator translator) {
+        super(tools, ReceiptOperation.ADR_SAVE, AdrResult.class);
         this.adrs = adrs;
         this.ids = ids;
-        this.history = history;
         this.milestones = milestones;
         this.validator = validator;
         this.translator = translator;
-        this.clock = clock;
     }
 
     /** A text field of the command: whether it was given, and its value ({@code null} clears it). */
@@ -322,9 +310,9 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     private AdrResult create(WriteContext ctx, Input in) {
-        Instant now = clock.instant();
-        Project project = rows.project(Objects.requireNonNull(in.project()));
-        ctx.pinProject(rows, project.id());
+        Instant now = now();
+        Project project = rows().project(Objects.requireNonNull(in.project()));
+        ctx.pinProject(rows(), project.id());
         authorize(ctx, project.id(), in);
         AdrId id = AdrId.of(project.code(), ids.nextAdrNo(project.code()));
         Adr row = new Adr(id, project.id(), Objects.requireNonNull(in.title()), AdrStatus.PROPOSED, in.context().value(),
@@ -340,17 +328,17 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 .withIfChanged("consequences", null, row.consequences())
                 .withIfChanged("owner_actor_id", null, row.ownerActorId())
                 .withIfChanged("origin_ref", null, row.originRef());
-        long first = ctx.appendHistory(history, entry(row, HistoryOp.CREATE, changes));
+        long first = append(ctx, entry(row, HistoryOp.CREATE, changes));
         Outcome outcome = decide(ctx, row, in, now);
         linkAll(ctx, outcome.after(), in.links());
         return result(ctx, outcome, first);
     }
 
     private AdrResult change(WriteContext ctx, Input in) {
-        Instant now = clock.instant();
+        Instant now = now();
         AdrId id = Objects.requireNonNull(in.id());
         Adr hint = load(id);
-        ctx.pinProject(rows, hint.projectId());
+        ctx.pinProject(rows(), hint.projectId());
         // read again under the pin: what a write of the project committed before it is seen now
         Adr row = load(id);
         Rows.requireVersion(HistoryEntity.ADR.token(), row.id().value(), in.expectedVersion(), row.version());
@@ -376,7 +364,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                     .withIfChanged("owner_actor_id", row.ownerActorId(), edited.ownerActorId())
                     .withIfChanged("origin_ref", row.originRef(), edited.originRef());
             if (!changes.isEmpty()) {
-                first = ctx.appendHistory(history, entry(row, HistoryOp.EDIT, changes).withBefore(Snapshot.AdrRow.of(row)));
+                first = append(ctx, entry(row, HistoryOp.EDIT, changes).withBefore(Snapshot.AdrRow.of(row)));
                 current = edited;
             }
         }
@@ -444,7 +432,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
             if (by != null) {
                 changes = changes.with("superseded_by", null, by.value());
             }
-            historyId = ctx.appendHistory(history, entry(row, HistoryOp.TRANSITION, changes)
+            historyId = append(ctx, entry(row, HistoryOp.TRANSITION, changes)
                     .withStates(row.status().name(), to.name()).withBefore(Snapshot.AdrRow.of(row)));
         }
         if (moved && in.create()) {
@@ -454,7 +442,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         for (Adr old : replaced) {
             Adr gone = old.moved(AdrStatus.SUPERSEDED, row.id(), now);
             write(old, gone);
-            long supersededHistory = ctx.appendHistory(history, entry(old, HistoryOp.TRANSITION,
+            long supersededHistory = append(ctx, entry(old, HistoryOp.TRANSITION,
                     ChangeSet.empty().with("status", old.status().name(), AdrStatus.SUPERSEDED.name())
                             .with("superseded_by", null, row.id().value()))
                     .withStates(old.status().name(), AdrStatus.SUPERSEDED.name()).withBefore(Snapshot.AdrRow.of(old)));
@@ -470,7 +458,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     private Adr sameProject(WriteContext ctx, Adr row, AdrId other, String path) {
         Adr found = load(other);
         if (!Objects.equals(found.projectId(), row.projectId())) {
-            throw gate.elsewhere(ctx.session(), new Resolution.Found(found.projectId(), HistoryEntity.ADR.token(), other.value()),
+            throw gate().elsewhere(ctx.session(), new Resolution.Found(found.projectId(), HistoryEntity.ADR.token(), other.value()),
                     ValidationException.invalid(path, ValidationReason.MUST_MATCH, row.projectId().value()));
         }
         return found;
@@ -503,12 +491,12 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
             done = adrs.unlink(row.id(), kind, link.id());
         } else {
             ProjectId target = switch (kind) {
-                case ISSUE -> rows.issue(IssueId.of(link.id())).projectId();
-                case SPEC -> rows.spec(SpecId.of(link.id())).projectId();
-                case TASK -> rows.task(TaskId.of(link.id())).projectId();
+                case ISSUE -> rows().issue(IssueId.of(link.id())).projectId();
+                case SPEC -> rows().spec(SpecId.of(link.id())).projectId();
+                case TASK -> rows().task(TaskId.of(link.id())).projectId();
             };
             if (!Objects.equals(target, row.projectId())) {
-                throw gate.elsewhere(ctx.session(), new Resolution.Found(target, link.kind(), link.id()),
+                throw gate().elsewhere(ctx.session(), new Resolution.Found(target, link.kind(), link.id()),
                         ValidationException.invalid("links", ValidationReason.MUST_MATCH, row.projectId().value()));
             }
             done = adrs.link(row.id(), kind, link.id(), ctx.author().value());
@@ -518,7 +506,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         }
         ChangeSet changes = link.remove() ? ChangeSet.empty().with(link.kind(), link.id(), null)
                 : ChangeSet.empty().with(link.kind(), null, link.id());
-        return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ADR_LINK, kind.key(row.id(), link.id()),
+        return append(ctx, HistoryWriter.Entry.of(HistoryEntity.ADR_LINK, kind.key(row.id(), link.id()),
                 link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(row.id().value())
                 .withProject(row.projectId().value())
                 .withMilestonesOf(new EntryMilestones.Item(HistoryEntity.ADR, row.id().value()),
@@ -546,7 +534,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         ChangeSet changes = link.remove() ? ChangeSet.empty().with("milestone", milestone.name(), null)
                 : ChangeSet.empty().with("milestone", null, milestone.name());
         HistoryWriter.Entry entry = entry(row, link.remove() ? HistoryOp.UNLINK : HistoryOp.LINK, changes);
-        return ctx.appendHistory(history, link.remove()
+        return append(ctx, link.remove()
                 ? entry.unlinking(project, HistoryEntity.ADR, row.id().value(), milestone.id())
                 : entry.linking(project, HistoryEntity.ADR, row.id().value(), milestone.id()));
     }
@@ -571,7 +559,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         } else {
             targets.add(new Target(project, Scope.ADR_UPDATE));
         }
-        ctx.authorize(gate, targets);
+        authorize(ctx, targets);
     }
 
     private static HistoryWriter.Entry entry(Adr row, HistoryOp op, ChangeSet changes) {

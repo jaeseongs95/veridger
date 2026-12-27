@@ -20,10 +20,10 @@ import org.springframework.web.servlet.ModelAndView;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.CompletedRedirect;
-import org.veridger.application.oauth.OAuthScreens;
-import org.veridger.application.oauth.OAuthScreens.CompleteRequest;
-import org.veridger.application.oauth.OAuthScreens.ConsentPreset;
-import org.veridger.application.oauth.OAuthScreens.ConsentSubmission;
+import org.veridger.application.oauth.OAuthConsentScreens;
+import org.veridger.application.oauth.OAuthConsentScreens.CompleteRequest;
+import org.veridger.application.oauth.OAuthConsentScreens.ConsentPreset;
+import org.veridger.application.oauth.OAuthConsentScreens.ConsentSubmission;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -76,7 +76,7 @@ public class OAuthAuthorizeController {
     static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName",
             AdminHttpExceptionAdvice.TAKEN_VALUE, "presetName");
 
-    private final OAuthScreens screens;
+    private final OAuthConsentScreens screens;
     private final OAuthUiProperties oauthProperties;
     private final Pages pages;
 

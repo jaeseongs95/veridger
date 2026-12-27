@@ -22,12 +22,13 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.DetailScreens;
-import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.admin.TestsCards;
+import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.DeliverableView;
@@ -207,13 +208,13 @@ class ReviewReversalAndDetailScreensUnitTest {
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("p1", List.of(), List.of()));
         DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels,
                 mock(org.veridger.application.read.VerificationReadService.class),
-                attributes,
+                new TestsCards(attributes,
                 mock(org.veridger.database.repository.TestScopeRepository.class),
                 mock(org.veridger.database.repository.TestScopeDropRepository.class),
                 mock(org.veridger.database.repository.TestCaseRepository.class),
                 mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
                 mock(org.veridger.application.write.TestGate.class),
-                mock(org.veridger.database.repository.MilestoneRepository.class));
+                mock(org.veridger.database.repository.MilestoneRepository.class)));
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());

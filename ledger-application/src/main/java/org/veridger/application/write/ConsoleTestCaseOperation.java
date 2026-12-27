@@ -16,10 +16,8 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -79,10 +77,7 @@ public class ConsoleTestCaseOperation {
     private final LinkOperation linkOp;
     private final TestMilestones testMilestones;
     private final TestCaseRepository caseRepo;
-    private final TestRunRepository runs;
-    private final TestMilestonePin milestonePin;
-    private final TestScopes scopes;
-    private final TestStandings standings;
+    private final CaseMilestones caseMilestones;
     private final HistoryWriter history;
     private final Clock clock;
 
@@ -175,8 +170,7 @@ public class ConsoleTestCaseOperation {
 
     private BulkLinkResult bulkLinkCases(OwnerIdentity owner, ProjectId project, TestMilestones.Milestone target,
             List<TestCaseRepository.Case> sourceCases, @Nullable String fromMilestoneName, OperationKey operationKey) {
-        TestRunRepository.Summary summary = runs.ensureSummary(project.value(), target.id());
-        milestonePin.pin(project.value(), target.id());
+        TestRunRepository.Summary held = caseMilestones.hold(project.value(), target.id());
         Map<String, TestCaseRepository.MilestoneLink> existing = caseRepo.milestoneLinks(project.value(), target.id());
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         String actor = AuthorId.OWNER.value();
@@ -187,13 +181,11 @@ public class ConsoleTestCaseOperation {
                 skipped++;
             } else {
                 toAdd.add(new TestCaseRepository.MilestoneLink(project.value(), c.id(), target.id(), false,
-                        summary.publishSeq(), actor, now));
+                        held.publishSeq(), actor, now));
             }
         }
         if (!toAdd.isEmpty()) {
-            caseRepo.linkCases(toAdd);
-            scopes.refreshMilestone(project.value(), target.id());
-            standings.refreshSummary(project.value(), target.id());
+            caseMilestones.linkAll(held, toAdd);
             WriteContext ctx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(REASON_BULK_LINK), operationKey);
             Evidence evidence = Evidence.of(ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null);

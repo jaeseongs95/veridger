@@ -39,19 +39,18 @@ class OAuthSettingCommandBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
 
-    private static CliLedger ledgerWith(OAuthSettingService settingService) {
+    private static CliLedger ledger() {
         CliActor actor = mock(CliActor.class);
         when(actor.current()).thenReturn(OwnerIdentity.of("cli:ops"));
         SchemaReadiness readiness = mock(SchemaReadiness.class);
         LedgerRefusals refusals = mock(LedgerRefusals.class);
-        return new CliLedger(mock(), mock(), mock(), mock(), mock(), mock(), mock(), mock(), settingService,
-                mock(), mock(), mock(), mock(), mock(), actor, readiness, refusals);
+        return new CliLedger(actor, readiness, refusals);
     }
 
-    private static ObjectProvider<CliLedger> providerOf(CliLedger ledger) {
-        ObjectProvider<CliLedger> provider = mock();
-        when(provider.getIfAvailable()).thenReturn(ledger);
-        when(provider.getIfAvailable(any())).thenReturn(ledger);
+    private static <T> ObjectProvider<T> providerOf(T bean) {
+        ObjectProvider<T> provider = mock();
+        when(provider.getIfAvailable()).thenReturn(bean);
+        when(provider.getIfAvailable(any())).thenReturn(bean);
         return provider;
     }
 
@@ -76,9 +75,9 @@ class OAuthSettingCommandBoundaryTest {
             return sb.toString();
         });
         OAuthSettingService settingService = mock(OAuthSettingService.class);
-        CliLedger ledger = ledgerWith(settingService);
+        CliLedger ledger = ledger();
         RecordingOutput output = new RecordingOutput();
-        OAuthSettingCommand command = new OAuthSettingCommand(providerOf(ledger), output, messages);
+        OAuthSettingCommand command = new OAuthSettingCommand(providerOf(ledger), providerOf(settingService), output, messages);
 
         // 1. Default all-null setting
         when(settingService.readStored()).thenReturn(OAuthSetting.defaults());
@@ -87,7 +86,7 @@ class OAuthSettingCommandBoundaryTest {
 
         // 2. Populated setting with dcrEnabledFlag = 1 ("on")
         RecordingOutput outOn = new RecordingOutput();
-        OAuthSettingCommand cmdOn = new OAuthSettingCommand(providerOf(ledger), outOn, messages);
+        OAuthSettingCommand cmdOn = new OAuthSettingCommand(providerOf(ledger), providerOf(settingService), outOn, messages);
         when(settingService.readStored()).thenReturn(new OAuthSetting(OAuthOperationalState.ON, 1, 25, 3600,
                 List.of("app.example", "ui.example"), "passkey:owner", NOW));
         cmdOn.run(List.of(), new DefaultApplicationArguments(), Calls.silent());
@@ -95,7 +94,7 @@ class OAuthSettingCommandBoundaryTest {
 
         // 3. Populated setting with dcrEnabledFlag = 0 ("off")
         RecordingOutput outOff = new RecordingOutput();
-        OAuthSettingCommand cmdOff = new OAuthSettingCommand(providerOf(ledger), outOff, messages);
+        OAuthSettingCommand cmdOff = new OAuthSettingCommand(providerOf(ledger), providerOf(settingService), outOff, messages);
         when(settingService.readStored()).thenReturn(new OAuthSetting(OAuthOperationalState.PAUSED, 0, 10, 900,
                 List.of(), "cli:ops", NOW));
         cmdOff.run(List.of(), new DefaultApplicationArguments(), Calls.silent());
@@ -103,7 +102,7 @@ class OAuthSettingCommandBoundaryTest {
 
         // 4. Local state narrowing via --state=paused
         RecordingOutput outUpdate = new RecordingOutput();
-        OAuthSettingCommand cmdUpdate = new OAuthSettingCommand(providerOf(ledger), outUpdate, messages);
+        OAuthSettingCommand cmdUpdate = new OAuthSettingCommand(providerOf(ledger), providerOf(settingService), outUpdate, messages);
         when(settingService.narrowOperationalState(OAuthOperationalState.PAUSED, OwnerIdentity.of("cli:ops")))
                 .thenReturn(new OAuthSetting(OAuthOperationalState.PAUSED, null, null, null, List.of(), "cli:ops", NOW));
         cmdUpdate.run(List.of(), new DefaultApplicationArguments("--state=paused"), Calls.silent());

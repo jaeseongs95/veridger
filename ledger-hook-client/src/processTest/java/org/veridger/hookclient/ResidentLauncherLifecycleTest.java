@@ -244,7 +244,7 @@ class ResidentLauncherLifecycleTest {
         OwnerOnlyFiles files = setup.files();
         FakeTicker ticker = new FakeTicker();
         ResidentLauncher launcher = new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(),
-                setup.client(), setup.processes(), setup.addressFile(), ResidentLauncher.GONE_WAIT_MILLIS, ticker, null);
+                setup.client(), new ResidentEnd(setup.processes(), ResidentLauncher.GONE_WAIT_MILLIS, ticker), setup.addressFile(), ticker, null);
 
         ResidentAddress published = setup.ownAddress(54322);
         CountDownLatch lockHeld = new CountDownLatch(1);

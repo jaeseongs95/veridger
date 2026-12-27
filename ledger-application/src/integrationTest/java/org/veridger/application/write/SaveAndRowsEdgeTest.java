@@ -35,7 +35,6 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.context.ActorScope;
@@ -100,12 +99,11 @@ class SaveAndRowsEdgeTest {
     }
 
     private SaveOperation saveOperationWith(Scenario s, Rows customRows) {
-        return new SaveOperation(s.bean(WriteGate.class), s.bean(ReceiptService.class), s.bean(EntityEditors.class),
-                customRows, s.bean(CodeRules.class), s.bean(IssueRepository.class), s.bean(SpecRepository.class),
-                s.bean(TaskRepository.class), s.bean(IdAllocator.class),
-                s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(MilestoneRepository.class),
-                s.bean(org.veridger.application.admin.MilestoneRefs.class), s.bean(TestCaseSpecs.class),
-                s.bean(TestScopeOperation.class));
+        WriteTools tools = new WriteTools(s.bean(WriteGate.class), s.bean(ReceiptService.class), customRows,
+                s.bean(HistoryWriter.class), s.ctx().clock());
+        return new SaveOperation(tools, s.bean(EntityEditors.class), s.bean(CodeRules.class), s.bean(IssueRepository.class),
+                s.bean(SpecRepository.class), s.bean(TaskRepository.class), s.bean(NewItemIds.class),
+                s.bean(ItemMilestones.class));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10036")
@@ -115,12 +113,10 @@ class SaveAndRowsEdgeTest {
         IssueRepository issues = mock(IssueRepository.class, delegatesTo(s.bean(IssueRepository.class)));
         SpecRepository specs = mock(SpecRepository.class, delegatesTo(s.bean(SpecRepository.class)));
         TaskRepository tasks = mock(TaskRepository.class, delegatesTo(s.bean(TaskRepository.class)));
-        SaveOperation operation = new SaveOperation(s.bean(WriteGate.class), s.bean(ReceiptService.class),
-                s.bean(EntityEditors.class), s.bean(Rows.class), s.bean(CodeRules.class), issues, specs, tasks,
-                s.bean(IdAllocator.class), s.bean(HistoryWriter.class),
-                s.ctx().clock(), s.bean(MilestoneRepository.class),
-                s.bean(org.veridger.application.admin.MilestoneRefs.class), s.bean(TestCaseSpecs.class),
-                s.bean(TestScopeOperation.class));
+        SaveOperation operation = new SaveOperation(s.bean(WriteTools.class), s.bean(EntityEditors.class),
+                s.bean(CodeRules.class), issues, specs, tasks,
+                new NewItemIds(s.bean(WriteGate.class), s.bean(IdAllocator.class), issues, specs, tasks),
+                s.bean(ItemMilestones.class));
 
         SaveResult issue = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
                 s.create("issue", null, s.issueFields("issued"))));

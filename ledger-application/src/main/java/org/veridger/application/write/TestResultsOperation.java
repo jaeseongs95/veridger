@@ -2,51 +2,33 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
-import org.veridger.application.history.ChangeSet;
-import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.testformat.IngestLimits;
 import org.veridger.testformat.ResultMessage;
-import org.veridger.application.tests.ingest.TestIngestProperties;
-import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.testformat.TestNames;
 import org.veridger.application.write.WriteResult.TestResultsResult;
-import org.veridger.database.repository.IdAllocator;
-import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
-import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
-import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ReceiptOperation;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestResultPart;
-import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.AuthorId;
@@ -54,7 +36,6 @@ import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseId;
-import org.veridger.domain.value.TestRunId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
 
@@ -73,43 +54,22 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     public static final int MAX_RUN_KEY = 128;
     public static final int MAX_ENVIRONMENT = 500;
 
-    private final WriteGate gate;
-    private final Rows rows;
-    private final IdAllocator ids;
     private final TestMilestones milestones;
-    private final TestCaseRepository caseRepo;
+    private final CaseMilestones caseMilestones;
     private final TestRunRepository runs;
-    private final TestMilestonePin milestonePin;
-    private final TestStandings standings;
-    private final HistoryWriter history;
-    private final Clock clock;
-    private final TestIngestRepository ingests;
+    private final TestRuns testRuns;
     private final TestIngestRoom room;
-    private final ObjectProvider<TestIngestStore> store;
-    private final TestIngestProperties limits;
     private final WorkRuleAckGate workRuleAckGate;
     private final TestResultRows resultRows;
 
-    TestResultsOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
-            TestMilestones milestones, TestCaseRepository caseRepo, TestRunRepository runs,
-            TestMilestonePin milestonePin, TestStandings standings, HistoryWriter history, Clock clock,
-            TestIngestRepository ingests, ObjectProvider<TestIngestStore> store, TestIngestProperties limits,
-            TestIngestRoom room, WorkRuleAckGate workRuleAckGate, TestResultRows resultRows) {
-        super(gate, receipts, ReceiptOperation.TEST_RESULTS, TestResultsResult.class);
-        this.gate = gate;
-        this.rows = rows;
-        this.ids = ids;
+    TestResultsOperation(WriteTools tools, TestMilestones milestones, CaseMilestones caseMilestones, TestRunRepository runs,
+            TestRuns testRuns, TestIngestRoom room, WorkRuleAckGate workRuleAckGate, TestResultRows resultRows) {
+        super(tools, ReceiptOperation.TEST_RESULTS, TestResultsResult.class);
         this.milestones = milestones;
-        this.caseRepo = caseRepo;
+        this.caseMilestones = caseMilestones;
         this.runs = runs;
-        this.milestonePin = milestonePin;
-        this.standings = standings;
-        this.history = history;
-        this.clock = clock;
-        this.ingests = ingests;
+        this.testRuns = testRuns;
         this.room = room;
-        this.store = store;
-        this.limits = limits;
         this.workRuleAckGate = workRuleAckGate;
         this.resultRows = resultRows;
     }
@@ -120,7 +80,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     }
 
     private void authorizeUpload(WriteContext ctx, ProjectId project) {
-        ctx.authorize(gate, List.of(new Target(project, Scope.TEST_UPLOAD)));
+        authorize(ctx, List.of(new Target(project, Scope.TEST_UPLOAD)));
         if (!AuthorId.isCiSessionId(ctx.author().value())) {
             workRuleAckGate.requireAcknowledged(ctx.author(), ctx.session().channel(), ctx.session().console(),
                     List.of(project), ctx.workRuleHeads());
@@ -169,8 +129,8 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
 
     private TestResultsResult execute(WriteContext ctx, ProjectId project, TestResultsCommand c, List<CaseResult> entries,
             @Nullable String givenKey, @Nullable String environment, String params) {
-        ctx.pinProject(rows, project);
-        Project row = rows.project(project);
+        ctx.pinProject(rows(), project);
+        Project row = rows().project(project);
         authorizeUpload(ctx, project);
         milestones.requireEnabled(project.value());
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), c.milestoneId(), c.milestone());
@@ -185,53 +145,22 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 if (!Objects.equals(run.paramsSha256(), params) || !Objects.equals(run.milestoneId(), milestone.id())) {
                     throw ValidationException.invalid("run_key", ValidationReason.TEST_RUN_KEY_REUSED, run.id());
                 }
-                TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
+                TestTally tally = testRuns.tally(project.value(), milestone.id());
                 return result(ctx, project, milestone, run, true, tally, null);
             }
         }
-        TestRunRepository.Summary summary = runs.ensureSummary(project.value(), milestone.id());
-        milestonePin.pin(project.value(), milestone.id());
-        if (caseRepo.milestoneLinks(project.value(), milestone.id()).isEmpty()) {
-            throw ValidationException.invalid("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY);
-        }
+        TestRunRepository.Summary held = caseMilestones.holdForResults(project.value(), milestone.id());
         List<CaseResult> results = resolve(project.value(), milestone.id(), entries);
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        long runNo = ids.nextTestRunNo(row.code());
-        String runId = TestRunId.of(row.code(), runNo).value();
-        int pass = count(results, TestOutcome.PASS);
-        int fail = count(results, TestOutcome.FAIL);
-        int error = count(results, TestOutcome.ERROR);
-        int skip = count(results, TestOutcome.SKIP);
-        int flaky = (int) results.stream().filter(r -> r.result().flaky()).count();
-        String ciSubject = ctx.ci() == null ? null : ctx.ci().ciSubject();
-        String ciRef = ctx.ci() == null ? null : ctx.ci().ciRef();
-        String ciCommit = ctx.ci() == null ? null : ctx.ci().ciCommit();
-        runs.insertRun(new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
-                runKey, params, environment, source(ctx.author()), ciSubject, ciRef, ciCommit, 1,
-                TestRunState.OPEN, null, 0, 0, 0, 0, 0, ctx.author().value(), now, null, 0));
+        Instant now = now();
+        String runId = testRuns.open(ctx, row, milestone.id(), runKey, params, environment, now).id();
         runs.addShard(runId, new TestRunRepository.Shard(1, params, results.size()), results, ctx.author().value(), now);
+        TestRunRepository.Tally counts = new TestRunRepository.Tally(count(results, TestOutcome.PASS),
+                count(results, TestOutcome.FAIL), count(results, TestOutcome.ERROR), count(results, TestOutcome.SKIP),
+                (int) results.stream().filter(r -> r.result().flaky()).count());
         // the shard moved the version of the run on
         TestRunRepository.Run open = runs.run(runId).orElseThrow();
-        long seq = runs.nextPublishSeq(summary);
-        runs.publish(open, seq, pass, fail, error, skip, flaky, now);
-        runs.applyRun(project.value(), milestone.id(), open, seq, now);
-        TestTally tally = standings.refreshSummary(project.value(), milestone.id());
-        ChangeSet changes = ChangeSet.empty()
-                .with("milestone", null, milestone.name())
-                .with("run_key", null, runKey)
-                .with("environment", null, environment)
-                .with("results", null, Integer.toString(results.size()))
-                .with("pass", null, Integer.toString(pass))
-                .with("fail", null, Integer.toString(fail))
-                .with("error", null, Integer.toString(error))
-                .with("skip", null, Integer.toString(skip))
-                .with("flaky", null, Integer.toString(flaky));
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_RUN, runId, HistoryOp.CREATE,
-                changes).withOwner(runId).withProject(project.value()).ofMilestone(milestone.id()));
-        TestRunRepository.Run published = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
-                runKey, params, environment, open.source(), ciSubject, ciRef, ciCommit, 1, TestRunState.PUBLISHED,
-                seq, pass, fail, error, skip, flaky, ctx.author().value(), now, now, open.version() + 1);
-        return result(ctx, project, milestone, published, false, tally, historyId);
+        TestRuns.Published published = testRuns.publish(ctx, milestone, held, open, counts, null, now);
+        return result(ctx, project, milestone, published.run(), false, published.tally(), published.historyId());
     }
 
     private static TestResultsResult result(WriteContext ctx, ProjectId project, TestMilestones.Milestone milestone,
@@ -250,23 +179,17 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
 
     private TestResultsResult begin(WriteContext ctx, ProjectId project, TestResultsCommand c, Upload upload,
             @Nullable String givenKey, @Nullable String environment, String params) {
-        ctx.pinProject(rows, project);
-        Project row = rows.project(project);
+        ctx.pinProject(rows(), project);
+        Project row = rows().project(project);
         authorizeUpload(ctx, project);
         milestones.requireEnabled(project.value());
-        if (store.getIfAvailable() == null) {
-            throw ValidationException.invalid("upload", ValidationReason.TEST_INGEST_OFF);
-        }
+        room.requireStore();
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), c.milestoneId(), c.milestone());
         if (ctx.ci() != null) {
             ctx.ci().requireMilestone(milestone.id());
         }
-        runs.ensureSummary(project.value(), milestone.id());
-        milestonePin.pin(project.value(), milestone.id());
-        if (caseRepo.milestoneLinks(project.value(), milestone.id()).isEmpty()) {
-            throw ValidationException.invalid("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY);
-        }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        caseMilestones.holdForResults(project.value(), milestone.id());
+        Instant now = now();
         String runKey = givenKey != null ? givenKey : UUID.randomUUID().toString();
         TestRunRepository.Run reopened = null;
         if (givenKey != null) {
@@ -276,7 +199,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 if (!Objects.equals(run.milestoneId(), milestone.id())) {
                     throw ValidationException.invalid("run_key", ValidationReason.TEST_RUN_KEY_REUSED, run.id());
                 }
-                var file = ingests.ofRun(project.value(), run.id());
+                var file = room.ofRun(project.value(), run.id());
                 boolean sameFile = file.isPresent() && Objects.equals(run.paramsSha256(), params)
                         && Objects.equals(file.orElseThrow().createdBy(), ctx.author().value());
                 switch (run.state()) {
@@ -286,7 +209,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                                         && run.state() != TestRunState.PUBLISHED) {
                             throw ValidationException.invalid("run_key", ValidationReason.TEST_RUN_KEY_REUSED, run.id());
                         }
-                        TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
+                        TestTally tally = testRuns.tally(project.value(), milestone.id());
                         return result(ctx, project, milestone, run, true, tally, null, room.answer(file.orElseThrow()));
                     }
                     case FAILED_IMPORT, ABANDONED -> {
@@ -298,7 +221,6 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 }
             }
         }
-        room.require(project.value(), ctx.author().value(), upload.size());
         TestRunRepository.Run open;
         if (reopened != null) {
             if (!runs.reopen(reopened, params, environment)) {
@@ -306,41 +228,26 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             }
             open = runs.run(reopened.id()).orElseThrow();
         } else {
-            long runNo = ids.nextTestRunNo(row.code());
-            String runId = TestRunId.of(row.code(), runNo).value();
-            open = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo, runKey, params,
-                    environment, source(ctx.author()),
-                    ctx.ci() == null ? null : ctx.ci().ciSubject(),
-                    ctx.ci() == null ? null : ctx.ci().ciRef(),
-                    ctx.ci() == null ? null : ctx.ci().ciCommit(),
-                    1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
-                    ctx.author().value(), now, null, 0);
-            runs.insertRun(open);
+            open = testRuns.open(ctx, row, milestone.id(), runKey, params, environment, now);
         }
-        TestIngestRepository.Ingest file = new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project.value(),
-                milestone.id(), open.id(), upload.sha256().hex(), upload.size(), upload.format(),
-                IngestLimits.PARSER_VERSION, TestIngestState.STAGED, null, null, ctx.author().value(), now,
-                now.plus(limits.abandonAfter()));
-        ingests.insert(file);
-        TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
+        TestIngestRepository.Ingest file = room.stage(project.value(), ctx.author().value(), upload,
+                new TestIngestRoom.Destination(milestone.id(), open.id(), null), now);
+        TestTally tally = testRuns.tally(project.value(), milestone.id());
         return result(ctx, project, milestone, open, false, tally, null, room.answer(file));
     }
 
     private TestResultsResult publishIngest(WriteContext ctx, ProjectId project, String ingestId) {
-        ctx.pinProject(rows, project);
+        ctx.pinProject(rows(), project);
         authorizeUpload(ctx, project);
         milestones.requireEnabled(project.value());
-        TestIngestRepository.Ingest file = ingests.find(ingestId)
-                .filter(i -> Objects.equals(i.projectId(), project.value())
-                        && Objects.equals(i.createdBy(), ctx.author().value()) && i.runId() != null)
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
+        TestIngestRepository.Ingest file = room.require(project.value(), ctx.author().value(), ingestId, true);
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), file.milestoneId(), null);
         if (ctx.ci() != null) {
             ctx.ci().requireMilestone(milestone.id());
         }
         TestRunRepository.Run run = runs.run(Objects.requireNonNull(file.runId())).orElseThrow();
         if (run.state() == TestRunState.PUBLISHED) {
-            TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
+            TestTally tally = testRuns.tally(project.value(), milestone.id());
             return result(ctx, project, milestone, run, true, tally, null, room.answer(file));
         }
         if (run.state() != TestRunState.SEALED || file.state() != TestIngestState.STAGED) {
@@ -354,37 +261,11 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         runs.caseNotInMilestone(project.value(), milestone.id(), run.id()).ifPresent(caseId -> {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, caseId);
         });
-        TestRunRepository.Summary summary = runs.ensureSummary(project.value(), milestone.id());
-        milestonePin.pin(project.value(), milestone.id());
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        TestRunRepository.Tally counts = runs.tally(run.id());
-        long seq = runs.nextPublishSeq(summary);
-        runs.publish(run, seq, counts.pass(), counts.fail(), counts.error(), counts.skip(), counts.flaky(), now);
-        runs.applyRun(project.value(), milestone.id(), run, seq, now);
-        ingests.markParsed(file.id(), IngestLimits.PARSER_VERSION, now.plus(limits.retention()));
-        TestTally tally = standings.refreshSummary(project.value(), milestone.id());
-        ChangeSet changes = ChangeSet.empty()
-                .with("milestone", null, milestone.name())
-                .with("run_key", null, run.runKey())
-                .with("environment", null, run.environment())
-                .with("file_sha256", null, file.fileSha256())
-                .with("file_format", null, file.format().name())
-                .with("results", null, Integer.toString(counts.total()))
-                .with("pass", null, Integer.toString(counts.pass()))
-                .with("fail", null, Integer.toString(counts.fail()))
-                .with("error", null, Integer.toString(counts.error()))
-                .with("skip", null, Integer.toString(counts.skip()))
-                .with("flaky", null, Integer.toString(counts.flaky()));
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_RUN, run.id(),
-                HistoryOp.CREATE, changes).withOwner(run.id()).withProject(project.value()).ofMilestone(run.milestoneId()));
-        TestRunRepository.Run published = new TestRunRepository.Run(run.id(), run.projectId(), run.milestoneId(),
-                run.runNo(), run.runKey(), run.paramsSha256(), run.environment(), run.source(),
-                run.ciSubject(), run.ciRef(), run.ciCommit(), run.expectedShards(), TestRunState.PUBLISHED, seq,
-                counts.pass(), counts.fail(), counts.error(), counts.skip(), counts.flaky(), run.createdBy(),
-                run.createdAt(), now, run.version() + 1);
-        TestResultsResult.Upload parsed = new TestResultsResult.Upload(file.id(), file.byteSize(), file.fileSha256(),
-                file.format().name(), file.byteSize(), TestIngestState.PARSED.name(), null);
-        return result(ctx, project, milestone, published, false, tally, historyId, parsed);
+        TestRunRepository.Summary held = caseMilestones.hold(project.value(), milestone.id());
+        Instant now = now();
+        TestRuns.Published published = testRuns.publish(ctx, milestone, held, run, runs.tally(run.id()), file, now);
+        return result(ctx, project, milestone, published.run(), false, published.tally(), published.historyId(),
+                room.parsed(file, now));
     }
 
     /** The {@code ingest_id} of a call that publishes a file. */
@@ -445,14 +326,6 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
 
     private static int count(List<CaseResult> results, TestOutcome outcome) {
         return (int) results.stream().filter(r -> r.result().outcome() == outcome).count();
-    }
-
-    /** A run of a CI credential is CI, an OAuth client is OAUTH, and any other author is LOCAL. */
-    static TestRunSource source(AuthorId author) {
-        if (AuthorId.isCiSessionId(author.value())) {
-            return TestRunSource.CI;
-        }
-        return author.value().startsWith(AuthorId.OAUTH_PREFIX) ? TestRunSource.OAUTH : TestRunSource.LOCAL;
     }
 
     private static List<CaseResult> entries(@Nullable List<TestResultsCommand.@Nullable ResultInput> input) {

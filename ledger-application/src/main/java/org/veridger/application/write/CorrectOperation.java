@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,7 +14,6 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
@@ -23,7 +21,6 @@ import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.json.LedgerJson;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.HistoryRepository;
@@ -66,29 +63,20 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     /** How a refusal names an entry of the history. */
     private static final String HISTORY_ENTRY = "history";
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final HistoryRepository historyRows;
-    private final HistoryWriter history;
     private final AttachmentLinks attachments;
     private final LedgerJson json;
     private final VerificationRepository verifications;
     private final AdrRepository adrs;
-    private final Clock clock;
 
-    public CorrectOperation(WriteGate gate, ReceiptService receipts, Rows rows, HistoryRepository historyRows,
-            HistoryWriter history, AttachmentLinks attachments, LedgerJson json,
-            VerificationRepository verifications, AdrRepository adrs, Clock clock) {
-        super(gate, receipts, ReceiptOperation.CORRECT, CorrectResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    public CorrectOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, LedgerJson json,
+            VerificationRepository verifications, AdrRepository adrs) {
+        super(tools, ReceiptOperation.CORRECT, CorrectResult.class);
         this.historyRows = historyRows;
-        this.history = history;
         this.attachments = attachments;
         this.json = json;
         this.verifications = verifications;
         this.adrs = adrs;
-        this.clock = clock;
     }
 
     sealed interface EndpointRef {
@@ -200,7 +188,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
         IssueId id = parsed.orElseThrow();
         endpoints.add(new Endpoint.IssueEnd(id, scope));
-        parts.add(rows.issueTarget(id, scope));
+        parts.add(rows().issueTarget(id, scope));
     }
 
     private void addSpec(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
@@ -211,7 +199,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
         SpecId id = parsed.orElseThrow();
         endpoints.add(new Endpoint.SpecEnd(id, scope));
-        parts.add(rows.specTarget(id, scope));
+        parts.add(rows().specTarget(id, scope));
     }
 
     private void addTask(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
@@ -222,7 +210,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
         TaskId id = parsed.orElseThrow();
         endpoints.add(new Endpoint.TaskEnd(id, scope));
-        parts.add(rows.taskTarget(id, scope));
+        parts.add(rows().taskTarget(id, scope));
     }
 
     private void addAdr(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
@@ -358,7 +346,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             HistoryWriter.Entry entry = HistoryWriter.Entry.of(row.entity(), row.entityId(),
                     HistoryOp.CORRECT, changes).correcting(id).withAttachment(c.attachmentId())
                     .withOwner(row.ownerKey()).withProject(projectId);
-            long newId = ctx.appendHistory(history, withMilestones(entry, plan.endpoints()));
+            long newId = append(ctx, withMilestones(entry, plan.endpoints()));
             if (retraction) {
                 retract(ctx, row.entityId(), newId);
             }
@@ -393,7 +381,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private void retract(WriteContext ctx, String verificationId, long historyId) {
         String reason = ctx.reason().text();
         String by = ctx.author().value();
-        Instant now = clock.instant();
+        Instant now = now();
         if (ctx.isBatched()) {
             Objects.requireNonNull(ctx.batch()).afterHistory(historyId, realId -> verifications.insertRetraction(
                     new VerificationRepository.Retraction(verificationId, realId, reason, by, now)));
@@ -419,15 +407,15 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             ProjectId project = switch (endpoint) {
                 case Endpoint.IssueEnd e -> {
                     if (holdIssues) {
-                        yield ctx.pinIssue(rows, e.id());
+                        yield ctx.pinIssue(rows(), e.id());
                     }
                     ctx.requirePinnedIssue(e.id());
-                    yield rows.issue(e.id()).projectId();
+                    yield rows().issue(e.id()).projectId();
                 }
-                case Endpoint.SpecEnd e -> ctx.pinSpec(rows, e.id());
-                case Endpoint.TaskEnd e -> ctx.pinTask(rows, e.id());
+                case Endpoint.SpecEnd e -> ctx.pinSpec(rows(), e.id());
+                case Endpoint.TaskEnd e -> ctx.pinTask(rows(), e.id());
                 case Endpoint.AdrEnd e -> {
-                    ctx.pinProject(rows, e.project());
+                    ctx.pinProject(rows(), e.project());
                     yield e.project();
                 }
             };
@@ -438,7 +426,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
         // the owner at the admin console holds no grants: the console is the owner's own door, not an agent session
         if (!ctx.session().console()) {
-            ctx.authorize(gate, targets);
+            authorize(ctx, targets);
         }
         return primaryProject;
     }

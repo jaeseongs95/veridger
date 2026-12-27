@@ -32,6 +32,7 @@ import org.veridger.servertool.database.LedgerRefusals;
 public class HostKeyRevokeCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<HostKeyService> hostKeys;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -50,7 +51,7 @@ public class HostKeyRevokeCommand implements Command {
         }
         CliLedger target = DatabaseBeans.require(ledger);
         HostKeyService.Revoked revoked = target.call(LedgerRefusals.Context.HOST_KEY_REVOKE,
-                () -> target.hostKeys().revoke(operands.getFirst(), target.actor()));
+                () -> DatabaseBeans.require(hostKeys).revoke(operands.getFirst(), target.actor()));
         output.info(messages.get("host-key-revoke.revoked", revoked.label(), revoked.fingerprint()));
     }
 }

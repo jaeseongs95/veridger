@@ -15,6 +15,7 @@ import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.PublishPreview;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
+import org.veridger.application.workrule.WorkRulePublishService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -42,6 +43,7 @@ public class RulesPublishCommand implements Command {
     static final String CONFIRM = "confirm";
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<WorkRulePublishService> workRulePublish;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -67,7 +69,7 @@ public class RulesPublishCommand implements Command {
 
         CliLedger target = DatabaseBeans.require(ledger);
         if (dryRun) {
-            PublishPreview preview = target.call(() -> target.workRulePublish().previewPublish(setCode));
+            PublishPreview preview = target.call(() -> DatabaseBeans.require(workRulePublish).previewPublish(setCode));
             output.info(messages.get("rules-publish.dry-run", preview.setCode(),
                     Integer.toString(preview.diff().added().size()),
                     Integer.toString(preview.diff().changed().size()),
@@ -85,7 +87,7 @@ public class RulesPublishCommand implements Command {
             return;
         }
 
-        PublishResult published = target.call(() -> target.workRulePublish().publishAsOwner(setCode, reason, null,
+        PublishResult published = target.call(() -> DatabaseBeans.require(workRulePublish).publishAsOwner(setCode, reason, null,
                 target.actor(), () -> requireConfirmed(setCode, confirm)));
         output.info(messages.get("rules-publish.published", published.setCode(), Long.toString(published.setRevNo()),
                 published.setSha256(), Integer.toString(published.newVersions().size())));

@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -12,13 +11,11 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.history.SpecHistory;
 import org.veridger.application.history.TaskHistory;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.domain.error.TransitionCode;
@@ -89,34 +86,25 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
      */
     private static final SessionKey CONSOLE_ACTOR = new SessionKey("console:owner");
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final HistoryRepository historyRows;
-    private final HistoryWriter history;
     private final AttachmentLinks attachments;
     private final ReviewReversals reversals;
     private final WorkParticipants participants;
     private final VerificationGate verificationGate;
     private final TestGate testGate;
     private final WorkRuleCheckGate workRuleCheckGate;
-    private final Clock clock;
 
-    TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
-            HistoryRepository historyRows, HistoryWriter history, AttachmentLinks attachments, ReviewReversals reversals,
+    TransitionOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, ReviewReversals reversals,
             WorkParticipants participants, VerificationGate verificationGate, TestGate testGate,
-            WorkRuleCheckGate workRuleCheckGate, Clock clock) {
-        super(gate, receipts, ReceiptOperation.TRANSITION, TransitionResult.class);
-        this.gate = gate;
-        this.rows = rows;
+            WorkRuleCheckGate workRuleCheckGate) {
+        super(tools, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.historyRows = historyRows;
-        this.history = history;
         this.attachments = attachments;
         this.reversals = reversals;
         this.participants = participants;
         this.verificationGate = verificationGate;
         this.testGate = testGate;
         this.workRuleCheckGate = workRuleCheckGate;
-        this.clock = clock;
     }
 
     @Override
@@ -130,20 +118,20 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
             case ISSUE -> {
                 IssueId id = IssueId.of(c.id());
                 IssueStatus to = Tokens.parse("to", c.to(), IssueStatus.values());
-                Resolution issue = rows.findIssue(id).map(row -> target(HistoryEntity.ISSUE, id.value(), row.projectId(),
+                Resolution issue = rows().findIssue(id).map(row -> target(HistoryEntity.ISSUE, id.value(), row.projectId(),
                         row.status(), to, channel)).orElseGet(() -> missing(HistoryEntity.ISSUE, id.value()));
-                yield mergeTarget(to, c).map(target -> issue.and(rows.issueTarget(target, Scope.ISSUE_UPDATE))).orElse(issue);
+                yield mergeTarget(to, c).map(target -> issue.and(rows().issueTarget(target, Scope.ISSUE_UPDATE))).orElse(issue);
             }
             case SPEC -> {
                 SpecId id = SpecId.of(c.id());
                 SpecStatus to = Tokens.parse("to", c.to(), SpecStatus.values());
-                yield rows.findSpec(id).map(row -> target(HistoryEntity.SPEC, id.value(), row.projectId(), row.status(), to,
+                yield rows().findSpec(id).map(row -> target(HistoryEntity.SPEC, id.value(), row.projectId(), row.status(), to,
                         channel)).orElseGet(() -> missing(HistoryEntity.SPEC, id.value()));
             }
             case TASK -> {
                 TaskId id = TaskId.of(c.id());
                 TaskState to = Tokens.parse("to", c.to(), TaskState.values());
-                yield rows.findTask(id).map(row -> target(HistoryEntity.TASK, id.value(), row.projectId(), row.state(), to,
+                yield rows().findTask(id).map(row -> target(HistoryEntity.TASK, id.value(), row.projectId(), row.state(), to,
                         channel)).orElseGet(() -> missing(HistoryEntity.TASK, id.value()));
             }
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
@@ -166,12 +154,13 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     /** The issue that a merge names; none for any other move, whose rules refuse the field. */
     private static Optional<IssueId> mergeTarget(LifecycleState to, TransitionCommand c) {
-        return Optional.ofNullable(c.mergedInto()).filter(text -> to == IssueStatus.MERGED && !VisibleText.isBlank("merged_into", text)).map(IssueId::of);
+        return Optional.ofNullable(c.mergedInto())
+                .filter(text -> to == IssueStatus.MERGED && !VisibleText.isBlank("merged_into", text)).map(IssueId::of);
     }
 
     private List<Target> withMergeTarget(List<Target> own, LifecycleState to, TransitionCommand c) {
         List<Target> targets = new ArrayList<>(own);
-        mergeTarget(to, c).flatMap(rows::findIssue)
+        mergeTarget(to, c).flatMap(rows()::findIssue)
                 .ifPresent(issue -> targets.add(new Target(issue.projectId(), Scope.ISSUE_UPDATE)));
         return targets;
     }
@@ -288,13 +277,13 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     private void recheck(WriteContext ctx, HistoryEntity entity, ProjectId project, LifecycleState from,
             LifecycleState to, boolean reversal) {
-        authorize(ctx, requireChannel(ctx, entity, project, from, to, reversal));
+        authorizeAgent(ctx, requireChannel(ctx, entity, project, from, to, reversal));
     }
 
     /** The owner at the admin console holds no grants: the console is the owner's own door, not an agent session. */
-    private void authorize(WriteContext ctx, List<Target> targets) {
+    private void authorizeAgent(WriteContext ctx, List<Target> targets) {
         if (!ctx.session().console()) {
-            ctx.authorize(gate, targets);
+            authorize(ctx, targets);
         }
     }
 
@@ -305,7 +294,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     private TransitionResult issue(WriteContext ctx, IssueId id, long expected, IssueStatus to, Evidence evidence,
             @Nullable IssueId mergedInto, @Nullable String attachment, Waivers waiver) {
-        Instant now = clock.instant();
+        Instant now = now();
         ctx.requirePinnedIssue(id);
         if (to == IssueStatus.MERGED && mergedInto != null) {
             ctx.requirePinnedIssue(mergedInto);
@@ -317,19 +306,19 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         boolean reviewer = ctx.session().channel() == Channel.REVIEWER;
         if (to == IssueStatus.MERGED && mergedInto != null && !Objects.equals(id, mergedInto)) {
             if (id.value().compareTo(mergedInto.value()) <= 0) {
-                sourceReady = rows.guardMergeSource(id);
-                targetReady = rows.guardMergeTarget(mergedInto);
+                sourceReady = rows().guardMergeSource(id);
+                targetReady = rows().guardMergeTarget(mergedInto);
             } else {
-                targetReady = rows.guardMergeTarget(mergedInto);
-                sourceReady = rows.guardMergeSource(id);
+                targetReady = rows().guardMergeTarget(mergedInto);
+                sourceReady = rows().guardMergeSource(id);
             }
             locked = sourceReady && targetReady;
         } else if (to == IssueStatus.VERIFIED || (reviewer && to == IssueStatus.OPEN)) {
-            verifyReady = rows.guardVerifyCandidate(id);
+            verifyReady = rows().guardVerifyCandidate(id);
             locked = verifyReady;
         }
         if (!locked && reviewer && (to == IssueStatus.VERIFIED || to == IssueStatus.RESOLVED)
-                && rows.guardReturnedCandidate(id)) {
+                && rows().guardReturnedCandidate(id)) {
             // a reviewer undoing its return: the issue is OPEN and is pinned as the verification pins a RESOLVED one
             verifyReady = true;
             locked = true;
@@ -337,9 +326,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (to == IssueStatus.RESOLVED && !locked && !ctx.isBatched()) {
             // a completion is decided on the verification records of the issue, which their writers write holding its row; held
             // here, the grants are locked before the summaries of the milestones that the test gate reads
-            locked = rows.pinIssue(id);
+            locked = rows().pinIssue(id);
         }
-        Issue row = rows.issueForWrite(id, expected);
+        Issue row = rows().issueForWrite(id, expected);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.status(), to);
         Optional<String> reported = reportedBy(ctx, HistoryEntity.ISSUE, id.value(), row.status(), to, null);
         boolean reversal = reported.isPresent();
@@ -348,14 +337,14 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 row.status(), to, reversal));
         MergeTarget target = null;
         if (to == IssueStatus.MERGED && mergedInto != null) {
-            Issue targetRow = rows.issue(mergedInto);
+            Issue targetRow = rows().issue(mergedInto);
             authTargets.add(new Target(targetRow.projectId(), HistoryEntity.ISSUE.updateScope()));
             target = new MergeTarget(targetRow.id(), targetRow.status());
         }
         if (locked) {
-            authorize(ctx, authTargets);
+            authorizeAgent(ctx, authTargets);
         } else if (!ctx.session().console()) {
-            authTargets.forEach(t -> gate.requireLive(ctx.author(), t));
+            authTargets.forEach(t -> gate().requireLive(ctx.author(), t));
         }
         List<SessionKey> contributors = reviewScoped || (sourceReady && targetReady && verifyReady)
                 ? participants.deliverableContributors(DeliverableTarget.ISSUE, id.value())
@@ -375,9 +364,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         waiver.verification());
         TestGate.Status testsWaived = reversal ? null
                 : testGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.tests());
-        Issue saved = rows.saveIssue(row.transitioned(to, mergedTo, now));
+        Issue saved = rows().saveIssue(row.transitioned(to, mergedTo, now));
         if (!locked) {
-            authorize(ctx, authTargets);
+            authorizeAgent(ctx, authTargets);
         }
         WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
                 : workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.rules());
@@ -392,7 +381,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (rulesWaived != null) {
             changes = changes.with(RULES_WAIVED, null, rulesWaived.reason());
         }
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.ISSUE, id.value(),
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.ISSUE, id.value(),
                 HistoryOp.TRANSITION, changes).withStates(row.status().name(), to.name()).withEvidence(evidence)
                 .withBefore(Snapshot.IssueRow.of(row)).withAttachment(attachment)
                 .withProject(row.projectId().value()));
@@ -412,9 +401,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     private TransitionResult spec(WriteContext ctx, SpecId id, long expected, SpecStatus to, Evidence evidence,
             @Nullable String attachment) {
-        Instant now = clock.instant();
-        ProjectId pinnedProject = ctx.pinSpec(rows, id);
-        Spec row = rows.spec(id);
+        Instant now = now();
+        ProjectId pinnedProject = ctx.pinSpec(rows(), id);
+        Spec row = rows().spec(id);
         List<HistoryEntry> entries = historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.SPEC, id.value());
         Optional<String> reported = reportedBy(ctx, HistoryEntity.SPEC, id.value(), row.status(), to, entries);
         boolean reversal = reported.isPresent();
@@ -430,8 +419,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 : row.status();
         rulesFrom.requireTransitionTo(to, evidence, actor, contributors, reports);
         requireEvidenceAttachment(ctx, evidence, row.status(), to, reviewReturn || reversal);
-        Spec saved = rows.saveSpec(row.transitioned(to, now));
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.SPEC, id.value(),
+        Spec saved = rows().saveSpec(row.transitioned(to, now));
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.SPEC, id.value(),
                 HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.status().name(), to.name())
                 .withEvidence(evidence).withBefore(Snapshot.SpecRow.of(row)).withAttachment(attachment)
                 .withProject(row.projectId().value()));
@@ -441,9 +430,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     private TransitionResult task(WriteContext ctx, TaskId id, long expected, TaskState to, Evidence evidence,
             @Nullable String attachment, Waivers waiver) {
-        Instant now = clock.instant();
-        ProjectId pinnedProject = ctx.pinTask(rows, id);
-        Task row = rows.task(id);
+        Instant now = now();
+        ProjectId pinnedProject = ctx.pinTask(rows(), id);
+        Task row = rows().task(id);
         List<HistoryEntry> entries = historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.TASK, id.value());
         Optional<String> reported = reportedBy(ctx, HistoryEntity.TASK, id.value(), row.state(), to, entries);
         boolean reversal = reported.isPresent();
@@ -465,7 +454,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 : testGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.tests());
         WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
                 : workRuleCheckGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.rules());
-        Task saved = rows.saveTask(row.transitioned(to, now));
+        Task saved = rows().saveTask(row.transitioned(to, now));
         ChangeSet changes = waived.map(reason -> ChangeSet.empty().with(VERIFICATION_WAIVED, null, reason))
                 .orElse(ChangeSet.empty());
         if (testsWaived != null) {
@@ -474,7 +463,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (rulesWaived != null) {
             changes = changes.with(RULES_WAIVED, null, rulesWaived.reason());
         }
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TASK, id.value(),
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.TASK, id.value(),
                 HistoryOp.TRANSITION, changes).withStates(row.state().name(), to.name())
                 .withEvidence(evidence).withBefore(Snapshot.TaskRow.of(row)).withAttachment(attachment)
                 .withProject(row.projectId().value()));

@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,10 +11,8 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Resolution;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.RulesAckResult;
 import org.veridger.database.repository.WorkRuleAckRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -41,20 +38,13 @@ import org.veridger.domain.workrule.RulesRevision;
 @Component
 public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckResult> {
 
-    private final WriteGate gate;
     private final WorkRuleReadRepository read;
     private final WorkRuleAckRepository ackRepo;
-    private final HistoryWriter history;
-    private final Clock clock;
 
-    public RulesAckOperation(WriteGate gate, ReceiptService receipts, WorkRuleReadRepository read,
-            WorkRuleAckRepository ackRepo, HistoryWriter history, Clock clock) {
-        super(gate, receipts, ReceiptOperation.RULES_ACK, RulesAckResult.class);
-        this.gate = gate;
+    public RulesAckOperation(WriteTools tools, WorkRuleReadRepository read, WorkRuleAckRepository ackRepo) {
+        super(tools, ReceiptOperation.RULES_ACK, RulesAckResult.class);
         this.read = read;
         this.ackRepo = ackRepo;
-        this.history = history;
-        this.clock = clock;
     }
 
     @Override
@@ -109,8 +99,8 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
                     .withDetails(details);
         }
 
-        gate.authorizeAnyOnProject(ctx.author(), projectId);
-        Instant now = clock.instant();
+        gate().authorizeAnyOnProject(ctx.author(), projectId);
+        Instant now = now();
         boolean inserted = ackRepo.insertAckIfAbsent(projectId.value(), ctx.author().value(),
                 new RulesRevision(head.revNo(), head.sha256()), now);
         Long historyId = null;
@@ -119,7 +109,7 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
             ChangeSet changes = ChangeSet.empty()
                     .with("rules_rev", null, Long.toString(head.revNo()))
                     .with("rules_sha256", null, head.sha256());
-            historyId = history.append(ctx, HistoryWriter.Entry.of(HistoryEntity.RULE_ACK, entityId, HistoryOp.CREATE,
+            historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.RULE_ACK, entityId, HistoryOp.CREATE,
                     changes).withProject(projectId.value()));
         }
         return new RulesAckResult(WriteStatus.COMMITTED, projectId.value(), head.revNo(), head.sha256(), inserted,

@@ -62,8 +62,7 @@ class ResidentReplacementTest {
         }
 
         ResidentLauncher launcher(ResidentLauncher.ProcessControl processes) {
-            return new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(), setup.client(), processes,
-                    setup.addressFile(), 100, Ticker.SYSTEM, null);
+            return new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(), setup.client(), new ResidentEnd(processes, 100, Ticker.SYSTEM), setup.addressFile(), Ticker.SYSTEM, null);
         }
 
         /**
@@ -71,8 +70,7 @@ class ResidentReplacementTest {
          * process is started); {@code starts} counts the starts.
          */
         ResidentLauncher launcher(ResidentLauncher.ProcessControl processes, FakeTicker ticker, AtomicInteger starts) {
-            return new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(), setup.client(), processes,
-                    setup.addressFile(), ResidentLauncher.GONE_WAIT_MILLIS, ticker, _ -> {
+            return new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(), setup.client(), new ResidentEnd(processes, ResidentLauncher.GONE_WAIT_MILLIS, ticker), setup.addressFile(), ticker, _ -> {
                         starts.incrementAndGet();
                         return new ResidentLauncher.StartedResident() {
                             @Override

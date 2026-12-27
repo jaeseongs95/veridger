@@ -102,7 +102,8 @@ class BatchLockPlannerBoundaryUnitTest {
                 .thenReturn(List.of());
 
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, correctOp, gate, codes, lookup,
-                testCases, testScopes, milestoneRows, milestonePin);
+                testCases,
+                new BatchMilestonePins(testCases, testScopes, milestoneRows, milestonePin));
 
         List<BatchOpInput> ops = List.of(
                 new BatchOpInput.RecordDeliverable("issue", "DEMO-I-0001", "code_change", "ref1", "r",
@@ -179,7 +180,8 @@ class BatchLockPlannerBoundaryUnitTest {
                 .thenReturn(false);
 
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, correctOp, gate, codes, lookup,
-                testCases, testScopes, milestoneRows, milestonePin);
+                testCases,
+                new BatchMilestonePins(testCases, testScopes, milestoneRows, milestonePin));
 
         List<BatchOpInput> ops = List.of(
                 new BatchOpInput.Link("BLOCKS", "DEMO-I-0001", "DEMO-I-0002", "r", Boolean.FALSE));
@@ -209,8 +211,9 @@ class BatchLockPlannerBoundaryUnitTest {
         WriteGate gate = mock(WriteGate.class);
         grantEverything(gate);
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate,
-                codes, mock(EntityLookupRepository.class), mock(TestCaseRepository.class), mock(TestScopeRepository.class),
-                milestoneRows, milestonePin);
+                codes, mock(EntityLookupRepository.class), mock(TestCaseRepository.class),
+                new BatchMilestonePins(mock(TestCaseRepository.class), mock(TestScopeRepository.class), milestoneRows,
+                        milestonePin));
         BatchOpInput.MilestoneItems oneTask = new BatchOpInput.MilestoneItems(null, null, List.of("DEMO-T-0001"));
         BatchOpInput.MilestoneItems none = new BatchOpInput.MilestoneItems(List.of(), null, null);
 
@@ -255,8 +258,9 @@ class BatchLockPlannerBoundaryUnitTest {
             when(rows.pinSpec(id)).thenReturn(project);
         }
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate, codes,
-                mock(EntityLookupRepository.class), testCases, mock(TestScopeRepository.class),
-                mock(MilestoneRepository.class), mock(TestMilestonePin.class));
+                mock(EntityLookupRepository.class), testCases,
+                new BatchMilestonePins(testCases, mock(TestScopeRepository.class), mock(MilestoneRepository.class),
+                        mock(TestMilestonePin.class)));
 
         planner.acquireLocks(AuthorId.of("claude:a"), List.of(
                 new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "T", "P", null, null, null, null, null, null, null,

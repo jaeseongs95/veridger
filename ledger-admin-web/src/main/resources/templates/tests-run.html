@@ -8,9 +8,9 @@
 <!--/*@thymesVar id="projectId" type="java.lang.String"*/-->
 <!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
 <!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
-<!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.RunResultView>"*/-->
-<!--/*@thymesVar id="run" type="org.veridger.application.admin.TestScreens.RunItemView"*/-->
-<!--/*@thymesVar id="shards" type="java.util.List<org.veridger.application.admin.TestScreens.ShardView>"*/-->
+<!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestRunScreens.RunResultView>"*/-->
+<!--/*@thymesVar id="run" type="org.veridger.application.admin.TestRunScreens.RunItemView"*/-->
+<!--/*@thymesVar id="shards" type="java.util.List<org.veridger.application.admin.TestRunScreens.ShardView>"*/-->
 <!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
 <head th:replace="~{fragments :: head(${run.id()})}"><title>Ledger admin</title></head>
 <body>
@@ -140,7 +140,7 @@
             </thead>
             <tbody role="rowgroup">
               <tr th:each="res : ${resultsPage.items()}" role="row">
-                <!--/*@thymesVar id="res" type="org.veridger.application.admin.TestScreens.RunResultView"*/-->
+                <!--/*@thymesVar id="res" type="org.veridger.application.admin.TestRunScreens.RunResultView"*/-->
                 <td class="cell-id col-p1" role="cell">
                   <span class="cell-label" th:text="#{col.id}">ID</span>
                   <a class="code" th:href="@{/tests/{id}(id=${res.caseId()})}" th:text="${res.caseId()}">PRJ-TC-000001</a>
@@ -154,7 +154,7 @@
                       <summary th:text="#{tests.runs.parts(${res.partCount()})}">Results by environment and value (3)</summary>
                       <ul class="plain-list">
                         <li th:each="part : ${res.parts()}">
-                          <!--/*@thymesVar id="part" type="org.veridger.application.admin.TestScreens.ResultPartView"*/-->
+                          <!--/*@thymesVar id="part" type="org.veridger.application.admin.TestRunScreens.ResultPartView"*/-->
                           <span th:class="${@testPages.badgeClass(part.outcome())}" th:text="${@labels.testOutcome(part.outcome())}">PASS</span>
                           <span th:if="${part.flaky()}" class="badge badge-PENDING" th:text="#{tests.runs.flaky}">Flaky</span>
                           <span th:if="${part.variant() != null}" class="badge" th:text="${part.variant()}">windows</span>
