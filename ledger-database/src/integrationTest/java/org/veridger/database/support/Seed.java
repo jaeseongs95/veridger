@@ -3,16 +3,19 @@
 package org.veridger.database.support;
 
 import java.time.Instant;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.DeliverableRepository;
+import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.model.Deliverable;
+import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueFields;
 import org.veridger.domain.model.Project;
@@ -20,11 +23,17 @@ import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.SpecFields;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.model.TaskFields;
+import org.veridger.domain.rule.ActorAssurance;
+import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.JsonDocument;
+import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
@@ -104,6 +113,19 @@ public final class Seed {
                 withDeliverable.id().value(), CodeValue.of("CODE_PATCH"), "d".repeat(40), null, "a deliverable",
                 null, null, null, null, ALICE, LedgerTestContext.START)));
         return new AttentionIssues(withDeliverable, withoutDeliverable, resolved);
+    }
+
+    /**
+     * The history row of an edit of the first task of {@code project} by which cases left its test scope, for the rows that name
+     * the change that dropped a case; returns its id.
+     */
+    public long historyOfDrop(Project project, Instant at) {
+        long id = transactions.run(() -> beans.get(IdAllocator.class).next(Counter.HISTORY));
+        transactions.run(() -> beans.get(HistoryRepository.class).insert(new HistoryEntry(id, at, ALICE, Channel.AUTHOR.login(),
+                ActorAssurance.DECLARED, HistoryEntity.TASK, project.code().value() + "-T-0001", HistoryOp.EDIT, null, null,
+                JsonDocument.EMPTY_OBJECT, null, "the case is not needed", null, null, null,
+                new OperationKey(UUID.randomUUID().toString()), null, null, null, project.id().value())));
+        return id;
     }
 
     public Task task(Project project, long number, String title) {

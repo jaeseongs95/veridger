@@ -263,9 +263,7 @@ class SaveAndRowsEdgeTest {
     @DisplayName("a specification that moves twice while its own move is pinning it ends that move with CONCURRENT_MODIFICATION and "
             + "stays where the second move put it")
     void aSpecificationThatMovesTwiceWhileItIsPinned(Scenario s) {
-        List<ProjectId> ordered = new ArrayList<>(List.of(ProjectId.of(s.projectId()),
-                ProjectId.of(s.otherProject()), ProjectId.of(s.otherProject())));
-        ordered.sort(LockOrder.PROJECT);
+        List<ProjectId> ordered = threeProjectsInLockOrder(s);
         String from = ordered.get(0).value();
         String to = ordered.get(1).value();
         String third = ordered.get(2).value();
@@ -292,6 +290,14 @@ class SaveAndRowsEdgeTest {
         assertThat(real.spec(SpecId.of(spec)).projectId().value()).isEqualTo(to);
     }
 
+    /** The project of the scenario and two more, in the order in which a move locks them. */
+    private static List<ProjectId> threeProjectsInLockOrder(Scenario s) {
+        List<ProjectId> ordered = new ArrayList<>(List.of(ProjectId.of(s.projectId()),
+                ProjectId.of(s.otherProject()), ProjectId.of(s.otherProject())));
+        ordered.sort(LockOrder.PROJECT);
+        return ordered;
+    }
+
     /** Puts the specification into {@code project} in a transaction of its own, which commits before this method returns. */
     private static void moveOnAnotherConnection(Scenario s, String spec, String project) throws Exception {
         Parallel.start(() -> s.ctx().tx(() -> s.ctx().jdbc().sql("UPDATE spec SET project_id = :project WHERE id = :id")
@@ -302,9 +308,7 @@ class SaveAndRowsEdgeTest {
     @Test
     @DisplayName("Spec hierarchy move locks projects in both canonical directions and handles concurrent move retries")
     void specHierarchyMoveOrderingAndConcurrentPinRetries(Scenario s) {
-        List<ProjectId> ordered = new ArrayList<>(List.of(ProjectId.of(s.projectId()),
-                ProjectId.of(s.otherProject()), ProjectId.of(s.otherProject())));
-        ordered.sort(LockOrder.PROJECT);
+        List<ProjectId> ordered = threeProjectsInLockOrder(s);
         String low = ordered.get(0).value();
         String mid = ordered.get(1).value();
         String high = ordered.get(2).value();

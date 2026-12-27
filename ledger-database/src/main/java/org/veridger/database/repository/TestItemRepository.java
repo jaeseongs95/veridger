@@ -33,27 +33,45 @@ public class TestItemRepository {
     public record Change(String key, String text, long historyId, String by, Instant at, String reason) {
     }
 
-    /** The statements of one of the two tables, each with its table named in the text. */
-    private record Table(String insert, String delete, String deleteAll, String select) {
+    /** One of the two tables of items; every statement is a constant text that names its table. */
+    private enum Table {
+        DROPS,
+        DEMANDS;
+
+        String insert() {
+            return switch (this) {
+                case DROPS -> "INSERT INTO test_item_drop (owner_entity, owner_id, item_key, project_id, item_text, history_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?)";
+                case DEMANDS -> "INSERT INTO test_item_demand (owner_entity, owner_id, item_key, project_id, item_text, "
+                        + "history_id) VALUES (?, ?, ?, ?, ?, ?)";
+            };
+        }
+
+        String delete() {
+            return switch (this) {
+                case DROPS -> "DELETE FROM test_item_drop WHERE owner_entity = ? AND owner_id = ? AND item_key = ?";
+                case DEMANDS -> "DELETE FROM test_item_demand WHERE owner_entity = ? AND owner_id = ? AND item_key = ?";
+            };
+        }
+
+        String deleteAll() {
+            return switch (this) {
+                case DROPS -> "DELETE FROM test_item_drop WHERE owner_entity = :entity AND owner_id = :id";
+                case DEMANDS -> "DELETE FROM test_item_demand WHERE owner_entity = :entity AND owner_id = :id";
+            };
+        }
+
+        String select() {
+            return switch (this) {
+                case DROPS -> "SELECT t.item_key, t.item_text, t.history_id, h.author_id, h.occurred_at, h.reason "
+                        + "FROM test_item_drop t JOIN history h ON h.id = t.history_id "
+                        + "WHERE t.owner_entity = :entity AND t.owner_id = :id ORDER BY t.history_id, t.item_key";
+                case DEMANDS -> "SELECT t.item_key, t.item_text, t.history_id, h.author_id, h.occurred_at, h.reason "
+                        + "FROM test_item_demand t JOIN history h ON h.id = t.history_id "
+                        + "WHERE t.owner_entity = :entity AND t.owner_id = :id ORDER BY t.history_id, t.item_key";
+            };
+        }
     }
-
-    private static final Table DROPS = new Table(
-            "INSERT INTO test_item_drop (owner_entity, owner_id, item_key, project_id, item_text, history_id) "
-                    + "VALUES (?, ?, ?, ?, ?, ?)",
-            "DELETE FROM test_item_drop WHERE owner_entity = ? AND owner_id = ? AND item_key = ?",
-            "DELETE FROM test_item_drop WHERE owner_entity = :entity AND owner_id = :id",
-            "SELECT t.item_key, t.item_text, t.history_id, h.author_id, h.occurred_at, h.reason FROM test_item_drop t "
-                    + "JOIN history h ON h.id = t.history_id WHERE t.owner_entity = :entity AND t.owner_id = :id "
-                    + "ORDER BY t.history_id, t.item_key");
-
-    private static final Table DEMANDS = new Table(
-            "INSERT INTO test_item_demand (owner_entity, owner_id, item_key, project_id, item_text, history_id) "
-                    + "VALUES (?, ?, ?, ?, ?, ?)",
-            "DELETE FROM test_item_demand WHERE owner_entity = ? AND owner_id = ? AND item_key = ?",
-            "DELETE FROM test_item_demand WHERE owner_entity = :entity AND owner_id = :id",
-            "SELECT t.item_key, t.item_text, t.history_id, h.author_id, h.occurred_at, h.reason FROM test_item_demand t "
-                    + "JOIN history h ON h.id = t.history_id WHERE t.owner_entity = :entity AND t.owner_id = :id "
-                    + "ORDER BY t.history_id, t.item_key");
 
     private static final int BATCH = 1000;
 
@@ -62,32 +80,32 @@ public class TestItemRepository {
 
     /** Records that the save of {@code historyId} lost the items, in place of an earlier loss of one of them. */
     public void drop(Owner owner, String project, List<Item> items, long historyId) {
-        replace(DROPS, owner, project, items, historyId);
+        replace(Table.DROPS, owner, project, items, historyId);
     }
 
     /** Asks the items back with the return of {@code historyId}, in place of an earlier return that named one of them. */
     public void demand(Owner owner, String project, List<Item> items, long historyId) {
-        replace(DEMANDS, owner, project, items, historyId);
+        replace(Table.DEMANDS, owner, project, items, historyId);
     }
 
     /** Forgets the losses of the items of these digests, which the record has again. */
     public void undrop(Owner owner, Collection<String> keys) {
-        delete(DROPS, owner, keys);
+        delete(Table.DROPS, owner, keys);
     }
 
     /** Asks for the items of these digests no more. */
     public void undemand(Owner owner, Collection<String> keys) {
-        delete(DEMANDS, owner, keys);
+        delete(Table.DEMANDS, owner, keys);
     }
 
     /** The items that the record lost, in the order of the saves that lost them. */
     public List<Change> dropsOf(Owner owner) {
-        return changes(DROPS, owner);
+        return changes(Table.DROPS, owner);
     }
 
     /** The items that a reviewer asked back, in the order of the returns that named them. */
     public List<Change> demandsOf(Owner owner) {
-        return changes(DEMANDS, owner);
+        return changes(Table.DEMANDS, owner);
     }
 
     /** The texts of the items that each of the records of {@code entity} lost, by id; a record that lost none is left out. */
@@ -103,7 +121,7 @@ public class TestItemRepository {
 
     /** Forgets every loss and request of the record, as when it leaves its project. */
     public void deleteAll(Owner owner) {
-        for (Table table : List.of(DROPS, DEMANDS)) {
+        for (Table table : Table.values()) {
             jdbc.sql(table.deleteAll()).param("entity", owner.entity()).param("id", owner.id()).update();
         }
     }

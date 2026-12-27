@@ -68,13 +68,10 @@ public class RecordCoverageScreens {
 
     /** The page of the coverage. */
     public PageModel coverage(CoverageRequest request) {
-        ChoiceLists.ProjectChoice choice = choices.project(request.project());
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
-        model.put("choice", choice);
-        String project = choice.selected();
-        String milestone = VisibleText.text("milestone", request.milestone(), false, true);
-        model.put("milestone", milestone);
-        model.put("milestones", project == null ? List.of() : choices.milestoneNames(project));
+        ChoiceLists.ProjectMilestone asked = choices.projectAndMilestone(model, request.project(), request.milestone());
+        String project = asked.project();
+        String milestone = asked.milestone();
         HistoryEntity kind = VisibleText.token(request.kind()).isEmpty() ? null
                 : Tokens.parse("kind", request.kind(), HistoryEntity.values());
         RecordChecks.Standing standing = VisibleText.token(request.standing()).isEmpty() ? null
@@ -94,7 +91,7 @@ public class RecordCoverageScreens {
         model.put("rows", coverage == null ? List.of() : coverage.kinds().stream().filter(k -> kind == null || k.kind() == kind)
                 .flatMap(k -> k.rows().stream()).filter(r -> standing == null || r.standing() == standing)
                 .filter(r -> !request.withoutRegression() || Boolean.FALSE.equals(r.regression())).toList());
-        model.put("entries", project == null || coverage == null || listing == null ? List.of()
+        model.put("entries", project == null || listing == null ? List.of()
                 : withLastResults(project, coverage.kinds().stream().filter(k -> kind == null || k.kind() == kind)
                         .flatMap(k -> entries(k, listing, record)).toList()));
         return PageModel.of(model);

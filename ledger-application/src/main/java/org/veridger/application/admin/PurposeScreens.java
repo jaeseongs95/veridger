@@ -47,13 +47,10 @@ public class PurposeScreens {
 
     /** The page of the purposes of a project. */
     public PageModel purposes(PurposeRequest request) {
-        ChoiceLists.ProjectChoice choice = choices.project(request.project());
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
-        model.put("choice", choice);
-        String project = choice.selected();
-        String milestone = VisibleText.text("milestone", request.milestone(), false, true);
-        model.put("milestone", milestone);
-        model.put("milestones", project == null ? List.of() : choices.milestoneNames(project));
+        ChoiceLists.ProjectMilestone asked = choices.projectAndMilestone(model, request.project(), request.milestone());
+        String project = asked.project();
+        String milestone = asked.milestone();
         List<PurposeRepository.Purpose> all = project == null ? List.of() : checks.ofProject(project);
         model.put("purposes", all);
         model.put("checks", project == null || milestone == null ? List.of()

@@ -134,7 +134,7 @@ public class TestScopeDropRepository {
                     + "WHERE l.project_id = :project AND l.milestone_id = :milestone AND l.case_id IN (:ids) "
                     + "AND l.disabled_flag = 0 AND c.id IN (:ids) AND c.state = :activeState")
                     .param("project", project).param("milestone", milestone).param("ids", chunk)
-                    .param("activeState", TestCaseState.ACTIVE.token()).query(String.class).list();
+                    .param("activeState", TestCaseState.ACTIVE.token()).query((rs, _) -> rs.getString(1)).list();
             if (!back.isEmpty()) {
                 jdbc.sql("DELETE FROM test_scope_drop WHERE milestone_id = :milestone AND owner_entity = :entity "
                         + "AND case_id IN (:ids)")

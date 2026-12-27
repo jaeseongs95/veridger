@@ -121,11 +121,12 @@ class TestScopes {
 
     /**
      * The active enabled cases of the milestone that {@code selector} matches. A scope holds what an INCLUDE matches and no
-     * EXCLUDE does, so these are the only cases that adding or removing the selector can put in or take out.
+     * EXCLUDE does, so these are the only cases that adding or removing the selector can put in or take out. The selector is a
+     * link of an issue or a task, which names the milestone that judges the record.
      */
     List<TestCaseRepository.ScopeCandidate> matchedBy(TestScopeRepository.Link selector) {
-        return cases.scopeCandidatesOfRule(selector.projectId(), selector.milestoneId(), selector.kind(),
-                selector.pattern());
+        return cases.scopeCandidatesOfRule(selector.projectId(), Objects.requireNonNull(selector.milestoneId(), "milestoneId"),
+                selector.kind(), selector.pattern());
     }
 
     /** Whether {@code selectors} match one single active enabled case that carries the tags of the codes {@code tags}. */

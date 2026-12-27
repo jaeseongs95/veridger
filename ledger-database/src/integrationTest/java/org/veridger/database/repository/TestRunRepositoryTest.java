@@ -429,7 +429,7 @@ class TestRunRepositoryTest {
         assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.get(1));
         assertThat(runs.stateCounts(project, milestone, false)).containsExactly(new StateCount(TestOutcome.PASS, false, null, 1));
         change("DELETE FROM test_case_milestone WHERE milestone_id = ? AND case_id = ?", milestone, cases.get(0));
-        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.get(0));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.getFirst());
         assertThat(runs.stateCounts(project, milestone, false)).isEmpty();
     }
 
