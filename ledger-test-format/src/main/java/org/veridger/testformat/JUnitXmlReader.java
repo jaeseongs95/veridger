@@ -11,8 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
-import javax.xml.XMLConstants;
-import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
@@ -80,9 +78,9 @@ public final class JUnitXmlReader {
     public static int read(InputStream content, Consumer<XmlCase> sink) {
         XMLStreamReader xml;
         try {
-            xml = factory().createXMLStreamReader(content);
+            xml = SafeXml.factory().createXMLStreamReader(content);
         } catch (XMLStreamException unreadable) {
-            throw refusal(unreadable, 0);
+            throw SafeXml.refusal(unreadable, 0);
         }
         Walk walk = new Walk(sink);
         try {
@@ -95,36 +93,12 @@ public final class JUnitXmlReader {
             }
         } catch (XMLStreamException broken) {
             long line = broken.getLocation() == null ? walk.line : broken.getLocation().getLineNumber();
-            throw refusal(broken, line);
+            throw SafeXml.refusal(broken, line);
         }
         if (!walk.rooted) {
             throw new IngestFormatException(IngestProblem.NOT_JUNIT, 0);
         }
         return walk.cases;
-    }
-
-    private static XMLInputFactory factory() {
-        XMLInputFactory factory = XMLInputFactory.newDefaultFactory();
-        factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
-        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
-        factory.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);
-        factory.setProperty(XMLInputFactory.IS_COALESCING, false);
-        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-        return factory;
-    }
-
-    /** A limit or a refusal of a lower layer passes as it is; anything else is the problem given, with no text of the cause. */
-    private static IngestFormatException refusal(Throwable thrown, long line) {
-        for (Throwable t = thrown; t != null; t = t.getCause()) {
-            if (t instanceof IngestFormatException own) {
-                return own;
-            }
-            if (t instanceof java.nio.charset.CharacterCodingException || t instanceof java.io.CharConversionException) {
-                return new IngestFormatException(IngestProblem.BAD_ENCODING, line);
-            }
-        }
-        return new IngestFormatException(IngestProblem.MALFORMED_XML, line);
     }
 
     /** The state of the pass. */
@@ -154,12 +128,7 @@ public final class JUnitXmlReader {
 
         private void start(XMLStreamReader xml) {
             depth++;
-            if (depth > IngestLimits.MAX_XML_DEPTH) {
-                throw new IngestFormatException(IngestProblem.TOO_DEEP, line);
-            }
-            if (xml.getAttributeCount() > IngestLimits.MAX_XML_ATTRIBUTES) {
-                throw new IngestFormatException(IngestProblem.TOO_MANY_ATTRIBUTES, line);
-            }
+            SafeXml.requireBounds(xml, depth, line);
             String name = xml.getLocalName();
             if (depth == 1) {
                 if (!"testsuites".equals(name) && !"testsuite".equals(name)) {
@@ -171,17 +140,17 @@ public final class JUnitXmlReader {
             if (open == null) {
                 if (TESTCASE.equals(name)) {
                     cases++;
-                    open = new Open(depth, line, attribute(xml, "classname"), attribute(xml, "name"),
-                            attribute(xml, "time"));
+                    open = new Open(depth, line, SafeXml.attribute(xml, "classname"), SafeXml.attribute(xml, "name"),
+                            SafeXml.attribute(xml, "time"));
                 }
                 return;
             }
             if (depth == open.depth + 1) {
                 open.inProperties = PROPERTIES.equals(name);
-                open.child(name, attribute(xml, "message"), depth);
+                open.child(name, SafeXml.attribute(xml, "message"), depth);
             } else if (depth == open.depth + 2 && open.inProperties && PROPERTY.equals(name)
-                    && CASE_ID_PROPERTY.equals(attribute(xml, "name"))) {
-                open.caseIds(attribute(xml, "value"), line);
+                    && CASE_ID_PROPERTY.equals(SafeXml.attribute(xml, "name"))) {
+                open.caseIds(SafeXml.attribute(xml, "value"), line);
             }
         }
 
@@ -201,15 +170,6 @@ public final class JUnitXmlReader {
             if (open != null && open.textDepth == depth) {
                 open.append(xml.getTextCharacters(), xml.getTextStart(), xml.getTextLength());
             }
-        }
-
-        private static @Nullable String attribute(XMLStreamReader xml, String name) {
-            for (int i = 0; i < xml.getAttributeCount(); i++) {
-                if (Objects.equals(name, xml.getAttributeLocalName(i))) {
-                    return xml.getAttributeValue(i);
-                }
-            }
-            return null;
         }
     }
 

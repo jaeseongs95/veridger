@@ -28,6 +28,7 @@ import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.CoverageStanding;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
@@ -783,6 +784,17 @@ public class Labels {
             case ABANDONED -> "tests.runState.ABANDONED";
         };
         return message(key, value);
+    }
+
+    /** Localized label for a {@link CoverageStanding}. */
+    public String coverageStanding(CoverageStanding standing) {
+        String key = switch (standing) {
+            case MET -> "coverage.standing.MET";
+            case NOT_MET -> "coverage.standing.NOT_MET";
+            case NOT_REPORTED -> "coverage.standing.NOT_REPORTED";
+            case NO_MINIMUM -> "coverage.standing.NO_MINIMUM";
+        };
+        return message(key, standing.name());
     }
 
     /** Localized label for a {@link TestRunSource}. */

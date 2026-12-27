@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.workrule.RulesEnforce;
 
@@ -81,6 +82,20 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
      */
     public RulesEnforce rulesEnforce() {
         return value(ProjectAttrDef.RULES_ENFORCE).map(RulesEnforce::parseStored).orElse(RulesEnforce.NONE);
+    }
+
+    /** The least percentage of lines that tests should run, or null when the project sets none. */
+    public @Nullable Integer coverageLineMinimum() {
+        return percentage(ProjectAttrDef.COVERAGE_LINE_MIN);
+    }
+
+    /** The least percentage of branches that tests should run, or null when the project sets none. */
+    public @Nullable Integer coverageBranchMinimum() {
+        return percentage(ProjectAttrDef.COVERAGE_BRANCH_MIN);
+    }
+
+    private @Nullable Integer percentage(String attr) {
+        return testsEnabled() ? value(attr).map(Integer::valueOf).orElse(null) : null;
     }
 
     /** The main code of a code attribute, when it has one. */

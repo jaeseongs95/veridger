@@ -4,11 +4,12 @@ package org.veridger.testformat;
 
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.TestCaseResult;
 
 /**
- * One line of the Veridger test manifest v3, checked: the header, a test method with the numbers of the cases it checks, or the
- * result of a case. A case is named by its number alone; the name of a test is shown and compared, never used to find a case.
+ * One line of the Veridger test manifest v3, checked: the header, a test method with the numbers of the cases it checks, the
+ * result of a case, or the code coverage of the run. A case is named by its number alone; the name of a test is shown and compared, never used to find a case.
  */
 public sealed interface TestRecord {
 
@@ -33,6 +34,10 @@ public sealed interface TestRecord {
         public TestLine {
             caseIds = List.copyOf(caseIds);
         }
+    }
+
+    /** How much of the code the tests of the file ran. */
+    record CoverageLine(CodeCoverage coverage, long line) implements TestRecord {
     }
 
     /** The result of the case {@code caseId}, with the parts that its test method gave. */

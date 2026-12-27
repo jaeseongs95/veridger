@@ -272,6 +272,7 @@ public class MilestoneWorkspaceScreens {
         Page<RunItemView> found = runScreens.milestoneRuns(new RunListRequest(project, milestone.id(), request.runState(),
                 request.runSource(), PAGE_SIZE, request.cursor()));
         model.put("runs", found.items());
+        model.put("coverage", runScreens.milestoneCoverage(project, milestone.id()));
         model.put("total", found.matchingCount());
         model.put("startsOver", VisibleText.token(request.cursor()).isEmpty());
         model.put("next", found.nextCursor());

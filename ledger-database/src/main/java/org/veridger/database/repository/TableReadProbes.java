@@ -45,6 +45,7 @@ final class TableReadProbes {
         TEST_SCOPE_DROP("test_scope_drop", "SELECT COUNT(*) FROM test_scope_drop WHERE 1 = 0"),
         TEST_CASE_DEMAND("test_case_demand", "SELECT COUNT(*) FROM test_case_demand WHERE 1 = 0"),
         TEST_RUN("test_run", "SELECT COUNT(*) FROM test_run WHERE 1 = 0"),
+        TEST_RUN_COVERAGE("test_run_coverage", "SELECT COUNT(*) FROM test_run_coverage WHERE 1 = 0"),
         TEST_RUN_SHARD("test_run_shard", "SELECT COUNT(*) FROM test_run_shard WHERE 1 = 0"),
         TEST_RESULT("test_result", "SELECT COUNT(*) FROM test_result WHERE 1 = 0"),
         TEST_RESULT_PART("test_result_part", "SELECT COUNT(*) FROM test_result_part WHERE 1 = 0"),

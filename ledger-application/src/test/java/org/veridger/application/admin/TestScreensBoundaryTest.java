@@ -34,6 +34,7 @@ import org.veridger.application.admin.TestScreens.CaseListRequest;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
+import org.veridger.application.tests.CoverageReads;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteStatus;
@@ -116,8 +117,8 @@ class TestScreensBoundaryTest {
         TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, pageSessions, consoleTests);
         TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews, runs, cursors,
                 pageSessions, consoleTests);
-        TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests, cursors,
-                pageSessions);
+        TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests,
+                mock(CoverageReads.class), cursors, pageSessions);
         return new Harness(screens, caseScreens, runScreens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, caseSpecs, specs,
                 runs, scopes, ingests, cursors, pageSessions, consoleTests);
     }

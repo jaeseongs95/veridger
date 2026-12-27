@@ -81,6 +81,32 @@ class ProjectAttributesTest {
         assertThat(view(s).testsEnabled()).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10369")
+    @Test
+    @DisplayName("the least code coverage is a setting of a project that keeps tests: none at first, a percentage from 1 to 100 as a value and as a default, and none again when it is cleared")
+    void theLeastCoverageIsAPercentage(Scenario s) {
+        ProjectAttributeService attributes = s.bean(ProjectAttributeService.class);
+        attributes.set(s.projectId(), List.of(attr("test_cases", "Y")), null, TestOwners.OWNER);
+        assertThat(attributes.of(s.projectId()).coverageLineMinimum()).isNull();
+        assertThat(attributes.of(s.projectId()).coverageBranchMinimum()).isNull();
+
+        attributes.set(s.projectId(), List.of(attr("coverage_line_min", "80"), attr("coverage_branch_min", "100")), null,
+                TestOwners.OWNER);
+        assertThat(attributes.of(s.projectId()).coverageLineMinimum()).isEqualTo(80);
+        assertThat(attributes.of(s.projectId()).coverageBranchMinimum()).isEqualTo(100);
+        for (String wrong : List.of("0", "101")) {
+            Expect.refused(() -> attributes.set(s.projectId(), List.of(attr("coverage_line_min", wrong)), null, TestOwners.OWNER),
+                    "attributes.coverage_line_min", ValidationReason.OUT_OF_RANGE, "1", "100");
+        }
+        long version = attributes.definitions().stream().filter(def -> "coverage_line_min".equals(def.name())).findFirst()
+                .orElseThrow().version();
+        Expect.refused(() -> attributes.define(new DefinitionCommand("coverage_line_min", null, null, null, null, null, null, null,
+                null, "101", null, null, null, version), TestOwners.OWNER), "default_val", ValidationReason.OUT_OF_RANGE, "1", "100");
+
+        attributes.set(s.projectId(), List.of(attr("coverage_line_min")), null, TestOwners.OWNER);
+        assertThat(attributes.of(s.projectId()).coverageLineMinimum()).isNull();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8503")
     @Test
     @DisplayName("PAT-02: an unknown attribute or code, a second value of a single attribute, a name given twice and a stale version are refused and write nothing")

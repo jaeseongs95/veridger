@@ -18,6 +18,8 @@ import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
+import org.veridger.database.repository.TestRunCoverageRepository;
+import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestLimits;
 import org.veridger.testformat.IngestProblem;
@@ -64,6 +66,7 @@ class TestIngestSteps {
     private final Rows rows;
     private final TestIngestRepository ingests;
     private final TestRunRepository runs;
+    private final TestRunCoverageRepository coverages;
     private final TestResultRows resultRows;
     private final TestIngestProperties limits;
     private final Clock clock;
@@ -383,8 +386,11 @@ class TestIngestSteps {
         runs.addShard(runId, planned, shard, start.author().value(), now());
     }
 
-    /** Seals the run once its {@code shards} are written; a run that another call sealed with the same shards stays as it is. */
-    public void seal(Start start, int shards) {
+    /**
+     * Seals the run once its {@code shards} are written, and stores the code coverage of its file with it; a run that another call
+     * sealed with the same shards stays as it is.
+     */
+    public void seal(Start start, int shards, @Nullable CodeCoverage coverage) {
         String runId = start.run().id();
         pinForWrite(start);
         TestRunRepository.Run run = writableRun(runId);
@@ -399,6 +405,9 @@ class TestIngestSteps {
         }
         if (!runs.move(run, TestRunState.SEALED, shards)) {
             throw new IllegalStateException("the run changed under its project lock: " + runId);
+        }
+        if (coverage != null) {
+            coverages.insert(runId, coverage);
         }
     }
 

@@ -2,15 +2,8 @@
 
 package org.veridger.testformat;
 
-import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
-import java.nio.charset.CharsetDecoder;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,9 +13,10 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import lombok.AccessLevel;
-import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.rule.CodeCoverage;
+import org.veridger.testformat.TestRecord.CoverageLine;
 import org.veridger.testformat.TestRecord.Header;
 import org.veridger.testformat.TestRecord.ResultLine;
 import org.veridger.testformat.TestRecord.TestLine;
@@ -43,7 +37,8 @@ import tools.jackson.core.json.JsonFactory;
 
 /**
  * Reads a file of the Veridger test manifest v3: newline-delimited JSON objects, each with {@code format_version} 3 and
- * a {@code kind}: first one {@code header}, then {@code test} or {@code result} lines. Unknown fields are skipped for
+ * a {@code kind}: first one {@code header}, then {@code test} or {@code result} lines, and at most one line
+ * {@code coverage}. Unknown fields are skipped for
  * forward compatibility; duplicate fields, project fields, a test name or a case number given twice, and format versions other
  * than 3 are refused. A refusal names the line, never its text.
  */
@@ -76,6 +71,11 @@ public final class TestNdjsonReader {
     static final String MESSAGE = "message";
     static final String PART_COUNT = "part_count";
     static final String PARTS = "parts";
+    static final String COMMIT = "commit";
+    static final String LINES_TOTAL = "lines_total";
+    static final String LINES_COVERED = "lines_covered";
+    static final String BRANCHES_TOTAL = "branches_total";
+    static final String BRANCHES_COVERED = "branches_covered";
 
     private static final int MAX_TOKEN = 16;
 
@@ -92,7 +92,7 @@ public final class TestNdjsonReader {
      * lines there were.
      */
     public static int read(InputStream content, Consumer<TestRecord> sink) throws IOException {
-        Lines lines = new Lines(content);
+        Utf8Lines lines = new Utf8Lines(content);
         Seen seen = new Seen();
         Header header = null;
         int records = 0;
@@ -110,10 +110,11 @@ public final class TestNdjsonReader {
                 }
                 header = header(fields);
                 record = header;
+            } else if (header == null) {
+                throw new IngestFormatException(IngestProblem.NO_HEADER, line);
+            } else if (kind == LineKind.COVERAGE) {
+                record = seen.add(coverage(fields));
             } else {
-                if (header == null) {
-                    throw new IngestFormatException(IngestProblem.NO_HEADER, line);
-                }
                 records++;
                 record = kind == LineKind.TEST ? seen.add(test(fields)) : seen.add(result(fields, header.variant()));
             }
@@ -131,6 +132,15 @@ public final class TestNdjsonReader {
         private final Set<String> names = new HashSet<>();
         private final Set<String> linked = new HashSet<>();
         private final Set<String> reported = new HashSet<>();
+        private boolean covered;
+
+        CoverageLine add(CoverageLine coverage) {
+            if (covered) {
+                throw new IngestFormatException(IngestProblem.COVERAGE_TWICE, coverage.line());
+            }
+            covered = true;
+            return coverage;
+        }
 
         TestLine add(TestLine test) {
             if (!names.add(test.name())) {
@@ -212,6 +222,30 @@ public final class TestNdjsonReader {
             // no part, a part given twice, or a part that is graver than the result of the case
             throw fields.bad(PARTS);
         }
+    }
+
+    private static CoverageLine coverage(Fields fields) {
+        String commit = fields.text(COMMIT);
+        if (commit == null || !CodeCoverage.COMMIT.matcher(commit).matches()) {
+            throw fields.bad(COMMIT);
+        }
+        CodeCoverage.Part lines = part(fields, LINES_TOTAL, LINES_COVERED);
+        if (lines.total() == 0) {
+            throw fields.bad(LINES_TOTAL);
+        }
+        return new CoverageLine(new CodeCoverage(commit, lines, part(fields, BRANCHES_TOTAL, BRANCHES_COVERED)), fields.line());
+    }
+
+    private static CodeCoverage.Part part(Fields fields, String totalField, String coveredField) {
+        Long total = fields.number(totalField);
+        Long covered = fields.number(coveredField);
+        if (total == null || total < 0 || total > CodeCoverage.MAX_COUNT) {
+            throw fields.bad(totalField);
+        }
+        if (covered == null || covered < 0 || covered > total) {
+            throw fields.bad(coveredField);
+        }
+        return new CodeCoverage.Part(total, covered);
     }
 
     /** The fields of one object of a line; every refusal names the line and the field. */
@@ -448,70 +482,5 @@ public final class TestNdjsonReader {
             return parser.getDoubleValue();
         }
         throw new IngestFormatException(IngestProblem.BAD_JSON, line);
-    }
-
-    /**
-     * Reads UTF-8 lines bounded to {@link IngestLimits#MAX_LINE_BYTES} bytes, refusing malformed UTF-8. It looks at each byte, so
-     * it takes them from a buffer: the stream of a file would ask the system for each of them.
-     */
-    private static final class Lines {
-
-        private final InputStream in;
-        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream(256);
-        private final CharsetDecoder utf8 = StandardCharsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
-        @Getter(AccessLevel.PACKAGE)
-        private long number;
-        private boolean eof;
-
-        Lines(InputStream content) {
-            this.in = new BufferedInputStream(content);
-        }
-
-        @Nullable String next() throws IOException {
-            if (eof) {
-                return null;
-            }
-            buffer.reset();
-            int b;
-            while ((b = in.read()) != -1) {
-                if (b == '\n') {
-                    number++;
-                    return decode(stripCr(buffer.toByteArray()));
-                }
-                if (buffer.size() >= IngestLimits.MAX_LINE_BYTES) {
-                    throw new IngestFormatException(IngestProblem.LINE_TOO_LONG, number + 1);
-                }
-                buffer.write(b);
-            }
-            eof = true;
-            if (buffer.size() == 0) {
-                return null;
-            }
-            number++;
-            return decode(stripCr(buffer.toByteArray()));
-        }
-
-        private byte[] stripCr(byte[] bytes) {
-            if (bytes.length > 0 && bytes[bytes.length - 1] == '\r') {
-                byte[] trimmed = new byte[bytes.length - 1];
-                System.arraycopy(bytes, 0, trimmed, 0, trimmed.length);
-                return trimmed;
-            }
-            return bytes;
-        }
-
-        private String decode(byte[] bytes) {
-            try {
-                utf8.reset();
-                String decoded = utf8.decode(ByteBuffer.wrap(bytes)).toString();
-                if (number == 1 && !decoded.isEmpty() && decoded.charAt(0) == '\uFEFF') {
-                    return decoded.substring(1);
-                }
-                return decoded;
-            } catch (CharacterCodingException bad) {
-                throw new IngestFormatException(IngestProblem.BAD_ENCODING, number);
-            }
-        }
     }
 }

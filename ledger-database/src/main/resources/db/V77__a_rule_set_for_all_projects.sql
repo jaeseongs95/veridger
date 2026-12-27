@@ -1,4 +1,6 @@
--- A rule set of all projects is there from the start, so that a rule for all of them needs no set to be made and turned on first.
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+
+-- V77: a rule set of all projects is there from the start, so that a rule for all of them needs no set to be made and turned on first.
 -- A server that has such a set keeps it and gets no second one. The code COMMON may be taken by a project or by a shared set
 -- that is not for all projects; then the set is ALL_PROJECTS.
 INSERT INTO code_namespace (code, kind)

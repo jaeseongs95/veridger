@@ -103,6 +103,7 @@ public class TestsSyncCommand implements Command {
                     cases += test.caseIds().size();
                     unnumbered += test.caseIds().isEmpty() ? 1 : 0;
                 }
+                case TestRecord.CoverageLine line -> throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
                 case TestRecord.ResultLine line -> throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
             }
         }

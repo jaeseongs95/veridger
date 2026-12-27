@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="backHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="coverage" type="org.veridger.domain.rule.CodeCoverage"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.admin.console.TestsController.RunResultsFilter"*/-->
 <!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="outcomes" type="java.util.List<org.veridger.domain.rule.TestOutcome>"*/-->
@@ -64,6 +65,16 @@
           <dd th:if="${run.ciCommit() != null}"><code th:text="${run.ciCommit()}">sha</code></dd>
           <dt th:text="#{tests.runs.counts}">Counts</dt>
           <dd th:text="#{tests.runs.tallySummary(${run.pass()}, ${run.fail()}, ${run.error()}, ${run.skip()})}">0 pass</dd>
+          <th:block th:if="${coverage != null}">
+            <dt th:text="#{coverage.title}">Code coverage</dt>
+            <dd>
+              <div th:text="#{coverage.lines(${coverage.lines().percent()}, ${coverage.lines().covered()}, ${coverage.lines().total()})}">Lines 80.0% (8 of 10)</div>
+              <div th:if="${coverage.branches().total() > 0}"
+                   th:text="#{coverage.branches(${coverage.branches().percent()}, ${coverage.branches().covered()}, ${coverage.branches().total()})}">Branches 50.0% (1 of 2)</div>
+            </dd>
+            <dt th:text="#{coverage.commit}">Commit measured</dt>
+            <dd><code th:text="${coverage.commit()}">sha</code></dd>
+          </th:block>
           <dt th:text="#{tests.runs.shards}">Shards</dt>
           <dd class="num" th:text="${shards.size()} + ' / ' + ${run.expectedShards()}">1 / 1</dd>
           <dt th:text="#{item.createdBy}">Uploaded by</dt>

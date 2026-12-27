@@ -4,12 +4,16 @@ package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.TestReadService;
+import org.veridger.application.tests.CoverageReads;
+import org.veridger.database.repository.TestRunCoverageRepository.OfMilestone;
+import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.TestTally;
 
 /** Payload records of the read of test cases, {@code ledger_tests}. */
@@ -49,6 +53,33 @@ public final class TestOutputs {
             @JsonProperty("updated_by") String updatedBy, @JsonProperty("updated_at") Instant updatedAt) {
     }
 
+    /**
+     * How much of the code of {@code commit} the tests of a run executed, as counted, and in percent with one decimal, rounded
+     * down; the percentage of the branches is left out where there is none.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Coverage(@JsonProperty("commit") String commit, @JsonProperty("lines_total") long linesTotal,
+            @JsonProperty("lines_covered") long linesCovered, @JsonProperty("lines_percent") @Nullable BigDecimal linesPercent,
+            @JsonProperty("branches_total") long branchesTotal, @JsonProperty("branches_covered") long branchesCovered,
+            @JsonProperty("branches_percent") @Nullable BigDecimal branchesPercent) {
+    }
+
+    /** The coverage of the nearest earlier milestone that has one, and by how many percentage points this one differs from it. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record EarlierCoverage(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
+            @JsonProperty("run_id") String runId, @JsonProperty("coverage") Coverage coverage,
+            @JsonProperty("lines_change") @Nullable BigDecimal linesChange,
+            @JsonProperty("branches_change") @Nullable BigDecimal branchesChange) {
+    }
+
+    /** The coverage of a milestone, that of its latest run which reported one, and where it stands against the minimums. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record MilestoneCoverage(@JsonProperty("standing") String standing,
+            @JsonProperty("lines_minimum") @Nullable Integer linesMinimum,
+            @JsonProperty("branches_minimum") @Nullable Integer branchesMinimum, @JsonProperty("run_id") @Nullable String runId,
+            @JsonProperty("latest") @Nullable Coverage latest, @JsonProperty("previous") @Nullable EarlierCoverage previous) {
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Run(@JsonProperty("id") String id, @JsonProperty("run_no") long runNo,
             @JsonProperty("run_key") String runKey, @JsonProperty("environment") @Nullable String environment,
@@ -56,7 +87,8 @@ public final class TestOutputs {
             @JsonProperty("pass") int pass, @JsonProperty("fail") int fail, @JsonProperty("error") int error,
             @JsonProperty("skip") int skip, @JsonProperty("flaky") int flaky,
             @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt,
-            @JsonProperty("published_at") @Nullable Instant publishedAt) {
+            @JsonProperty("published_at") @Nullable Instant publishedAt,
+            @JsonProperty("coverage") @Nullable Coverage coverage) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -110,6 +142,7 @@ public final class TestOutputs {
             @JsonProperty("results") @Nullable List<Result> results, @JsonProperty("gaps") @Nullable List<Gap> gaps,
             @JsonProperty("scope") @Nullable Scope scope,
             @JsonProperty("tags") @Nullable List<Tag> tags,
+            @JsonProperty("coverage") @Nullable MilestoneCoverage coverage,
             @JsonProperty("truncated") boolean truncated, @JsonProperty("next_cursor") @Nullable String nextCursor) {
     }
 
@@ -126,7 +159,24 @@ public final class TestOutputs {
                                 s.pattern(), s.createdBy(), s.createdAt())).toList()),
                 v.tags() == null ? null : v.tags().stream().map(t -> new Tag(t.code(), t.name(), t.state(), t.version()))
                         .toList(),
-                v.truncated(), v.nextCursor());
+                coverage(v.coverage()), v.truncated(), v.nextCursor());
+    }
+
+    private static @Nullable MilestoneCoverage coverage(CoverageReads.@Nullable MilestoneCoverage c) {
+        if (c == null) {
+            return null;
+        }
+        OfMilestone latest = c.latest();
+        OfMilestone previous = c.previous();
+        return new MilestoneCoverage(c.standing().token(), c.lineMinimum(), c.branchMinimum(),
+                latest == null ? null : latest.runId(), latest == null ? null : coverage(latest.coverage()),
+                previous == null ? null : new EarlierCoverage(previous.milestoneId(), previous.milestoneName(), previous.runId(),
+                        coverage(previous.coverage()), c.lineChange(), c.branchChange()));
+    }
+
+    private static Coverage coverage(CodeCoverage c) {
+        return new Coverage(c.commit(), c.lines().total(), c.lines().covered(), c.lines().percent(), c.branches().total(),
+                c.branches().covered(), c.branches().percent());
     }
 
     private static @Nullable Tally tally(@Nullable TestTally t) {
@@ -149,7 +199,9 @@ public final class TestOutputs {
     }
 
     private static Run run(TestReadService.RunRow r) {
+        CodeCoverage measured = r.coverage();
         return new Run(r.id(), r.runNo(), r.runKey(), r.environment(), r.source(), r.state(), r.pass(), r.fail(),
-                r.error(), r.skip(), r.flaky(), r.createdBy(), r.createdAt(), r.publishedAt());
+                r.error(), r.skip(), r.flaky(), r.createdBy(), r.createdAt(), r.publishedAt(),
+                measured == null ? null : coverage(measured));
     }
 }

@@ -27,6 +27,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService.Query;
 import org.veridger.application.read.TestReadService.View;
+import org.veridger.application.tests.CoverageReads;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestGate;
 import org.veridger.application.write.TestMilestones;
@@ -84,7 +85,7 @@ class TestReadServiceBoundaryTest {
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
         TestReadService service = new TestReadService(projects, milestones, cases,
                 new CaseRows(cases, linkedTests, specs, tags), new ScopeReads(scopes, testGate, lookup), tags, runs, standings,
-                new Cursors());
+                mock(CoverageReads.class), new Cursors());
         return new Harness(service, projects, milestones, cases, linkedTests, specs, tags, runs, standings, scopes,
                 testGate, lookup);
     }

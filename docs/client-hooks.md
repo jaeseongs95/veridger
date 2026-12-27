@@ -182,7 +182,7 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
 
 ### Commands of `ledger-cli` that this program runs
 
-The resident program also runs the commands of `ledger-cli` that work on the PC: `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan` and `apply`, and `mcp-check`. `ledger-cli` sends the command line, prints what the command says as it says it, and ends with its exit code. The other commands, which work on the installation of the server, run in `ledger-cli` itself.
+The resident program also runs the commands of `ledger-cli` that work on the PC: `attachments-prepare`, `attachments-send`, `attachments-upload`, `attachments-download`, `tests-convert`, `tests-scan`, `tests-coverage`, `tests-upload`, `tests-status`, `tests-sync`, `tests-migrate plan` and `apply`, and `mcp-check`. `ledger-cli` sends the command line, prints what the command says as it says it, and ends with its exit code. The other commands, which work on the installation of the server, run in `ledger-cli` itself.
 
 The names, options, exit codes, messages and standard output of these commands are the same as in `18.0.0`, where they ran in `ledger-cli` itself, apart from these differences:
 

@@ -90,6 +90,7 @@ GRANT SELECT, INSERT, DELETE ON test_scope_member TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_scope_drop TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_case_demand TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_run TO ${dml_account};
+GRANT SELECT, INSERT ON test_run_coverage TO ${dml_account};
 GRANT SELECT, INSERT ON test_run_shard TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_result TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_result_part TO ${dml_account};

@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.rule.CodeCoverage;
+import org.veridger.testformat.TestRecord.CoverageLine;
 import org.veridger.testformat.TestRecord.Header;
 import org.veridger.testformat.TestRecord.ResultLine;
 import org.veridger.testformat.TestRecord.TestLine;
@@ -62,6 +64,15 @@ public final class TestNdjsonWriter {
                     if (test.disabled()) {
                         json.writeBooleanProperty(TestNdjsonReader.DISABLED, true);
                     }
+                }
+                case CoverageLine measured -> {
+                    CodeCoverage coverage = measured.coverage();
+                    json.writeStringProperty(TestNdjsonReader.KIND, LineKind.COVERAGE.token());
+                    json.writeStringProperty(TestNdjsonReader.COMMIT, coverage.commit());
+                    json.writeNumberProperty(TestNdjsonReader.LINES_TOTAL, coverage.lines().total());
+                    json.writeNumberProperty(TestNdjsonReader.LINES_COVERED, coverage.lines().covered());
+                    json.writeNumberProperty(TestNdjsonReader.BRANCHES_TOTAL, coverage.branches().total());
+                    json.writeNumberProperty(TestNdjsonReader.BRANCHES_COVERED, coverage.branches().covered());
                 }
                 case ResultLine reported -> result(json, line, reported.caseId(), reported.result());
             }

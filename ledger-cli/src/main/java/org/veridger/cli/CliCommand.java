@@ -47,6 +47,7 @@ public enum CliCommand implements CommandName {
     ATTACHMENTS_DOWNLOAD(ClientCommand.ATTACHMENTS_DOWNLOAD),
     TESTS_CONVERT(ClientCommand.TESTS_CONVERT),
     TESTS_SCAN(ClientCommand.TESTS_SCAN),
+    TESTS_COVERAGE(ClientCommand.TESTS_COVERAGE),
     TESTS_UPLOAD(ClientCommand.TESTS_UPLOAD),
     TESTS_STATUS(ClientCommand.TESTS_STATUS),
     TESTS_SYNC(ClientCommand.TESTS_SYNC),

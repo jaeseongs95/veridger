@@ -49,6 +49,7 @@ import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
+import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -113,7 +114,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
 
         String sha = Sha256.ofText("chunk").hex();
@@ -164,7 +166,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
 
         String sha = Sha256.ofText("chunk").hex();
@@ -212,7 +215,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
         TestRunRepository.Run openRun = run(TestRunState.OPEN);
 
@@ -247,7 +251,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
 
         String sha = Sha256.ofText("chunk").hex();
@@ -273,18 +278,18 @@ class TestIngestPipelineBoundaryTest {
                 .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
         // seal on SEALED: matching counts -> no-op; mismatched expectedShards or shards count -> CONCURRENT_MODIFICATION.
         when(runs.shards("ACME-TR-0001")).thenReturn(1);
-        steps.seal(openStart, 1);
-        assertThatThrownBy(() -> steps.seal(openStart, 2))
+        steps.seal(openStart, 1, null);
+        assertThatThrownBy(() -> steps.seal(openStart, 2, null))
                 .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
 
         // seal on OPEN: wrong shard count -> CONCURRENT_MODIFICATION; move returns false -> IllegalStateException.
         when(runs.run("ACME-TR-0001")).thenReturn(Optional.of(openRun));
         when(runs.shards("ACME-TR-0001")).thenReturn(0);
-        assertThatThrownBy(() -> steps.seal(openStart, 1))
+        assertThatThrownBy(() -> steps.seal(openStart, 1, null))
                 .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
         when(runs.shards("ACME-TR-0001")).thenReturn(1);
         when(runs.move(openRun, TestRunState.SEALED, 1)).thenReturn(false);
-        assertThatThrownBy(() -> steps.seal(openStart, 1))
+        assertThatThrownBy(() -> steps.seal(openStart, 1, null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("the run changed under its project lock: ACME-TR-0001");
 

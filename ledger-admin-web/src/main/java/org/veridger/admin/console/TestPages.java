@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -19,6 +20,7 @@ import org.veridger.application.admin.TestCaseViews.CaseItemView;
 import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.read.Page;
+import org.veridger.domain.rule.CoverageStanding;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
@@ -51,6 +53,13 @@ public class TestPages {
                 case PASS -> "badge-PASS";
                 case FAIL, ERROR -> "badge-FAIL";
                 case SKIP -> "badge-PENDING";
+            });
+        }
+        for (CoverageStanding v : CoverageStanding.values()) {
+            put(out, v, switch (v) {
+                case MET -> "badge-PASS";
+                case NOT_REPORTED, NO_MINIMUM -> "badge-PENDING";
+                case NOT_MET -> "badge-FAIL";
             });
         }
         for (TestStanding v : TestStanding.values()) {
@@ -245,5 +254,10 @@ public class TestPages {
             return p.nextCursor();
         }
         return null;
+    }
+
+    /** A difference in percentage points with its sign, also for a gain. */
+    public String signed(BigDecimal difference) {
+        return difference.signum() > 0 ? "+" + difference : difference.toString();
     }
 }

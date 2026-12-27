@@ -99,6 +99,8 @@ The sync tells the server which test checks which test case. Send the manifest w
 
 Send the results with `ledger_test_results` and `ledger-cli tests-upload`, as described in [Sending a large run](administration.md#sending-a-large-run). A CI job can do steps 4 and 5 with `tests-scan --ci` and `tests-upload --ci`.
 
+To record how much of the code the tests ran, put the coverage reports into the file first with `tests-coverage` ([Code coverage](administration.md#code-coverage)).
+
 Only a test with a number has a result. The adapters say how many tests had none.
 
 ## Kinds and numbers

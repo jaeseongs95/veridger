@@ -121,6 +121,7 @@ public class TestManifestService {
                     case TestRecord.TestLine t -> tests.add(new TestSyncCommand.TestInput(t.name(), t.caseKind(),
                             t.caseIds(), t.framework(), t.path(), t.disabled()));
                     case TestRecord.ResultLine r -> throw new IngestFormatException(IngestProblem.NOT_MANIFEST, r.line());
+                    case TestRecord.CoverageLine c -> throw new IngestFormatException(IngestProblem.NOT_MANIFEST, c.line());
                     case TestRecord.Header header -> suites.add(header.suite());
                 }
             });

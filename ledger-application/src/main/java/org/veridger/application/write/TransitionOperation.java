@@ -518,7 +518,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     private void requireDropped(HistoryEntity entity, String id, ProjectId project, @Nullable List<String> asked) {
         if (asked != null) {
-            demands.requireDropped(CASES_TO_RETURN, CaseDemands.owner(entity, id), project.value(), asked);
+            demands.requireDropped(CaseDemands.owner(entity, id), project.value(), asked);
         }
     }
 

@@ -99,6 +99,8 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 
 [큰 실행 보내기](administration.ko.md#큰-실행-보내기)에 설명된 대로 `ledger_test_results`와 `ledger-cli tests-upload`로 결과를 보냅니다. CI 작업에서는 `tests-scan --ci`와 `tests-upload --ci`로 4번과 5번을 할 수 있습니다.
 
+시험이 코드를 얼마나 실행했는지도 남기려면 먼저 `tests-coverage`로 커버리지 보고서를 파일에 넣습니다([코드 커버리지](administration.ko.md#코드-커버리지)).
+
 번호가 있는 시험만 결과를 갖습니다. 번호가 없는 시험이 몇 개였는지는 어댑터가 알려 줍니다.
 
 ## 종류와 번호

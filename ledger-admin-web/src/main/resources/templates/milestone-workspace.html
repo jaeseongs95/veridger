@@ -8,6 +8,7 @@
 <!--/*@thymesVar id="caseSources" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="categories" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="dropped" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="coverage" type="org.veridger.application.tests.CoverageReads.MilestoneCoverage"*/-->
 <!--/*@thymesVar id="droppedCases" type="java.util.List<org.veridger.application.admin.MilestoneCasesTab.DroppedCase>"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestoneWorkspaceController.EditForm"*/-->
 <!--/*@thymesVar id="firstRow" type="java.lang.Long"*/-->
@@ -185,6 +186,9 @@
         </th:block>
       </div>
     </div>
+    <th:block th:if="${kind == 'test_run' and coverage != null}">
+      <section th:replace="~{milestone-parts :: coverage(${coverage})}"></section>
+    </th:block>
     <p th:if="${kind == 'test_run'}" class="hint">
       <span th:text="#{milestones.runs.rule}">How the state of a case is chosen.</span>
       <span th:unless="${tests.ciCounted()}" th:text="#{milestones.runs.ciOff}">CI runs are not counted.</span>

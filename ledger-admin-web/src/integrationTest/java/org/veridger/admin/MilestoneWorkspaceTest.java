@@ -52,8 +52,10 @@ import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
+import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -84,6 +86,7 @@ class MilestoneWorkspaceTest {
     private final ProjectAttributeService attributes;
     private final TestSyncService testSync;
     private final GrantService grants;
+    private final TestRunCoverageRepository coverages;
 
     static Stream<Arguments> itemForms() {
         return Stream.of(
@@ -652,6 +655,32 @@ class MilestoneWorkspaceTest {
         String back = browser.perform(browser.get(link.group(1)).param("from", from)).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsString();
         assertThat(back).containsPattern("href=\"/milestones/workspace\\?[^\"]*" + Pattern.quote(here) + "[^\"]*runState=PUBLISHED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10368")
+    @Test
+    @DisplayName("the runs of a milestone show its code coverage, whether the minimum of the project is met and how it differs from the milestone before; the page of the run has the numbers and the commit, and a milestone without numbers never reads as met")
+    void theRunsShowTheCodeCoverage() throws Exception {
+        var project = seeds.project();
+        String before = milestoneNamed(project, "covered-1");
+        String now = milestoneNamed(project, "covered-2");
+        String none = milestoneNamed(project, "covered-3");
+        String commit = "c".repeat(40);
+        coverages.insert(run(project, "covered-1"), new CodeCoverage(commit, new CodeCoverage.Part(100, 70), new CodeCoverage.Part(0, 0)));
+        String run = run(project, "covered-2");
+        coverages.insert(run, new CodeCoverage(commit, new CodeCoverage.Part(1000, 799), new CodeCoverage.Part(4, 1)));
+        var browser = Browser.signedIn(mvc);
+        String tab = "/milestones/workspace?project=" + project.project() + "&kind=test_run&milestoneId=";
+
+        assertThat(html(browser, tab + now)).contains("Lines 79.9% (799 of 1,000)", "Branches 25.0% (1 of 4)", "lines +9.9 points")
+                .doesNotContain("Below the minimum", "Lines at least");
+        assertThat(html(browser, tab + before)).contains("Lines 70.0% (70 of 100)").doesNotContain("Branches 0", "Against ");
+        assertThat(html(browser, tab + none)).doesNotContain("milestone-coverage");
+
+        attributes.set(project.project(), List.of(new ProjectAttrInput("coverage_line_min", List.of("80"), null)), null, TestOwners.OWNER);
+        assertThat(html(browser, tab + now)).contains("Below the minimum", "Lines at least 80%");
+        assertThat(html(browser, tab + none)).contains("Not reported", "No run has reported a coverage.").doesNotContain("Minimum met");
+        assertThat(html(browser, "/tests/runs/" + run)).contains("Lines 79.9% (799 of 1,000)", commit);
     }
 
     private String run(Seeds.Seeded project, String milestone) {

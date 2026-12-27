@@ -11,6 +11,8 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.tests.CoverageReads.MilestoneCoverage;
+import org.veridger.application.tests.CoverageReads;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.database.repository.KeysetPage;
@@ -22,6 +24,7 @@ import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestCaseState;
@@ -91,7 +94,7 @@ public class TestReadService {
     /** One test run in short. */
     public record RunRow(String id, long runNo, String runKey, @Nullable String environment, String source,
             String state, int pass, int fail, int error, int skip, int flaky, String createdBy, Instant createdAt,
-            @Nullable Instant publishedAt) {
+            @Nullable Instant publishedAt, @Nullable CodeCoverage coverage) {
     }
 
     /** What the test of a case gave for one set of values or one environment. */
@@ -132,7 +135,16 @@ public class TestReadService {
             @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
             @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
             boolean truncated, @Nullable String nextCursor, @Nullable ScopeRow scope,
-            @Nullable List<TagRow> tags) {
+            @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage) {
+
+        /** A view without the code coverage of a milestone, which only the list of its runs has. */
+        public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
+                @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
+                @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
+                boolean truncated, @Nullable String nextCursor, @Nullable ScopeRow scope, @Nullable List<TagRow> tags) {
+            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, scope,
+                    tags, null);
+        }
     }
 
     private record Filter(String project, @Nullable String milestone, String view, @Nullable String id,
@@ -152,6 +164,7 @@ public class TestReadService {
     private final TestTagRepository tags;
     private final TestRunRepository runs;
     private final TestStandings standings;
+    private final CoverageReads coverages;
     private final Cursors cursors;
 
     public View read(Query q) {
@@ -228,9 +241,10 @@ public class TestReadService {
         long before = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::number)
                 .orElse(Long.MAX_VALUE);
         List<TestRunRepository.Run> rows = runs.runPage(project, milestone.id(), before, limit + 1);
-        Page<RunRow> page = page(rows, limit, filter, TestReadService::runRow, r -> Long.toString(r.runNo()));
+        Map<String, CodeCoverage> measured = coverages.ofRuns(rows.stream().map(TestRunRepository.Run::id).toList());
+        Page<RunRow> page = page(rows, limit, filter, r -> runRow(r, measured.get(r.id())), r -> Long.toString(r.runNo()));
         return new View("runs", project, milestone.id(), null, null, null, null, page.items(), null, null,
-                page.truncated(), page.nextCursor(), null, null);
+                page.truncated(), page.nextCursor(), null, null, coverages.ofMilestone(project, milestone.id()));
     }
 
     private View run(String project, @Nullable String id, boolean unmetOnly, int limit, @Nullable String cursor) {
@@ -250,7 +264,8 @@ public class TestReadService {
             TestCaseRepository.Case c = cases.get(r.caseId());
             return resultRow(r.caseId(), c, results.get(r.caseId()));
         }, TestRunRepository.Result::caseId);
-        return new View("run", project, run.milestoneId(), null, null, runRow(run), null, null, page.items(),
+        return new View("run", project, run.milestoneId(), null, null, runRow(run, coverages.ofRuns(List.of(runId)).get(runId)), null, null,
+                page.items(),
                 null, page.truncated(), page.nextCursor(), null, null);
     }
 
@@ -319,9 +334,9 @@ public class TestReadService {
                 filter, view, _ -> null, id);
     }
 
-    private static RunRow runRow(TestRunRepository.Run r) {
+    private static RunRow runRow(TestRunRepository.Run r, @Nullable CodeCoverage coverage) {
         return new RunRow(r.id(), r.runNo(), r.runKey(), r.environment(), r.source().name(), r.state().name(),
-                r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.createdBy(), r.createdAt(), r.publishedAt());
+                r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.createdBy(), r.createdAt(), r.publishedAt(), coverage);
     }
 
     private static TestView defaultView(@Nullable String id) {

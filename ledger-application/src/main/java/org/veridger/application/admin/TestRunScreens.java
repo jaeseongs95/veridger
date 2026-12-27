@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
+import org.veridger.application.tests.CoverageReads.MilestoneCoverage;
+import org.veridger.application.tests.CoverageReads;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
@@ -91,6 +93,7 @@ public class TestRunScreens {
     private final TestCaseRepository caseRepo;
     private final TestRunRepository runs;
     private final TestIngestRepository ingests;
+    private final CoverageReads coverages;
     private final Cursors cursors;
     private final PageSessions pageSessions;
 
@@ -128,6 +131,12 @@ public class TestRunScreens {
     @Transactional(readOnly = true)
     public long milestoneRunCount(String project, String milestoneId) {
         return runs.runCount(project, milestoneId, null, null);
+    }
+
+    /** The code coverage of a milestone, or null when it has none and the project asks for none. */
+    @Transactional(readOnly = true)
+    public @Nullable MilestoneCoverage milestoneCoverage(String project, String milestoneId) {
+        return coverages.ofMilestone(project, milestoneId);
     }
 
     /** Single test run detail ({@code GET /tests/runs/{id}}) with shards, ingest error, and keyset-paged results. */
@@ -171,6 +180,7 @@ public class TestRunScreens {
         model.put("projectId", run.projectId());
         model.put("projectName", choices.projectName(run.projectId()));
         model.put("shards", shards);
+        model.put("coverage", coverages.ofRuns(List.of(runId)).get(runId));
         model.put("outcomes", List.of(TestOutcome.values()));
         model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
         return new PageModel(model, pageSessions.of(Stream.of(run.createdBy())));

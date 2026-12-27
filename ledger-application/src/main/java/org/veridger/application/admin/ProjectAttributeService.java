@@ -222,6 +222,9 @@ public class ProjectAttributeService {
                 String code = next.isEmpty() || next.getFirst().code() == null ? null : next.getFirst().code().value();
                 RulesEnforce.parseStored(code);
             }
+            if (!next.isEmpty()) {
+                requirePercentage(field, def.name(), next.getFirst().display());
+            }
             if (!sameRows(held, next)) {
                 rows.put(def.name(), next);
                 details.add(def.name() + "=" + display(next));
@@ -248,6 +251,17 @@ public class ProjectAttributeService {
     public void refreshStandingsIfAffected(@Nullable ValuesPlan plan) {
         if (plan != null && plan.rows().keySet().stream().anyMatch(ProjectAttributeService::movesStandings)) {
             testStandings.refreshAllForProject(plan.projectId());
+        }
+    }
+
+    /** The minimums of the code coverage are percentages from 1 to 100; a project without a value has none. */
+    private static void requirePercentage(String field, String attr, @Nullable String value) {
+        if (value == null || !List.of(ProjectAttrDef.COVERAGE_LINE_MIN, ProjectAttrDef.COVERAGE_BRANCH_MIN).contains(attr)) {
+            return;
+        }
+        long percentage = Long.parseLong(value);
+        if (percentage < 1 || percentage > 100) {
+            throw ValidationException.invalid(field, ValidationReason.OUT_OF_RANGE, "1", "100");
         }
     }
 
@@ -316,6 +330,7 @@ public class ProjectAttributeService {
         if (Objects.equals(ProjectAttrDef.RULES_ENFORCE, name)) {
             rulesPolicy.requireDefaultAllowed(wanted);
         }
+        requirePercentage("default_val", name, wanted.defaultValue());
         List<ProjectId> followers = movesStandings(name) && !Objects.equals(current.defaultValue(), wanted.defaultValue())
                 ? pinFollowers(name) : List.of();
         if (!attrs.updateDefinition(wanted, expected)) {

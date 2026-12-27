@@ -46,17 +46,45 @@ public final class TestFileSet {
         void accept(TestFileInput.Opened opened) throws IOException;
     }
 
+    /** Consumes the decompressed content of a file within the lifetime of its channel. */
+    @FunctionalInterface
+    interface ContentConsumer {
+        void accept(InputStream content) throws IOException;
+    }
+
+    /** Consumes the bytes of a file as they are stored, with their number. */
+    @FunctionalInterface
+    private interface RawConsumer {
+        void accept(InputStream raw, long size) throws IOException;
+    }
+
     /**
      * Opens {@code file} without following links, verifies that it is the plain regular file it was before it was opened and
      * that every folder above it is a plain folder ({@link PlainFile}). The size is read directly from the opened channel for
      * {@link TestFileInput#open}, so size measurement never races with a second path lookup.
      */
     static void readPlain(Path file, OpenedConsumer consumer) throws IOException {
+        readChannel(file, (raw, size) -> {
+            try (TestFileInput.Opened opened = TestFileInput.open(raw, size)) {
+                consumer.accept(opened);
+            }
+        });
+    }
+
+    /** Opens {@code file} as {@link #readPlain} does and gives its content, whatever its format is. */
+    static void readContent(Path file, ContentConsumer consumer) throws IOException {
+        readChannel(file, (raw, size) -> {
+            try (InputStream content = TestFileInput.content(raw, size)) {
+                consumer.accept(content);
+            }
+        });
+    }
+
+    private static void readChannel(Path file, RawConsumer consumer) throws IOException {
         try (FileChannel channel = PlainFile.inspect(file).open(file)) {
             long size = channel.size();
-            try (InputStream raw = Channels.newInputStream(channel);
-                    TestFileInput.Opened opened = TestFileInput.open(raw, size)) {
-                consumer.accept(opened);
+            try (InputStream raw = Channels.newInputStream(channel)) {
+                consumer.accept(raw, size);
             }
         }
     }

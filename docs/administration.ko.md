@@ -86,6 +86,7 @@
 | `attachments-download` | `attachments-download --plan=<json> --out=<file> [--url=<url>]` | `artifact_read` 계획의 서명된 다운로드 티켓으로 `GET /attachments/download`에서 검증한 원본을 HTTP로 저장합니다. MCP 연결, 베어러 토큰, 브라우저 로그인이 필요 없습니다. 서버 주소는 `--url`, 없으면 계획의 `transferUrl`(소유자가 `ledger.attachments.transfer.url`을 설정합니다. `artifact_chunk`는 `ledger.attachments.transfer.mcp-chunks`가 `true`가 아니면 꺼져 있습니다. [설치 안내](installation.ko.md) 참고), 그것도 없으면 로컬 서버입니다 |
 | `tests-convert` | `tests-convert <file-or-glob>... [--out=<file>] [--suite=<name>] [--variant=<name>]` | JUnit XML 파일(Maven Surefire, Gradle, jest-junit, Vitest, pytest `--junitxml`; 일반 또는 gzip; 따옴표로 감싼 글롭은 명령이 직접 읽음)을 Veridger 테스트 매니페스트 v3 파일 하나로 변환([테스트 결과 파일](#테스트-결과-파일) 참고). `testcase`의 속성 `veridger.case_id`에서 읽은 테스트케이스 번호마다 결과 하나를 쓰며, 이 속성이 없는 시험은 `unnumbered`로 세고 파일에는 쓰지 않음. `--suite`는 결과의 suite 이름(주지 않으면 `junit`), `--variant`는 시험을 돌린 환경의 이름. 시험 목록은 쓰지 않으며 `tests-scan`과 [테스트 어댑터](test-adapters.ko.md)가 만듦. 이 컴퓨터에서만 동작하며 `--out`이 없으면 개수와 앞쪽 번호만 출력 |
 | `tests-scan` | `tests-scan <path>... [--root=<dir>] [--out=<file>] [--suite=<name>] [--unnumbered] [--lang=java,js,python] [--framework=<name>] [--exclude=<glob>...] [--ci --project=<id> --operation-key=<key> [--milestone=<name>\|--milestone-id=<id>] [--oidc] [--oidc-token-file=<file>] [--url=<server>]]` | Java(JUnit 5/4, TestNG), JS/TS(Jest, Vitest, 기본 JS 테스트 러너), Python(pytest, `unittest`) 소스의 시험을 컴파일하거나 실행하지 않고 읽음. 시험마다 클래스나 파일에 적은 종류(`@VeridgerKind`, `veridgerKind`, `veridger_kind`; 필수)와 시험에 적은 테스트케이스 번호(`@VeridgerCase`, `veridgerCase`, `veridger_case`; 없을 수 있음)를 읽으며, 문제는 한 번에 모두 알리고 그때는 아무것도 쓰지 않음. 시험을 물려주는 상위 클래스의 파일도 함께 지정해야 함. `--out`은 Veridger 테스트 매니페스트 v3를 쓰고, 그 `--suite`는 주지 않으면 프레임워크 이름이며 시험의 프레임워크가 여럿이면 필수. `--unnumbered`는 아무것도 쓰지 않고 번호 없는 시험을 모두 표시 이름, 종류, 경로와 함께 출력. 둘 다 없으면 개수와 앞쪽 시험을 출력. `--ci`는 `--operation-key`와 함께 CI 자격 증명으로 매니페스트를 직접 동기화([테스트 클라이언트 어댑터](test-adapters.ko.md) 참고) |
+| `tests-coverage` | `tests-coverage <보고서-또는-글롭>... --commit=<sha> [--results=<file> --out=<file>]` | 프로젝트의 여러 모듈과 언어의 코드 커버리지 보고서를 합쳐 줄과 분기가 모두 몇 개이고 몇 개가 실행됐는지 출력합니다. `--results`를 주면 그 결과 파일에 수치와 커밋을 더해 `--out`에 씁니다([코드 커버리지](#코드-커버리지) 참고). 서버와 로그인이 필요 없습니다 |
 | `tests-upload` | `tests-upload <plan-or-send> <file-or-glob>... [--out=<file>] [--staging=<file>] [--url=<server>] \| --ci <file-or-glob>... --project=<id> --operation-key=<key> [--milestone=<name>\|--milestone-id=<id>] [--run-key=<key>] [--environment=<env>] [--oidc] [--oidc-token-file=<file>] [--sync] [--out=<file>] [--url=<server>]` | `plan`은 결과 파일을 서버와 같은 방식으로 읽고 `ledger_test_results`의 `upload` 인자에 넣을 `size`, `sha256`, `format`을 출력(JUnit XML 파일 여러 개는 `--out`에 결과 파일 하나로 합침). `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 서명된 티켓으로, 서버가 받은 청크부터 `POST /tests/ingest-chunk`에 HTTP로 전송(티켓은 인자로 받지 않음. [큰 실행 보내기](#큰-실행-보내기) 참고). `--ci`는 환경 변수 `VERIDGER_CI_TOKEN` 또는 `--oidc`(환경 변수 `VERIDGER_OIDC_TOKEN`이나 `--oidc-token-file`을 `POST /api/ci/oidc/exchange`로 교환)를 사용해 `/api/ci/tests/*`로 결과를 게시(또는 `--sync`로 매니페스트 동기화)하며, 토큰은 명령줄 인자로 받지 않고 루프백 외 평문 `http` 전송을 거부. `--operation-key`는 직접 정하는 실행의 키(예: CI 작업 ID, 최대 128자)이며, 실패 뒤 같은 키로 같은 명령을 다시 실행하면 서버가 파일을 두 번 스테이징하지 않고 처음 한 일을 재생 |
 | `tests-status` | `tests-status --staging=<file> [--url=<server>]` | 올린 결과 파일이나 매니페스트 파일의 전송 상태를 출력: 상태, 서버가 받은 바이트, 다음에 기다리는 청크 |
 | `tests-sync` | `tests-sync <plan-or-send> <file> [--staging=<file>] [--url=<server>]` | `plan`은 테스트 매니페스트를 서버와 같은 방식으로 읽고 `ledger_test_sync`의 `upload` 인자에 넣을 `size`, `sha256`과 매니페스트의 `suite`, 시험 수 `tests`, 테스트케이스 번호 수 `cases`, 번호 없는 시험 수 `unnumbered`를 출력. `send`는 그 호출의 답을 `--staging` 파일로 저장해 그 안의 티켓으로 `POST /tests/ingest-chunk`에 전송하고 동기화에 쓸 `ingestId`를 출력([큰 카탈로그 동기화하기](#큰-카탈로그-동기화하기) 참고) |
@@ -98,7 +99,7 @@
 
 ## 테스트 결과 파일
 
-Veridger 테스트 매니페스트 v3 파일은 줄마다 JSON 객체 하나인 NDJSON이며 각 줄에 `format_version` 3과 `kind`가 있습니다. 첫 줄은 헤더로, 파일의 `suite`를 적고 결과 파일이면 시험을 돌린 환경을 `variant`로 적을 수 있습니다. 그 뒤로 시험 줄이나 결과 줄이 옵니다. 시험 줄은 그 suite의 소스에 있는 시험의 목록(매니페스트)이며 `name`, `case_kind`, 그리고 시험의 테스트케이스 번호 `case_ids`(번호 없는 시험은 빈 목록)를 담고, `tests-scan`과 테스트 어댑터가 씁니다. 결과 줄은 테스트케이스 번호를 `case_id`로 담고, 어댑터와, JUnit XML에서 `tests-convert`가 씁니다. JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 직접 파일을 쓰는 어댑터는 [테스트 클라이언트 어댑터](test-adapters.ko.md)를 참고합니다.
+Veridger 테스트 매니페스트 v3 파일은 줄마다 JSON 객체 하나인 NDJSON이며 각 줄에 `format_version` 3과 `kind`가 있습니다. 첫 줄은 헤더로, 파일의 `suite`를 적고 결과 파일이면 시험을 돌린 환경을 `variant`로 적을 수 있습니다. 그 뒤로 시험 줄이나 결과 줄이 옵니다. 시험 줄은 그 suite의 소스에 있는 시험의 목록(매니페스트)이며 `name`, `case_kind`, 그리고 시험의 테스트케이스 번호 `case_ids`(번호 없는 시험은 빈 목록)를 담고, `tests-scan`과 테스트 어댑터가 씁니다. 결과 줄은 테스트케이스 번호를 `case_id`로 담고, 어댑터와, JUnit XML에서 `tests-convert`가 씁니다. 결과 파일에는 실행의 [코드 커버리지](#코드-커버리지) 줄이 하나 있을 수 있습니다. JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 직접 파일을 쓰는 어댑터는 [테스트 클라이언트 어댑터](test-adapters.ko.md)를 참고합니다.
 
 ```
 {"format_version":3,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"18.0.0","suite":"backend"}
@@ -112,6 +113,28 @@ Veridger 테스트 매니페스트 v3 파일은 줄마다 JSON 객체 하나인 
 - 실패는 메시지(없으면 본문 첫 줄)만 최대 2000자 남깁니다. 테스트 출력(`system-out`, `system-err`)과 스택 트레이스는 남기지 않고, 메시지의 장부 ID는 `[id]`로 바뀝니다.
 - 파일은 프로젝트를 정하지 않습니다. `project`, `project_id`, `projectId`가 있는 줄은 거부하며 프로젝트는 명령이나 호출의 인자로만 정합니다.
 - 제한: 파일은 64MiB 이하, gzip 파일은 크기의 100배와 512MiB 이하로만 풀립니다. XML은 DTD와 외부 엔티티를 읽지 않고 문서 유형 선언을 거부하며, 32단계를 넘는 중첩, 속성 64개를 넘는 요소를 거부하고 텍스트는 64KiB까지만 남깁니다. 매니페스트 한 줄은 1MiB 이하의 올바른 UTF-8이고 중첩 16단계, 문자열 65,536자 이하이며 같은 필드를 두 번 쓸 수 없습니다. `format_version`이 없거나 `3`이 아니면 거부합니다. 거부 메시지에는 줄 번호만 있고 파일 내용은 없습니다.
+
+### 코드 커버리지
+
+실행에는 시험이 코드를 얼마나 실행했는지도 담을 수 있습니다. `tests-coverage`가 커버리지 도구가 쓴 보고서를 읽어 결과 파일에 수치를 더하고, `tests-upload`가 실행과 함께 보냅니다.
+
+```sh
+java -jar ledger-cli.jar tests-coverage '**/build/reports/jacoco/**/*.xml' coverage.xml web/coverage/lcov.info --commit=$(git rev-parse HEAD) --results=results.ndjson --out=results-with-coverage.ndjson
+java -jar ledger-cli.jar tests-upload plan results-with-coverage.ndjson
+```
+
+- 보고서는 JaCoCo XML, coverage.py의 XML(`coverage xml`, Cobertura 형식), lcov(Istanbul, c8, Vitest, gcov)이며 내용으로 구분합니다. 일반 파일과 gzip을 모두 읽고, 여러 모듈과 언어의 보고서를 합칩니다.
+- 여러 보고서에 있는 줄은 한 번만 세고, 어느 하나에서라도 실행됐으면 실행된 줄입니다. 그러므로 단위 시험과 통합 시험의 보고서를 함께 줍니다. lcov 보고서의 상대 경로 파일은 보고서의 폴더부터 위로 올라가며 찾으므로, 두 패키지에 있는 같은 이름의 파일은 따로 셉니다. JaCoCo는 파일을 패키지로 구분합니다.
+- 파일에는 커밋(전체 SHA)과 센 줄·분기의 수를 담은 한 줄만 더해집니다. 소스와 파일 이름은 PC 밖으로 나가지 않습니다.
+
+  ```
+  {"format_version":3,"kind":"coverage","commit":"0123456789abcdef0123456789abcdef01234567","lines_total":1200,"lines_covered":1010,"branches_total":300,"branches_covered":214}
+  ```
+
+- 형식이 틀린 보고서는 줄을 알리며 거부하고 아무것도 쓰지 않습니다. XML의 문서 형식 선언은 읽지 않고 외부 개체는 가져오지 않습니다.
+- 관리 웹에 있는 마일스톤의 실행 탭과 `ledger_tests`의 `view=runs`는 수치가 있는 최신 공개 실행의 수치와, 앞선 마일스톤 중 가장 가까운 것과의 차이를 퍼센트포인트로 보여 줍니다. 비율은 소수 한 자리로 내림합니다.
+- 프로젝트는 속성 `coverage_line_min`과 `coverage_branch_min`으로 최소 비율을 정할 수 있습니다(1~100, 처음에는 없음). 그러면 마일스톤에 충족 여부가 보입니다. 수치가 없는 마일스톤은 `NOT_REPORTED`이며 충족으로 보지 않습니다. 알려 주기만 하고 완료를 막지는 않습니다.
+- 서버는 소스 줄을 받지 않으므로 신규 코드의 커버리지는 알려 주지 않습니다. 그 수치는 SonarQube처럼 소스를 읽는 도구로 확인합니다.
 
 ### 큰 실행 보내기
 
@@ -177,7 +200,7 @@ Veridger 테스트 매니페스트 v3 파일은 줄마다 JSON 객체 하나인 
 
 개요는 검증 대기와 차단된 작업을 보여주고, 선택한 프로젝트의 마일스톤별 진행률을 표시합니다. **프로젝트**(`/projects`) 화면에서 활성 프로젝트 하나를 대표 프로젝트로 지정하면 **개요**(`/`)와 프로젝트 기준 목록 화면이 해당 프로젝트를 기본값으로 열며, 개요에서는 **전체 프로젝트**(`?project=*`)도 언제든 선택할 수 있습니다. 대표 프로젝트는 `default_project` 테이블의 유일한 행에 저장되며, 지정하지 않았을 때는 이 행이 어떤 프로젝트도 가리키지 않고 프로젝트를 비활성화하면 지정이 해제됩니다. 개요의 주의 항목 카드를 선택하면 화면을 이동하지 않고 제목 바로 아래의 표에 해당 유형 항목을 즉시 표시합니다(`/api/overview/attention`). 행렬 외의 모든 목록은 중요도 순 컬럼, 코드명 치환, 상단 빠른 이동 바로 구성된 대화형 Tabulator 데이터 그리드(`tabulator-tables`, MIT)로 동작합니다.
 목록에서 검색 결과의 총건수와 현재 쪽에 표시된 건수를 확인할 수 있습니다. 프로젝트명과 설명은 한 화면에서 함께 수정합니다.
-프로젝트에는 속성이 있고, 프로젝트 생성·수정 화면에서 보고 설정합니다. 시스템 속성은 `kind`(`PROJECT_KIND` 코드, 여러 값, 주 구분 하나), `test_cases`(원장이 프로젝트의 테스트 결과를 남길지, 기본 `N`), `test_gate`(케이스가 모두 충족된 테스트 범위가 있어야만 이슈·작업을 완료할 수 있게 할지. 케이스가 없는 일에는 사유가 필요하고, 충족되지 않은 케이스가 있으면 소유자만 사유를 적고 완료할 수 있음. 범위가 없거나 비어 있어도 완료를 막음. 기본 `Y`, `test_cases`가 켜졌을 때만 보임), `test_ci_gate`(CI 테스트 실행을 테스트 게이트에 반영할지, 기본 `N`, `test_cases`가 켜졌을 때만 보임)이고, 소유자는 **프로젝트 속성** 화면(`/project-attributes`, 프로젝트 화면에서 연결)에서 속성을 더할 수 있습니다. 정의는 지우지 않고 더 쓰지 않으면 `INACTIVE`로 두며, 형식과 코드 그룹은 값을 가진 프로젝트가 없을 때만 바꿀 수 있습니다. 코드의 `atrb01`이 `Y`인 구분을 고르면 테스트 케이스를 켜도록 제안합니다. 공통코드 화면에서는 코드마다 속성 열 `atrb01`~`atrb10`을 그룹이 정한 이름과 함께 보고 고칩니다.
+프로젝트에는 속성이 있고, 프로젝트 생성·수정 화면에서 보고 설정합니다. 시스템 속성은 `kind`(`PROJECT_KIND` 코드, 여러 값, 주 구분 하나), `test_cases`(원장이 프로젝트의 테스트 결과를 남길지, 기본 `N`), `test_gate`(케이스가 모두 충족된 테스트 범위가 있어야만 이슈·작업을 완료할 수 있게 할지. 케이스가 없는 일에는 사유가 필요하고, 충족되지 않은 케이스가 있으면 소유자만 사유를 적고 완료할 수 있음. 범위가 없거나 비어 있어도 완료를 막음. 기본 `Y`, `test_cases`가 켜졌을 때만 보임), `test_ci_gate`(CI 테스트 실행을 테스트 게이트에 반영할지, 기본 `N`, `test_cases`가 켜졌을 때만 보임), `coverage_line_min`과 `coverage_branch_min`(최소 [코드 커버리지](#코드-커버리지) 비율(%), 기본값 없음, `test_cases`가 켜졌을 때만 보임)이고, 소유자는 **프로젝트 속성** 화면(`/project-attributes`, 프로젝트 화면에서 연결)에서 속성을 더할 수 있습니다. 정의는 지우지 않고 더 쓰지 않으면 `INACTIVE`로 두며, 형식과 코드 그룹은 값을 가진 프로젝트가 없을 때만 바꿀 수 있습니다. 코드의 `atrb01`이 `Y`인 구분을 고르면 테스트 케이스를 켜도록 제안합니다. 공통코드 화면에서는 코드마다 속성 열 `atrb01`~`atrb10`을 그룹이 정한 이름과 함께 보고 고칩니다.
 이슈·명세·작업·이력에서 연결된 마일스톤을 확인하고 마일스톤으로 검색할 수 있습니다. 이력은 기록한 때에 대상에 연결돼 있던 마일스톤을 그때의 이름으로 표시합니다. 관찰 사례와 같은 관련 기록의 이력에는 상위 항목의 마일스톤이, 연결 이력에는 양쪽 항목의 마일스톤이, 검증 기록의 이력에는 모든 대상의 마일스톤이 붙습니다. 시작일을 정하지 않으면 이력 목록은 최근 7일을 다룹니다.
 **마일스톤** 화면에서 마일스톤을 `ACTIVE`, `CLOSED`, `ARCHIVED` 상태로 전환하고 복원할 수 있으며, 종료·보관 시에도 연결된 관계와 변경 이력은 보존됩니다.
 세션 권한의 검색 조건은 여러 권한을 선택할 수 있고, 선택한 권한을 하나라도 가진 세션을 표시합니다.

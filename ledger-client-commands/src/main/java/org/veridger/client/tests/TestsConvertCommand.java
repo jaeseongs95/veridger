@@ -139,6 +139,10 @@ public class TestsConvertCommand implements Command {
             case UNKNOWN_FORMAT_VERSION -> "tests.problem.UNKNOWN_FORMAT_VERSION";
             case NO_HEADER -> "tests.problem.NO_HEADER";
             case HEADER_TWICE -> "tests.problem.HEADER_TWICE";
+            case COVERAGE_TWICE -> "tests.problem.COVERAGE_TWICE";
+            case NOT_COVERAGE -> "tests.problem.NOT_COVERAGE";
+            case BAD_COVERAGE -> "tests.problem.BAD_COVERAGE";
+            case NO_LINES -> "tests.problem.NO_LINES";
             case UNKNOWN_KIND -> "tests.problem.UNKNOWN_KIND";
             case PROJECT_FIELD -> "tests.problem.PROJECT_FIELD";
             case BAD_FIELD -> "tests.problem.BAD_FIELD";
