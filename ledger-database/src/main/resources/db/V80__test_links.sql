@@ -112,3 +112,98 @@ INSERT INTO project_attr_def (attr_name, name_ko, name_en, val_type, code_group,
   system_flag, max_count, default_val, show_when, sort_order, state, version, created_by)
 VALUES ('coverage_gate', '커버리지 막기', 'Coverage gate', 'FLAG', NULL, 0, 0, 0, 1, 1, 'N',
   'test_cases', 45, 'ACTIVE', 0, 'user:owner');
+
+-- A renumbering of earlier releases (test_case_alias) left the drops of a case, and the requests of a reviewer to have it back, on its
+-- old number, which is retired: a request could never be met, and a drop stayed after the case was back. Both move to the latest
+-- number of the case. A milestone that still links the old number was closed when the case got the new one, and keeps its drops.
+
+-- Every later number of a case: each step joins the numbers known so far, which doubles how many renumberings in a row are
+-- followed, so the five steps follow 32.
+CREATE TABLE tc_successor (
+  project_id  VARCHAR(64)  NOT NULL,
+  old_case_id VARCHAR(120) NOT NULL,
+  case_id     VARCHAR(120) NOT NULL,
+  CONSTRAINT pk_tc_successor PRIMARY KEY (project_id, old_case_id, case_id)
+);
+
+INSERT INTO tc_successor (project_id, old_case_id, case_id)
+SELECT project_id, old_case_id, new_case_id FROM test_case_alias;
+
+INSERT INTO tc_successor (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tc_successor a
+JOIN tc_successor b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tc_successor c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+INSERT INTO tc_successor (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tc_successor a
+JOIN tc_successor b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tc_successor c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+INSERT INTO tc_successor (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tc_successor a
+JOIN tc_successor b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tc_successor c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+INSERT INTO tc_successor (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tc_successor a
+JOIN tc_successor b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tc_successor c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+INSERT INTO tc_successor (project_id, old_case_id, case_id)
+SELECT DISTINCT a.project_id, a.old_case_id, b.case_id FROM tc_successor a
+JOIN tc_successor b ON b.project_id = a.project_id AND b.old_case_id = a.case_id
+WHERE NOT EXISTS (SELECT 1 FROM tc_successor c
+  WHERE c.project_id = a.project_id AND c.old_case_id = a.old_case_id AND c.case_id = b.case_id);
+
+-- only the latest number of a retired case is kept
+DELETE FROM tc_successor
+WHERE EXISTS (SELECT 1 FROM test_case_alias a WHERE a.project_id = tc_successor.project_id AND a.old_case_id = tc_successor.case_id)
+  OR EXISTS (SELECT 1 FROM test_case c WHERE c.project_id = tc_successor.project_id AND c.id = tc_successor.old_case_id
+    AND c.state <> 'RETIRED');
+
+-- A drop goes instead of moving when its owner has the new number again, or has a drop of it in the milestone already.
+DELETE FROM test_scope_drop
+WHERE EXISTS (SELECT 1 FROM tc_successor s
+  WHERE s.project_id = test_scope_drop.project_id AND s.old_case_id = test_scope_drop.case_id
+    AND NOT EXISTS (SELECT 1 FROM test_case_milestone k WHERE k.project_id = s.project_id
+      AND k.milestone_id = test_scope_drop.milestone_id AND k.case_id = s.old_case_id)
+    AND (EXISTS (SELECT 1 FROM test_scope_member m WHERE m.owner_entity = test_scope_drop.owner_entity
+        AND m.owner_id = test_scope_drop.owner_id AND m.case_id = s.case_id)
+      OR (test_scope_drop.owner_entity = 'MILESTONE' AND EXISTS (SELECT 1 FROM test_case_milestone l
+        JOIN test_case c ON c.project_id = l.project_id AND c.id = l.case_id
+        WHERE l.project_id = s.project_id AND l.milestone_id = test_scope_drop.milestone_id AND l.case_id = s.case_id
+          AND l.disabled_flag = 0 AND c.state = 'ACTIVE'))
+      OR EXISTS (SELECT 1 FROM test_scope_drop d
+        LEFT JOIN tc_successor t ON t.project_id = d.project_id AND t.old_case_id = d.case_id
+        WHERE d.owner_entity = test_scope_drop.owner_entity AND d.owner_id = test_scope_drop.owner_id
+          AND d.milestone_id = test_scope_drop.milestone_id
+          AND (d.case_id = s.case_id OR (t.case_id = s.case_id AND d.case_id < test_scope_drop.case_id)))));
+
+UPDATE test_scope_drop
+SET case_id = (SELECT s.case_id FROM tc_successor s
+  WHERE s.project_id = test_scope_drop.project_id AND s.old_case_id = test_scope_drop.case_id)
+WHERE EXISTS (SELECT 1 FROM tc_successor s
+  WHERE s.project_id = test_scope_drop.project_id AND s.old_case_id = test_scope_drop.case_id
+    AND NOT EXISTS (SELECT 1 FROM test_case_milestone k WHERE k.project_id = s.project_id
+      AND k.milestone_id = test_scope_drop.milestone_id AND k.case_id = s.old_case_id));
+
+-- A request for the old number goes when its owner is asked for the new number already.
+DELETE FROM test_case_demand
+WHERE EXISTS (SELECT 1 FROM tc_successor s
+  JOIN test_case_demand d ON d.project_id = s.project_id
+  LEFT JOIN tc_successor t ON t.project_id = d.project_id AND t.old_case_id = d.case_id
+  WHERE s.project_id = test_case_demand.project_id AND s.old_case_id = test_case_demand.case_id
+    AND d.owner_entity = test_case_demand.owner_entity AND d.owner_id = test_case_demand.owner_id
+    AND (d.case_id = s.case_id OR (t.case_id = s.case_id AND d.case_id < test_case_demand.case_id)));
+
+UPDATE test_case_demand
+SET case_id = (SELECT s.case_id FROM tc_successor s
+  WHERE s.project_id = test_case_demand.project_id AND s.old_case_id = test_case_demand.case_id)
+WHERE EXISTS (SELECT 1 FROM tc_successor s
+  WHERE s.project_id = test_case_demand.project_id AND s.old_case_id = test_case_demand.case_id);
+
+DROP TABLE tc_successor;

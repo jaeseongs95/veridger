@@ -3,7 +3,9 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -22,6 +24,10 @@ public class TestCaseDemandRepository {
 
     /** One case that the work must have again, and the return that named it. */
     public record Demand(String caseId, String title, long historyId, String demandedBy, Instant demandedAt, String reason) {
+    }
+
+    /** One case that an issue or a task must have again, by its number. */
+    public record Asked(Owner owner, String caseId) {
     }
 
     private static final int BATCH = 1000;
@@ -49,6 +55,28 @@ public class TestCaseDemandRepository {
                     ps.setString(1, owner.entity());
                     ps.setString(2, owner.id());
                     ps.setString(3, caseId);
+                });
+    }
+
+    /** The requests of a project for one of the cases, in the order of the owner and of the number. */
+    public List<Asked> ofCases(String project, Collection<String> caseIds) {
+        return InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT owner_entity, owner_id, case_id FROM test_case_demand "
+                + "WHERE project_id = :project AND case_id IN (:ids) ORDER BY owner_entity, owner_id, case_id")
+                .param("project", project).param("ids", chunk)
+                .query((rs, _) -> new Asked(new Owner(rs.getString("owner_entity"), rs.getString("owner_id")),
+                        rs.getString("case_id")))
+                .list());
+    }
+
+    /** Asks for the case under its new number ({@code newIds} by the old one) instead, by the same return. */
+    public void renumber(String project, List<Asked> asked, Map<String, String> newIds) {
+        batchJdbc.batchUpdate("UPDATE test_case_demand SET case_id = ? WHERE project_id = ? AND owner_entity = ? AND owner_id = ? "
+                + "AND case_id = ?", asked, BATCH, (ps, row) -> {
+                    ps.setString(1, newIds.get(row.caseId()));
+                    ps.setString(2, project);
+                    ps.setString(3, row.owner().entity());
+                    ps.setString(4, row.owner().id());
+                    ps.setString(5, row.caseId());
                 });
     }
 

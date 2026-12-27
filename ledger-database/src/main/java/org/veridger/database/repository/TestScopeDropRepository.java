@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.TestScopeRepository.Owner;
@@ -28,6 +29,10 @@ public class TestScopeDropRepository {
 
     /** One case that one owner lost before it was met. */
     public record Drop(Owner owner, String caseId, String title, String droppedBy, Instant droppedAt, String reason) {
+    }
+
+    /** Where a drop is recorded: the owner that lost the case, the milestone and the number of the case. */
+    public record Lost(Owner owner, String milestoneId, String caseId) {
     }
 
     private static final int BATCH = 1000;
@@ -58,6 +63,30 @@ public class TestScopeDropRepository {
                     ps.setString(4, caseId);
                     ps.setString(5, project);
                     ps.setLong(6, historyId);
+                });
+    }
+
+    /** The drops of a project of one of the cases, in the order of the owner, the milestone and the number. */
+    public List<Lost> ofCases(String project, Collection<String> caseIds) {
+        return InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT owner_entity, owner_id, milestone_id, case_id "
+                + "FROM test_scope_drop WHERE project_id = :project AND case_id IN (:ids) "
+                + "ORDER BY owner_entity, owner_id, milestone_id, case_id")
+                .param("project", project).param("ids", chunk)
+                .query((rs, _) -> new Lost(new Owner(rs.getString("owner_entity"), rs.getString("owner_id")),
+                        rs.getString("milestone_id"), rs.getString("case_id")))
+                .list());
+    }
+
+    /** Puts the new number of each case ({@code newIds} by the old one) in the place of the old one in these drops. */
+    public void renumber(String project, List<Lost> lost, Map<String, String> newIds) {
+        batchJdbc.batchUpdate("UPDATE test_scope_drop SET case_id = ? WHERE project_id = ? AND owner_entity = ? AND owner_id = ? "
+                + "AND milestone_id = ? AND case_id = ?", lost, BATCH, (ps, row) -> {
+                    ps.setString(1, newIds.get(row.caseId()));
+                    ps.setString(2, project);
+                    ps.setString(3, row.owner().entity());
+                    ps.setString(4, row.owner().id());
+                    ps.setString(5, row.milestoneId());
+                    ps.setString(6, row.caseId());
                 });
     }
 
