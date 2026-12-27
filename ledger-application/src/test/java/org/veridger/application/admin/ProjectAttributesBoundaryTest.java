@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -22,6 +23,8 @@ import static org.veridger.testing.Refusals.refusal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -429,5 +432,17 @@ class ProjectAttributesBoundaryTest {
         assertThat(page.cases()).extracting(TestStandings.MilestoneCase::caseId, TestStandings.MilestoneCase::standing)
                 .containsExactly(tuple("C3", TestStanding.UNSTABLE), tuple("C4", TestStanding.FAIL));
         assertThat(page.next()).isEqualTo("C4");
+
+        // 5. However many candidates stand as met, each further page is twice as large, up to 1000 rows.
+        List<Integer> batches = new ArrayList<>();
+        when(cases.milestoneCasePage(eq("P1"), eq("M2"), eq(MilestoneCaseView.UNMET), eq(null), anyString(), anyInt(), eq(true)))
+                .thenAnswer(call -> {
+                    int batch = call.getArgument(5);
+                    batches.add(batch);
+                    return batches.size() < 11 ? Collections.nCopies(batch,
+                            new TestCaseRepository.CaseCandidate("C", "UNIT", "T", TestOutcome.PASS, false)) : List.of();
+                });
+        assertThat(standings.milestoneCases("P1", "M2", MilestoneCaseView.UNMET, null, "", 2).cases()).isEmpty();
+        assertThat(batches).containsExactly(3, 6, 12, 24, 48, 96, 192, 384, 768, 1000, 1000);
     }
 }
