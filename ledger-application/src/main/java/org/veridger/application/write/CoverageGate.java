@@ -24,8 +24,8 @@ import org.veridger.domain.value.ProjectId;
 /**
  * The coverage gate of a project ({@code coverage_gate}): while it is on, an issue is resolved and a specification or a task
  * completed only when, in each milestone that holds it, its test cases check it ({@link RecordChecks}). As at the test gate, the
- * reason why work has no test case ({@code tests_waived_reason}) lets a record that names no case through; one that names cases
- * that do not check it yet only the owner lets through at the admin console, for a reason too. A record let through for a reason
+ * reason why work has no test case ({@code tests_waived_reason}) lets a record that has no link to a case through; one that is
+ * linked, also only by a rule, and is not checked yet only the owner lets through at the admin console, for a reason too. A record let through for a reason
  * keeps it as a waiver of its completion with the counts it was decided on, so the coverage shows it as waived.
  */
 @Component

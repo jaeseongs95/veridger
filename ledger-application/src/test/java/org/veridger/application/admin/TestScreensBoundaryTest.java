@@ -31,14 +31,19 @@ import org.veridger.application.admin.TestRunScreens.RunDetailRequest;
 import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.admin.TestRunScreens.RunListRequest;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
+import org.veridger.application.read.CaseRows;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
+import org.veridger.application.read.TestReadService;
 import org.veridger.application.tests.CoverageReads;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteStatus;
 import org.veridger.apptest.TestCases;
+import org.veridger.database.repository.EntityLookupRepository;
+import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
@@ -113,8 +118,10 @@ class TestScreensBoundaryTest {
         TestTagRepository tags = mock(TestTagRepository.class);
         TestCaseViews caseViews = new TestCaseViews(linkedTests, tags, specs, scopes);
         TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, pageSessions, consoleTests);
+        CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
+                mock(EntityLookupRepository.class), mock(RecordEvidence.class));
         TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews, runs, cursors,
-                pageSessions, consoleTests);
+                pageSessions, consoleTests, caseRows);
         TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests,
                 mock(CoverageReads.class), cursors, pageSessions);
         return new Harness(screens, caseScreens, runScreens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, specs,
@@ -234,8 +241,8 @@ class TestScreensBoundaryTest {
         when(h.linkedTests.ofCases("P1", List.of("ACME-TC-UNIT-0002"))).thenReturn(Map.of("ACME-TC-UNIT-0002",
                 new LinkedTestRepository.LinkedTest("ACME-TC-UNIT-0002", "backend", "pkg.A.t2()", "junit5", "src/A.java",
                         true)));
-        when(h.scopes.ownersOfCase("P1", "ACME-TC-UNIT-0002", 50))
-                .thenReturn(List.of(new TestScopeRepository.Owner("ISSUE", "ACME-I-0001")));
+        when(h.scopes.ownersOfCases("P1", List.of("ACME-TC-UNIT-0002"))).thenReturn(Map.of("ACME-TC-UNIT-0002",
+                List.of(new TestScopeRepository.Owner("ISSUE", "ACME-I-0001"))));
         TestRunRepository.Run r1 = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk1",
                 "sha", "env", TestRunSource.LOCAL, null, null, null, 1, TestRunState.PUBLISHED, 1L, 1, 0, 0, 0, 0,
                 "author", NOW, null, 1L);
@@ -250,7 +257,8 @@ class TestScreensBoundaryTest {
         CaseDetailResult detailResult = h.caseScreens.caseDetail(" ACME-TC-UNIT-0002 ", 1, null);
         assertThat(detailResult.redirectToId()).isNull();
         assertThat(Objects.requireNonNull(detailResult.page()).attributes())
-                .containsKeys("aliases", "resultsPage", "scopeOwners", "editForm", "caseSpecs");
+                .containsKeys("aliases", "resultsPage", "indirectRecords", "editForm", "caseSpecs")
+                .containsEntry("checkedRecords", List.of(new TestReadService.CheckRef("issue", "ACME-I-0001")));
         assertThat(((TestCaseViews.CaseItemView) Objects.requireNonNull(detailResult.page().attributes().get("testCase")))
                 .test()).isEqualTo(new TestCaseViews.CaseTestView("pkg.A.t2()", "backend", "junit5", "src/A.java", true));
 
@@ -388,7 +396,6 @@ class TestScreensBoundaryTest {
         when(h.cases.aliasesByCase("P_DIS", "ACME-TC-UNIT-0011")).thenReturn(List.of());
         when(h.cases.caseMilestones("P_DIS", "ACME-TC-UNIT-0011")).thenReturn(List.of(
                 new TestCaseRepository.CaseMilestone("M1", false, 0L, "author", NOW)));
-        when(h.scopes.ownersOfCase("P_DIS", "ACME-TC-UNIT-0011", 50)).thenReturn(List.of());
         when(h.runs.caseResultsPage("P_DIS", "ACME-TC-UNIT-0011", Long.MAX_VALUE, 11)).thenReturn(List.of());
         when(h.milestoneRepo.names(any())).thenReturn(Map.of("M1", "1.0"));
         PageModel disDetail = Objects.requireNonNull(h.caseScreens.caseDetail("ACME-TC-UNIT-0011", 10, null).page());

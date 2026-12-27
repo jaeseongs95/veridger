@@ -16,7 +16,9 @@
 <!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
 <!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
 <!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestCaseScreens.CaseResultView>"*/-->
-<!--/*@thymesVar id="scopeOwners" type="java.util.List<org.veridger.application.admin.TestCaseViews.CaseScopeOwnerView>"*/-->
+<!--/*@thymesVar id="checkedRecords" type="java.util.List<org.veridger.application.read.TestReadService.CheckRef>"*/-->
+<!--/*@thymesVar id="indirectRecords" type="java.util.List<org.veridger.application.read.TestReadService.CheckRef>"*/-->
+<!--/*@thymesVar id="lastResult" type="org.veridger.application.tests.RecordEvidence.LastResult"*/-->
 <!--/*@thymesVar id="specLinkOperationKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="specUnlinkOperationKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="testCase" type="org.veridger.application.admin.TestCaseViews.CaseItemView"*/-->
@@ -145,14 +147,23 @@
         </form>
       </section>
 
-      <section class="card" th:if="${!#lists.isEmpty(scopeOwners)}">
-        <h2 th:text="#{tests.cases.scopes}">Linked work scopes</h2>
-        <ul class="link-list">
-          <li th:each="o : ${scopeOwners}">
-            <span class="badge" th:text="${@labels.entity(o.entity())}">Issue</span>
-            <a class="code" th:with="href=${@links.historyItemHref(o.entity(), o.id())}" th:href="@{${href}}" th:text="${o.id()}">ID</a>
+      <section id="case-records" class="card" aria-labelledby="case-records-heading">
+        <h2 id="case-records-heading" th:text="#{tests.cases.records(${#lists.size(checkedRecords)})}">Records it checks</h2>
+        <p th:if="${#lists.isEmpty(checkedRecords)}" class="hint" th:text="#{tests.cases.records.none}">No record names this case.</p>
+        <ul th:unless="${#lists.isEmpty(checkedRecords)}" class="link-list" aria-labelledby="case-records-heading">
+          <li th:each="o : ${checkedRecords}">
+            <th:block th:replace="~{tests-case :: record(${o})}"></th:block>
           </li>
         </ul>
+        <th:block th:unless="${#lists.isEmpty(indirectRecords)}">
+          <h3 id="case-indirect-heading" th:text="#{tests.cases.indirect(${#lists.size(indirectRecords)})}">Checked through another record</h3>
+          <p class="hint" th:text="#{tests.cases.indirect.help}">Linked to a record that names this case.</p>
+          <ul class="link-list" aria-labelledby="case-indirect-heading">
+            <li th:each="o : ${indirectRecords}">
+              <th:block th:replace="~{tests-case :: record(${o})}"></th:block>
+            </li>
+          </ul>
+        </th:block>
       </section>
 
       <section class="card" th:if="${!#lists.isEmpty(aliases)}">
@@ -215,6 +226,10 @@
 
       <section class="card">
         <h2 th:text="#{tests.cases.recentResults}">Published results</h2>
+        <p th:if="${lastResult != null}" id="case-last-result">
+          <span th:text="#{tests.cases.lastResult}">Last result</span>:
+          <th:block th:replace="~{tests-case :: lastResult(${lastResult})}"></th:block>
+        </p>
         <div th:if="${!#lists.isEmpty(resultsPage.items())}" class="table-wrap results-table" role="region" tabindex="0"
              th:attr="aria-label=#{tests.cases.recentResults}">
           <table class="adaptive-table" role="table">
@@ -406,5 +421,23 @@
   </dialog>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
+<th:block th:if="${false}">
+  <th:block th:fragment="record(o)">
+    <!--/*@thymesVar id="o" type="org.veridger.application.read.TestReadService.CheckRef"*/-->
+    <span class="badge" th:text="${@labels.entity(o.entity())}">Issue</span>
+    <th:block th:with="href=${@links.historyItemHref(o.entity(), o.id())}">
+      <a th:if="${href != null}" class="code" th:href="@{${href}}" th:text="${o.id()}">ID</a>
+      <span th:if="${href == null}" class="code" th:text="${o.id()}">ID</span>
+    </th:block>
+  </th:block>
+  <th:block th:fragment="lastResult(last)">
+    <!--/*@thymesVar id="last" type="org.veridger.application.tests.RecordEvidence.LastResult"*/-->
+    <span th:class="${@testPages.badgeClass(last.outcome())}" th:text="${@labels.testOutcome(last.outcome())}">PASS</span>
+    <code th:if="${last.commit() != null}" th:text="${last.commit()}">commit</code>
+    <span th:if="${last.commit() == null}" class="hint" th:text="#{tests.cases.lastResult.noCommit}">No commit recorded</span>
+    <th:block th:replace="~{fragments :: time(${last.publishedAt()})}"></th:block>
+    <a class="code" th:href="@{/tests/runs/{id}(id=${last.runId()})}" th:text="${last.runId()}">PRJ-TR-0001</a>
+  </th:block>
+</th:block>
 </body>
 </html>

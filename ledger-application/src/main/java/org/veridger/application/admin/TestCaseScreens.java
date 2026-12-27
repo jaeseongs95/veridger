@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -16,12 +17,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.TestCaseViews.CaseItemView;
-import org.veridger.application.admin.TestCaseViews.CaseScopeOwnerView;
 import org.veridger.application.admin.TestCaseViews.CaseSpecView;
 import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.application.read.CaseRows;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
+import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
 import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
@@ -118,6 +120,7 @@ public class TestCaseScreens {
     private final Cursors cursors;
     private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
+    private final CaseRows caseRows;
 
     /** Single test case detail ({@code GET /tests/{id}}); redirects 302 to the canonical v17 id if queried by pre-v17 {@code prior_id}. */
     @Transactional(readOnly = true)
@@ -210,7 +213,10 @@ public class TestCaseScreens {
         List<MilestoneService.Milestone> availableMilestones = milestones.list(project, false).reversed().stream()
                 .filter(m -> !linkedIds.contains(m.id())).toList();
 
-        List<CaseScopeOwnerView> ownerViews = caseViews.scopeOwners(project, canonical, DETAIL_LIST_LIMIT);
+        // the owner of the console reads every project, so a record of any of them that the case checks is named
+        Set<String> readable = Stream.concat(Stream.of(project), choices.projects().stream().map(ProjectView::id))
+                .collect(Collectors.toUnmodifiableSet());
+        CaseRow checked = caseRows.checked(found, readable);
         List<CaseResultView> resultViews = resultSlice.stream().map(e -> {
             TestRunRepository.Run r = e.getKey();
             TestRunRepository.Result res = e.getValue();
@@ -253,7 +259,9 @@ public class TestCaseScreens {
         model.put("priorities", List.of(TestCasePriority.values()));
         model.put("caseStates", List.of(TestCaseState.values()));
         model.put("aliases", aliasViews);
-        model.put("scopeOwners", ownerViews);
+        model.put("checkedRecords", checked.checks());
+        model.put("indirectRecords", checked.indirect());
+        model.put("lastResult", checked.lastResult());
         model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
         model.put("testsNavProject", project);
 

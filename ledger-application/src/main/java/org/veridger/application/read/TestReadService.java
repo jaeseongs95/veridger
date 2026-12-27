@@ -3,9 +3,11 @@
 package org.veridger.application.read;
 
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -15,6 +17,7 @@ import org.veridger.application.tests.CoverageReads.MilestoneCoverage;
 import org.veridger.application.tests.CoverageReads;
 import org.veridger.application.tests.PurposeChecks;
 import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.database.repository.KeysetPage;
@@ -91,7 +94,8 @@ public class TestReadService {
 
     /**
      * One project-owned test case with its full specification for QA, the test that checks it (none when no sync linked one), the
-     * milestones it is linked to, and the records that are linked to it as checked by it ({@code checks}).
+     * milestones it is linked to, and the records that are linked to it as checked by it ({@code checks}). {@code view=case} also
+     * gives its newest published result ({@code lastResult}).
      */
     public record CaseRow(String id, String kind, String title, @Nullable String summary, String purpose,
             @Nullable String preconditions,
@@ -99,7 +103,7 @@ public class TestReadService {
             @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
             List<String> tags, @Nullable String priorId, String state, long version, @Nullable TestRow test,
             List<String> milestoneIds, List<CheckRef> checks, String createdBy, Instant createdAt, String updatedBy,
-            Instant updatedAt, List<CheckRef> indirect) {
+            Instant updatedAt, List<CheckRef> indirect, RecordEvidence.@Nullable LastResult lastResult) {
     }
 
     /** A record that a test case checks: its kind as the name of {@code op=test_link} takes it, and its id. */
@@ -141,15 +145,17 @@ public class TestReadService {
             @Nullable String itemText, boolean carried, boolean recheck, String linkedBy, Instant linkedAt) {
     }
 
-    /** One item of a specification or a task, with the cases that links name as checking it. */
-    public record ItemRow(int no, String text, List<String> caseIds) {
+    /** One item of a specification or a task, with the cases that links name as checking it and where it stands by them. */
+    public record ItemRow(int no, String text, List<String> caseIds, RecordChecks.ItemStanding standing) {
     }
 
     /**
      * A record with its links to the cases that check it: an issue, a task, a specification, an observed case of an issue, a decision
-     * record or a work rule; for an issue or a task the milestone that judges it, and for a specification or a task its items.
+     * record or a work rule; for an issue or a task the milestone that judges it, and for a specification or a task its items;
+     * the newest published result of each case that the record names.
      */
-    public record LinksRow(String entity, String id, @Nullable String milestoneId, List<LinkRow> links, List<ItemRow> items) {
+    public record LinksRow(String entity, String id, @Nullable String milestoneId, List<LinkRow> links, List<ItemRow> items,
+            List<RecordEvidence.LastResult> lastResults) {
     }
 
     /** One tag of the project; {@code version} is the version to pass to a change of it. */
@@ -234,7 +240,16 @@ public class TestReadService {
     private final RecordChecks recordChecks;
     private final Cursors cursors;
 
+    /** Reads a view for a reader of the project of the query alone: the answer names no record of another project. */
     public View read(Query q) {
+        return read(q, Set.of());
+    }
+
+    /**
+     * Reads a view for a reader who may also read the projects of {@code readable}: a record that a case checks through a link
+     * into another project is named only when the reader may read that project.
+     */
+    public View read(Query q, Set<String> readable) {
         String project = VisibleText.text("project_id", q.project(), false, true);
         if (project == null) {
             throw ValidationException.invalid("project_id", ValidationReason.REQUIRED);
@@ -250,7 +265,7 @@ public class TestReadService {
         boolean unmetOnly = view == TestView.RUN && Boolean.TRUE.equals(q.unmetOnly());
         return switch (view) {
             case CATALOG -> catalog(project, q, contains, limit);
-            case CASE -> singleCase(project, id);
+            case CASE -> singleCase(project, id, readable);
             case RUNS -> runList(project, q, limit);
             case RUN -> run(project, id, unmetOnly, limit, q.cursor());
             case GAPS -> gaps(project, q, limit);
@@ -288,7 +303,7 @@ public class TestReadService {
                 page.truncated(), page.nextCursor(), null, null);
     }
 
-    private View singleCase(String project, @Nullable String id) {
+    private View singleCase(String project, @Nullable String id, Set<String> readable) {
         if (id == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
@@ -301,8 +316,9 @@ public class TestReadService {
             found = caseRepo.findCase(project, canonical)
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         }
-        CaseRow row = CaseRows.caseRow(found, caseRows.links(project, List.of(found)));
-        return new View("case", project, null, null, caseRows.withIndirect(row), null, null, null,
+        Set<String> shown = new HashSet<>(readable);
+        shown.add(project);
+        return new View("case", project, null, null, caseRows.checked(found, shown), null, null, null,
                 null, null, false, null, null, null);
     }
 

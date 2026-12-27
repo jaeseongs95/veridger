@@ -109,6 +109,10 @@
           <input id="withoutTest" name="withoutTest" type="checkbox" value="true" th:checked="${filter.withoutTest() == true}">
           <label for="withoutTest" th:text="#{tests.cases.withoutTest}">No linked test</label>
         </div>
+        <div class="filter-check-row">
+          <input id="unlinked" name="unlinked" type="checkbox" value="true" th:checked="${filter.unlinked() == true}">
+          <label for="unlinked" th:text="#{tests.cases.unlinked}">Linked to no record</label>
+        </div>
       </div>
       <div class="filter-actions">
         <button type="submit" th:text="#{common.search}">Search</button>

@@ -35,6 +35,7 @@ import org.veridger.application.read.DetailService.IssueDetail;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.DetailService.TaskDetail;
 import org.veridger.application.read.DetailService;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
@@ -217,7 +218,8 @@ class ReviewReversalAndDetailScreensUnitTest {
                 mock(org.veridger.database.repository.TestCaseRepository.class),
                 mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
                 mock(org.veridger.application.write.TestGate.class),
-                mock(org.veridger.database.repository.MilestoneRepository.class), mock(TestItemRepository.class), mock(SpecRepository.class), mock(TaskRepository.class)), mock(ConsoleRetractionService.class));
+                mock(org.veridger.database.repository.MilestoneRepository.class), mock(TestItemRepository.class), mock(SpecRepository.class), mock(TaskRepository.class),
+                mock(RecordChecks.class)), mock(ConsoleRetractionService.class));
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());

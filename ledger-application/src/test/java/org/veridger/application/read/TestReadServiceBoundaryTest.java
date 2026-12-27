@@ -32,6 +32,7 @@ import org.veridger.application.read.TestReadService.View;
 import org.veridger.application.tests.CoverageReads;
 import org.veridger.application.tests.PurposeChecks;
 import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestGate;
 import org.veridger.application.write.TestMilestones;
@@ -92,9 +93,11 @@ class TestReadServiceBoundaryTest {
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
         TestReadService service = new TestReadService(projects, milestones, cases,
-                new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class)),
+                new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class), mock(EntityLookupRepository.class),
+                        mock(RecordEvidence.class)),
                 new LinkReads(scopes, testGate, lookup, mock(IssueCaseRepository.class), mock(SpecRepository.class),
-                        mock(TaskRepository.class), mock(PurposeRepository.class)),
+                        mock(TaskRepository.class), mock(PurposeRepository.class), mock(RecordChecks.class),
+                        mock(RecordEvidence.class)),
                 tags, runs, standings, mock(CoverageReads.class), mock(PurposeChecks.class), mock(RecordChecks.class),
                 new Cursors());
         return new Harness(service, projects, milestones, cases, linkedTests, tags, runs, standings, scopes,

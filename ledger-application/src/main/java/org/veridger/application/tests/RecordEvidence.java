@@ -2,9 +2,11 @@
 
 package org.veridger.application.tests;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,12 +24,14 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.VisibleText;
 
 /**
  * The test results that back a deliverable or a verification record: for a code change named by its commit, the runs of the
  * project made on that commit with the results of the cases of its record; for a verification, the last result of each case of
- * each record it checked, published up to the time it was recorded.
+ * each record it checked, published up to the time it was recorded. The same reading gives the last result of a case that the
+ * views and pages of a record and of a case show.
  */
 @Service
 @RequiredArgsConstructor
@@ -42,6 +46,7 @@ public class RecordEvidence {
 
     private final TestScopeRepository links;
     private final TestRunRepository runs;
+    private final Clock clock;
 
     /** The result of one case in a run. */
     public record CaseOutcome(String caseId, String outcome) {
@@ -73,6 +78,26 @@ public class RecordEvidence {
         return out;
     }
 
+    /**
+     * The newest published result of each of the cases, by case id; a case without one is left out. It is the result of the case
+     * in the project, whichever milestone its run was for.
+     */
+    public Map<String, LastResult> lastResultsOf(String project, Collection<String> caseIds) {
+        if (caseIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, LastResult> out = new LinkedHashMap<>();
+        runs.lastResultsUpTo(project, caseIds, clock.instant())
+                .forEach((caseId, found) -> out.put(caseId, lastResult(caseId, found)));
+        return out;
+    }
+
+    /** The newest published result of each case that the record names, by case number; a case without one is left out. */
+    public List<LastResult> lastResultsOfRecord(String project, HistoryEntity entity, String id) {
+        return lastResultsOf(project, casesOf(project, entity, id)).values().stream()
+                .sorted(Comparator.comparing(LastResult::caseId, IdOrder.BY_NUMBER)).toList();
+    }
+
     /** The last result of each case of the record published up to {@code at}. */
     public List<LastResult> lastResultsUpTo(String project, HistoryEntity entity, String id, Instant at) {
         return lastResultsUpTo(project, Map.of(entity, List.of(id)), at)
@@ -99,16 +124,18 @@ public class RecordEvidence {
         Map<String, Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> found = runs.lastResultsUpTo(project, all, at);
         Map<TestScopeRepository.Owner, List<LastResult>> out = new LinkedHashMap<>();
         named.forEach((owner, caseIds) -> {
-            List<LastResult> last = caseIds.stream().filter(found::containsKey).map(caseId -> {
-                TestRunRepository.Run run = found.get(caseId).getKey();
-                return new LastResult(caseId, found.get(caseId).getValue().outcome().name(), run.id(), run.runNo(),
-                        run.ciCommit(), run.publishedAt());
-            }).toList();
+            List<LastResult> last = caseIds.stream().filter(found::containsKey)
+                    .map(caseId -> lastResult(caseId, found.get(caseId))).toList();
             if (!last.isEmpty()) {
                 out.put(owner, last);
             }
         });
         return out;
+    }
+
+    private static LastResult lastResult(String caseId, Map.Entry<TestRunRepository.Run, TestRunRepository.Result> found) {
+        TestRunRepository.Run run = found.getKey();
+        return new LastResult(caseId, found.getValue().outcome().name(), run.id(), run.runNo(), run.ciCommit(), run.publishedAt());
     }
 
     /** The cases that the links of the record name, and those of its test scope. */

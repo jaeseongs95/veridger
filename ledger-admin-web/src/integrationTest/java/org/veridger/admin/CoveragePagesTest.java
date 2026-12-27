@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,6 +52,8 @@ class CoveragePagesTest {
     private static final String MILESTONE = "Covered";
     private static final Pattern COUNT = Pattern.compile("<a href=\"(/coverage\\?[^\"]*standing=([A-Z_]+))\"\\s*>(\\d+)</a>");
     private static final Pattern ROW = Pattern.compile("<span class=\"cell-id\">");
+    private static final Pattern LIST = Pattern.compile("href=\"(/coverage\\?[^\"]*list=([A-Z_]+))\"[^>]*>(\\d+)");
+    private static final Pattern ENTRY = Pattern.compile("<li data-coverage-entry");
 
     private final MockMvc mvc;
     private final Seeds seeds;
@@ -112,6 +115,61 @@ class CoveragePagesTest {
         assertThat(counts).containsEntry("NO_CASE", 2).containsEntry("NOT_RUN", 1).containsEntry("CONFIRMED", 0);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d23-2")
+    @Test
+    @DisplayName("the counts of what is left out, of the cases of a record and of its items are links to lists of that many entries")
+    void theOtherCountsLeadToTheirLists() throws Exception {
+        Seeded project = projectWithCases();
+        String other = "Elsewhere";
+        seeds.milestone(project, other);
+        String kept = seeds.testCase(project, "UNIT", "kept case", MILESTONE);
+        String outside = seeds.testCase(project, "UNIT", "case of another milestone", other);
+        String saved = ((SaveResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.Save("spec",
+                Seeds.fieldsOf(Map.of("project_id", project.project(), "title", "two items", "summary", "s",
+                        "acceptance_criteria", "- Pays\n- Ships\n")), Seeds.REASON, null, 0L, MILESTONE, null))).results()
+                .getFirst()).id();
+        batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), Stream.of(kept, outside)
+                .<BatchOpInput>map(id -> new BatchOpInput.TestLink(project.project(), "spec", saved, "add", null, null, null,
+                        "CASE", id, null, null, Seeds.REASON)).toList());
+        Browser browser = Browser.signedIn(mvc);
+
+        String page = browser.perform(browser.get("/coverage?project=" + project.project() + "&milestone=" + MILESTONE))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, Integer> totals = new LinkedHashMap<>();
+        Matcher m = LIST.matcher(page);
+        while (m.find()) {
+            int n = Integer.parseInt(m.group(3));
+            String list = browser.perform(browser.get(m.group(1).replace("&amp;", "&"))).andExpect(status().isOk()).andReturn()
+                    .getResponse().getContentAsString();
+            assertThat(count(ENTRY, list)).as(m.group(1)).isEqualTo(n);
+            totals.merge(m.group(2), n, Integer::sum);
+        }
+        assertThat(totals).containsEntry("CASES", 1).containsEntry("CASES_LEFT_OUT", 1).containsEntry("ITEMS_WITHOUT_CASE", 2)
+                .containsEntry("LEFT_OUT", 0).containsEntry("RETURNED_RESULTS", 0);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d23-3")
+    @Test
+    @DisplayName("the test cases can be narrowed to those that no record links, and the page of a linked case names its records")
+    void theCasesOfNoRecordAreFilteredAndACaseNamesItsRecords() throws Exception {
+        Seeded project = projectWithCases();
+        String linked = seeds.testCase(project, "UNIT", "linked case", MILESTONE);
+        String loose = seeds.testCase(project, "UNIT", "loose case", MILESTONE);
+        String saved = ((SaveResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(spec(project, "checked")))
+                .results().getFirst()).id();
+        batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestLink(project.project(), "spec",
+                saved, "add", null, null, null, "CASE", linked, null, null, Seeds.REASON)));
+        Browser browser = Browser.signedIn(mvc);
+
+        String list = browser.perform(browser.get("/tests?project=" + project.project() + "&unlinked=true"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String detail = browser.perform(browser.get("/tests/" + linked)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+
+        assertThat(list).contains(loose).doesNotContain(linked).containsPattern("name=\"unlinked\"[^>]*checked");
+        assertThat(detail).containsSubsequence("id=\"case-records\"", saved);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10395")
     @Test
     @DisplayName("the purposes page lists a proposed purpose, and the owner confirms it there; the history keeps the owner")
@@ -137,5 +195,13 @@ class CoveragePagesTest {
         // a purpose has no state of a workflow: its history row is an edit that changes the state
         assertThat(last.op()).isEqualTo(HistoryOp.EDIT);
         assertThat(last.changes().text()).contains("CONFIRMED");
+
+        // the count of the cases kept for reference opens the list of them
+        String unit = seeds.testCase(project, "UNIT", "reference case", MILESTONE);
+        batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestLink(project.project(), "purpose",
+                proposed.id(), "add", null, null, null, "CASE", unit, null, null, Seeds.REASON)));
+        String checked = browser.perform(browser.get(uri + "&milestone=" + MILESTONE)).andExpect(status().isOk()).andReturn()
+                .getResponse().getContentAsString();
+        assertThat(checked).containsSubsequence("data-purpose-reference", "href=\"/tests/" + unit + "\"", "</details>");
     }
 }

@@ -176,13 +176,15 @@ public class TestScopeRepository {
                 .param("entity", owner.entity()).param("id", owner.id()).query(Integer.class).single();
     }
 
-    /** Issues and tasks whose current test scope includes {@code caseId}, ordered by entity and id. */
-    public List<Owner> ownersOfCase(String project, String caseId, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT owner_entity, owner_id FROM test_scope_member "
-                + "WHERE project_id = :project AND case_id = :case GROUP BY owner_entity, owner_id "
-                + "ORDER BY owner_entity, LENGTH(owner_id), owner_id", ":row_count"))
-                .param("project", project).param("case", caseId).param("row_count", limit)
-                .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
+    /** The issues and tasks whose current test scope includes each of the cases, by case, ordered by entity and id. */
+    public Map<String, List<Owner>> ownersOfCases(String project, Collection<String> caseIds) {
+        Map<String, List<Owner>> out = new LinkedHashMap<>();
+        InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT case_id, owner_entity, owner_id FROM test_scope_member "
+                + "WHERE project_id = :project AND case_id IN (:ids) ORDER BY case_id, owner_entity, LENGTH(owner_id), owner_id")
+                .param("project", project).param("ids", chunk)
+                .query((rs, _) -> Map.entry(rs.getString(1), new Owner(rs.getString(2), rs.getString(3)))).list())
+                .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new ArrayList<>()).add(e.getValue()));
+        return out;
     }
 
     /** The issues and tasks whose test scope holds the case now, whatever milestone judges them. */

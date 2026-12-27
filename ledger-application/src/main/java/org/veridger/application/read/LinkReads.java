@@ -9,12 +9,15 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.TestReadService.ItemRow;
 import org.veridger.application.read.TestReadService.LinkRow;
 import org.veridger.application.read.TestReadService.LinksRow;
+import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.RecordItems;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -59,6 +62,8 @@ class LinkReads {
     private final SpecRepository specs;
     private final TaskRepository tasks;
     private final PurposeRepository purposes;
+    private final RecordChecks checks;
+    private final RecordEvidence evidence;
 
     Links of(String project, String id) {
         TestScopeRepository.Owner owner = owner(project, id);
@@ -81,10 +86,13 @@ class LinkReads {
                 casesOf.get(item.key()).add(l.pattern());
             }
         }
-        List<ItemRow> itemRows = items.stream()
-                .map(item -> new ItemRow(item.no(), item.text(), List.copyOf(casesOf.get(item.key())))).toList();
+        List<RecordChecks.ItemStanding> standings = checks.itemStandings(project, entity, owner.id(),
+                items.stream().map(item -> casesOf.get(item.key())).toList());
+        List<ItemRow> itemRows = IntStream.range(0, items.size()).mapToObj(i -> new ItemRow(items.get(i).no(), items.get(i).text(),
+                List.copyOf(casesOf.get(items.get(i).key())), standings.get(i))).toList();
         String milestoneId = links.isEmpty() ? null : links.getFirst().milestoneId();
-        return new Links(new LinksRow(entity.token(), owner.id(), milestoneId, rows, itemRows),
+        return new Links(new LinksRow(entity.token(), owner.id(), milestoneId, rows, itemRows,
+                evidence.lastResultsOfRecord(project, entity, owner.id())),
                 milestoneId == null ? Map.of() : testGate.standingsOf(owner, project, milestoneId));
     }
 

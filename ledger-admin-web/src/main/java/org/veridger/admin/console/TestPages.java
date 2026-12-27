@@ -137,7 +137,8 @@ public class TestPages {
         Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
         String selected = view.choice().selected();
-        model.put("hasFilters", Boolean.TRUE.equals(filter.withoutTest()) || ListPages.hasAny(filter.milestoneId(),
+        model.put("hasFilters", Boolean.TRUE.equals(filter.withoutTest())
+                || Boolean.TRUE.equals(filter.unlinked()) || ListPages.hasAny(filter.milestoneId(),
                 filter.kind(), filter.state(), filter.priority(), filter.tag(), filter.q()));
         model.put("resetHref", links.projectHref(CASES_PATH, selected));
         model.put("tagsOpen", Boolean.TRUE.equals(filter.manageTags()));
@@ -170,6 +171,7 @@ public class TestPages {
         parameters.put("priority", filter.priority());
         parameters.put("tag", filter.tag());
         parameters.put("withoutTest", Boolean.TRUE.equals(filter.withoutTest()) ? "true" : null);
+        parameters.put("unlinked", Boolean.TRUE.equals(filter.unlinked()) ? "true" : null);
         parameters.put("q", filter.q());
         return parameters;
     }

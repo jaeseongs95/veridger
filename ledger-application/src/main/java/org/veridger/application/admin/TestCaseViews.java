@@ -7,7 +7,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -28,7 +27,7 @@ import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.SpecId;
 
-/** What the pages of the test cases show of a case and around it: its test, its tags, its specifications and who needs it met. */
+/** What the pages of the test cases show of a case and around it: its test, its tags, its specifications and what it checks. */
 @Component
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestCaseViews {
@@ -63,10 +62,6 @@ public class TestCaseViews {
             String updatedBy, Instant updatedAt) {
     }
 
-    /** One issue or task whose scope includes a case. */
-    public record CaseScopeOwnerView(String entity, String id) {
-    }
-
     private final LinkedTestRepository linkedTests;
     private final TestTagRepository testTags;
     private final SpecRepository specs;
@@ -80,12 +75,6 @@ public class TestCaseViews {
     /** The tags of each of the cases. */
     Map<String, List<TestTagRepository.Tag>> tagsOf(String project, List<String> caseIds) {
         return testTags.tagsOfCases(project, caseIds);
-    }
-
-    /** The issues and tasks whose test scope takes the case in, at most {@code limit}. */
-    List<CaseScopeOwnerView> scopeOwners(String project, String caseId, int limit) {
-        return scopes.ownersOfCase(project, caseId, limit).stream()
-                .map(o -> new CaseScopeOwnerView(o.entity().toLowerCase(Locale.ROOT), o.id())).toList();
     }
 
     static CaseItemView caseView(TestCaseRepository.Case c, List<TestCaseRepository.CaseMilestone> linked,
