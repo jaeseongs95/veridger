@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -23,13 +25,16 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ChildJvm {
 
+    /** The paths in the option of the coverage agent: its jar and the file that it appends to. */
+    private static final Pattern AGENT_PATHS = Pattern.compile("(?<=^-javaagent:|[=,]destfile=)[^=,]+");
+
     /**
      * The process of a JVM that runs the main method of {@code main} with {@code arguments}; its argument file is written in
      * {@code directory}. {@code options} go to the JVM before the class path (system properties, for one).
      */
     public static ProcessBuilder of(Path directory, Class<?> main, List<String> options, String... arguments) throws IOException {
         List<String> lines = new ArrayList<>();
-        coverageAgent(ManagementFactory.getRuntimeMXBean().getInputArguments()).map(ChildJvm::quoted).ifPresent(lines::add);
+        coverageAgent().map(ChildJvm::quoted).ifPresent(lines::add);
         options.stream().map(ChildJvm::quoted).forEach(lines::add);
         lines.add("-cp");
         lines.add(quoted(System.getProperty("java.class.path")));
@@ -45,9 +50,15 @@ public final class ChildJvm {
         return builder;
     }
 
-    /** The option of the JaCoCo agent among the options of a JVM, if it has one. */
-    static Optional<String> coverageAgent(List<String> jvmOptions) {
-        return jvmOptions.stream().filter(option -> option.startsWith("-javaagent:") && option.contains("jacocoagent")).findFirst();
+    /**
+     * The option of the JaCoCo agent of the test JVM, if it has one, for a JVM that is started in any folder: Gradle names the files of
+     * the agent from the folder of the module.
+     */
+    public static Optional<String> coverageAgent() {
+        return ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
+                .filter(option -> option.startsWith("-javaagent:") && option.contains("jacocoagent")).findFirst()
+                .map(option -> AGENT_PATHS.matcher(option).replaceAll(path ->
+                        Matcher.quoteReplacement(Path.of(path.group()).toAbsolutePath().toString())));
     }
 
     /** One argument of an argument file: in double quotes, a backslash written twice. */
