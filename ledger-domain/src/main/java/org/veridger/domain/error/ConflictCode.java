@@ -37,7 +37,7 @@ public enum ConflictCode implements ErrorCode {
     ARTIFACT_INCOMPLETE("error.ARTIFACT_INCOMPLETE"),
     /** The operation key of the author belongs to an upload with another file name, size or SHA-256. Argument: the key. */
     ARTIFACT_OPERATION_CONFLICT("error.ARTIFACT_OPERATION_CONFLICT"),
-    /** A size limit, the budget or the number of open uploads is exceeded. Argument: which one. */
+    /** A size limit or a budget is exceeded. Argument: which one. */
     ARTIFACT_LIMIT("error.ARTIFACT_LIMIT"),
     /** The received size or the SHA-256 of the received bytes is not the declared one; the bytes are kept. */
     ARTIFACT_HASH_MISMATCH("error.ARTIFACT_HASH_MISMATCH"),

@@ -24,9 +24,6 @@ public final class IngestLimits {
     /** The most levels of elements of a JUnit XML file. */
     public static final int MAX_XML_DEPTH = 32;
 
-    /** The most attributes of one element of a JUnit XML file. */
-    public static final int MAX_XML_ATTRIBUTES = 64;
-
     /** The most characters of text that are kept of one element; the rest is dropped, never stored. */
     public static final int MAX_TEXT_CHARS = 64 * 1024;
 

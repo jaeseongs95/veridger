@@ -179,7 +179,6 @@ public final class Uploads {
                 base.maxFileBytes(),
                 base.stagingBudgetBytes(),
                 base.attachmentBudgetBytes(),
-                base.maxOpenPerOwner(),
                 base.diskMarginBytes(),
                 base.uploadTtl(),
                 base.orphanGrace(),

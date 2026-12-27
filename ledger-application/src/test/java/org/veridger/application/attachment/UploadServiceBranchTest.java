@@ -126,7 +126,7 @@ class UploadServiceBranchTest {
     private static AttachmentProperties propertiesWith(@Nullable String activeKeyId, DataSize maxFile,
             DataSize stagingBudget, DataSize attachmentBudget) {
         return new AttachmentProperties(Path.of("/tmp/att-branch"), Path.of("/tmp/key-branch"), activeKeyId,
-                maxFile, stagingBudget, attachmentBudget, 2, DataSize.ofBytes(0), Duration.ofMinutes(10),
+                maxFile, stagingBudget, attachmentBudget, DataSize.ofBytes(0), Duration.ofMinutes(10),
                 Duration.ofHours(24), Duration.ofMinutes(1));
     }
 
@@ -182,15 +182,7 @@ class UploadServiceBranchTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT));
 
-        // Open bundles at max -> open-uploads limit conflict
-        when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-open")).thenReturn(List.of());
-        when(uploads.countOpenBundles(OWNER.value())).thenReturn(2L);
-        assertThatThrownBy(() -> service.planBegin(OWNER.value(), new Begin("op-open", List.of(good), "evidence")))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_LIMIT));
-
         // Staging budget exceeded (including Long.MAX_VALUE saturation)
-        when(uploads.countOpenBundles(OWNER.value())).thenReturn(0L);
         when(uploads.quotaCounters()).thenReturn(new QuotaCounters(Long.MAX_VALUE - 2L, 0L));
         assertThatThrownBy(() -> service.planBegin(OWNER.value(), new Begin("op-staging", List.of(good), "evidence")))
                 .isInstanceOfSatisfying(ConflictException.class,

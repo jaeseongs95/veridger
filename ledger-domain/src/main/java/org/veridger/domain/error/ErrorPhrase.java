@@ -26,7 +26,6 @@ public enum ErrorPhrase {
     CHUNK_NOT_RECORDED("a chunk is not recorded", "ARTIFACT_INCOMPLETE"),
     RECEIVED_BYTES("received {0} of {1} bytes", "ARTIFACT_INCOMPLETE"),
     FILE_LIST_TOO_LARGE("Normalized file list exceeds the configured {0} KiB limit ({1} bytes)", "ARTIFACT_LIMIT"),
-    TOO_MANY_OPEN_UPLOADS("Author has too many open upload bundles ({0}, max {1})", "ARTIFACT_LIMIT"),
     STAGING_BUDGET("Staging upload budget exceeded ({0} > {1})", "ARTIFACT_LIMIT"),
     ATTACHMENT_BUDGET("Total kept attachments plus open uploads budget exceeded", "ARTIFACT_LIMIT"),
     CHUNK_COUNT("Upload exceeds maximum chunk count ({0}) for declared size {1}", "ARTIFACT_LIMIT"),

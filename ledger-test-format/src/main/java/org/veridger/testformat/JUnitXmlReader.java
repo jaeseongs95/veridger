@@ -25,7 +25,7 @@ import org.veridger.domain.value.TestCaseId;
  * Reads the test cases of a JUnit XML file (Maven Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest
  * {@code --junitxml}) in one streaming pass. The parser reads no DTD and no external entity and refuses a document type, so an
  * entity expansion (billion laughs) or an external entity (XXE) never runs; it refuses a file deeper than
- * {@link IngestLimits#MAX_XML_DEPTH} and an element with more than {@link IngestLimits#MAX_XML_ATTRIBUTES} attributes, and it
+ * {@link IngestLimits#MAX_XML_DEPTH}, and it
  * keeps at most {@link IngestLimits#MAX_TEXT_CHARS} characters of a text. The output of a test ({@code system-out},
  * {@code system-err}) and the stack trace are never kept: of a failure only its message, or the first line of its text, is.
  *

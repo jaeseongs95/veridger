@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
-/** How the XML of other tools is parsed: no DTD, no external entity and no expansion, within the depth and width of {@link IngestLimits}. */
+/** How the XML of other tools is parsed: no DTD, no external entity and no expansion, within the depth of {@link IngestLimits}. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class SafeXml {
 
@@ -27,13 +27,10 @@ final class SafeXml {
         return factory;
     }
 
-    /** Refuses an element that is nested too deep or has too many attributes. */
+    /** Refuses an element that is nested too deep. */
     static void requireBounds(XMLStreamReader xml, int depth, long line) {
         if (depth > IngestLimits.MAX_XML_DEPTH) {
             throw new IngestFormatException(IngestProblem.TOO_DEEP, line);
-        }
-        if (xml.getAttributeCount() > IngestLimits.MAX_XML_ATTRIBUTES) {
-            throw new IngestFormatException(IngestProblem.TOO_MANY_ATTRIBUTES, line);
         }
     }
 

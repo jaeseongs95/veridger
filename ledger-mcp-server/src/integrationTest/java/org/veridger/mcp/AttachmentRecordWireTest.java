@@ -43,8 +43,8 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * ATA-012 & ATA-020: archived evidence on the six record tools and four batch operations. The calls of a test that are all refused
- * go to the {@link SharedSeed}, which must be unchanged after it. The tests that upload a file do so as an author of their own: the
- * server lets one author have a few open uploads only, and the tests of this class run at the same time.
+ * go to the {@link SharedSeed}, which must be unchanged after it. The tests that upload a file do so as an author of their own, since the
+ * tests of this class run at the same time.
  */
 @VeridgerKind("INT")
 @McpServerTest

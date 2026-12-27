@@ -119,7 +119,7 @@ class AttachmentLocationsTest {
 
     private AttachmentLocations locations(Path directory, Path keys, List<Path> allowed) {
         var properties = new AttachmentProperties(directory, keys, "key-id", DataSize.ofMegabytes(1),
-                DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0), Duration.ofMinutes(10),
+                DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0), Duration.ofMinutes(10),
                 Duration.ofHours(1), Duration.ofMinutes(1), allowed);
         return new AttachmentLocations(properties, repository, uploads, audit);
     }

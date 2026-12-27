@@ -147,7 +147,7 @@ public class UploadService {
         }
         checkManifestLimit(requireNonNullFiles(Objects.requireNonNull(req.files())));
         long totalDeclared = totalDeclaredBytes(checkedFiles);
-        checkQuotas(owner, totalDeclared);
+        checkQuotas(totalDeclared);
         return new BeginPlan.Create(totalDeclared);
     }
 
@@ -167,7 +167,7 @@ public class UploadService {
         }
         checkManifestLimit(requireNonNullFiles(Objects.requireNonNull(req.files())));
         long totalDeclared = totalDeclaredBytes(checkedFiles);
-        checkQuotas(owner, totalDeclared);
+        checkQuotas(totalDeclared);
         Instant now = now();
         Instant expiresAt = now.plus(properties.uploadTtl());
         String attachmentId = UUID.randomUUID().toString();
@@ -256,12 +256,7 @@ public class UploadService {
         }
     }
 
-    private void checkQuotas(AuthorId owner, long totalDeclared) {
-        long openBundles = uploads.countOpenBundles(owner.value());
-        if (openBundles >= properties.maxOpenPerOwner()) {
-            throw limitConflict(ArtifactLimitKind.OPEN_UPLOADS,
-                    ErrorPhrase.TOO_MANY_OPEN_UPLOADS.text(openBundles, properties.maxOpenPerOwner()));
-        }
+    private void checkQuotas(long totalDeclared) {
         // two counters of the gate row instead of a sum over every open upload and every kept file (V27); the application changes them
         // in the transaction that changes the rows, the attachment check compares them with the sums
         QuotaCounters counters = uploads.quotaCounters();

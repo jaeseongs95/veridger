@@ -55,7 +55,7 @@ class AttachmentKeysCreateTest {
 
     private static AttachmentKeys keys(Path storage, Path folder, SecureRandom random, Path... selectable) {
         AttachmentProperties properties = new AttachmentProperties(storage, folder, "key-a",
-                DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0),
+                DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of(selectable));
         return new AttachmentKeys(properties, new PrivateFiles(ServiceAccounts.DEFAULT), random);
     }

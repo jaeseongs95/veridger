@@ -73,7 +73,6 @@ class AttachmentPropertiesTest {
         assertThat(properties.maxFileBytes()).isEqualTo(DataSize.ofMegabytes(64));
         assertThat(properties.stagingBudgetBytes()).isEqualTo(DataSize.ofMegabytes(512));
         assertThat(properties.attachmentBudgetBytes()).isEqualTo(DataSize.ofGigabytes(10));
-        assertThat(properties.maxOpenPerOwner()).isEqualTo(4);
         assertThat(properties.diskMarginBytes()).as("the margin is the size of the largest file").isEqualTo(DataSize.ofMegabytes(64));
         assertThat(properties.uploadTtl()).isEqualTo(Duration.ofMinutes(10));
         assertThat(properties.orphanGrace()).isEqualTo(Duration.ofHours(24));
@@ -90,7 +89,6 @@ class AttachmentPropertiesTest {
         values.put("ledger.attachments.max-file-bytes", "1MB");
         values.put("ledger.attachments.staging-budget-bytes", "2MB");
         values.put("ledger.attachments.attachment-budget-bytes", "3MB");
-        values.put("ledger.attachments.max-open-per-owner", "7");
         values.put("ledger.attachments.upload-ttl", "30s");
         values.put("ledger.attachments.orphan-grace", "2h");
         values.put("ledger.attachments.reaper-interval", "5m");
@@ -112,7 +110,6 @@ class AttachmentPropertiesTest {
         assertThat(properties.maxFileBytes()).isEqualTo(DataSize.ofMegabytes(1));
         assertThat(properties.stagingBudgetBytes()).isEqualTo(DataSize.ofMegabytes(2));
         assertThat(properties.attachmentBudgetBytes()).isEqualTo(DataSize.ofMegabytes(3));
-        assertThat(properties.maxOpenPerOwner()).isEqualTo(7);
         assertThat(properties.uploadTtl()).isEqualTo(Duration.ofSeconds(30));
         assertThat(properties.orphanGrace()).isEqualTo(Duration.ofHours(2));
         assertThat(properties.reaperInterval()).isEqualTo(Duration.ofMinutes(5));
@@ -159,7 +156,7 @@ class AttachmentPropertiesTest {
     @Test
     @DisplayName("ATA-019: a value out of range stops the start")
     void ata019_aValueOutOfRangeIsRefused() {
-        for (String[] bad : new String[][] {{"max-open-per-owner", "0"}, {"upload-ttl", "0s"}, {"orphan-grace", "0s"},
+        for (String[] bad : new String[][] {{"upload-ttl", "0s"}, {"orphan-grace", "0s"},
                 {"reaper-interval", "0s"}, {"max-file-bytes", "0B"}, {"staging-budget-bytes", "1KB"},
                 {"attachment-budget-bytes", "1KB"}}) {
             Map<String, Object> values = required();
@@ -178,11 +175,13 @@ class AttachmentPropertiesTest {
         Set<String> keys = Arrays.stream(AttachmentProperties.class.getRecordComponents()).map(RecordComponent::getName)
                 .collect(Collectors.toSet());
         assertThat(keys).containsExactlyInAnyOrder("directory", "keyDirectory", "activeKeyId", "maxFileBytes",
-                "stagingBudgetBytes", "attachmentBudgetBytes", "maxOpenPerOwner", "diskMarginBytes", "uploadTtl",
+                "stagingBudgetBytes", "attachmentBudgetBytes", "diskMarginBytes", "uploadTtl",
                 "orphanGrace", "reaperInterval", "allowedDirectories");
 
         Map<String, Object> values = required();
         values.put("ledger.attachments.chunk-bytes", "1024");
+        // the deprecated setting of the number of open uploads is still accepted, whatever it holds, and changes nothing
+        values.put("ledger.attachments.max-open-per-owner", "0");
         assertThat(bind(values)).isEqualTo(bind(required()));
     }
 }

@@ -68,7 +68,6 @@ class AttachmentRepositoryTest {
 
         assertThat(uploads.findByOwnerAndOperationKey(AUTHOR.value(), "op-bundle")).containsExactly(row0, row1);
         assertThat(uploads.findByAttachmentId(bundleId)).containsExactly(row0, row1);
-        assertThat(uploads.countOpenBundles(AUTHOR.value())).isEqualTo(1L);
         assertThat(uploads.declaredOpenBytes()).isEqualTo(201L);
 
         Instant extended = T0.plusSeconds(700);
