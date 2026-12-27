@@ -196,8 +196,8 @@ class TestScopeRepositoryTest {
 
         String later = rows.milestone("2.0", 2);
         scopes.replaceMembers(task, project, later, ids.subList(1, 3));
-        assertThat(scopes.membersOfMilestone(milestone, ids)).isEmpty();
-        assertThat(scopes.membersOfMilestone(later, ids)).containsExactly(entry(task, List.of(ids.get(1), ids.get(2))));
+        assertThat(scopes.membersOfMilestone(project, milestone, ids)).isEmpty();
+        assertThat(scopes.membersOfMilestone(project, later, ids)).containsExactly(entry(task, List.of(ids.get(1), ids.get(2))));
     }
 
     /** The members of the task with the place of their row, which changes when a row is written again. */
@@ -219,8 +219,9 @@ class TestScopeRepositoryTest {
         assertThat(scopes.ownersOfCase(project, ids.get(0), 10)).containsExactly(issue, task);
         assertThat(scopes.ownersOfCase(project, ids.get(0), 1)).containsExactly(issue);
         assertThat(scopes.ownersOfCase(project, ids.get(1), 10)).containsExactly(issue);
-        assertThat(scopes.membersOfMilestone(milestone, ids)).containsExactly(entry(issue, List.of(ids.get(0), ids.get(1))));
-        assertThat(scopes.membersOfMilestone(later, ids)).containsExactly(entry(task, List.of(ids.get(0))));
+        assertThat(scopes.membersOfMilestone(project, milestone, ids)).containsExactly(entry(issue, List.of(ids.get(0), ids.get(1))));
+        assertThat(scopes.membersOfMilestone(project, later, ids)).containsExactly(entry(task, List.of(ids.get(0))));
+        assertThat(scopes.membersOfMilestone("other", milestone, ids)).as("the milestone is read in its project only").isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7480")

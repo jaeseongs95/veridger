@@ -185,12 +185,13 @@ public class TestScopeRepository {
                 .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
 
-    /** Those of the cases that are in the scopes of the owners in a milestone, by owner. */
-    public Map<Owner, List<String>> membersOfMilestone(String milestone, Collection<String> caseIds) {
+    /** Those of the cases that are in the scopes of the owners in a milestone of the project, by owner. */
+    public Map<Owner, List<String>> membersOfMilestone(String project, String milestone, Collection<String> caseIds) {
         Map<Owner, List<String>> out = new LinkedHashMap<>();
         InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT owner_entity, owner_id, case_id FROM test_scope_member "
-                + "WHERE milestone_id = :milestone AND case_id IN (:ids) ORDER BY owner_entity, owner_id, case_id")
-                .param("milestone", milestone).param("ids", chunk)
+                + "WHERE project_id = :project AND milestone_id = :milestone AND case_id IN (:ids) "
+                + "ORDER BY owner_entity, owner_id, case_id")
+                .param("project", project).param("milestone", milestone).param("ids", chunk)
                 .query((rs, _) -> Map.entry(new Owner(rs.getString(1), rs.getString(2)), rs.getString(3))).list())
                 .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new ArrayList<>()).add(e.getValue()));
         return out;

@@ -184,7 +184,7 @@ class TestScopes {
         }
         Map<TestScopeRepository.Owner, List<String>> byOwner = new LinkedHashMap<>();
         byOwner.put(new TestScopeRepository.Owner(HistoryEntity.MILESTONE.name(), milestone), unmet(now.keySet(), now));
-        Map<TestScopeRepository.Owner, List<String>> members = scopes.membersOfMilestone(milestone, now.keySet());
+        Map<TestScopeRepository.Owner, List<String>> members = scopes.membersOfMilestone(project, milestone, now.keySet());
         Set<String> open = openOwners(members.keySet());
         members.forEach((owner, held) -> {
             if (open.contains(owner.id())) {

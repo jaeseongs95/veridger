@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
@@ -40,19 +41,48 @@ public record PlainFile(@Nullable Object fileKey, FileTime createdAt, FileTime c
      * that is not the one of this look is refused.
      */
     public FileChannel open(Path file) throws IOException {
-        FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
-        try {
+        return checked(FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS), channel -> {
             if (!equals(inspect(file)) || channel.size() != size) {
                 throw new FileSystemException(file.toString(), null, "changed since it was checked");
             }
+        });
+    }
+
+    /** What an open channel has to pass before it is handed out. */
+    @FunctionalInterface
+    interface Check {
+
+        void require(FileChannel channel) throws IOException;
+    }
+
+    /**
+     * The channel once it passed {@code check}. It is closed when the check ends any other way, an {@link Error} included, and a
+     * failure to close it is kept as a suppressed exception of what stopped the check.
+     */
+    static FileChannel checked(FileChannel channel, Check check) throws IOException {
+        try (Pending opened = new Pending(channel)) {
+            check.require(channel);
+            return opened.pass();
+        }
+    }
+
+    /** An open channel that is still being checked: closed unless it passed. */
+    @RequiredArgsConstructor
+    private static final class Pending implements AutoCloseable {
+
+        private final FileChannel channel;
+        private boolean passed;
+
+        FileChannel pass() {
+            passed = true;
             return channel;
-        } catch (IOException | RuntimeException refused) {
-            try {
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (!passed) {
                 channel.close();
-            } catch (IOException closeFailure) {
-                refused.addSuppressed(closeFailure);
             }
-            throw refused;
         }
     }
 }

@@ -137,7 +137,7 @@ class TestCaseResultTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7781")
     @Test
-    @DisplayName("the key of a part tells its variant from its name, and a missing one from an empty one")
+    @DisplayName("the key of a part tells its variant from its name, a missing one from an empty one, and halves of surrogate pairs apart")
     void theKeyOfAPart() {
         List<TestResultPart> parts = new ArrayList<>();
         parts.add(part(null, null, TestOutcome.PASS));
@@ -147,6 +147,13 @@ class TestCaseResultTest {
         parts.add(part("a", "bc", TestOutcome.PASS));
         parts.add(part("a;1:b", "c", TestOutcome.PASS));
         parts.add(part("a", "1:b;c", TestOutcome.PASS));
+        // halves of surrogate pairs that stand alone, the pair they make, and what a lossy encoding would put in their place
+        for (String odd : List.of("\uD800", "\uD801", "\uDC00", "\uD800\uDC00", "?", "\uFFFD")) {
+            parts.add(part(odd, null, TestOutcome.PASS));
+            parts.add(part(null, odd, TestOutcome.PASS));
+        }
+        parts.add(part("\uD800", "\uDC00", TestOutcome.PASS));
+        parts.add(part("\uDC00", "\uD800", TestOutcome.PASS));
 
         assertThat(parts).extracting(TestResultPart::key).doesNotHaveDuplicates().allMatch(key -> key.matches("[0-9a-f]{64}"));
         assertThat(part("a", "b", TestOutcome.PASS).key()).as("the outcome is no part of the key")
