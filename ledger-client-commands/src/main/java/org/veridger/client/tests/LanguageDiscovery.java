@@ -50,7 +50,7 @@ import org.veridger.testformat.TestRecord.TestLine;
  * node and python; they write the same test lines of the manifest v3 as the runtime adapters, which are read back here.
  *
  * <p>A runtime is found by running it (capability detection), never by the name of the operating system: for Python
- * {@code python3} and then {@code python}, for JS {@code node}. A missing runtime refuses the scan of that language only
+ * {@code python3} or {@code python}, whichever folder of the {@code PATH} comes first, for JS {@code node}. A missing runtime refuses the scan of that language only
  * when it has files to scan. No shell is involved, the environment variables that change what node loads are removed,
  * Python runs isolated ({@code -I}), and a run that outlives its time is ended with every process it started.
  *
@@ -219,21 +219,14 @@ final class LanguageDiscovery {
     /** The first command of {@code tool} that runs and is recent enough, or a refusal that names the ones tried. */
     private List<String> runtime(Tool tool, Path work, Map<String, String> variables) {
         List<List<String>> candidates = commands.apply(tool);
-        for (List<String> candidate : candidates) {
-            Optional<Path> program = found(candidate.getFirst(), variables);
-            if (program.isEmpty()) {
-                LOG.debug("The runtime command {} is not on the PATH.", candidate);
-                continue;
-            }
-            List<String> command = new ArrayList<>(candidate);
-            command.set(0, program.orElseThrow().toString());
+        for (List<String> command : onThePath(candidates, variables)) {
             List<String> probe = new ArrayList<>(command);
             probe.addAll(tool.probe);
             Run run;
             try {
                 run = run(probe, work, PROBE_TIME, variables);
             } catch (IOException notThere) {
-                LOG.debug("The runtime command {} could not be run.", candidate, notThere);
+                LOG.debug("The runtime command {} could not be run.", command, notThere);
                 continue;
             }
             if (!run.timedOut() && run.exit() == 0 && version(run.output().text()) >= tool.minimumVersion) {
@@ -245,16 +238,22 @@ final class LanguageDiscovery {
     }
 
     /**
-     * The file of {@code program} in the first folder of the {@code PATH} of the call that holds one. The operating system would look on
-     * the {@code PATH} of this process, which may be another one. A host whose programs carry an ending in their file name has the
-     * variable {@code PATHEXT}. The name of a variable is written in any case there.
+     * The commands of {@code candidates} whose program is on the {@code PATH} of the call, each with the file of its program: folder
+     * by folder, and within a folder in the order of the candidates. So the {@code python} of an active virtual environment comes
+     * before a {@code python3} of a later folder. The operating system would look on the {@code PATH} of this process, which may be
+     * another one. A host whose programs carry an ending in their file name has the variable {@code PATHEXT}. The name of a variable
+     * is written in any case there.
      */
-    static Optional<Path> found(String program, Map<String, String> variables) {
-        String name = values("PATHEXT", variables).findAny().isPresent() ? program + ".exe" : program;
-        return values("PATH", variables).flatMap(PATH_SPLIT::splitAsStream)
-                .flatMap(folder -> folder(folder).stream()).map(folder -> folder.resolve(name))
-                // the alias of an app of the Windows Store is a link that only a start of the program follows
-                .filter(file -> Files.exists(file, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(file)).findFirst();
+    static List<List<String>> onThePath(List<List<String>> candidates, Map<String, String> variables) {
+        String ending = values("PATHEXT", variables).findAny().isPresent() ? ".exe" : "";
+        return values("PATH", variables).flatMap(PATH_SPLIT::splitAsStream).flatMap(entry -> folder(entry).stream())
+                .flatMap(folder -> candidates.stream().flatMap(candidate -> {
+                    Path program = folder.resolve(candidate.getFirst() + ending);
+                    // the alias of an app of the Windows Store is a link that only a start of the program follows
+                    return Files.exists(program, LinkOption.NOFOLLOW_LINKS) && !Files.isDirectory(program)
+                            ? Stream.of(Stream.concat(Stream.of(program.toString()), candidate.stream().skip(1)).toList())
+                            : Stream.empty();
+                })).distinct().toList();
     }
 
     private static Stream<String> values(String name, Map<String, String> variables) {

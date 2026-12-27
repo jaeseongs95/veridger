@@ -116,7 +116,7 @@ class LanguageDiscoveryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8057")
     @Test
-    @DisplayName("a runtime is the first file of its name on the PATH: a folder of that name is passed over, and the variables count however their names are written")
+    @DisplayName("a runtime is a file of its name on the PATH, the first folder first: a folder of that name is passed over, the python of a folder comes before the python3 of a later one, and the variables count however their names are written")
     void aRuntimeIsAFileAndTheNamesOfTheVariablesAreReadInAnyCase() throws Exception {
         Path first = Files.createDirectory(root.resolve("first"));
         Path second = Files.createDirectory(root.resolve("second"));
@@ -126,8 +126,16 @@ class LanguageDiscoveryTest {
         }
         String path = first + File.pathSeparator + second;
 
-        assertThat(LanguageDiscovery.found("node", Map.of("PATH", path))).contains(second.resolve("node"));
-        assertThat(LanguageDiscovery.found("node", Map.of("Path", path, "PathExt", ".COM;.EXE"))).contains(second.resolve("node.exe"));
+        List<List<String>> node = List.of(List.of("node", "-x"));
+        assertThat(LanguageDiscovery.onThePath(node, Map.of("PATH", path)))
+                .containsExactly(List.of(second.resolve("node").toString(), "-x"));
+        assertThat(LanguageDiscovery.onThePath(node, Map.of("Path", path, "PathExt", ".COM;.EXE")))
+                .containsExactly(List.of(second.resolve("node.exe").toString(), "-x"));
+
+        Path environment = Files.createFile(first.resolve("python"));
+        Path system = Files.createFile(second.resolve("python3"));
+        assertThat(LanguageDiscovery.onThePath(List.of(List.of("python3"), List.of("python")), Map.of("PATH", path)))
+                .containsExactly(List.of(environment.toString()), List.of(system.toString()));
     }
 
     /** The variables of a call whose {@code PATH} is this folder alone. */

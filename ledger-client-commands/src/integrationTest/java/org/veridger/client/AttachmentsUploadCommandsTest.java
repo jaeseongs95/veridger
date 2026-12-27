@@ -691,6 +691,28 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10327")
+    @Test
+    @DisplayName("a probe after an interrupted chunk that finds every byte staged is no success when the server names another file")
+    void everyByteOfAnotherFileIsNoSuccess(OpenCli program) throws Exception {
+        byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
+        Path data = write("data.bin", content);
+        FakeServer fake = new FakeServer();
+        Upload upload = fake.stage(TICKET_A, "data.bin", content);
+        Map<String, Object> begun = Map.of("attachmentId", "A", "state", "STAGING", "size", content.length, "sha256",
+                Sha256.ofBytes(content).hex());
+        Map<String, Object> staged = with(with(begun, "received", content.length), "sequence", 1);
+        for (Map<String, Object> another : List.of(with(staged, "sha256", "b".repeat(64)), with(staged, "size", content.length + 1))) {
+            AtomicInteger statusCalls = new AtomicInteger();
+            fake.override = request -> "POST".equals(request.method()) ? Reply.truncated(BROKEN_ANSWER)
+                    : Reply.json(200, statusJson(statusCalls.incrementAndGet() == 1 ? begun : another));
+            try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
+                assertThat(send(program, new RecordingOutput(), data, upload.id, TICKET_A, server.url()).code()).as("%s", another)
+                        .contains(ClientErrorCode.ATTACHMENTS_UPLOAD_STOPPED);
+            }
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10288")
     @Test
     @DisplayName("a single file whose staged upload is of another file, or reports an impossible position, is refused before any chunk, also when the server calls the upload complete")

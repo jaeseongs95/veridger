@@ -11,6 +11,7 @@ import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -63,7 +64,7 @@ class WireTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2445")
     @Test
-    @DisplayName("a request that lies about its sizes is refused before anything is allocated: too many words, a negative or huge length, a body that ends early, bytes after the end")
+    @DisplayName("a request that lies about its sizes is refused before anything is allocated: too many words, a negative or huge length, a body that ends early, bytes after the end, a word that is no UTF-8")
     void refusesWhatIsOutsideTheLimits() throws IOException {
         byte[] tooManyArgs = call(Wire.MAX_ARGUMENTS + 1, 0, 0, 0);
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(tooManyArgs))).isInstanceOf(IOException.class);
@@ -83,6 +84,9 @@ class WireTest {
         byte[] longer = java.util.Arrays.copyOf(withTail, withTail.length + 1);
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(longer))).isInstanceOf(IOException.class);
         assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(new byte[2]))).isInstanceOf(IOException.class);
+        byte[] noUtf8 = wire.encode(new HookCall(List.of("codex"), new byte[0]));
+        noUtf8[2 * Integer.BYTES] = (byte) 0xFF;
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(noUtf8))).isInstanceOf(CharacterCodingException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2446")
