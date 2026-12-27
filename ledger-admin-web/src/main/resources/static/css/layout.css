@@ -589,34 +589,14 @@
     gap: var(--space-4);
   }
 
-  .detail-layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "summary"
-      "main";
-    gap: var(--space-4);
-    align-items: start;
-  }
-
-  .detail-aside {
-    grid-area: summary;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-  }
-
   .detail-main {
-    grid-area: main;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
   }
 
-  .detail-main .card,
-  .detail-aside .card {
+  .detail-main .card {
     margin-bottom: 0;
   }
 
@@ -711,20 +691,6 @@
     .grid-2 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-
-    .detail-layout {
-      grid-template-columns: minmax(0, 1fr) 280px;
-      grid-template-areas: "main summary";
-      gap: var(--space-5);
-    }
-
-    .detail-aside {
-      position: sticky;
-      top: calc(var(--topbar-height) + var(--space-4));
-      max-height: calc(100dvh - var(--topbar-height) - var(--space-8));
-      overflow-y: auto;
-      overscroll-behavior: contain;
-    }
   }
 
   /* Large (>= 75rem / 1200px): dedicated desktop fixed sidebar + topbar quick-nav (never forced in mobile view mode) */
@@ -770,10 +736,6 @@
 
     .site-footer {
       padding: var(--space-4) var(--space-6) var(--space-6);
-    }
-
-    .detail-layout {
-      grid-template-columns: minmax(0, 1fr) 320px;
     }
 
     .sidebar .brand-link {

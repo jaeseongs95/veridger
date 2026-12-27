@@ -32,6 +32,14 @@
         <span th:if="${run.ciGateExcluded()}" class="badge badge-PENDING" th:text="#{tests.runs.ciGateOff}">Not counted in gate</span>
       </div>
     </div>
+    <div class="page-header-actions">
+      <button th:if="${!#lists.isEmpty(shards)}" type="button" id="card-shards-open" class="secondary btn-sm card-button"
+              aria-haspopup="dialog" data-modal-open="card-shards">
+        <span th:text="#{tests.runs.shards}">Shards</span>
+        <span class="badge" th:text="${#lists.size(shards)}">1</span>
+      </button>
+      <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
+    </div>
   </div>
 
   <div th:if="${run.state() == 'FAILED_IMPORT' or run.ingestError() != null}" id="run-failed-import"
@@ -43,59 +51,7 @@
        th:text="#{tests.runs.failedImportGeneric}">The uploaded test file could not be parsed.</p>
   </div>
 
-  <div class="detail-layout" data-parts>
-    <aside class="detail-aside">
-      <section class="card">
-        <h2 th:text="#{item.metadata}">Details</h2>
-        <dl class="facts">
-          <dt th:text="#{common.project}">Project</dt>
-          <dd><a th:href="@{/milestones(project=${projectId})}" th:text="${projectName}">p1</a></dd>
-          <dt th:text="#{milestones.column}">Milestone</dt>
-          <dd><a th:href="@{/milestones/workspace(milestoneId=${run.milestoneId()}, project=${projectId})}"
-                 th:text="${run.milestoneName()}">1.0.0</a></dd>
-          <dt th:text="#{tests.runs.runKey}">Run key</dt>
-          <dd><code th:text="${run.runKey()}">run-key</code></dd>
-          <dt th:if="${run.environment() != null}" th:text="#{tests.runs.environment}">Environment</dt>
-          <dd th:if="${run.environment() != null}" th:text="${run.environment()}">linux</dd>
-          <dt th:if="${run.ciSubject() != null}" th:text="#{tests.runs.ciSubject}">CI subject</dt>
-          <dd th:if="${run.ciSubject() != null}"><code th:text="${run.ciSubject()}">subject</code></dd>
-          <dt th:if="${run.ciRef() != null}" th:text="#{tests.runs.ciRef}">CI ref</dt>
-          <dd th:if="${run.ciRef() != null}"><code th:text="${run.ciRef()}">refs/heads/main</code></dd>
-          <dt th:if="${run.ciCommit() != null}" th:text="#{tests.runs.ciCommit}">CI commit</dt>
-          <dd th:if="${run.ciCommit() != null}"><code th:text="${run.ciCommit()}">sha</code></dd>
-          <dt th:text="#{tests.runs.counts}">Counts</dt>
-          <dd th:text="#{tests.runs.tallySummary(${run.pass()}, ${run.fail()}, ${run.error()}, ${run.skip()})}">0 pass</dd>
-          <dt th:if="${coverage != null}" th:text="#{coverage.title}">Code coverage</dt>
-          <dd th:if="${coverage != null}">
-            <div th:text="#{coverage.lines(${coverage.lines().percent().toPlainString()}, ${coverage.lines().covered()}, ${coverage.lines().total()})}">Lines 80.0% (8 of 10)</div>
-            <div th:if="${coverage.branches().total() > 0}"
-                 th:text="#{coverage.branches(${coverage.branches().percent().toPlainString()}, ${coverage.branches().covered()}, ${coverage.branches().total()})}">Branches 50.0% (1 of 2)</div>
-          </dd>
-          <dt th:if="${coverage != null}" th:text="#{coverage.commit}">Commit measured</dt>
-          <dd th:if="${coverage != null}"><code th:text="${coverage.commit()}">sha</code></dd>
-          <dt th:text="#{tests.runs.shards}">Shards</dt>
-          <dd class="num" th:text="${shards.size()} + ' / ' + ${run.expectedShards()}">1 / 1</dd>
-          <dt th:text="#{item.createdBy}">Uploaded by</dt>
-          <dd th:text="${@sessionNames.label(run.createdBy(), run.createdAt())}">author</dd>
-          <dt th:text="#{col.created}">Created</dt>
-          <dd class="num"><th:block th:replace="~{fragments :: time(${run.createdAt()})}"></th:block></dd>
-          <dt th:if="${run.publishedAt() != null}" th:text="#{tests.runs.publishedAt}">Published</dt>
-          <dd th:if="${run.publishedAt() != null}" class="num"><th:block th:replace="~{fragments :: time(${run.publishedAt()})}"></th:block></dd>
-        </dl>
-      </section>
-
-      <section class="card" th:if="${!#lists.isEmpty(shards)}">
-        <h2 th:text="#{tests.runs.shards}">Shards</h2>
-        <ul class="plain-list">
-          <li th:each="s : ${shards}">
-            <strong th:text="#{tests.runs.shardNo(${s.shardNo()})}">Shard 1</strong>
-            <span> · </span>
-            <span th:text="#{common.rowCount(${s.rowCount()})}">0 rows</span>
-          </li>
-        </ul>
-      </section>
-    </aside>
-
+  <div class="record-detail" data-parts>
     <div class="detail-main" data-parts>
       <form method="get" th:action="@{/tests/runs/{id}(id=${run.id()})}" class="filters list-filters">
         <div class="filter-grid">
@@ -202,6 +158,67 @@
           <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
         </th:block>
       </section>
+    </div>
+
+    <div class="record-cards" data-parts>
+      <dialog th:if="${!#lists.isEmpty(shards)}" id="card-shards" class="modal-dialog card-dialog" aria-labelledby="card-shards-title">
+        <div th:replace="~{record-cards :: cardHeader('card-shards-title', #{tests.runs.shards})}"></div>
+        <div class="modal-body">
+          <section class="card">
+            <h2 th:text="#{tests.runs.shards}">Shards</h2>
+            <ul class="plain-list">
+              <li th:each="s : ${shards}">
+                <strong th:text="#{tests.runs.shardNo(${s.shardNo()})}">Shard 1</strong>
+                <span> · </span>
+                <span th:text="#{common.rowCount(${s.rowCount()})}">0 rows</span>
+              </li>
+            </ul>
+          </section>
+        </div>
+      </dialog>
+      <dialog id="card-details" class="modal-dialog card-dialog" aria-labelledby="card-details-title">
+        <div th:replace="~{record-cards :: cardHeader('card-details-title', #{item.metadata})}"></div>
+        <div class="modal-body">
+          <section class="card">
+            <h2 th:text="#{item.metadata}">Details</h2>
+            <dl class="facts">
+              <dt th:text="#{common.project}">Project</dt>
+              <dd><a th:href="@{/milestones(project=${projectId})}" th:text="${projectName}">p1</a></dd>
+              <dt th:text="#{milestones.column}">Milestone</dt>
+              <dd><a th:href="@{/milestones/workspace(milestoneId=${run.milestoneId()}, project=${projectId})}"
+                     th:text="${run.milestoneName()}">1.0.0</a></dd>
+              <dt th:text="#{tests.runs.runKey}">Run key</dt>
+              <dd><code th:text="${run.runKey()}">run-key</code></dd>
+              <dt th:if="${run.environment() != null}" th:text="#{tests.runs.environment}">Environment</dt>
+              <dd th:if="${run.environment() != null}" th:text="${run.environment()}">linux</dd>
+              <dt th:if="${run.ciSubject() != null}" th:text="#{tests.runs.ciSubject}">CI subject</dt>
+              <dd th:if="${run.ciSubject() != null}"><code th:text="${run.ciSubject()}">subject</code></dd>
+              <dt th:if="${run.ciRef() != null}" th:text="#{tests.runs.ciRef}">CI ref</dt>
+              <dd th:if="${run.ciRef() != null}"><code th:text="${run.ciRef()}">refs/heads/main</code></dd>
+              <dt th:if="${run.ciCommit() != null}" th:text="#{tests.runs.ciCommit}">CI commit</dt>
+              <dd th:if="${run.ciCommit() != null}"><code th:text="${run.ciCommit()}">sha</code></dd>
+              <dt th:text="#{tests.runs.counts}">Counts</dt>
+              <dd th:text="#{tests.runs.tallySummary(${run.pass()}, ${run.fail()}, ${run.error()}, ${run.skip()})}">0 pass</dd>
+              <dt th:if="${coverage != null}" th:text="#{coverage.title}">Code coverage</dt>
+              <dd th:if="${coverage != null}">
+                <div th:text="#{coverage.lines(${coverage.lines().percent().toPlainString()}, ${coverage.lines().covered()}, ${coverage.lines().total()})}">Lines 80.0% (8 of 10)</div>
+                <div th:if="${coverage.branches().total() > 0}"
+                     th:text="#{coverage.branches(${coverage.branches().percent().toPlainString()}, ${coverage.branches().covered()}, ${coverage.branches().total()})}">Branches 50.0% (1 of 2)</div>
+              </dd>
+              <dt th:if="${coverage != null}" th:text="#{coverage.commit}">Commit measured</dt>
+              <dd th:if="${coverage != null}"><code th:text="${coverage.commit()}">sha</code></dd>
+              <dt th:text="#{tests.runs.shards}">Shards</dt>
+              <dd class="num" th:text="${shards.size()} + ' / ' + ${run.expectedShards()}">1 / 1</dd>
+              <dt th:text="#{item.createdBy}">Uploaded by</dt>
+              <dd th:text="${@sessionNames.label(run.createdBy(), run.createdAt())}">author</dd>
+              <dt th:text="#{col.created}">Created</dt>
+              <dd class="num"><th:block th:replace="~{fragments :: time(${run.createdAt()})}"></th:block></dd>
+              <dt th:if="${run.publishedAt() != null}" th:text="#{tests.runs.publishedAt}">Published</dt>
+              <dd th:if="${run.publishedAt() != null}" class="num"><th:block th:replace="~{fragments :: time(${run.publishedAt()})}"></th:block></dd>
+            </dl>
+          </section>
+        </div>
+      </dialog>
     </div>
   </div>
 </main>
