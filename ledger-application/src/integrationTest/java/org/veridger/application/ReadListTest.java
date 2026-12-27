@@ -140,28 +140,27 @@ class ReadListTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8579")
     @ParameterizedTest
     @EnumSource(Tool.class)
-    @DisplayName("MCR-002: a limit of 1 and of 1000 is accepted")
+    @DisplayName("MCR-002: a limit of 1 and one far above the number of rows are accepted")
     void mcr002_limits(Tool tool, LedgerAppContext ctx) {
         Scenario s = fixture(ctx);
         assertThat(call(s, tool, 1, null, false).items()).hasSize(1);
-        assertThat(call(s, tool, 1000, null, false).items()).isNotEmpty();
+        assertThat(call(s, tool, 1_000_000, null, false).truncated()).isFalse();
     }
 
     static Stream<Arguments> everyToolWithEachBadLimit() {
-        return Stream.of(Tool.values()).flatMap(tool -> Stream.<Number>of(0, -1, 1001, 50.5)
+        return Stream.of(Tool.values()).flatMap(tool -> Stream.<Number>of(0, -1, 50.5)
                 .map(limit -> Arguments.of(tool, limit)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8580")
     @ParameterizedTest(name = "{0} with max_rows {1}")
     @MethodSource("everyToolWithEachBadLimit")
-    @DisplayName("MCR-003: a limit outside 1..1000 or with a fraction is refused and named")
+    @DisplayName("MCR-003: a limit below 1 or with a fraction is refused and named")
     void mcr003_badLimits(Tool tool, Number limit, LedgerAppContext ctx) {
         Scenario s = fixture(ctx);
         boolean fraction = limit.doubleValue() != limit.intValue();
         Expect.refused(() -> call(s, tool, limit, null, false), "max_rows",
-                fraction ? ValidationReason.NOT_AN_INTEGER : ValidationReason.OUT_OF_RANGE,
-                fraction ? new String[0] : new String[] {"1", "1000"});
+                fraction ? ValidationReason.NOT_AN_INTEGER : ValidationReason.MUST_BE_POSITIVE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8581")

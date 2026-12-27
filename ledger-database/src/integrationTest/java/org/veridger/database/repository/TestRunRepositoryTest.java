@@ -213,7 +213,7 @@ class TestRunRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9985")
     @Test
-    @DisplayName("a merged result keeps the 200 gravest parts and the number of all of them, and a result of an earlier release is merged as one part")
+    @DisplayName("a merged result keeps the parts of each file, the gravest first, and a result of an earlier release is merged as one part")
     void theGravestPartsAreStored() {
         Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
         ctx.txVoid(() -> runs.insertResults(run.id(), List.of(result(0, TestOutcome.SKIP))));
@@ -226,9 +226,9 @@ class TestRunRepositoryTest {
         TestCaseResult stored = runs.resultsAmong(run.id(), cases).get(cases.getFirst());
         assertThat(stored.outcome()).isEqualTo(TestOutcome.FAIL);
         assertThat(stored.partCount()).isEqualTo(221);
-        assertThat(stored.parts()).hasSize(200).startsWith(failed.getFirst());
+        assertThat(stored.parts()).hasSize(221).startsWith(failed.getFirst());
         assertThat(stored.parts()).filteredOn(part -> part.outcome() == TestOutcome.FAIL).hasSize(30);
-        assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is cut first").doesNotContain(TestOutcome.SKIP);
+        assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is the last").endsWith(TestOutcome.SKIP);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9986")
