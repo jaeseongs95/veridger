@@ -20,6 +20,20 @@
 `migrate`가 남기는 스키마, `_hostAttestation`의 형식, 첨부 전송 프로토콜이 여기에 속합니다. 호환성을 깨는 변경은 주 버전에서만
 하며, 그 릴리스 노트의 "업그레이드 안내 및 호환성 변경" 섹션에 적습니다([릴리스 노트 형식](RELEASE_NOTES_FORMAT.md) 참조).
 
+제품 소유자의 결정으로 부 버전에서 한 번 제거한 것이 있습니다. 18.2.0은 출시 기준과 그 도구 세 개, 권한 두 개, 다른 도구의
+`criterion` 항목, `criterion-version-links` 명령을 없앱니다. 그 전 릴리스에서 지원 중단 예정으로 표시하지 않았습니다. 릴리스까지
+무엇이 남았는지는 마일스톤이 보여 줍니다.
+
+18.2.0은 소유자의 결정으로 호출 하나가 담을 수 있는 항목 수의 상한도 없앱니다. 전에 받던 것은 그대로 받습니다. 작업 규칙의
+상한과 함께 그 상한을 알리던 것도 없앱니다. `ledger_rule_drafts`의 `max_active_rules`와 `max_canonical_bytes` 필드, 관리 API와
+`rules-publish --dry-run`의 미리 보기에 있던 같은 필드와 초과한 프로젝트 필드, 이제 어디에서도 답하지 않는 오류 코드
+`RULES_LIMIT`, `GRANT_PRESET_LIMIT`, `TESTS_TOO_MANY_FILES`입니다. 거부된 테스트 파일의 문제 `TOO_MANY_CASES`도 그 상한과 함께
+없어집니다. 항목이 있어야 하는 목록이 비어 있으면 개수의 범위가 아니라 인자가 필요하다는 이유로 거부합니다. 남은 숫자는 크기나
+형식을 정하거나, 로그인하지 않고 닿을 수 있는 OAuth 클라이언트 동적 등록에 속합니다.
+
+18.2.0의 테스트 어댑터는 테스트가 가진 만큼 케이스 번호, 부분, 시도 횟수를 적습니다. 18.1.1 이하의 서버는 테스트 하나에 케이스
+번호가 100개를 넘거나, 결과의 부분이 200개를 넘거나, 시도가 100번을 넘는 파일을 거부하므로 어댑터보다 서버를 먼저 업그레이드합니다.
+
 ## 업그레이드 경로
 
 새 주 버전으로는 **직전 주 버전의 마지막 릴리스**에서만 업그레이드합니다. 18.x는 17.x의 마지막 릴리스인 17.0.2(스키마 버전 `V56`, 모든 17.x 릴리스가 `V56`을 남김)에서 업그레이드합니다. 이미 `V56`에 있는 설치는 별도 릴리스 표지 없이 18.x로 바로 업그레이드하며,
@@ -80,7 +94,7 @@
 
 | 클라이언트 | 버전 확인 방법 | 주 버전이 다를 때 |
 |---|---|---|
-| 클라이언트 훅(`ledger-client-hook.jar`) | 서명된 증명 `_hostAttestation`이 서명 안에 훅의 릴리스를 담습니다 | 모든 읽기·쓰기·첨부 호출(서명 대상 49개 도구 전체)이 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다. 예전 형식의 증명도 같은 방식으로 거부됩니다 |
+| 클라이언트 훅(`ledger-client-hook.jar`) | 서명된 증명 `_hostAttestation`이 서명 안에 훅의 릴리스를 담습니다 | 모든 읽기·쓰기·첨부 호출(서명 대상 46개 도구 전체)이 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다. 예전 형식의 증명도 같은 방식으로 거부됩니다 |
 | `ledger-cli attachments-upload`와 `attachments-download` | 전송 요청마다 `X-Veridger-Client-Version` 헤더로 릴리스를 보냅니다 | 서버가 `code` `CLIENT_VERSION_UNSUPPORTED`와 `serverMajor`를 담아 `400`으로 응답하고, `ledger-cli`는 `CLIENT_VERSION_UNSUPPORTED`로 멈춥니다. 헤더가 없는 요청도 같은 방식으로 거부됩니다 |
 | `ledger-cli mcp-check` | 서버가 알리는 버전(`serverInfo.version`)과 비교합니다 | `CLIENT_VERSION_UNSUPPORTED`로 멈춥니다 |
 | `ledger-server-tool`(`migrate`, `setup`, 소유자 명령) | 서버 설치의 일부이며 자기 릴리스의 스키마와 정확히 같아야 합니다 | 시작 점검이 다른 릴리스의 스키마를 거부합니다. 서버와 함께 설치한 `ledger-server-tool.jar`를 실행합니다 |
@@ -95,7 +109,7 @@
 새 주 버전으로 올리는 순서: 서버를 먼저 업그레이드하고, 각 PC에 같은 주 버전의 클라이언트 훅과 `ledger-cli`를 설치한 뒤 새 세션을
 시작합니다.
 
-`18.x` 안에서는 `18.0.0` 이상의 클라이언트 훅이 서명 대상 49개 읽기·쓰기·첨부 도구 전체(`ledger_test_case_save` 포함 쓰기·세션 23종, 읽기 21종, 첨부 5종)에 서명하며, `17.x` 이하 훅은 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다.
+`18.x` 안에서는 `18.0.0` 이상의 클라이언트 훅이 서명 대상 46개 읽기·쓰기·첨부 도구 전체(`ledger_test_case_save` 포함 쓰기·세션 22종, 읽기 19종, 첨부 5종)에 서명하며, `17.x` 이하 훅은 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다.
 
 ## 지원 중단
 
@@ -128,7 +142,7 @@
 | 영역 | 지원 | 비고 |
 |---|---|---|
 | Java | Java 25 | jar는 Java 25용으로 컴파일됩니다(Gradle 툴체인). 빌드에는 JDK 25가, 서버 호스트와 모든 클라이언트 PC에는 Java 25 런타임이 필요합니다. |
-| 데이터베이스 | PostgreSQL 18 이상 | 다른 제품과 18보다 낮은 버전은 받지 않습니다(`DATABASE_VERSION_TOO_OLD`). 전체 CI 스위트, 스키마 마이그레이션(표준 `BIGINT`·`TIMESTAMP` 사용), 호스트 업데이터 자동 스키마 업데이트 모두 PostgreSQL 18에서 검증합니다. |
+| 데이터베이스 | 현재 PostgreSQL 18 이상 | 아직 PostgreSQL에서만 동작합니다. 다른 제품은 19.0.0에 넣을 계획이며, 그때까지 다른 제품과 18보다 낮은 PostgreSQL(`DATABASE_VERSION_TOO_OLD`)은 거부합니다. 전체 CI 스위트, 스키마 마이그레이션(표준 `BIGINT`·`TIMESTAMP` 사용), 호스트 업데이터 자동 스키마 업데이트 모두 PostgreSQL 18에서 검증합니다. |
 | 서버 OS | systemd가 있는 Linux, Windows(WinSW 서비스) | CI는 Ubuntu와 Windows에서 시험을 실행합니다. macOS는 서버로 지원하지 않습니다. Linux에는 glibc가 필요합니다. Alpine 같은 musl 배포판에서는 제품이 파일을 다룰 때 쓰는 폴더 접근 기능을 Java가 제공하지 않습니다. |
 | 클라이언트 PC | Linux, macOS, Windows | 클라이언트 훅과 `ledger-cli`는 Java 25로 클라이언트 PC에서 실행합니다. 훅 설치 프로그램은 세 시스템을 다룹니다(systemd 사용자 서비스, launchd 에이전트, 예약된 작업). 여기서도 Linux에는 glibc가 필요합니다. |
 

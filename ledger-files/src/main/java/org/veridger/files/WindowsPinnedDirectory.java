@@ -271,6 +271,10 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
+    /**
+     * Creates a file with the rights that it inherits and lets others read it while it is written. A file that holds a secret is
+     * written with a {@link NewFile.Protection} instead ({@link #createProtected}).
+     */
     private OpenHandle createFile(String target) throws IOException {
         return openHandle(kernel, target, GENERIC_WRITE | DELETE, FILE_SHARE_READ, CREATE_NEW,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH);

@@ -8,7 +8,6 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.TransitionCommand;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
@@ -32,11 +31,11 @@ public class LedgerReviewTool implements ToolAdapter {
     @McpTool(name = "ledger_review", description = "tool.ledger_review", generateOutputSchema = true)
     public WriteOutputs.Transitioned review(
             @McpToolParam(description = "param.review_entity")
-            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
+            @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK"}) String entity,
             @McpToolParam(description = "param.id") String id,
             @McpToolParam(description = "param.expected_version") Long expected_version,
             @McpToolParam(description = "param.review_to")
-            @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class}) String to,
+            @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class}) String to,
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.review_evidence_uri", required = false) String evidence_uri,
             @McpToolParam(description = "param.evidence_sha256", required = false) String evidence_sha256,

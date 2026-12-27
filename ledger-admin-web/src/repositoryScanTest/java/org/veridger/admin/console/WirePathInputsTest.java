@@ -77,21 +77,23 @@ class WirePathInputsTest {
                 Arguments.of("OAuthClientsController", List.of(OAuthClientsController.CLIENT_INPUTS, OAuthClientsController.EDIT_INPUTS,
                                 OAuthClientsController.CONFIRM_INPUTS, OAuthClientsController.TOKEN_POLICY_INPUTS,
                                 OAuthClientsController.SETTING_INPUTS, OAuthClientsController.RETIRE_KEY_INPUTS,
+                                OAuthClientsController.ROTATE_KEY_INPUTS,
                                 OAuthClientsController.REVOKE_ALL_INPUTS), List.of("oauth"),
                         List.of(oauth + "OAuthAdminService", oauth + "OAuthScreens", oauth + "OAuthSettingService",
                                 oauth + "OAuthTokenPolicyService", oauth + "OAuthKeyAdminService", model + "OAuthClient",
                                 model + "OAuthSetting", value + "OAuthTokenLifetimes"),
-                        Set.of("authorize", "decision", "handoff")),
+                        Set.of()),
                 Arguments.of("ProjectCiController", List.of(ProjectCiController.TOKEN_INPUTS, ProjectCiController.TRUST_INPUTS),
                         List.of("project-ci"), List.of(ci + "CiTokenService", ci + "OidcTrustService", ci + "ProjectCiScreens"),
                         Set.of("ci_token", "oidc_trust")),
                 Arguments.of("TestsController", List.of(TestsController.CASE_INPUTS),
                         List.of("tests-case-new", "tests-case", "fragments"), List.of(write + "TestCaseSaveOperation"),
                         Set.of("milestones", "spec_ids")),
-                Arguments.of("MilestonesController", List.of(), List.of("milestones", "milestone-parts"),
+                Arguments.of("MilestonesController", List.of(MilestonesController.INPUTS), List.of("milestones", "milestone-parts"),
                         List.of(admin + "MilestoneService"),
                         Set.of("entity", "id", "move_after_id", "move_before_id", "move_to")),
-                Arguments.of("MilestoneWorkspaceController", List.of(),
+                Arguments.of("MilestoneWorkspaceController", List.of(MilestonesController.INPUTS,
+                                MilestoneWorkspaceController.ITEM_INPUTS, MilestoneWorkspaceController.CARRY_OVER_INPUTS),
                         List.of("milestone-workspace", "milestone-parts"),
                         List.of(admin + "MilestoneService", write + "ConsoleTestCaseOperation"),
                         Set.of("entity", "id", "move_after_id", "move_before_id", "move_to", "toMilestoneId")),
@@ -99,12 +101,16 @@ class WirePathInputsTest {
                         List.of(admin + "SessionScreens", admin + "AdminSessionService"), Set.of()),
                 Arguments.of("OAuthAuthorizeController", List.of(OAuthAuthorizeController.CONSENT_INPUTS,
                                 OAuthAuthorizeController.PRESET_INPUTS), List.of("oauth-consent"),
-                        List.of(oauth + "OAuthConsentService", admin + "GrantPresetService"),
+                        List.of(oauth + "OAuthConsentService", oauth + "OAuthConsentScreens", oauth + "AuthorizeRequests",
+                                admin + "GrantPresetService"),
                         Set.of("authorize", "handoff", "oauth", "presetId")),
                 Arguments.of("TestsController tags", List.of(TestsController.TAG_INPUTS), List.of("tests-cases"),
                         List.of(write + "TestTagOperation", write + "ConsoleTestService"),
                         Set.of("action", "from_milestone_id", "milestone_id", "to_milestone_id")),
-                Arguments.of("WorkRulesController", List.of(),
+                Arguments.of("WorkRulesController", List.of(WorkRulesController.DRAFT_INPUTS, WorkRulesController.PUBLISH_INPUTS,
+                                WorkRulesController.DECISION_INPUTS, WorkRulesController.ALL_PROJECTS_INPUTS,
+                                WorkRulesController.LINK_INPUTS, WorkRulesController.ORDER_INPUTS,
+                                WorkRulesController.SET_INPUTS, WorkRulesController.RENAME_INPUTS),
                         List.of("project-rules", "rule-sets", "rule-set-detail", "rule-fragments"),
                         List.of(admin + "WorkRuleScreens", rules + "WorkRuleDraftService", rules + "WorkRulePublishService",
                                 rules + "WorkRuleSetService", rule + "WorkRuleText", rule + "WorkRulePhase",
@@ -170,7 +176,8 @@ class WirePathInputsTest {
     }
 
     private static boolean marks(String page, String input) {
-        return page.contains("inputError('" + input + "'") || page.contains("containsKey('" + input + "')")
+        return page.contains("inputError('" + input + "'") || page.contains("textField('" + input + "'")
+                || page.contains("containsKey('" + input + "')")
                 || page.contains("containsKey(attrErrors, '" + input + "')")
                 || input.startsWith("atrb") && page.contains("fieldErrors.get(f.column())");
     }

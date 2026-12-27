@@ -31,7 +31,7 @@ class RepositoryTreeRowsTest {
 
     private static final Path ROOT = BuildScriptRulesTest.repoRoot();
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv",
-            "__pycache__", "build", "node_modules");
+            "__pycache__", "build", "node_modules", "out");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
     private static String read(Path file) {

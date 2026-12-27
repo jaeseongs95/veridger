@@ -40,7 +40,6 @@ public class OidcTrustRepository {
             + "created_by, created_at, updated_by, updated_at";
 
     private final JdbcClient jdbc;
-    private final SqlBuilder sql;
 
     public void insert(@Valid PolicyRow row) {
         jdbc.sql("INSERT INTO test_oidc_trust (" + COLUMNS + ") VALUES (:id, :projectId, :label, :issuer, :audience, "
@@ -138,10 +137,8 @@ public class OidcTrustRepository {
                 .list();
     }
 
-    public List<PolicyRow> listAll(int limit) {
-        return jdbc.sql(sql.applyLimit("SELECT " + COLUMNS + " FROM test_oidc_trust ORDER BY created_at DESC, id ASC",
-                ":row_count"))
-                .param("row_count", limit)
+    public List<PolicyRow> listAll() {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM test_oidc_trust ORDER BY created_at DESC, id")
                 .query((rs, _) -> readRow(rs))
                 .list();
     }

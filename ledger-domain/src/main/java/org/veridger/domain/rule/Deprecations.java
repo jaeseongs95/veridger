@@ -22,8 +22,8 @@ public final class Deprecations {
 
     /** The commands of the server, which {@code ledger-server-tool} has: {@code ledger-cli} becomes a program of the client only. */
     private static final List<String> SERVER_COMMANDS = List.of(
-            "secret-set", "token-generate", "driver-register", "migrate", "setup", "criterion-version-links", "passkey-code",
-            "project-add", "project-attr-set", "code-set", "codes", "grant", "revoke", "grants", "host-key-register",
+            "secret-set", "token-generate", "driver-register", "migrate", "setup", "passkey-code", "project-add",
+            "project-attr-set", "code-set", "codes", "grant", "revoke", "grants", "host-key-register",
             "host-key-revoke", "host-key-list", "oauth-client-add", "oauth-client-list", "oauth-grant-list",
             "oauth-client-revoke", "oauth-grant-revoke", "oauth-key-retire", "oauth-setting", "oauth-key-rotate",
             "attachments-check", "attachments-rekey", "attachments-key-create", "rules-publish", "rules-export",

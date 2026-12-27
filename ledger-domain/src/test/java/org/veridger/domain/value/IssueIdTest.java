@@ -3,13 +3,15 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 
 /** DOM-005, DOM-046: the server-issued id of an issue. */
 @VeridgerKind("UNIT")
@@ -23,7 +25,7 @@ class IssueIdTest {
         assertThat(IssueId.of("E2E-I-10000").number()).isEqualTo(10000);
         assertThat(IssueId.of("E2E-I-0001").projectCode()).isEqualTo(ProjectCode.of("E2E"));
         for (String bad : List.of("E2E-I-001", "e2e-I-0001", "E2E-I-", "E2E-T-0001", "")) {
-            Expect.assertInvalid(() -> IssueId.of(bad));
+            assertThatThrownBy(() -> IssueId.of(bad)).satisfies(refusal("issue_id", ValidationReason.ISSUE_ID_FORMAT));
         }
         assertThat(IssueId.of(ProjectCode.of("E2E"), 1).value()).isEqualTo("E2E-I-0001");
         assertThat(IssueId.of(ProjectCode.of("E2E"), 9999).value()).isEqualTo("E2E-I-9999");
@@ -39,14 +41,19 @@ class IssueIdTest {
         assertThat(IssueId.of(eighteen).number()).isEqualTo(999_999_999_999_999_999L);
         assertThat(IssueId.parse(eighteen)).isPresent();
         assertThat(IssueId.FORMAT.matcher(eighteen).matches()).isTrue();
-        Expect.assertInvalid(() -> IssueId.of(nineteen));
-        Expect.assertInvalid(() -> IssueId.of("E2E-I-" + "9".repeat(40)));
+        assertThatThrownBy(() -> IssueId.of(nineteen)).satisfies(refusal("issue_id", ValidationReason.ISSUE_ID_FORMAT));
+        assertThatThrownBy(() -> IssueId.of("E2E-I-" + "9".repeat(40)))
+                .satisfies(refusal("issue_id", ValidationReason.ISSUE_ID_FORMAT));
         assertThat(IssueId.parse(nineteen)).isEmpty();
         assertThat(IssueId.FORMAT.matcher(nineteen).matches()).isFalse();
         assertThat(IssueId.of(ProjectCode.of("E2E"), 999_999_999_999_999_999L).value()).isEqualTo(eighteen);
-        Expect.assertInvalid(() -> IssueId.of(ProjectCode.of("E2E"), 1_000_000_000_000_000_000L));
-        Expect.assertInvalid(() -> IssueId.of(ProjectCode.of("E2E"), Long.MAX_VALUE));
-        Expect.assertInvalid(() -> TaskId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE));
-        Expect.assertInvalid(() -> SpecId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE));
+        assertThatThrownBy(() -> IssueId.of(ProjectCode.of("E2E"), 1_000_000_000_000_000_000L))
+                .satisfies(refusal("number", ValidationReason.OUT_OF_RANGE, "1", "999999999999999999"));
+        assertThatThrownBy(() -> IssueId.of(ProjectCode.of("E2E"), Long.MAX_VALUE))
+                .satisfies(refusal("number", ValidationReason.OUT_OF_RANGE, "1", "999999999999999999"));
+        assertThatThrownBy(() -> TaskId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE))
+                .satisfies(refusal("number", ValidationReason.OUT_OF_RANGE, "1", "999999999999999999"));
+        assertThatThrownBy(() -> SpecId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE))
+                .satisfies(refusal("number", ValidationReason.OUT_OF_RANGE, "1", "999999999999999999"));
     }
 }

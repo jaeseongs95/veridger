@@ -130,26 +130,6 @@ public class StatsQueryRepository {
         return counts(sql.toString(), project, milestoneId, allowedProjects);
     }
 
-    public Map<String, Long> criteriaByState(@Nullable ProjectId project) {
-        return criteriaByState(project, null, null);
-    }
-
-    public Map<String, Long> criteriaByState(@Nullable ProjectId project, @Nullable String milestoneId) {
-        return criteriaByState(project, milestoneId, null);
-    }
-
-    public Map<String, Long> criteriaByState(@Nullable ProjectId project, @Nullable String milestoneId,
-            @Nullable Set<ProjectId> allowedProjects) {
-        requireProjectForMilestone(project, milestoneId);
-        if (ProjectScope.excludesAll(project, allowedProjects)) {
-            return new LinkedHashMap<>();
-        }
-        StringBuilder sql = new StringBuilder("SELECT c.state AS bucket, COUNT(*) AS n FROM milestone_criterion c");
-        appendCriterionScope(sql, project, milestoneId, allowedProjects);
-        sql.append(" GROUP BY c.state ORDER BY c.state");
-        return counts(sql.toString(), project, milestoneId, allowedProjects);
-    }
-
     /** New issues per UTC day, oldest day first. */
     public Map<LocalDate, Long> issuesCreatedPerDay(@Nullable ProjectId project) {
         return issuesCreatedPerDay(project, null, null);
@@ -213,95 +193,6 @@ public class StatsQueryRepository {
         return perDay(sql.toString(), project, milestoneId, allowedProjects);
     }
 
-    /** Single-table issue count for a project (or the whole ledger when {@code project} is null). */
-    public long countIssues(@Nullable ProjectId project) {
-        return countIssues(project, null, null);
-    }
-
-    public long countIssues(@Nullable ProjectId project, @Nullable String milestoneId) {
-        return countIssues(project, milestoneId, null);
-    }
-
-    public long countIssues(@Nullable ProjectId project, @Nullable String milestoneId,
-            @Nullable Set<ProjectId> allowedProjects) {
-        requireProjectForMilestone(project, milestoneId);
-        if (ProjectScope.excludesAll(project, allowedProjects)) {
-            return 0L;
-        }
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM issue");
-        appendItemScope(sql, project, milestoneId, HistoryEntity.ISSUE, allowedProjects);
-        return singleCount(sql.toString(), project, milestoneId, allowedProjects);
-    }
-
-    /** Single-table spec count for a project (or the whole ledger when {@code project} is null). */
-    public long countSpecs(@Nullable ProjectId project) {
-        return countSpecs(project, null, null);
-    }
-
-    public long countSpecs(@Nullable ProjectId project, @Nullable String milestoneId) {
-        return countSpecs(project, milestoneId, null);
-    }
-
-    public long countSpecs(@Nullable ProjectId project, @Nullable String milestoneId,
-            @Nullable Set<ProjectId> allowedProjects) {
-        requireProjectForMilestone(project, milestoneId);
-        if (ProjectScope.excludesAll(project, allowedProjects)) {
-            return 0L;
-        }
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM spec");
-        appendItemScope(sql, project, milestoneId, HistoryEntity.SPEC, allowedProjects);
-        return singleCount(sql.toString(), project, milestoneId, allowedProjects);
-    }
-
-    /** Single-table task count for a project (or the whole ledger when {@code project} is null). */
-    public long countTasks(@Nullable ProjectId project) {
-        return countTasks(project, null, null);
-    }
-
-    public long countTasks(@Nullable ProjectId project, @Nullable String milestoneId) {
-        return countTasks(project, milestoneId, null);
-    }
-
-    public long countTasks(@Nullable ProjectId project, @Nullable String milestoneId,
-            @Nullable Set<ProjectId> allowedProjects) {
-        requireProjectForMilestone(project, milestoneId);
-        if (ProjectScope.excludesAll(project, allowedProjects)) {
-            return 0L;
-        }
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM task");
-        appendItemScope(sql, project, milestoneId, HistoryEntity.TASK, allowedProjects);
-        return singleCount(sql.toString(), project, milestoneId, allowedProjects);
-    }
-
-    /** Single-table milestone criterion count for a project (or the whole ledger when {@code project} is null). */
-    public long countCriteria(@Nullable ProjectId project) {
-        return countCriteria(project, null, null);
-    }
-
-    public long countCriteria(@Nullable ProjectId project, @Nullable String milestoneId) {
-        return countCriteria(project, milestoneId, null);
-    }
-
-    public long countCriteria(@Nullable ProjectId project, @Nullable String milestoneId,
-            @Nullable Set<ProjectId> allowedProjects) {
-        requireProjectForMilestone(project, milestoneId);
-        if (ProjectScope.excludesAll(project, allowedProjects)) {
-            return 0L;
-        }
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM milestone_criterion c");
-        appendCriterionScope(sql, project, milestoneId, allowedProjects);
-        return singleCount(sql.toString(), project, milestoneId, allowedProjects);
-    }
-
-    private long singleCount(String sql, @Nullable ProjectId project, @Nullable String milestoneId,
-            @Nullable Set<ProjectId> allowedProjects) {
-        if (ProjectScope.spansAllowed(project, allowedProjects)) {
-            return InLists.sum(ProjectScope.chunks(Objects.requireNonNull(allowedProjects), ProjectId::value, 1),
-                    chunk -> bindScope(jdbc.sql(sql), null, milestoneId, chunk).query(Long.class).single());
-        }
-        return bindScope(jdbc.sql(sql), project, milestoneId, null).query(Long.class).single();
-    }
-
     private Map<String, Long> counts(String sql, @Nullable ProjectId project, @Nullable String milestoneId,
             @Nullable Set<ProjectId> allowedProjects) {
         if (ProjectScope.spansAllowed(project, allowedProjects)) {
@@ -345,20 +236,6 @@ public class StatsQueryRepository {
             MilestoneRepository.appendItemFilter(sql, milestoneId, entity);
         } else if (allowedProjects != null) {
             sql.append(" WHERE project_id IN (:allowedProjects)");
-        }
-    }
-
-    private static void appendCriterionScope(StringBuilder sql, @Nullable ProjectId project,
-            @Nullable String milestoneId, @Nullable Set<ProjectId> allowedProjects) {
-        if (milestoneId != null) {
-            sql.append(" WHERE c.project_id = :project AND c.milestone_id = :milestoneId");
-        } else if (project != null) {
-            sql.append(" WHERE c.project_id = :project AND ").append(MilestoneRepository.CRITERION_NOT_ARCHIVED);
-        } else if (allowedProjects != null) {
-            sql.append(" WHERE c.project_id IN (:allowedProjects) AND ")
-                    .append(MilestoneRepository.CRITERION_NOT_ARCHIVED);
-        } else {
-            sql.append(" WHERE ").append(MilestoneRepository.CRITERION_NOT_ARCHIVED);
         }
     }
 

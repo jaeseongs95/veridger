@@ -23,7 +23,6 @@ import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.application.read.HistoryService;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
@@ -213,8 +212,6 @@ class ReadGateIsolationRegressionTest {
         Expect.fails(() -> catalogReads.specs(ungranted, new SpecsQuery(projA, null, null, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.tasks(ungranted, new TasksQuery(projA, null, null, null, 10, null)),
-                TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> catalogReads.criteria(ungranted, new CriteriaQuery(projA, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.tests(ungranted, new TestReadService.Query(projA, null, null, "catalog",
                 null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);

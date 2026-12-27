@@ -26,6 +26,7 @@ import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Parallel;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
@@ -74,7 +75,7 @@ class TestRunRepositoryTest {
         for (int n = 0; n < cases.size(); n++) {
             String ref = "pkg.Suite.case" + (n + 1) + "()";
             String hash = Sha256.ofText(ref).hex();
-            rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], "purpose " + (n + 1), null, null,
+            rows.add(new TestCaseRepository.Case(cases.get(n), project, "UNIT", n + 1, n + 1, titles[n], null, "purpose " + (n + 1), null, null,
                     null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, TestCaseState.ACTIVE, 0,
                     Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
         }
@@ -99,10 +100,10 @@ class TestRunRepositoryTest {
     private Run published(long no, String milestoneId, List<Result> results) {
         Run run = run(no, milestoneId, TestRunSource.LOCAL, TestRunState.OPEN);
         ctx.txVoid(() -> {
-            runs.insertResults(run.id(), results);
+            StoredResults.insert(ctx, run.id(), results);
             long seq = runs.nextPublishSeq(runs.summary(project, milestoneId).orElseThrow());
             runs.publish(run, seq, 0, 0, 0, 0, 0, T0.plusSeconds(100 + no));
-            runs.applyResults(project, milestoneId, run, results, seq, T0.plusSeconds(100 + no));
+            runs.applyRun(project, milestoneId, run, seq, T0.plusSeconds(100 + no));
         });
         return run;
     }
@@ -213,10 +214,10 @@ class TestRunRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9985")
     @Test
-    @DisplayName("a merged result keeps the 200 gravest parts and the number of all of them, and a result of an earlier release is merged as one part")
+    @DisplayName("a merged result keeps the parts of each file, the gravest first, and a result of an earlier release is merged as one part")
     void theGravestPartsAreStored() {
         Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
-        ctx.txVoid(() -> runs.insertResults(run.id(), List.of(result(0, TestOutcome.SKIP))));
+        ctx.txVoid(() -> StoredResults.insert(ctx, run.id(), List.of(result(0, TestOutcome.SKIP))));
         List<TestResultPart> passed = IntStream.range(0, 190).mapToObj(n -> part("linux", "[" + n + "]", TestOutcome.PASS)).toList();
         List<TestResultPart> failed = IntStream.range(0, 30).mapToObj(n -> part("windows", "[" + n + "]", TestOutcome.FAIL)).toList();
 
@@ -226,9 +227,9 @@ class TestRunRepositoryTest {
         TestCaseResult stored = runs.resultsAmong(run.id(), cases).get(cases.getFirst());
         assertThat(stored.outcome()).isEqualTo(TestOutcome.FAIL);
         assertThat(stored.partCount()).isEqualTo(221);
-        assertThat(stored.parts()).hasSize(200).startsWith(failed.getFirst());
+        assertThat(stored.parts()).hasSize(221).startsWith(failed.getFirst());
         assertThat(stored.parts()).filteredOn(part -> part.outcome() == TestOutcome.FAIL).hasSize(30);
-        assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is cut first").doesNotContain(TestOutcome.SKIP);
+        assertThat(stored.parts()).extracting(TestResultPart::outcome).as("the skipped one is the last").endsWith(TestOutcome.SKIP);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9986")
@@ -269,7 +270,7 @@ class TestRunRepositoryTest {
             + "title or purpose of the case, the text taken literally")
     void resultsArePaged() {
         Run run = run(1, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
-        ctx.txVoid(() -> runs.insertResults(run.id(),
+        ctx.txVoid(() -> StoredResults.insert(ctx, run.id(),
                 List.of(result(2, TestOutcome.SKIP), result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL))));
 
         assertThat(runs.resultPage(run.id(), "", false, 10)).extracting(Result::caseId).containsExactlyElementsOf(cases);
@@ -298,7 +299,7 @@ class TestRunRepositoryTest {
         Run first = published(1, milestone, List.of(result(0, TestOutcome.FAIL)));
         Run second = published(2, later, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.PASS)));
         Run open = run(3, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
-        ctx.txVoid(() -> runs.insertResults(open.id(), List.of(result(0, TestOutcome.ERROR))));
+        ctx.txVoid(() -> StoredResults.insert(ctx, open.id(), List.of(result(0, TestOutcome.ERROR))));
 
         List<Map.Entry<Run, Result>> page = runs.caseResultsPage(project, cases.getFirst(), Long.MAX_VALUE, 10);
         assertThat(page).extracting(entry -> entry.getKey().id()).containsExactly(second.id(), first.id());
@@ -321,7 +322,7 @@ class TestRunRepositoryTest {
     private Run applied(long no, TestRunSource source, long publishSeq, List<Result> results) {
         Run run = run(no, milestone, source, TestRunState.OPEN);
         ctx.txVoid(() -> {
-            runs.insertResults(run.id(), results);
+            StoredResults.insert(ctx, run.id(), results);
             runs.applyRun(project, milestone, run, publishSeq, T0.plusSeconds(publishSeq));
         });
         return run;

@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="beforeReleaseRules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
 <!--/*@thymesVar id="carryOverKey" type="java.lang.String"*/-->
@@ -7,7 +8,7 @@
 <!--/*@thymesVar id="caseSources" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="categories" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="dropped" type="java.lang.Long"*/-->
-<!--/*@thymesVar id="droppedCases" type="java.util.List<org.veridger.application.admin.MilestoneWorkspaceScreens.DroppedCase>"*/-->
+<!--/*@thymesVar id="droppedCases" type="java.util.List<org.veridger.application.admin.MilestoneCasesTab.DroppedCase>"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestoneWorkspaceController.EditForm"*/-->
 <!--/*@thymesVar id="firstRow" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="form" type="org.veridger.application.admin.MilestoneService.ItemForm"*/-->
@@ -23,7 +24,7 @@
 <!--/*@thymesVar id="project" type="java.lang.String"*/-->
 <!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
 <!--/*@thymesVar id="q" type="java.lang.String"*/-->
-<!--/*@thymesVar id="runs" type="java.util.List<org.veridger.application.admin.TestScreens.RunItemView>"*/-->
+<!--/*@thymesVar id="runs" type="java.util.List<org.veridger.application.admin.TestRunScreens.RunItemView>"*/-->
 <!--/*@thymesVar id="runSources" type="java.util.List<org.veridger.domain.rule.TestRunSource>"*/-->
 <!--/*@thymesVar id="runStates" type="java.util.List<org.veridger.domain.rule.TestRunState>"*/-->
 <!--/*@thymesVar id="severities" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
@@ -31,7 +32,7 @@
 <!--/*@thymesVar id="shownHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="shownParameters" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="tabs" type="java.util.List<org.veridger.application.admin.MilestoneWorkspaceScreens.TabView>"*/-->
-<!--/*@thymesVar id="tests" type="org.veridger.application.admin.MilestoneWorkspaceScreens.MilestoneTestsView"*/-->
+<!--/*@thymesVar id="tests" type="org.veridger.application.admin.MilestoneCasesTab.MilestoneTestsView"*/-->
 <!--/*@thymesVar id="total" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="view" type="java.lang.String"*/-->
 <!--/*@thymesVar id="views" type="java.util.List<org.veridger.application.admin.MilestoneWorkspaceScreens.ViewChoice>"*/-->
@@ -40,7 +41,7 @@
 <th:block th:replace="~{fragments :: header('milestones')}"></th:block>
 <main id="main" class="milestone-page"
       th:with="status=${milestone.status().name()},state=${milestone.readinessState().name()},open=${milestone.status().acceptsWork()},
-               ownKind=${kind == 'issue' or kind == 'task' or kind == 'spec' or kind == 'criterion'},
+               ownKind=${kind == 'issue' or kind == 'task' or kind == 'spec'},
                kindName=${ownKind ? @labels.entity(kind) : ''},statusAction=@{/milestones/workspace/status}">
   <nav class="breadcrumb" th:attr="aria-label=#{nav.location}">
     <a th:href="@{/milestones(project=${project})}" th:text="#{milestones.title}">Milestones</a>
@@ -103,9 +104,6 @@
       <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='spec',view='open')}">
         <strong th:text="${milestone.openSpecs()}">0</strong> <span th:text="#{milestones.tabs.spec}">Specs</span>
         <small th:text="#{milestones.progress.total(${milestone.totalSpecs()})}">0 in all</small></a>
-      <a th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='criterion',view='open')}">
-        <strong th:text="${milestone.openCriteria()}">0</strong> <span th:text="#{milestones.tabs.criterion}">Release gates</span>
-        <small th:text="${milestone.openCriteria() == 0} ? #{milestones.progress.total(${milestone.criteriaTotal()})} : ${@milestonePages.openCriteria(milestone)}">Not met 0</small></a>
       <a th:if="${tests.enabled()}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='test_case',view='unmet')}"
          th:classappend="${tests.gateEnabled()} ? '' : 'is-aside'">
         <strong th:text="${tests.unmet()}">0</strong> <span th:text="#{milestones.tabs.test_case}">Tests</span>
@@ -126,6 +124,17 @@
       <a class="link-target" th:if="${milestone.unverifiedSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='spec',view='unverified')}"
          th:text="#{milestones.unverified.spec(${milestone.unverifiedSpecs()})}">specs 1</a>
     </p>
+    <details th:if="${open and !beforeReleaseRules.isEmpty()}" class="disclosure milestone-rules">
+      <summary th:text="#{milestones.rules(${beforeReleaseRules.size()})}">Rules to follow before the release</summary>
+      <div class="disclosure-body">
+        <p class="hint"><span th:text="#{milestones.rules.hint}">For information.</span>
+          <a th:href="@{/projects/{id}/rules(id=${project})}" th:text="#{milestones.rules.open}">See the work rules</a></p>
+        <details th:each="r : ${beforeReleaseRules}">
+          <summary th:text="${@milestonePages.ruleHeading(r, @labels.ruleLevel(r.level().name()))}">R-1 · Must · Rule</summary>
+          <div class="md-prose" th:utext="${markdown.render(r.body())}">Body</div>
+        </details>
+      </div>
+    </details>
   </section>
 
   <nav class="tab-row" data-tab-row th:attr="aria-label=#{milestones.contentTabs}">
@@ -166,7 +175,7 @@
         <button type="submit" class="secondary" th:text="#{common.search}">Search</button>
       </form>
       <div th:if="${open and kind != 'test_run'}" class="milestone-toolbar-actions">
-        <button th:if="${ownKind and kind != 'criterion'}" type="button" class="secondary" data-modal-open="modal-milestone-link"
+        <button th:if="${ownKind}" type="button" class="secondary" data-modal-open="modal-milestone-link"
                 th:text="#{milestones.linkExisting(${kindName})}">Link an existing item</button>
         <button th:if="${ownKind}" type="button" data-modal-open="modal-milestone-item" th:text="#{milestones.createItem(${kindName})}">Create item</button>
         <th:block th:if="${kind == 'test_case'}">
@@ -208,7 +217,7 @@
             <th scope="col" role="columnheader" th:text="#{col.title}">Title</th>
             <th scope="col" role="columnheader" th:text="#{common.state}">State</th>
             <th th:if="${kind == 'issue'}" scope="col" role="columnheader" th:text="#{common.severity}">Severity</th>
-            <th th:if="${kind != 'criterion'}" scope="col" role="columnheader"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
+            <th scope="col" role="columnheader"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
           </tr>
         </thead>
         <tbody role="rowgroup">
@@ -222,7 +231,7 @@
               <span class="milestone-cell-label" th:text="#{common.severity}">Severity</span>
               <span th:text="${@labels.codeName('ISSUE_SEVERITY', item.severity())}">P1</span>
             </td>
-            <td th:if="${kind != 'criterion'}" role="cell" class="cell-menu" th:with="menuId=${'item-menu-' + row.index}">
+            <td role="cell" class="cell-menu" th:with="menuId=${'item-menu-' + row.index}">
               <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${item.id()})})}"></button>
               <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${item.id()})}">
                 <form method="post" role="none" th:action="@{/milestones/workspace/relationships}" data-spa-preserve-scroll
@@ -347,23 +356,13 @@
         <span th:unless="${paging.hasNext()}" class="disabled" aria-disabled="true" th:text="#{paging.next}">Next</span>
       </div>
     </nav>
-
-    <section th:if="${kind == 'criterion' and !beforeReleaseRules.isEmpty()}" class="milestone-rules" aria-labelledby="milestone-rules-title">
-      <h2 id="milestone-rules-title" th:text="#{milestones.rules(${beforeReleaseRules.size()})}">Rules to follow before the release</h2>
-      <p class="hint"><span th:text="#{milestones.rules.hint}">For information.</span>
-        <a th:href="@{/projects/{id}/rules(id=${project})}" th:text="#{milestones.rules.open}">See the work rules</a></p>
-      <details th:each="r : ${beforeReleaseRules}">
-        <summary th:text="${@milestonePages.ruleHeading(r, @labels.ruleLevel(r.level().name()))}">R-1 · Must · Rule</summary>
-        <div class="md-prose" th:utext="${markdown.render(r.body())}">Body</div>
-      </details>
-    </section>
   </section>
 
   <th:block th:replace="~{milestone-parts :: milestoneForm('modal-milestone-edit', #{milestones.edit}, @{/milestones/workspace/edit}, ${shownParameters}, null,
                       ${editForm?.version() ?: ''}, ${editForm?.name()}, ${editForm?.description()}, ${editForm != null}, ${shownHref})}"></th:block>
   <th:block th:replace="~{milestone-parts :: lifecycleDialog(${statusAction}, ${statusAction}, ${shownParameters})}"></th:block>
 
-  <dialog th:if="${open and ownKind and kind != 'criterion'}" id="modal-milestone-link" class="modal-dialog" aria-labelledby="modal-milestone-link-title"
+  <dialog th:if="${open and ownKind}" id="modal-milestone-link" class="modal-dialog" aria-labelledby="modal-milestone-link-title"
           th:attr="data-open-on-load=${itemId != null}">
     <div th:replace="~{milestone-parts :: dialogHeader('modal-milestone-link-title', #{milestones.link.title(${kindName})})}"></div>
     <div class="modal-body">
@@ -405,41 +404,36 @@
         <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
         <input type="hidden" name="operationKey" th:value="${operationKey}">
         <div class="form-grid">
-          <div class="form-field" th:if="${kind != 'criterion'}">
+          <div class="form-field">
             <label for="item-title" th:text="#{col.title}">Title</label>
-            <input id="item-title" name="title" required maxlength="300" data-initial-focus th:value="${form?.title()}">
-          </div>
-          <div class="form-field" th:if="${kind == 'criterion'}">
-            <label for="item-id" th:text="#{col.id}">ID</label>
-            <input id="item-id" name="id" spellcheck="false" required maxlength="120" data-initial-focus th:value="${form?.id()}">
+            <input id="item-title" name="title" required maxlength="300" data-initial-focus th:value="${form?.title()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'item-title-error'">
+            <p th:replace="~{fragments :: inputError('title', 'item-title-error')}">Not valid.</p>
           </div>
           <th:block th:if="${kind == 'issue'}">
             <div class="form-field">
               <label for="item-category" th:text="#{common.category}">Category</label>
-              <select id="item-category" name="category" required>
+              <select id="item-category" name="category" required
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('category')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('category')} ? 'item-category-error'">
                 <option value="" th:text="#{common.noneValue}">—</option>
                 <option th:each="c : ${categories}" th:value="${c.code()}" th:text="${@labels.code(c)}"
                         th:selected="${c.code() == form?.category()}">Category</option>
               </select>
+              <p th:replace="~{fragments :: inputError('category', 'item-category-error')}">Not valid.</p>
               <span class="hint" th:if="${categories.isEmpty()}" th:text="#{milestones.categoryRequired}">Add an issue category before creating an issue.</span>
             </div>
             <div class="form-field">
               <label for="item-severity" th:text="#{common.severity}">Severity</label>
-              <select id="item-severity" name="severity" required>
+              <select id="item-severity" name="severity" required
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('severity')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('severity')} ? 'item-severity-error'">
                 <option value="" th:text="#{common.noneValue}">—</option>
                 <option th:each="c : ${severities}" th:value="${c.code()}" th:text="${@labels.code(c)}"
                         th:selected="${c.code() == form?.severity()}">Severity</option>
               </select>
-            </div>
-          </th:block>
-          <th:block th:if="${kind == 'criterion'}">
-            <div class="form-field">
-              <label for="item-code" th:text="#{criteria.code}">Code</label>
-              <input id="item-code" name="code" spellcheck="false" required maxlength="200" th:value="${form?.code()}">
-            </div>
-            <div class="form-field">
-              <label for="item-goal" th:text="#{milestones.goal}">Goal</label>
-              <input id="item-goal" name="goal" maxlength="200" th:value="${form?.goal()}">
+              <p th:replace="~{fragments :: inputError('severity', 'item-severity-error')}">Not valid.</p>
             </div>
           </th:block>
         </div>
@@ -456,10 +450,12 @@
             <div th:replace="~{milestone-workspace :: textField('purpose', #{milestones.purpose}, ${form?.purpose()}, true)}"></div>
             <div th:replace="~{milestone-workspace :: textField('successCondition', #{milestones.successCondition}, ${form?.successCondition()}, true)}"></div>
           </th:block>
-          <th:block th:if="${kind == 'criterion'}"><div th:replace="~{milestone-workspace :: textField('criterionText', #{milestones.criterionText}, ${form?.criterionText()}, true)}"></div></th:block>
           <div class="form-field">
             <label for="item-reason" th:text="#{milestones.reason}">Reason</label>
-            <textarea id="item-reason" name="reason" required maxlength="1000" rows="2" th:text="${form?.reason()}"></textarea>
+            <textarea id="item-reason" name="reason" required maxlength="1000" rows="2" th:text="${form?.reason()}"
+                      th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'true'"
+                      th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'item-reason-error'"></textarea>
+            <p th:replace="~{fragments :: inputError('reason', 'item-reason-error')}">Not valid.</p>
           </div>
         </div>
         <div class="modal-footer">
@@ -500,9 +496,12 @@
         <input type="hidden" name="operationKey" th:value="${carryOverKey}">
         <div class="form-field">
           <label for="carry-from" th:text="#{milestones.tests.source}">Source milestone</label>
-          <select id="carry-from" name="fromMilestoneId" required>
+          <select id="carry-from" name="fromMilestoneId" required
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('fromMilestoneId')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('fromMilestoneId')} ? 'carry-from-error'">
             <option th:each="m : ${caseSources}" th:value="${m.id()}" th:text="${m.name()}">1.0.0</option>
           </select>
+          <p th:replace="~{fragments :: inputError('fromMilestoneId', 'carry-from-error')}">Not valid.</p>
         </div>
         <div class="modal-footer">
           <span class="muted"></span>
@@ -520,7 +519,10 @@
   <div th:fragment="textField(field, label, value, required)" class="form-field">
     <label for="item-field" th:for="|item-${field}|" th:text="${label}">Details</label>
     <textarea id="item-field" th:id="|item-${field}|" th:name="${field}" rows="3" maxlength="20000"
-              th:required="${required}" th:text="${value}"></textarea>
+              th:required="${required}" th:text="${value}"
+              th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey(field)} ? 'true'"
+              th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey(field)} ? ${'item-' + field + '-error'}"></textarea>
+    <p th:replace="~{fragments :: inputError(field, ${'item-' + field + '-error'})}">Not valid.</p>
   </div>
 </template>
 </body>

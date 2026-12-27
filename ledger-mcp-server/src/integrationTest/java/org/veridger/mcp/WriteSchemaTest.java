@@ -26,7 +26,7 @@ import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 class WriteSchemaTest {
 
     private static final List<String> FIXED_LINK_KINDS = List.of("issue_task", "issue_spec", "spec_task",
-            "criterion_task", "criterion_issue", "criterion_spec", "issue_rule", "test_case_milestone", "test_case_spec");
+            "issue_rule", "test_case_milestone", "test_case_spec");
 
     private static SchemaView input(McpSession session, String tool) {
         return SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
@@ -74,8 +74,8 @@ class WriteSchemaTest {
         List<String> reviewer = input(session, "ledger_review").properties().get("to").allowed();
 
         assertThat(author).contains("OPEN", "RESOLVED", "PLANNED", "ACTIVE", "COMPLETED")
-                .doesNotContain("VERIFIED", "MET", "NOT_MET");
-        assertThat(reviewer).contains("VERIFIED", "MET", "NOT_MET");
+                .doesNotContain("VERIFIED");
+        assertThat(reviewer).contains("VERIFIED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9937")
@@ -87,9 +87,9 @@ class WriteSchemaTest {
         List<String> activeDeliverableKinds = CodeListing.codes(CodeListing.active(session, reader, "DELIVERABLE_KIND"));
 
         assertThat(input(session, "ledger_transition").properties().get("entity").allowed())
-                .containsExactly("issue", "spec", "task", "criterion");
+                .containsExactly("issue", "spec", "task");
         assertThat(input(session, "ledger_review").properties().get("entity").allowed())
-                .containsExactly("issue", "spec", "task", "criterion");
+                .containsExactly("issue", "spec", "task");
         assertThat(input(session, "ledger_record_deliverable").properties().get("target_entity").allowed())
                 .containsExactly("issue", "spec", "task");
         assertThat(input(session, "ledger_record_deliverable").properties().get("kind").allowed())
@@ -195,13 +195,12 @@ class WriteSchemaTest {
                     .endsWith(directed ? "[directed: a->b]" : "[undirected]");
         }
         // the eight fixed kinds are no relation kind and carry no direction
-        assertThat(kinds).doesNotContain("issue_task [").doesNotContain("criterion_task [");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0575")
     @Test
     void milestoneAssociationIsDiscoverableFromTheCreationTools(McpSession session) {
-        assertThat(List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save"))
+        assertThat(List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save"))
                 .allSatisfy(tool -> assertThat(session.tool(tool).description()).as(tool)
                         .contains("ledger_projects(include_milestones=true)", "milestone"));
         assertThat(session.tool("ledger_batch").description()).contains("op=milestone", "link/unlink existing records");
@@ -217,7 +216,6 @@ class WriteSchemaTest {
         assertThat(description).contains("optional metadata").contains("actual deliverables")
                 .contains("resolved_by of ledger_issue").contains("completed_by of ledger_spec or ledger_task")
                 .contains("project verify", "a RESOLVED issue goes back to OPEN",
-                        "a COMPLETED specification, task or criterion goes back to ACTIVE",
                         "ledger_transition");
     }
 

@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<!--/*@thymesVar id="aliases" type="java.util.List<org.veridger.application.admin.TestScreens.CaseAliasView>"*/-->
+<!--/*@thymesVar id="aliases" type="java.util.List<org.veridger.application.admin.TestCaseScreens.CaseAliasView>"*/-->
 <!--/*@thymesVar id="availableMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="backHref" type="java.lang.String"*/-->
-<!--/*@thymesVar id="caseSpecs" type="java.util.List<org.veridger.application.admin.TestScreens.CaseSpecView>"*/-->
+<!--/*@thymesVar id="caseSpecs" type="java.util.List<org.veridger.application.admin.TestCaseViews.CaseSpecView>"*/-->
 <!--/*@thymesVar id="caseStates" type="java.util.List<org.veridger.domain.rule.TestCaseState>"*/-->
-<!--/*@thymesVar id="editForm" type="org.veridger.application.admin.TestScreens.EditCaseForm"*/-->
+<!--/*@thymesVar id="editForm" type="org.veridger.application.admin.TestCaseScreens.EditCaseForm"*/-->
 <!--/*@thymesVar id="editFormFailed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
@@ -15,11 +15,11 @@
 <!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
 <!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
 <!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
-<!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.CaseResultView>"*/-->
-<!--/*@thymesVar id="scopeOwners" type="java.util.List<org.veridger.application.admin.TestScreens.CaseScopeOwnerView>"*/-->
+<!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestCaseScreens.CaseResultView>"*/-->
+<!--/*@thymesVar id="scopeOwners" type="java.util.List<org.veridger.application.admin.TestCaseViews.CaseScopeOwnerView>"*/-->
 <!--/*@thymesVar id="specLinkOperationKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="specUnlinkOperationKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
-<!--/*@thymesVar id="testCase" type="org.veridger.application.admin.TestScreens.CaseItemView"*/-->
+<!--/*@thymesVar id="testCase" type="org.veridger.application.admin.TestCaseViews.CaseItemView"*/-->
 <!--/*@thymesVar id="testsNavProject" type="java.lang.String"*/-->
 <!--/*@thymesVar id="typedSpecId" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(${testCase.id()})}"><title>Ledger admin</title></head>
@@ -51,7 +51,7 @@
     </div>
   </div>
 
-  <div class="detail-layout">
+  <div class="detail-layout" data-parts>
     <aside class="detail-aside">
       <section class="card">
         <h2 th:text="#{item.metadata}">Details</h2>
@@ -80,7 +80,7 @@
         <p th:if="${#lists.isEmpty(caseSpecs)}" class="hint" th:text="#{tests.cases.noSpecs}">Not linked to any specification yet.</p>
         <ul th:unless="${#lists.isEmpty(caseSpecs)}" class="version-links">
           <li th:each="s : ${caseSpecs}" class="version-summary">
-            <!--/*@thymesVar id="s" type="org.veridger.application.admin.TestScreens.CaseSpecView"*/-->
+            <!--/*@thymesVar id="s" type="org.veridger.application.admin.TestCaseViews.CaseSpecView"*/-->
             <div>
               <a th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.id() + ' - ' + s.title()}">PRJ-S-0001 - Title</a>
               <span class="badge" th:data-state="${s.status()}" th:text="${@labels.specStatus(s.status())}">Draft</span>
@@ -165,10 +165,12 @@
       </section>
     </aside>
 
-    <div class="detail-main">
+    <div class="detail-main" data-parts>
       <section class="card" aria-labelledby="case-spec-heading">
         <h2 id="case-spec-heading" th:text="#{tests.cases.spec}">Test case specification</h2>
         <dl class="facts">
+          <dt th:if="${testCase.summary() != null}" th:text="#{tests.cases.summary}">Summary</dt>
+          <dd th:if="${testCase.summary() != null}" th:text="${testCase.summary()}">Summary</dd>
           <dt th:text="#{tests.cases.purpose}">Purpose</dt>
           <dd><div class="md-prose" th:utext="${markdown.render(testCase.purpose())}">Purpose</div></dd>
           <dt th:if="${testCase.preconditions() != null}" th:text="#{tests.cases.preconditions}">Preconditions</dt>
@@ -196,7 +198,7 @@
         <h2 id="case-test-heading" th:text="#{tests.cases.test}">Test that checks this case</h2>
         <p th:if="${testCase.test() == null}" class="hint" th:text="#{tests.cases.noTest}">No test is linked to this case. Put its number on the test and sync the suite of the test.</p>
         <dl th:if="${testCase.test() != null}" class="facts" th:with="test=${testCase.test()}">
-          <!--/*@thymesVar id="test" type="org.veridger.application.admin.TestScreens.CaseTestView"*/-->
+          <!--/*@thymesVar id="test" type="org.veridger.application.admin.TestCaseViews.CaseTestView"*/-->
           <dt th:text="#{tests.cases.testName}">Name</dt>
           <dd>
             <code th:text="${test.name()}">org.example.CartTest#adds</code>
@@ -226,7 +228,7 @@
             </thead>
             <tbody role="rowgroup">
               <tr th:each="r : ${resultsPage.items()}" role="row">
-                <!--/*@thymesVar id="r" type="org.veridger.application.admin.TestScreens.CaseResultView"*/-->
+                <!--/*@thymesVar id="r" type="org.veridger.application.admin.TestCaseScreens.CaseResultView"*/-->
                 <td class="cell-nowrap col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.runs.outcome}">Outcome</span>
                   <div>
@@ -295,6 +297,15 @@
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'edit-tc-title-error'">
             <p th:if="${fieldErrors != null and fieldErrors.containsKey('title')}" id="edit-tc-title-error" class="field-error"
                th:text="${fieldErrors.get('title')}">Not valid.</p>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-summary" th:text="#{tests.cases.summary}">Summary</label>
+            <input id="edit-tc-summary" name="summary" type="text" maxlength="100" th:value="${editForm.summary()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('summary')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('summary')} ? 'edit-tc-summary-hint edit-tc-summary-error' : 'edit-tc-summary-hint'">
+            <p id="edit-tc-summary-hint" class="hint" th:text="#{tests.cases.summaryHelp}">Optional. A few words for the list.</p>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('summary')}" id="edit-tc-summary-error" class="field-error"
+               th:text="${fieldErrors.get('summary')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-purpose" th:text="#{tests.cases.purpose}">Purpose</label>

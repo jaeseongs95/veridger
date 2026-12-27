@@ -112,7 +112,7 @@ class AttachmentTransferEdgesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9647")
     @Test
-    @DisplayName("a multipart body over the 272 KiB limit is refused before the file is read, with a status and a code, and the upload stays where it was")
+    @DisplayName("a multipart body over the 272 KiB limit is refused with a status and a code that name no ticket, and the upload stays where it was")
     void anOversizedMultipartBodyIsRefused(McpSession session, Scenario scenario, TransferHttp http)
             throws Exception {
         String author = scenario.actorWith("edges-large", "issue");

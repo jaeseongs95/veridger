@@ -12,7 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.nio.file.Path;
 import java.security.KeyPair;

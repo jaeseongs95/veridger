@@ -34,8 +34,8 @@ import org.veridger.domain.value.VisibleText;
  *
  * <p>Presets follow strict copy-on-apply semantics: creating, updating, or deleting a preset never touches existing
  * {@code session_grant} rows. All mutations serialize through {@code Counter.OWNER_AUDIT} via
- * {@link OwnerAuditWriter#recordFirst} so the {@link GrantPreset#MAX_PRESETS} cap and case-insensitive name uniqueness
- * hold atomically under concurrency.
+ * {@link OwnerAuditWriter#recordFirst} so the case-insensitive uniqueness of the names
+ * holds atomically under concurrency.
  */
 @Service
 @Transactional
@@ -65,7 +65,7 @@ public class GrantPresetService {
         return repository.findAll();
     }
 
-    /** Creates a custom permission preset, enforcing name uniqueness, scope validity, expiry range, and the 50-preset cap. */
+    /** Creates a custom permission preset, enforcing name uniqueness, scope validity and a positive expiry. */
     public GrantPreset create(@Nullable CreateCommand command, OwnerIdentity actor) {
         ValidatedInput input = validateInput(command == null ? null : command.name(),
                 command == null ? null : command.description(),
@@ -73,12 +73,8 @@ public class GrantPresetService {
                 command == null ? null : command.defaultExpiryDays());
         String presetId = UUID.randomUUID().toString();
         return audit.recordFirst(actor, OwnerAction.GRANT_PRESET_ADD, presetId, () -> {
-            if (repository.count() >= GrantPreset.MAX_PRESETS) {
-                throw new ConflictException(ConflictCode.GRANT_PRESET_LIMIT,
-                        List.of(Integer.toString(GrantPreset.MAX_PRESETS)));
-            }
             if (repository.existsByNameKey(input.nameKey(), null)) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset " + input.name()));
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()));
             }
             Instant now = clock.instant();
             GrantPreset preset = new GrantPreset(presetId, input.name(), input.description(), input.scopes(),
@@ -86,7 +82,7 @@ public class GrantPresetService {
             try {
                 repository.insert(preset, input.nameKey());
             } catch (DuplicateKeyException duplicate) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset " + input.name()),
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()),
                         duplicate);
             }
             return preset;
@@ -108,7 +104,7 @@ public class GrantPresetService {
                 throw Rows.versionConflict("grant_preset", presetId, command.expectedVersion(), existing.version());
             }
             if (repository.existsByNameKey(input.nameKey(), presetId)) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset " + input.name()));
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()));
             }
             Instant now = clock.instant();
             boolean changed;
@@ -116,7 +112,7 @@ public class GrantPresetService {
                 changed = repository.update(presetId, input.name(), input.nameKey(), input.description(),
                         input.defaultExpiryDays(), input.scopes(), command.expectedVersion(), now);
             } catch (DuplicateKeyException duplicate) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset " + input.name()),
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()),
                         duplicate);
             }
             if (!changed) {

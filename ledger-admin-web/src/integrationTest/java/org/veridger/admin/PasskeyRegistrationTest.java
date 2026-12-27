@@ -174,7 +174,7 @@ class PasskeyRegistrationTest {
                 .getContentAsString();
 
         assertThat(registering).contains("id=\"passkey-register\"").doesNotContain("passkey-only-one");
-        assertThat(ownerEmpty).doesNotContain("passkey-only-one").contains("ledger-cli passkey-code");
+        assertThat(ownerEmpty).doesNotContain("passkey-only-one").contains("ledger-server-tool passkey-code");
 
         Browser second = anotherEnrolment();
         PasskeyCeremonies.register(empty, new SoftwarePasskey(), "page-test");

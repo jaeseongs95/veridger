@@ -315,7 +315,7 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 | `PUT /api/rule-sets/{setCode}/all-projects` (**재인증 필요**) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
 | `POST /api/projects/{projectId}/rule-sets` | `rule-set link` | `setCode`, `sortOrder`(선택) | `201` `affectedProject` |
 | `DELETE /api/projects/{projectId}/rule-sets/{setCode}` | `rule-set unlink` | 없음 | `200` `affectedProject` |
-| `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, 프로젝트별 한도 |
+| `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, 프로젝트별 규칙 수와 크기 |
 | `POST /api/rule-sets/{setCode}/publications` (전체 프로젝트 세트는 **재인증 필요**) | `rules-publish` | `expectedDraftRev`, `reason`, `confirm`(전체 프로젝트 세트만) | `201` `setRevNo`, `setSha256`, `newVersions`, `affectedProjects` |
 | `GET /api/projects/{projectId}/rules/export?lang=` | `rules-export` | – | `200` `rulesRev`, `rulesSha256`, `lang`, `content` |
 | `POST /api/projects/{projectId}/rules/export/check` | `rules-export --check` | `content`, `lang`(선택) | `200` `matches`, `firstDifferentLine`, `lang` |
@@ -326,8 +326,8 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 
 **게시.** 미리 보기를 읽고, 거기서 본 것을 게시합니다.
 
-1. `GET /api/rule-sets/{setCode}/publications/preview`는 `draftRev`, 초안이 더하고 바꾸고 폐기하는 규칙, 한도를 넘는 프로젝트가
-   있는지를 답합니다.
+1. `GET /api/rule-sets/{setCode}/publications/preview`는 `draftRev`, 초안이 더하고 바꾸고 폐기하는 규칙, 게시한 뒤 프로젝트마다
+   규칙이 몇 개인지를 답합니다.
 2. 그 `draftRev`로 `POST /api/rule-sets/{setCode}/publications`를 보냅니다.
 
    ```json

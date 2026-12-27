@@ -1,11 +1,10 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="client" type="org.veridger.domain.model.OAuthClient"*/-->
-<!--/*@thymesVar id="consentForm" type="org.veridger.application.oauth.OAuthScreens.ConsentFormState"*/-->
-<!--/*@thymesVar id="consentPreset" type="org.veridger.application.oauth.OAuthScreens.ConsentPreset"*/-->
+<!--/*@thymesVar id="consentForm" type="org.veridger.application.oauth.OAuthConsentScreens.ConsentFormState"*/-->
+<!--/*@thymesVar id="consentPreset" type="org.veridger.application.oauth.OAuthConsentScreens.ConsentPreset"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
-<!--/*@thymesVar id="presetLimit" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
 <!--/*@thymesVar id="projects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
 <!--/*@thymesVar id="redirectHost" type="java.lang.String"*/-->
@@ -76,14 +75,19 @@
 
       <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve the connection now (only ledger_whoami will work) and grant project scopes later from Grants.</p>
 
+      <!--/* also without a project to choose from: the session may hold permissions in one that is no longer active */-->
+      <p class="alert alert-info" data-consent-keeps>
+        <span th:text="#{oauth.consent.keepsGrants}">Permissions the session already has stay as they are, with their expiry. Approval only adds the chosen ones it does not have, and takes none away.</span>
+        <a th:href="@{/grants}" target="_blank" rel="noopener" th:text="#{oauth.consent.revokeHere}">Take permissions away on Session grants (opens a new tab)</a>
+      </p>
       <th:block th:if="${!#lists.isEmpty(projects)}">
         <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may read or change in each project.</p>
-        <p class="alert alert-info" data-consent-keeps>
-          <span th:text="#{oauth.consent.keepsGrants}">Permissions the session already has stay as they are, with their expiry. Approval only adds the chosen ones it does not have, and takes none away.</span>
-          <a th:href="@{/grants}" target="_blank" rel="noopener" th:text="#{oauth.consent.revokeHere}">Take permissions away on Session grants (opens a new tab)</a>
-        </p>
         <!-- one group per project, closed unless it holds a kept choice, so that many projects do not push the decision away -->
-        <div class="oauth-project-list">
+        <p th:replace="~{fragments :: inputError('projectScopes', 'oauth-scopes-error')}">Not valid.</p>
+        <div class="oauth-project-list" role="group" th:attr="aria-label=#{grants.scopes}"
+             th:tabindex="${fieldErrors != null and fieldErrors.containsKey('projectScopes')} ? '-1'"
+             th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('projectScopes')} ? 'true'"
+             th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('projectScopes')} ? 'oauth-scopes-error'">
           <fieldset th:each="p : ${projects}" class="scope-fieldset oauth-project"
                     th:with="chosen=${consentForm.chosenIn(p.id())}">
             <legend>
@@ -102,7 +106,7 @@
                 <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
                 <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
                 <button type="button" class="secondary btn-sm" data-modal-open="modal-consent-preset"
-                        th:data-preset-project="${p.id()}" th:disabled="${#lists.size(presets) >= presetLimit}"
+                        th:data-preset-project="${p.id()}"
                         th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
               </div>
               <div class="scope-chip-grid oauth-scope-grid">

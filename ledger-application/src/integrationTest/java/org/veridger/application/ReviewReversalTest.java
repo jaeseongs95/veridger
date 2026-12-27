@@ -37,8 +37,7 @@ import org.veridger.domain.rule.HistoryOp;
 
 /**
  * a reviewer undoes its own return of reported work, while no worker has changed the record since, without
- * the worker reporting the same result again. The same for an issue, a specification and a task; a criterion restores
- * the reported state (it has the verdict NOT_MET to be undone with MET already).
+ * the worker reporting the same result again. The same for an issue, a specification and a task.
  */
 @VeridgerKind("INT")
 @LedgerServiceTest
@@ -106,7 +105,7 @@ class ReviewReversalTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8672")
     @ParameterizedTest
-    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a reviewer restores the reported state, and may verify it afterwards")
     void restoresTheReportedState(HistoryEntity kind, Scenario s) {
         SaveResult record = s.reported(kind);
@@ -121,32 +120,31 @@ class ReviewReversalTest {
         assertThat(s.stateOf(kind, record.id())).isEqualTo(reported(kind));
         assertThat(s.historyRow(restored.historyId()).involvesVerification()).isTrue();
         // the reviewer who restored the report did not report it: it stays independent of the work
-        String to = kind == HistoryEntity.CRITERION ? "MET" : "VERIFIED";
-        assertThat(review(s, reviewer, kind, record.id(), 4, to, EVIDENCE).to()).isEqualTo(to);
+        assertThat(review(s, reviewer, kind, record.id(), 4, "VERIFIED", EVIDENCE).to()).isEqualTo("VERIFIED");
     }
 
     private String updateScope(HistoryEntity kind) {
         return kind.token() + "_update";
     }
 
-    /** What the session that judges its own work is told: the verdict of a criterion is MET, of the others VERIFIED. */
+    /** What the session that judges its own work is told. */
     private void refusesItsOwnReport(Scenario s, String session, HistoryEntity kind, String id, long version) {
-        String verdict = kind == HistoryEntity.CRITERION ? "MET" : "VERIFIED";
-        Expect.fails(() -> review(s, session, kind, id, version, verdict, EVIDENCE), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> review(s, session, kind, id, version, "VERIFIED", EVIDENCE), TransitionCode.SAME_SESSION);
         assertThat(s.stateOf(kind, id)).isEqualTo(reported(kind));
-        assertThat(review(s, s.actorWith("verify"), kind, id, version, verdict, EVIDENCE).to()).isEqualTo(verdict);
+        assertThat(review(s, s.actorWith("verify"), kind, id, version, "VERIFIED", EVIDENCE).to())
+                .isEqualTo("VERIFIED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9895")
     @ParameterizedTest
-    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("a session that reports finished work through the review tool is a session of the work: it cannot verify it, another reviewer can")
     void aReportThroughTheReviewToolIsWork(HistoryEntity kind, Scenario s) {
         SaveResult record = switch (kind) {
             case ISSUE -> s.newIssue("reported by a reviewer");
             case SPEC -> s.newSpec("reported by a reviewer");
             case TASK -> s.newTask("reported by a reviewer");
-            default -> s.newCriterion("review", "milestone", "criterion");
+            default -> throw new IllegalArgumentException(kind.token());
         };
         if (kind == HistoryEntity.ISSUE) {
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,

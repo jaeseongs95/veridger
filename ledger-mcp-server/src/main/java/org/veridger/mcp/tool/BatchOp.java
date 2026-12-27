@@ -11,7 +11,6 @@ import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchOpInput.MilestoneItems;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
@@ -59,7 +58,7 @@ public sealed interface BatchOp {
     }
 
     record Save(
-            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
+            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK"}) String entity,
             @JsonProperty("fields") @Nullable SaveFields fields,
             @JsonProperty("reason") @Nullable String reason, @JsonProperty("id") @Nullable String id,
             @JsonProperty("expected_version") @Nullable Long expectedVersion,
@@ -74,9 +73,9 @@ public sealed interface BatchOp {
     }
 
     record Transition(
-            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK", "CRITERION"}) String entity,
+            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "SPEC", "TASK"}) String entity,
             @JsonProperty("id") String id, @JsonProperty("expected_version") Long expectedVersion,
-            @JsonProperty("to") @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class},
+            @JsonProperty("to") @Choice(from = {IssueStatus.class, SpecStatus.class, TaskState.class},
                     verification = Choice.Verification.EXCLUDED) String to,
             @JsonProperty("reason") String reason, @JsonProperty("evidence_uri") String evidenceUri,
             @JsonProperty("evidence_sha256") String evidenceSha256, @JsonProperty("merged_into") String mergedInto,
@@ -163,7 +162,8 @@ public sealed interface BatchOp {
     record TestCaseSave(@JsonProperty("project_id") String projectId,
             @JsonProperty("id") @Nullable String id, @JsonProperty("expected_version") @Nullable Long expectedVersion,
             @JsonProperty("kind") @CommonCode(group = CodeGroup.TEST_CASE_KIND) String kind, @JsonProperty("title") String title,
-            @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") @Nullable String preconditions,
+            @JsonProperty("summary") @Nullable String summary, @JsonProperty("purpose") String purpose,
+            @JsonProperty("preconditions") @Nullable String preconditions,
             @JsonProperty("inputs") @Nullable String inputs, @JsonProperty("steps") @Nullable String steps,
             @JsonProperty("expected_result") @Nullable String expectedResult,
             @JsonProperty("postconditions") @Nullable String postconditions,
@@ -178,7 +178,7 @@ public sealed interface BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
-            return new BatchOpInput.TestCaseSave(projectId, id, expectedVersion, kind, title, purpose, preconditions,
+            return new BatchOpInput.TestCaseSave(projectId, id, expectedVersion, kind, title, summary, purpose, preconditions,
                     inputs, steps, expectedResult, postconditions, environment, priority, tags, state, milestoneIds,
                     milestones, specIds, reasonOr(defaultReason));
         }

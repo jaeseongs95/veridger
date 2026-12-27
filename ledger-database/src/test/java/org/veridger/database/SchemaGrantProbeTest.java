@@ -118,7 +118,7 @@ class SchemaGrantProbeTest {
     @DisplayName("MSO-24 / FUP-30: every table of the grant template is read at start, the history first and then the others in the order of the template; a refused read is SCHEMA_TABLE_NOT_GRANTED naming that table with the refusal as cause, also for the history and the tables 15.0.0 added (adr, verification_waiver); a lost connection is SCHEMA_DATABASE_UNREACHABLE; a schema without the tables reads nothing; a table without a fixed read statement (a name that is not a table of the template) is refused before any statement")
     void everyGrantedTableIsReadAtStart(@TempDir Path directory) {
         List<String> template = GrantTemplate.packaged().tables();
-        assertThat(template).contains("milestone_criterion", "adr", "adr_link", "verification", "verification_target",
+        assertThat(template).contains("milestone_item", "adr", "adr_link", "verification", "verification_target",
                 "verification_item", "verification_evidence", "verification_retraction", "verification_waiver",
                 "schema_history");
 
@@ -130,7 +130,7 @@ class SchemaGrantProbeTest {
 
         PermissionDeniedDataAccessException denied = new PermissionDeniedDataAccessException("denied",
                 new SQLException("permission denied"));
-        for (String table : List.of("schema_history", "milestone_criterion", "adr", "verification_waiver")) {
+        for (String table : List.of("schema_history", "milestone_item", "adr", "verification_waiver")) {
             InfrastructureException notGranted = catchThrowableOfType(InfrastructureException.class,
                     verifier(directory, new History(true, denied, table))::verify);
             assertThat(notGranted.code()).as(table).isEqualTo(InfrastructureCode.SCHEMA_TABLE_NOT_GRANTED);
@@ -144,12 +144,12 @@ class SchemaGrantProbeTest {
         assertThat(unreachable.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
         assertThat(unreachable.getCause()).isSameAs(lost);
 
-        History absent = new History(false, new DataAccessResourceFailureException("not read"), "milestone_criterion");
+        History absent = new History(false, new DataAccessResourceFailureException("not read"), "milestone_item");
         verifier(directory, absent).verify();
         assertThat(absent.probed).containsExactly("schema_history");
         assertThat(absent.together).as("no statement without a table").isEmpty();
 
-        for (String unknown : List.of("Milestone Criterion", "no_such_table")) {
+        for (String unknown : List.of("Milestone Item", "no_such_table")) {
             assertThatThrownBy(() -> new SchemaHistoryRepository(mock(JdbcClient.class), mock(DataSource.class))
                     .probeRead(unknown)).as(unknown)
                     .isInstanceOf(IllegalArgumentException.class);

@@ -54,7 +54,8 @@ public class TestCaseRepository {
 
     /** One test case of a project's catalog. */
     public record Case(String id, String projectId, @HasVisibleText String kindCode, @Positive long kindSeq,
-            @Positive long caseNo, @HasVisibleText String title, @HasVisibleText(multiLine = true) String purpose,
+            @Positive long caseNo, @HasVisibleText String title, @Nullable String summary,
+            @HasVisibleText(multiLine = true) String purpose,
             @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable TestCasePriority priority, @Nullable String testRef, @Nullable String testRefHash,
@@ -101,8 +102,8 @@ public class TestCaseRepository {
 
     /**
      * What a page of the catalog holds: the cases that match every part that is given. {@code specId} is a specification the case
-     * checks, {@code tagCode} a tag it carries, {@code withoutTest} keeps the cases that no test checks, and {@code contains} is a text in the id, the title or the
-     * purpose, whatever its case.
+     * checks, {@code tagCode} a tag it carries, {@code withoutTest} keeps the cases that no test checks, and {@code contains} is a text in the id, the title, the
+     * summary or the purpose, whatever its case.
      */
     public record CaseFilter(@Nullable String milestoneId, @Nullable String kindCode, @Nullable TestCaseState state,
             @Nullable TestCasePriority priority, @Nullable String specId, @Nullable String tagCode, boolean withoutTest,
@@ -112,18 +113,18 @@ public class TestCaseRepository {
         public static final CaseFilter ALL = new CaseFilter(null, null, null, null, null, null, false, null);
     }
 
-    static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, purpose, preconditions, "
+    static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, summary, purpose, preconditions, "
             + "inputs, steps, expected_result, postconditions, environment, priority, test_ref, test_ref_hash, "
             + "test_ref_key, framework, source_path, prior_id, state, version, created_by, created_at, "
             + "updated_by, updated_at";
 
     private static final String TC_CASE_COLUMNS = "tc.id, tc.project_id, tc.kind_code, tc.kind_seq, tc.case_no, "
-            + "tc.title, tc.purpose, tc.preconditions, tc.inputs, tc.steps, tc.expected_result, tc.postconditions, "
+            + "tc.title, tc.summary, tc.purpose, tc.preconditions, tc.inputs, tc.steps, tc.expected_result, tc.postconditions, "
             + "tc.environment, tc.priority, tc.test_ref, tc.test_ref_hash, tc.test_ref_key, tc.framework, "
             + "tc.source_path, tc.prior_id, tc.state, tc.version, tc.created_by, tc.created_at, "
             + "tc.updated_by, tc.updated_at";
 
-    private static final String UPDATE_CASE = "UPDATE test_case SET title = :title, purpose = :purpose, "
+    private static final String UPDATE_CASE = "UPDATE test_case SET title = :title, summary = :summary, purpose = :purpose, "
             + "preconditions = :preconditions, inputs = :inputs, steps = :steps, expected_result = :expectedResult, "
             + "postconditions = :postconditions, environment = :environment, priority = :priority, "
             + "test_ref = :testRef, test_ref_hash = :testRefHash, test_ref_key = :testRefKey, framework = :framework, "
@@ -266,6 +267,7 @@ public class TestCaseRepository {
         if (filter.contains() != null) {
             sql.append(" AND (LOWER(tc.id) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR LOWER(tc.title) LIKE LOWER(:contains) ESCAPE '\\'"
+                    + " OR LOWER(tc.summary) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR LOWER(tc.purpose) LIKE LOWER(:contains) ESCAPE '\\')");
             params.put("contains", LikePattern.contains(filter.contains()));
         }
@@ -291,7 +293,7 @@ public class TestCaseRepository {
      */
     public void insertCases(List<@Valid Case> cases) {
         String sql = "INSERT INTO test_case (" + CASE_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         batchJdbc.batchUpdate(sql, cases, BATCH, (ps, c) -> {
             ps.setString(1, c.id());
             ps.setString(2, c.projectId());
@@ -299,27 +301,28 @@ public class TestCaseRepository {
             ps.setLong(4, c.kindSeq());
             ps.setLong(5, c.caseNo());
             ps.setString(6, c.title());
-            ps.setString(7, c.purpose());
-            ps.setString(8, c.preconditions());
-            ps.setString(9, c.inputs());
-            ps.setString(10, c.steps());
-            ps.setString(11, c.expectedResult());
-            ps.setString(12, c.postconditions());
-            ps.setString(13, c.environment());
+            ps.setString(7, c.summary());
+            ps.setString(8, c.purpose());
+            ps.setString(9, c.preconditions());
+            ps.setString(10, c.inputs());
+            ps.setString(11, c.steps());
+            ps.setString(12, c.expectedResult());
+            ps.setString(13, c.postconditions());
+            ps.setString(14, c.environment());
             TestCasePriority priority = c.priority();
-            ps.setString(14, priority == null ? null : priority.token());
-            ps.setString(15, c.testRef());
-            ps.setString(16, c.testRefHash());
-            ps.setString(17, c.testRefKey());
-            ps.setString(18, c.framework());
-            ps.setString(19, c.sourcePath());
-            ps.setString(20, c.priorId());
-            ps.setString(21, c.state().token());
-            ps.setLong(22, c.version());
-            ps.setString(23, c.createdBy());
-            ps.setObject(24, UtcTime.toDb(c.createdAt()));
-            ps.setString(25, c.updatedBy());
-            ps.setObject(26, UtcTime.toDb(c.updatedAt()));
+            ps.setString(15, priority == null ? null : priority.token());
+            ps.setString(16, c.testRef());
+            ps.setString(17, c.testRefHash());
+            ps.setString(18, c.testRefKey());
+            ps.setString(19, c.framework());
+            ps.setString(20, c.sourcePath());
+            ps.setString(21, c.priorId());
+            ps.setString(22, c.state().token());
+            ps.setLong(23, c.version());
+            ps.setString(24, c.createdBy());
+            ps.setObject(25, UtcTime.toDb(c.createdAt()));
+            ps.setString(26, c.updatedBy());
+            ps.setObject(27, UtcTime.toDb(c.updatedAt()));
         });
         PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE, cases.size());
     }
@@ -346,6 +349,7 @@ public class TestCaseRepository {
     private static MapSqlParameterSource updateValues(Case updated, long expectedVersion) {
         TestCasePriority priority = updated.priority();
         return new MapSqlParameterSource("title", updated.title())
+                .addValue("summary", updated.summary(), Types.VARCHAR)
                 .addValue("purpose", updated.purpose())
                 .addValue("preconditions", updated.preconditions(), Types.VARCHAR)
                 .addValue("inputs", updated.inputs(), Types.VARCHAR)
@@ -572,16 +576,16 @@ public class TestCaseRepository {
 
     /**
      * Keyset page of the active, enabled cases of a milestone that {@code view} may show and whose id or title contains
-     * {@code contains} (null: every one), ordered by case id after {@code afterCaseId}. A case that passed on a retry is a
+     * {@code contains} (null: every one), ordered by its number after {@code afterCaseId}. A case that passed on a retry is a
      * candidate of the unmet and of the failed ones; its latest results decide whether it is unstable.
      */
     public List<CaseCandidate> milestoneCasePage(String project, String milestone, MilestoneCaseView view,
             @Nullable String contains, String afterCaseId, int limit, boolean includeCi) {
         String sql = candidatesSql(includeCi, view) + (contains == null ? ""
                 : "AND (LOWER(tcm.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
-                + "ORDER BY tcm.case_id";
+                + CaseNumbers.ORDER;
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("project", project).param("milestone", milestone)
-                .param("activeState", TestCaseState.ACTIVE.token()).param("after", afterCaseId).param("row_count", limit)
+                .param("activeState", TestCaseState.ACTIVE.token()).params(CaseNumbers.startingAfter(afterCaseId)).param("row_count", limit)
                 .param("passOutcome", TestOutcome.PASS.name()).param("skipOutcome", TestOutcome.SKIP.name())
                 .param("failedOutcomes", List.of(TestOutcome.FAIL.name(), TestOutcome.ERROR.name()));
         if (contains != null) {
@@ -613,14 +617,14 @@ public class TestCaseRepository {
                 + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
                 + "AND s.case_id = tcm.case_id AND " + seqCol + " > tcm.linked_seq "
                 + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
-                + "AND c.state = :activeState AND tcm.case_id > :after " + shown;
+                + "AND c.state = :activeState AND " + CaseNumbers.AFTER + shown;
     }
 
     static Case caseRow(ResultSet rs) throws SQLException {
         String rawPriority = rs.getString("priority");
         TestCasePriority priority = rawPriority == null ? null : TestCasePriority.valueOf(rawPriority);
         return new Case(rs.getString("id"), rs.getString("project_id"), rs.getString("kind_code"),
-                rs.getLong("kind_seq"), rs.getLong("case_no"), rs.getString("title"), rs.getString("purpose"),
+                rs.getLong("kind_seq"), rs.getLong("case_no"), rs.getString("title"), rs.getString("summary"), rs.getString("purpose"),
                 rs.getString("preconditions"), rs.getString("inputs"), rs.getString("steps"),
                 rs.getString("expected_result"), rs.getString("postconditions"), rs.getString("environment"), priority,
                 rs.getString("test_ref"), rs.getString("test_ref_hash"), rs.getString("test_ref_key"),

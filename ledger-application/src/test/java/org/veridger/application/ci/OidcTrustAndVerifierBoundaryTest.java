@@ -5,7 +5,6 @@ package org.veridger.application.ci;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -13,8 +12,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -57,7 +56,6 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
@@ -456,11 +454,8 @@ class OidcTrustAndVerifierBoundaryTest {
         // findById & list helpers
         assertThat(service.findById(null)).isEmpty();
         assertThat(service.findById("  ")).isEmpty();
-        when(trusts.listAll(anyInt())).thenReturn(List.of());
-        service.listAll(0);
-        verify(trusts).listAll(1);
-        service.listAll(999);
-        verify(trusts).listAll(500);
+        when(trusts.listAll()).thenReturn(List.of());
+        assertThat(service.listAll()).isEmpty();
 
         // Validation rejections on create
         assertThatThrownBy(() -> service.create(null, ACTOR, () -> { })).satisfies(refusal("oidc_trust", ValidationReason.REQUIRED));
@@ -512,15 +507,7 @@ class OidcTrustAndVerifierBoundaryTest {
                 true, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("allow_sync", ValidationReason.CI_OIDC_SYNC_REQUIRES_PROTECTED));
 
-        // Claim rule boundaries: >20 rules, null rule, reserved claim, overlong claim/value, control char, protected + GLOB
-        List<OidcClaimRule> tooMany = new ArrayList<>();
-        for (int i = 0; i <= OidcTrustService.MAX_CLAIM_RULES; i++) {
-            tooMany.add(new OidcClaimRule("c" + i, OidcClaimMatch.EXACT, "v" + i, 0));
-        }
-        assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
-                "veridger:demo", "repo:acme/*", tooMany, false, false, null, null, null), ACTOR, () -> { }))
-                .satisfies(refusal("claim_rules", ValidationReason.MUST_HOLD_ITEMS, "0", "20"));
-
+        // Claim rule boundaries: null rule, reserved claim, overlong claim/value, control char, protected + GLOB
         List<@Nullable OidcClaimRule> listWithNull = new ArrayList<>();
         listWithNull.add(null);
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
@@ -676,12 +663,14 @@ class OidcTrustAndVerifierBoundaryTest {
                 List.of(), false, false, null, null, null);
         AtomicInteger spent = new AtomicInteger();
 
-        assertThatThrownBy(() -> service.create(tooBroad, ACTOR, spent::incrementAndGet)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.create(tooBroad, ACTOR, spent::incrementAndGet))
+                .satisfies(refusal("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD));
         assertThatThrownBy(() -> service.update("tp_1", tooBroad, 2L, ACTOR, spent::incrementAndGet))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.update("tp_1", good, 1L, ACTOR, spent::incrementAndGet)).isInstanceOf(ConflictException.class);
+                .satisfies(refusal("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD));
+        assertThatThrownBy(() -> service.update("tp_1", good, 1L, ACTOR, spent::incrementAndGet))
+                .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "oidc_trust", "tp_1", "1", "2"));
         assertThatThrownBy(() -> service.setState("tp_1", OidcTrustState.PAUSED, 1L, ACTOR, spent::incrementAndGet))
-                .isInstanceOf(ConflictException.class);
+                .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "oidc_trust", "tp_1", "1", "2"));
         assertThat(spent).hasValue(0);
 
         service.create(good, ACTOR, spent::incrementAndGet);

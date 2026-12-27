@@ -9,7 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.OptionalLong;
 import org.junit.jupiter.api.DisplayName;

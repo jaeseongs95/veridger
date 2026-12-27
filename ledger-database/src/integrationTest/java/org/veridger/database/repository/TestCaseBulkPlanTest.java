@@ -61,7 +61,7 @@ class TestCaseBulkPlanTest {
                 String id = code + "-TC-UNIT-" + String.format("%06d", i);
                 String ref = "pkg.Bulk.t" + i + "()";
                 String hash = Sha256.ofText(ref).hex();
-                added.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, "Verify case " + i, null,
+                added.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, null, "Verify case " + i, null,
                         null, null, null, null, null, null, ref, hash, hash, "junit5", null, null, TestCaseState.ACTIVE, 0,
                         Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
                 links.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, 0, Seed.ALICE.value(), T0));
@@ -225,7 +225,7 @@ class TestCaseBulkPlanTest {
         List<TestCaseRepository.Case> out = new ArrayList<>(count);
         for (int i = from; i < from + count; i++) {
             String id = project.code().value() + "-TC-UNIT-" + String.format("%06d", i);
-            out.add(new TestCaseRepository.Case(id, project.id().value(), "UNIT", i, i, "Case " + i, "Verify case " + i, null,
+            out.add(new TestCaseRepository.Case(id, project.id().value(), "UNIT", i, i, "Case " + i, null, "Verify case " + i, null,
                     null, null, null, null, null, null, null, null, "manual:" + id, null, null, null, TestCaseState.ACTIVE,
                     0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
         }

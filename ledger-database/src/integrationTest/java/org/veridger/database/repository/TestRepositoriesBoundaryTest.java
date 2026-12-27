@@ -15,6 +15,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -75,16 +76,16 @@ class TestRepositoriesBoundaryTest {
             String h2 = Sha256.ofText("pkg.A.t2()").hex();
             String h3 = Sha256.ofText("pkg.A.t3()").hex();
             cases.insertCases(List.of(
-                    new TestCaseRepository.Case(c1, pid, "UNIT", 1, 1, "T1", "Verify T1", null, null, null,
+                    new TestCaseRepository.Case(c1, pid, "UNIT", 1, 1, "T1", null, "Verify T1", null, null, null,
                             null, null, null, TestCasePriority.P1, "pkg.A.t1()", h1, h1, "junit5", "src/A.java", null,
                             TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
-                    new TestCaseRepository.Case(c2, pid, "UNIT", 2, 2, "T2", "Verify T2", null, null, null,
+                    new TestCaseRepository.Case(c2, pid, "UNIT", 2, 2, "T2", null, "Verify T2", null, null, null,
                             null, null, null, TestCasePriority.P2, "pkg.A.t2()", h2, h2, "junit5", "src/A.java", null,
                             TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
-                    new TestCaseRepository.Case(c3, pid, "SEC", 1, 3, "T3", "Verify T3", null, null, null,
+                    new TestCaseRepository.Case(c3, pid, "SEC", 1, 3, "T3", null, "Verify T3", null, null, null,
                             null, null, null, TestCasePriority.P1, "pkg.A.t3()", h3, h3, "pytest", "src/A.py", null,
                             TestCaseState.RETIRED, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
-                    new TestCaseRepository.Case(c4, pid, "MANUAL", 1, 4, "T4", "Manual check T4", "pre", null, "step",
+                    new TestCaseRepository.Case(c4, pid, "MANUAL", 1, 4, "T4", null, "Manual check T4", "pre", null, "step",
                             "expected", null, null, TestCasePriority.P3, null, null, "manual:" + c4, null, null, null,
                             TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0)));
             TestRunRepository.Summary s0 = runs.ensureSummary(pid, msId);
@@ -115,7 +116,8 @@ class TestRepositoriesBoundaryTest {
         TestRunRepository.Summary currentSummary = runs.summary(pid, msId).orElseThrow();
         TestRunRepository.Summary staleSummary = new TestRunRepository.Summary(pid, msId, 0, 0, 0, 0,
                 currentSummary.publishSeq(), currentSummary.version() + 99);
-        assertThatThrownBy(() -> ctx.tx(() -> runs.nextPublishSeq(staleSummary))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> ctx.tx(() -> runs.nextPublishSeq(staleSummary))).isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("the milestone summary changed under its project lock: ");
         ctx.txVoid(() -> milestonePin.pin(pid, msId));
         assertThatThrownBy(() -> ctx.txVoid(() -> milestonePin.pin(pid, "no-such-ms")))
                 .isInstanceOfSatisfying(org.veridger.domain.error.LookupException.class,
@@ -136,10 +138,10 @@ class TestRepositoriesBoundaryTest {
             List<TestRunRepository.Result> r1Results = List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, true, 2, null, null),
                     new TestRunRepository.Result(c2, 1, TestOutcome.FAIL, false, 1, 15L, "boom"));
-            runs.insertResults(runLocal, r1Results);
+            StoredResults.insert(ctx, runLocal, r1Results);
             long seq1 = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
             runs.publish(r1, seq1, 1, 1, 0, 0, 1, T0.plusSeconds(10));
-            runs.applyResults(pid, msId, r1, r1Results, seq1, T0.plusSeconds(10));
+            runs.applyRun(pid, msId, r1, seq1, T0.plusSeconds(10));
 
             TestRunRepository.Run r2 = new TestRunRepository.Run(runCi, pid, msId, 2, "rk-ci", sha, "ci",
                     TestRunSource.CI, "sub", "ref", "sha", 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
@@ -147,11 +149,11 @@ class TestRepositoriesBoundaryTest {
             runs.insertRun(r2);
             List<TestRunRepository.Result> r2Results = List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, true, 2, 12L, null));
-            runs.insertResults(runCi, r2Results);
+            StoredResults.insert(ctx, runCi, r2Results);
             long seq2 = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
             runs.publish(r2, seq2, 1, 0, 0, 0, 1, T0.plusSeconds(25));
-            runs.applyResults(pid, msId, r2, r2Results, seq2, T0.plusSeconds(25));
-            runs.applyResults(pid, msId, r1, r1Results, seq1, T0.plusSeconds(10));
+            runs.applyRun(pid, msId, r2, seq2, T0.plusSeconds(25));
+            runs.applyRun(pid, msId, r1, seq1, T0.plusSeconds(10));
 
             TestRunRepository.Run r3 = new TestRunRepository.Run(runFailed, pid, msId, 3, "rk-fail", sha, "env",
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0,
@@ -196,12 +198,13 @@ class TestRepositoriesBoundaryTest {
                 TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                 Seed.ALICE.value(), T0.plusSeconds(40), null, 99);
         assertThatThrownBy(() -> ctx.txVoid(() -> runs.publish(staleOpen, 999L, 0, 0, 0, 0, 0, T0)))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessageStartingWith("the run changed under its project lock: ");
         assertThatThrownBy(() -> runs.move(loadedOpen, TestRunState.PUBLISHED, 1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("a run is published by publish");
         assertThat(ctx.tx(() -> runs.move(staleOpen, TestRunState.ABANDONED, 1))).isFalse();
         assertThatThrownBy(() -> runs.reopen(loadedOpen, sha, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("only a refused or abandoned run opens again: ");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0045")
@@ -236,7 +239,7 @@ class TestRepositoriesBoundaryTest {
             String cid = String.format("%s-TC-UNIT-%04d", code, i);
             String ref = "scale::c" + i;
             String hash = Sha256.ofText(ref).hex();
-            batchCases.add(new TestCaseRepository.Case(cid, pid, "UNIT", i, i, "Case " + i, "Purpose " + i,
+            batchCases.add(new TestCaseRepository.Case(cid, pid, "UNIT", i, i, "Case " + i, null, "Purpose " + i,
                     null, null, null, null, null, null, null, ref, hash, hash, "junit", null, null,
                     TestCaseState.ACTIVE, 0L, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
             batchLinks.add(new TestCaseRepository.MilestoneLink(pid, cid, msId, i == total, 0L, Seed.ALICE.value(), T0));
@@ -266,7 +269,7 @@ class TestRepositoriesBoundaryTest {
         ctx.txVoid(() -> {
             runs.insertRun(localRun);
             runs.insertShard(rLocal1, 1, sha, 3, Seed.ALICE.value(), T0);
-            runs.insertResults(rLocal1, List.of(
+            StoredResults.insert(ctx, rLocal1, List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, false, 1, 5L, null),
                     new TestRunRepository.Result(c2, 1, TestOutcome.FAIL, false, 1, 5L, "bad"),
                     new TestRunRepository.Result(c3, 1, TestOutcome.PASS, false, 1, 5L, null)));
@@ -275,7 +278,7 @@ class TestRepositoriesBoundaryTest {
 
             runs.insertRun(ciRun);
             runs.insertShard(rCi2, 1, sha, 2, Seed.ALICE.value(), T0.plusSeconds(10));
-            runs.insertResults(rCi2, List.of(
+            StoredResults.insert(ctx, rCi2, List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.FAIL, false, 1, 5L, "ci fail"),
                     new TestRunRepository.Result(c3, 1, TestOutcome.PASS, false, 1, 5L, null)));
             runs.publish(ciRun, 2L, 1, 1, 0, 0, 0, T0.plusSeconds(10));

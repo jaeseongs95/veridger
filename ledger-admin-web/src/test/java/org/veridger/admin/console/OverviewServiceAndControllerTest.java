@@ -78,8 +78,8 @@ class OverviewServiceAndControllerTest {
                 List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
 
         // Case 1: all attention counts are 0 -> attention.attention(...) is NOT called
-        Stats zeroStats = new Stats(1, 1, 1, 0, Map.of("OPEN", 1L), Map.of(), Map.of("ACTIVE", 1L),
-                Map.of("ACTIVE", 1L), Map.of(), List.of());
+        Stats zeroStats = new Stats(1, 1, 1, Map.of("OPEN", 1L), Map.of(), Map.of("ACTIVE", 1L),
+                Map.of("ACTIVE", 1L), List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(zeroStats);
         Map<AttentionKind, BoundedCount> zeroIssues = new EnumMap<>(AttentionKind.class);
         zeroIssues.put(AttentionKind.OPEN_WITH_DELIVERABLE, new BoundedCount(0, false));
@@ -98,8 +98,8 @@ class OverviewServiceAndControllerTest {
         verify(attention, never()).counts("p1", 1000);
 
         // Case 2: stats > 1000 caps at 1000 with atLeast=true and triggers attention.attention(...)
-        Stats largeStats = new Stats(2, 1500, 1200, 0, Map.of("OPEN", 2L), Map.of(),
-                Map.of("COMPLETED", 1500L), Map.of("UNKNOWN", 3L, "COMPLETED", 1197L), Map.of(), List.of());
+        Stats largeStats = new Stats(2, 1500, 1200, Map.of("OPEN", 2L), Map.of(),
+                Map.of("COMPLETED", 1500L), Map.of("UNKNOWN", 3L, "COMPLETED", 1197L), List.of());
         when(stats.stats(new StatsQuery(null, null))).thenReturn(largeStats);
         Map<AttentionKind, BoundedCount> someIssues = new EnumMap<>(AttentionKind.class);
         someIssues.put(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false));
@@ -122,9 +122,7 @@ class OverviewServiceAndControllerTest {
                 new OverviewService.AttentionCount(AttentionKind.TASK_UNKNOWN, 3, false),
                 new OverviewService.AttentionCount(AttentionKind.DONE_NOT_VERIFIED, 1000, true),
                 new OverviewService.AttentionCount(AttentionKind.DONE_TESTS_WAIVED, 0, false),
-                new OverviewService.AttentionCount(AttentionKind.DONE_THEN_FAILED, 0, false),
-                new OverviewService.AttentionCount(AttentionKind.CRITERION_NOT_MET, 0, false),
-                new OverviewService.AttentionCount(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED, 0, false));
+                new OverviewService.AttentionCount(AttentionKind.DONE_THEN_FAILED, 0, false));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7311")
@@ -144,9 +142,9 @@ class OverviewServiceAndControllerTest {
                 List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
         when(milestones.readiness("p1", false)).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
-                new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+                new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(stats.stats(new StatsQuery(null, null))).thenReturn(
-                new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+                new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts(null, 1000, QUERIED_KINDS)).thenReturn(Map.of());
         when(attention.counts("p1", 1000, QUERIED_KINDS))
                 .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
@@ -190,7 +188,7 @@ class OverviewServiceAndControllerTest {
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(List.of(new ProjectView("p1", "PRJ", "Title", "Display", 1L)));
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
-                new Stats(1, 0, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+                new Stats(1, 0, 0, Map.of("OPEN", 1L), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts("p1", 1000, QUERIED_KINDS)).thenReturn(Map.of());
         // sort orders that a name order would contradict: 1.0.10 is newer than 10.0.0 here
         when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
@@ -224,7 +222,7 @@ class OverviewServiceAndControllerTest {
         SessionNames sessionNames = new SessionNames(aliasService);
 
         OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions,
-                labels, links, sessionNames, bundle);
+                links, new AttentionRows(pageSessions, labels, links, sessionNames, bundle));
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         ProjectView p1 = new ProjectView("p1", "P1", "Primary Project", "Primary Project", true, 1L, true, Map.of(),
@@ -233,9 +231,9 @@ class OverviewServiceAndControllerTest {
         when(choices.defaultProjectId()).thenReturn("p1");
         when(milestones.readiness("p1", false)).thenReturn(List.of());
         when(stats.stats(new StatsQuery("p1", null))).thenReturn(
-                new Stats(2, 0, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+                new Stats(2, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), List.of()));
         when(stats.stats(new StatsQuery(null, null))).thenReturn(
-                new Stats(2, 0, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+                new Stats(2, 0, 0, Map.of("OPEN", 2L), Map.of(), Map.of(), Map.of(), List.of()));
         when(attention.counts("p1", 1000, QUERIED_KINDS))
                 .thenReturn(Map.of(AttentionKind.OPEN_NO_OWNER, new BoundedCount(1, false)));
         when(attention.counts(null, 1000, QUERIED_KINDS))
@@ -273,7 +271,7 @@ class OverviewServiceAndControllerTest {
 
             // A valid ProjectId named "__all__" is treated as a real project, not coerced to all-projects
             when(stats.stats(new StatsQuery("__all__", null))).thenReturn(
-                    new Stats(0, 0, 0, 0, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
+                    new Stats(0, 0, 0, Map.of(), Map.of(), Map.of(), Map.of(), List.of()));
             when(attention.counts("__all__", 1000, QUERIED_KINDS)).thenReturn(Map.of());
             assertThat(service.overview("__all__").project()).isEqualTo("__all__");
 
@@ -317,17 +315,19 @@ class OverviewServiceAndControllerTest {
         ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
         bundle.setBasename("messages/admin");
         bundle.setDefaultEncoding("UTF-8");
-        return new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, new Labels(bundle, choices),
-                new Links(), new SessionNames(mock(SessionAliasService.class)), bundle);
+        Links links = new Links();
+        return new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, links,
+                new AttentionRows(pageSessions, new Labels(bundle, choices), links,
+                        new SessionNames(mock(SessionAliasService.class)), bundle));
     }
 
     private static MilestoneService.Readiness ready(String name, long sortOrder) {
-        return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0,
                 MilestoneReadinessState.READY_TO_CLOSE, sortOrder);
     }
 
     private static MilestoneService.Readiness blocked() {
-        return new MilestoneService.Readiness("b-blocked", "b-blocked", null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        return new MilestoneService.Readiness("b-blocked", "b-blocked", null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0,
                 MilestoneReadinessState.BLOCKED, 5);
     }
 }

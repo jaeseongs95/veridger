@@ -12,18 +12,13 @@ repository that reads several states at once is named without a method. A schema
 | `admin_session_token` | `ix_admin_sess_tok_fam` | Tokens of a sign-in | `AdminSessionRepository.findUnrotatedTokens`, `AdminSessionRepository.pruneExpiredAndRevoked` | `family_id` | - |
 | `adr` | `ix_adr_superseded` | Decisions that a decision replaces | `AdrRepository.supersededBy` | `superseded_by` | - |
 | `adr_link` | `ix_adr_link_adr` | Links of a decision | `AdrRepository.links` | `adr_id` | - |
-| `criterion_link` | `ix_criterion_link_crit` | Links of a criterion | `LinkRepository.linksOf`, `LinkRepository.linksOfCriteria`, `CriterionQueryRepository.linkCounts` | `criterion_id` | - |
-| `criterion_link` | `ix_criterion_link_issue` | Criteria of an issue | `LinkRepository.criteriaOfIssue` | `issue_id` | `criterion_id` (order) |
-| `criterion_link` | `ix_criterion_link_spec` | Criteria of a specification | `LinkRepository.criteriaOfSpec` | `spec_id` | `criterion_id` (order) |
-| `criterion_link` | `ix_criterion_link_task` | Criteria of a task | `LinkRepository.criteriaOfTask` | `task_id` | `criterion_id` (order) |
-| `criterion_version_link` | `ix_cvl_criterion` | Former milestone names of a criterion | `CriterionVersionArchiveRepository.archivedOf` | `criterion_id` | `version_name` (order) |
 | `deliverable` | `ix_deliverable_target` | Deliverables of a record | `DeliverableRepository.findByTargetEntityAndTargetIdOrderById`, `DeliverableQueryRepository.of`, `AttentionQueryRepository` | `target_entity`, `target_id` | `id` (order) |
 | `history` | `ix_history_attachment` | History rows that name an attachment | `HistoryQueryRepository.attachmentInProjects`, `AttachmentRepository.unreferencedIds` | `attachment_id` | - |
 | `history` | `ix_history_entity_id` | History of a record | `HistoryRepository.findByEntityAndEntityIdOrderById`, `HistoryQueryRepository.idsOfEntity`, `HistoryQueryRepository.latestTransition` | `entity_id` | - |
 | `history` | `ix_history_occurred` | History of a period | `HistoryQueryRepository.positions` | - | `occurred_at` (range, order); `project_id` (filter) |
-| `history` | `ix_history_owner` | History of the links and deliverables of a record | `HistoryQueryRepository.positions`, `HistoryQueryRepository.linkAuthorsOf` | `owner_key` | - |
+| `history` | `ix_history_owner` | History of the links and deliverables of a record | `HistoryQueryRepository.positions` | `owner_key` | - |
 | `history_milestone` | `ix_hms_milestone` | History of a milestone in a period | `HistoryQueryRepository.positions`, `HistoryQueryRepository.count` | `project_id`, `milestone_id` | `occurred_at` (range, order) |
-| `issue` | `ix_issue_created` | Issues made per day over all projects: the whole index is read instead of the table | `StatsQueryRepository.issuesCreatedPerDay` | - | - |
+| `issue` | `ix_issue_created` | Issues made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.issuesCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `issue` | `ix_issue_merged_into` | Issues merged into an issue | `MergeChainRepository.childrenOf` | `merged_into` | - |
 | `issue` | `ix_issue_proj_sev_stat` | Counts of issues by severity and state | `StatsQueryRepository.issueBreakdown` | `project_id` | `severity`, `status` (group) |
 | `issue` | `ix_issue_proj_stat_id` | Issues of a project in a state that need attention | `AttentionQueryRepository` | `project_id`, `status` | `id` (range, order) |
@@ -36,9 +31,6 @@ repository that reads several states at once is named without a method. A schema
 | `issue_spec` | `ix_issue_spec_spec` | Issues of a specification | `LinkRepository.issuesOfSpec` | `spec_id` | `issue_id` (order) |
 | `issue_task` | `ix_issue_task_task` | Issues of a task | `LinkRepository.issuesOfTask`, `IssueQueryRepository.page` | `task_id` | `issue_id` (order) |
 | `ledger_session` | `ux_ledger_session_author_no` | Sessions of an author, the newest number first | `LedgerSessionRepository.lockLatest`, `LedgerSessionRepository.findByAuthors` | `author_id` | `session_no` (order) |
-| `milestone_criterion` | `ix_crit_proj_msid_id` | Criteria of a milestone | `MilestoneRepository.itemPage`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (range, order) |
-| `milestone_criterion` | `ix_crit_proj_stat_id` | Criteria of a project in a state that need attention | `AttentionQueryRepository`, `StatsQueryRepository.criteriaByState` | `project_id`, `state` | `id` (range, order) |
-| `milestone_criterion` | `ix_criterion_page` | Criteria of a project by id | `CriterionQueryRepository.page` | `project_id` | `id` (range, order) |
 | `milestone_item` | `ix_ms_item_by_item` | Milestones of a record | `MilestoneRepository.namesForItems`, `HistoryMilestoneRepository.linkedNow` | `project_id`, `item_kind`, `item_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_client` | Whether a client still has codes | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_code` | The code that a client redeems | `OAuthAuthCodeRepository.findByCodeHash` | `code_hash` | - |
@@ -48,19 +40,17 @@ repository that reads several states at once is named without a method. A schema
 | `oauth_refresh_token` | `ix_oauth_rtok_family` | Refresh tokens of a sign-in | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | Sign-ins of a client | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | Live sign-ins of clients, and the ended ones to clean up | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
-| `owner_audit` | `ix_owner_audit_subject` | Audit rows about a subject | `OwnerAuditRepository.findBySubjectOrderById`, `CriterionVersionArchiveRepository.audited` | `subject` | `id` (order) |
+| `owner_audit` | `ix_owner_audit_subject` | Audit rows about a subject | `OwnerAuditRepository.findBySubjectOrderById` | `subject` | `id` (order) |
 | `session_grant` | `ix_session_grant_author` | Grants of a session | `GrantStateRepository.findLive`, `GrantStateRepository.liveReadProjectIds`, `LedgerSessionRepository.listedPage` | `author_id`, `project_id`, `grant_scope` | - |
 | `session_grant` | `ix_session_grant_live` | Live grants of a project or of all sessions | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (filter) |
-| `session_key` | `ix_session_key_author` | Keys that a session had | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (order) |
-| `session_token` | `ix_session_token_author` | Tokens of a session | `SessionTokenStateRepository.findLiveByAuthor` | `author_id` | `id` (order) |
-| `spec` | `ix_spec_created` | Specifications made per day over all projects: the whole index is read instead of the table | `StatsQueryRepository.specsCreatedPerDay` | - | - |
+| `spec` | `ix_spec_created` | Specifications made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.specsCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `spec` | `ix_spec_parent` | Specifications below a specification | `SpecRepository.findByParentId`, `SpecRepository.findByParentIdIn` | `parent_id` | - |
 | `spec` | `ix_spec_proj_stat_id` | Completed specifications of a project that wait for a review | `AttentionQueryRepository`, `StatsQueryRepository.specsByStatus` | `project_id`, `status` | `id` (range, order) |
 | `spec` | `ix_spec_project` | Specifications of a project by creation | `SpecQueryRepository.page` | `project_id` | `created_at`, `id` (range, order) |
 | `spec` | `ix_spec_project_updated` | Specifications of a project by last change | `SpecQueryRepository.page` | `project_id` | `updated_at`, `id` (range, order) |
 | `spec` | `ix_spec_stat_id` | Completed specifications of all projects that wait for a review | `AttentionQueryRepository` | `status` | `id` (range, order) |
 | `spec_task` | `ix_spec_task_task` | Specifications of a task | `LinkRepository.specsOfTask` | `task_id` | `spec_id` (order) |
-| `task` | `ix_task_created` | Tasks made per day over all projects: the whole index is read instead of the table | `StatsQueryRepository.tasksCreatedPerDay` | - | - |
+| `task` | `ix_task_created` | Tasks made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.tasksCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `task` | `ix_task_proj_stat_id` | Tasks of a project in a state that need attention | `AttentionQueryRepository`, `StatsQueryRepository.tasksByState` | `project_id`, `state` | `id` (range, order) |
 | `task` | `ix_task_project` | Tasks of a project by creation | `TaskQueryRepository.page` | `project_id` | `created_at`, `id` (range, order) |
 | `task` | `ix_task_project_updated` | Tasks of a project by last change | `TaskQueryRepository.page` | `project_id` | `updated_at`, `id` (range, order) |
@@ -78,6 +68,7 @@ repository that reads several states at once is named without a method. A schema
 | `test_completion_waiver` | `ix_tcwv_target` | Completions of a record without its tests | `TestCompletionWaiverRepository.ofTarget`, `AttentionQueryRepository` | `target_entity`, `target_id` | `history_id` (order) |
 | `test_ingest` | `ix_ting_project` | Uploaded files of a project | `TestIngestRepository.stagedInProject` | `project_id`, `state` | - |
 | `test_ingest` | `ix_ting_purge` | Kept files whose time is over, and their size | `TestIngestRepository.due`, `TestIngestRepository.keptBytes` | `state` | `purge_after` (range) |
+| `test_job` | `ix_tjob_state` | Accepted calls that nobody carries out, and ended ones to clean up | `TestJobRepository.left`, `TestJobRepository.deleteEnded` | `state` | `changed_at` (range) |
 | `test_oidc_jti` | `ix_test_oidc_jti_exp` | Used CI identities to clean up | `OidcJtiRepository.pruneExpired` | - | `expires_at` (range, order) |
 | `test_oidc_trust` | `ix_test_oidc_trust_iss` | Active trust policies of an issuer | `OidcTrustRepository.hasActivePolicyForIssuer` | `issuer`, `state` | - |
 | `test_oidc_trust` | `ix_test_oidc_trust_proj` | Trust policies of a project | `OidcTrustRepository.listActiveByProjectAndIssuer`, `OidcTrustRepository.listByProject` | `project_id`, `state` | `id` (order) |
@@ -87,7 +78,7 @@ repository that reads several states at once is named without a method. A schema
 | `test_run` | `ix_trun_proj_ms_pub_nonci` | Newest published runs of a milestone that CI did not report | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (range, order) |
 | `test_scope_drop` | `ix_tsd_milestone` | Cases that a milestone, or work in it, lost before they were met | `TestScopeDropRepository.casePage`, `TestScopeDropRepository.countOfMilestone`, `TestScopeDropRepository.ofMilestone`, `TestScopeDropRepository.deleteReturned` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_milestone` | Members of the test scopes of a milestone | `TestScopeRepository.membersOfMilestone` | `milestone_id`, `case_id` | - |
-| `test_scope_member` | `ix_tsm_proj_case` | Test scopes that hold a case | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromProject` | `project_id`, `case_id` | - |
+| `test_scope_member` | `ix_tsm_proj_case` | Test scopes that hold a case | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromMilestone` | `project_id`, `case_id` | - |
 | `test_selector` | `ix_tsel_milestone` | Rules of the test scopes of a milestone | `TestScopeRepository.selectorsOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (order) |
 | `upload_staging` | `ix_upload_staging_state_expiry` | Uploads whose time is over, and the open ones | `UploadStagingRepository.expired`, `UploadStagingRepository.declaredOpenBytes` | `state` | `expires_at` (range, order) |
 | `verification` | `ix_verification_proj` | Verification records of a project by time | `VerificationQueryRepository.page` | `project_id` | `recorded_at`, `id` (range, order) |

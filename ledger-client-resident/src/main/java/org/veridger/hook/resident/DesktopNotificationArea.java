@@ -22,11 +22,13 @@ import org.springframework.stereotype.Component;
 final class DesktopNotificationArea implements NotificationArea, DisposableBean {
 
     /** The icon that the area has. */
-    private volatile @Nullable TrayIcon shown;
+    private @Nullable TrayIcon shown;
+    /** The application closes: an icon that came now would stay until the process ends. */
+    private boolean closed;
 
     @Override
-    public boolean show(String text, @Nullable String warning) throws AWTException {
-        if (!SystemTray.isSupported()) {
+    public synchronized boolean show(String text, @Nullable String warning) throws AWTException {
+        if (closed || !SystemTray.isSupported()) {
             return false;
         }
         TrayIcon icon = new TrayIcon(ProductIcon.image(), text);
@@ -40,10 +42,12 @@ final class DesktopNotificationArea implements NotificationArea, DisposableBean 
     }
 
     @Override
-    public void destroy() {
+    public synchronized void destroy() {
+        closed = true;
         TrayIcon icon = shown;
         if (icon != null) {
             SystemTray.getSystemTray().remove(icon);
+            shown = null;
             LOG.info("the icon was removed from the notification area");
         }
     }

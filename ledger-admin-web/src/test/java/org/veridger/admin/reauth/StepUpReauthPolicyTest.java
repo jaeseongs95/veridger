@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -132,7 +133,7 @@ class StepUpReauthPolicyTest {
         ciArgument.requireAndConsume();
         theChangeSpendsTheProof();
 
-        assertRefused(() -> rules.toggleAllProjects(SET, true, "Promote the rules to every project", null, owner,
+        assertRefused(() -> rules.toggleAllProjects(SET, true, 0L, "Promote the rules to every project", null, owner,
                 request, NO_RECOVERY));
     }
 
@@ -209,24 +210,24 @@ class StepUpReauthPolicyTest {
         StepUpReauthResolver stepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
         WorkRuleConsoleService rules = rules(stepUps);
 
-        assertThatThrownBy(() -> rules.toggleAllProjects(SET, true, "Promote the rules to every project",
+        assertThatThrownBy(() -> rules.toggleAllProjects(SET, true, 0L, "Promote the rules to every project",
                 "wrong-secret-token-99999", owner, request, NO_RECOVERY))
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code())
                 .isEqualTo(AdminCode.UNAUTHORIZED);
-        verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), any(), any(), any(), any());
+        verify(screens, never()).toggleAllProjects(anyString(), anyBoolean(), anyLong(), any(), any(), any(), any());
 
         theChangeSpendsTheProof();
-        rules.toggleAllProjects(SET, true, "Promote the rules to every project", OWNER_TOKEN, owner, request,
+        rules.toggleAllProjects(SET, true, 0L, "Promote the rules to every project", OWNER_TOKEN, owner, request,
                 NO_RECOVERY);
-        verify(screens).toggleAllProjects(eq(SET), eq(true), eq("Promote the rules to every project"), eq(owner),
+        verify(screens).toggleAllProjects(eq(SET), eq(true), eq(0L), eq("Promote the rules to every project"), eq(owner),
                 any(), any());
         assertThat(stepUps.resolve(request).verified()).as("the typed token left no proof behind").isFalse();
         assertRefused(stepUps.resolve(request)::requireAndConsume);
 
         OwnerIdentity passkeyOwner = OwnerIdentity.of("passkey:cred-1");
         MockHttpServletRequest passkeyRequest = signedIn(passkeyOwner);
-        assertRefused(() -> rules.toggleAllProjects(SET, true, "Promote the rules to every project", OWNER_TOKEN,
+        assertRefused(() -> rules.toggleAllProjects(SET, true, 0L, "Promote the rules to every project", OWNER_TOKEN,
                 passkeyOwner, passkeyRequest, NO_RECOVERY));
     }
 
@@ -251,9 +252,9 @@ class StepUpReauthPolicyTest {
     /** As the service does: the change of the set runs the check it is given. */
     private void theChangeSpendsTheProof() {
         doAnswer(change -> {
-            change.getArgument(5, Runnable.class).run();
+            change.getArgument(6, Runnable.class).run();
             return List.of();
-        }).when(screens).toggleAllProjects(eq(SET), eq(true), eq("Promote the rules to every project"), any(), any(), any());
+        }).when(screens).toggleAllProjects(eq(SET), eq(true), eq(0L), eq("Promote the rules to every project"), any(), any(), any());
     }
 
     private MockHttpServletRequest signedIn(OwnerIdentity owner) {

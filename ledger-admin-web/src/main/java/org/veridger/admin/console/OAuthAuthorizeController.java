@@ -20,10 +20,10 @@ import org.springframework.web.servlet.ModelAndView;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
 import org.veridger.application.oauth.OAuthConsentService.CompletedRedirect;
-import org.veridger.application.oauth.OAuthScreens;
-import org.veridger.application.oauth.OAuthScreens.CompleteRequest;
-import org.veridger.application.oauth.OAuthScreens.ConsentPreset;
-import org.veridger.application.oauth.OAuthScreens.ConsentSubmission;
+import org.veridger.application.oauth.OAuthConsentScreens;
+import org.veridger.application.oauth.OAuthConsentScreens.CompleteRequest;
+import org.veridger.application.oauth.OAuthConsentScreens.ConsentPreset;
+import org.veridger.application.oauth.OAuthConsentScreens.ConsentSubmission;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -68,14 +68,15 @@ public class OAuthAuthorizeController {
         }
     }
 
-    /** The inputs of the consent form that a refusal marks: the session author and the note. */
-    static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author", "grant_note", "note");
+    /** The inputs of the consent form that a refusal marks: the session author, the note and the permissions. */
+    static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author", "grant_note", "note",
+            "scopes", "projectScopes", "projectScopes", "projectScopes");
 
     /** The input of the preset dialog that a refusal marks: the name, also when another preset has it. */
     static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName",
             AdminHttpExceptionAdvice.TAKEN_VALUE, "presetName");
 
-    private final OAuthScreens screens;
+    private final OAuthConsentScreens screens;
     private final OAuthUiProperties oauthProperties;
     private final Pages pages;
 

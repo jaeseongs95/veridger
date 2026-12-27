@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.write.TestJobs.Outcome;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -21,6 +22,22 @@ public class TestResultsFlow {
 
     private final TestSyncService inline;
     private final ObjectProvider<TestIngestService> files;
+    private final ObjectProvider<TestJobs> jobs;
+
+    /**
+     * As {@link #record(String, TestResultsCommand)}, or with {@code background} the server does the work of the file by itself: the call is accepted,
+     * and sent again it gets where the work stands and at last the answer.
+     */
+    public Outcome<TestResultsResult> record(@Nullable String actor, TestResultsCommand command, @Nullable Boolean background) {
+        if (!Boolean.TRUE.equals(background)) {
+            return new Outcome.Answered<>(record(actor, command));
+        }
+        TestJobs service = jobs.getIfAvailable();
+        if (service == null) {
+            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_OFF);
+        }
+        return service.publish(actor, command);
+    }
 
     public TestResultsResult record(@Nullable String actor, TestResultsCommand command) {
         if (command.ingestId() == null || command.results() != null || command.upload() != null) {

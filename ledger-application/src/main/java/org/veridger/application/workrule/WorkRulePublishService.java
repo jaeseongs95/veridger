@@ -97,7 +97,7 @@ public class WorkRulePublishService {
 
     /**
      * Owner publish for a {@code PROJECT} or {@code SHARED} set. The admin web always passes the {@code expectedDraftRev} of the
-     * preview that it showed ({@code VERSION_CONFLICT} on mismatch); {@code ledger-cli rules-publish} shows none and passes
+     * preview that it showed ({@code VERSION_CONFLICT} on mismatch); {@code ledger-server-tool rules-publish} shows none and passes
      * {@code null}.
      */
     public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
@@ -127,7 +127,6 @@ public class WorkRulePublishService {
         if (plan.noChange()) {
             throw new TransitionException(TransitionCode.NO_CHANGE, List.of(code.value()));
         }
-        planner.requireWithinLimits(plan);
         if (set.allProjects()) {
             requireGlobalReauth.run();
         }
@@ -198,7 +197,6 @@ public class WorkRulePublishService {
         if (plan.noChange()) {
             throw new TransitionException(TransitionCode.NO_CHANGE, List.of(setCode));
         }
-        planner.requireWithinLimits(plan);
 
         Instant now = clock.instant();
         List<PublishedRuleVer> newVersions = persistSetRevision(plan, publisherAuthorId, reason, true, now);
@@ -287,8 +285,8 @@ public class WorkRulePublishService {
     }
 
     private List<AffectedProjectRev> advanceAllAffectedHeads(PublishPlan plan, boolean headAlreadyLocked, Instant now) {
-        List<AffectedProjectRev> affected = new ArrayList<>(plan.limits().compositions().size());
-        for (ProjectComposition comp : plan.limits().compositions()) {
+        List<AffectedProjectRev> affected = new ArrayList<>(plan.compositions().size());
+        for (ProjectComposition comp : plan.compositions()) {
             if (!headAlreadyLocked) {
                 mut.lockHead(comp.projectId());
             }

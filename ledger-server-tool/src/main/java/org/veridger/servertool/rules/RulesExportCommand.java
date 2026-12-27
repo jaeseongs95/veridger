@@ -17,6 +17,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.ExportComparison;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -55,6 +56,7 @@ public class RulesExportCommand implements Command {
     private static final int MAX_EXISTING_READ_BYTES = 2 * 1024 * 1024;
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<WorkRuleReadService> workRuleRead;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -98,7 +100,7 @@ public class RulesExportCommand implements Command {
         }
         byte[] actual = readNoFollow(outPath);
         ExportComparison compared = target.call(
-                () -> target.workRuleRead().compareExport(projectId, actual, fallbackLang));
+                () -> DatabaseBeans.require(workRuleRead).compareExport(projectId, actual, fallbackLang));
         if (!compared.matches()) {
             throw new OperatorStepException(ServerErrorCode.RULES_EXPORT_DRIFT, outPath.toString(),
                     Integer.toString(compared.firstDifferentLine()));
@@ -125,7 +127,7 @@ public class RulesExportCommand implements Command {
                 }
             }
         }
-        byte[] bytes = target.call(() -> target.workRuleRead().renderMarkdown(projectId, lang))
+        byte[] bytes = target.call(() -> DatabaseBeans.require(workRuleRead).renderMarkdown(projectId, lang))
                 .getBytes(StandardCharsets.UTF_8);
         writeAtomically(parent, absolute, bytes);
         output.info(messages.get("rules-export.written", projectId, outPath.toString(), lang,

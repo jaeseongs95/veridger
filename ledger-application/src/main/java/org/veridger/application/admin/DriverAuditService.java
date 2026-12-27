@@ -58,7 +58,7 @@ public class DriverAuditService {
         try {
             keys.insert(registrationKey(className, known, registeredAt));
         } catch (DuplicateKeyException duplicate) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("driver registration " + className),
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("driver_registration", className),
                     duplicate);
         }
         writer.record(actor, OwnerAction.DRIVER_REGISTERED, className, known + " registered_at=" + registeredAt);

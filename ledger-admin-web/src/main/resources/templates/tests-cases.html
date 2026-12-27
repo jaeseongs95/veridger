@@ -14,7 +14,7 @@
 <!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="newTag" type="org.veridger.application.admin.TestScreens.NewTagView"*/-->
-<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.CaseItemView>"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.admin.TestCaseViews.CaseItemView>"*/-->
 <!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
 <!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
 <!--/*@thymesVar id="renameTag" type="org.veridger.application.admin.TestScreens.RenameTagView"*/-->
@@ -34,7 +34,7 @@
     </div>
     <div class="page-header-actions" th:if="${testsEnabled}">
       <button type="button" class="secondary btn-sm" data-modal-open="modal-test-tags" th:text="#{tests.cases.tagsManage}">Manage tags</button>
-      <a class="button btn-sm" th:href="@{/tests/new(project=${choice.selected()})}" th:text="#{tests.cases.add}">+ Add test case</a>
+      <a class="button btn-sm" th:href="@{/tests/new(project=${choice.selected()})}" th:text="#{tests.cases.add}">Add test case</a>
     </div>
   </div>
 
@@ -139,7 +139,7 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" role="row">
-            <!--/*@thymesVar id="c" type="org.veridger.application.admin.TestScreens.CaseItemView"*/-->
+            <!--/*@thymesVar id="c" type="org.veridger.application.admin.TestCaseViews.CaseItemView"*/-->
             <td class="cell-id col-p1" role="cell">
               <span class="cell-label" th:text="#{col.id}">ID</span>
               <a class="code" th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:text="${c.id()}">PRJ-TC-UNIT-0001</a>
@@ -148,7 +148,7 @@
               <span class="cell-label" th:text="#{tests.cases.summary}">Summary</span>
               <div>
                 <a th:href="@{/tests/{id}(id=${c.id()}, from=${listHref})}" th:title="${c.title()}"
-                   th:text="${@testPages.shortTitle(c.title())}">Title</a>
+                   th:text="${c.summary() != null ? c.summary() : @testPages.shortTitle(c.title())}">Title</a>
                 <span th:if="${c.priority() != null}" class="badge" th:data-state="${c.priority()}"
                       th:text="${@labels.testCasePriority(c.priority())}">P1</span>
               </div>

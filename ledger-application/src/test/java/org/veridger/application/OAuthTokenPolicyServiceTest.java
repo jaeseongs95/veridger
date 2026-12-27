@@ -115,12 +115,11 @@ class OAuthTokenPolicyServiceTest {
         assertThat(saved.updatedBy()).isEqualTo(OWNER.value());
         assertThat(saved.updatedAt()).isEqualTo(NOW);
 
-        InOrder order = inOrder(ids, repository, auditRepository);
+        // the policy is read under the lock of the audit counter, so two changes at once do not both start from the old one
+        InOrder order = inOrder(ids, repository);
         order.verify(ids).next(Counter.OWNER_AUDIT);
         order.verify(repository).readPolicy();
-        order.verify(repository).updatePolicy(new OAuthTokenLifetimes(Duration.ofSeconds(21600), Duration.ofSeconds(5184000)),
-                OWNER.value(), NOW);
-        order.verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
+        verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
                 "oauth-token-policy", "old=config-default new=6h/60d"));
         verify(repository).updatePolicy(new OAuthTokenLifetimes(Duration.ofSeconds(21600), Duration.ofSeconds(5_184_000)),
                 OWNER.value(), NOW);
@@ -135,11 +134,11 @@ class OAuthTokenPolicyServiceTest {
         StoredTokenPolicy cleared = service.resetPolicy(service.currentStoredPolicy().shown(), OWNER);
 
         assertThat(cleared.overridden()).isFalse();
-        InOrder order = inOrder(ids, repository, auditRepository);
+        // the policy is read under the lock of the audit counter, so two changes at once do not both start from the old one
+        InOrder order = inOrder(ids, repository);
         order.verify(ids).next(Counter.OWNER_AUDIT);
         order.verify(repository).readPolicy();
-        order.verify(repository).updatePolicy(null, OWNER.value(), NOW);
-        order.verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
+        verify(auditRepository).insert(new OwnerAuditEntry(1L, NOW, OWNER.value(), OwnerAction.OAUTH_TTL_SET,
                 "oauth-token-policy", "old=1h/7d new=config-default"));
         verify(repository).updatePolicy(null, OWNER.value(), NOW);
     }

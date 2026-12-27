@@ -37,7 +37,7 @@
     </span>
   </div>
 
-  <div class="detail-layout">
+  <div class="detail-layout" data-parts>
     <aside class="detail-aside">
       <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
 
@@ -63,7 +63,7 @@
       </section>
     </aside>
 
-    <div class="detail-main">
+    <div class="detail-main" data-parts>
       <p class="hint adr-read-only" th:text="#{adr.readOnly}">This record is read-only here.</p>
       <section class="card" th:each="part : ${#strings.arraySplit('context,decision,alternatives,consequences', ',')}"
                th:with="text=${part == 'context'} ? ${adr.context()} : (${part == 'decision'} ? ${adr.decision()} : (${part == 'alternatives'} ? ${adr.alternatives()} : ${adr.consequences()}))">

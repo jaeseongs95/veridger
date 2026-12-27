@@ -50,7 +50,7 @@ import org.springframework.stereotype.Component;
  * <p>To prevent {@code session_grant} AB-BA deadlocks when movable entities change projects concurrently or grants are
  * revoked/re-issued concurrently, {@link #open} performs a read-only grant liveness pre-check (taking no
  * {@code session_grant} row locks), and each write operation acquires its mutating/movable entity locks first in
- * canonical order ({@code project -> issue -> spec -> task -> milestone_criterion}; read-only issue checks stay
+ * canonical order ({@code project -> issue -> spec -> task}; read-only issue checks stay
  * compatible with {@code FOR KEY SHARE} / {@code FOR NO KEY UPDATE}) before calling {@link #authorizeAll} (or
  * {@link #authorizeAvailable} in a batch) once in {@link #TARGET_LOCK_ORDER}, which sorts the targets in Java by
  * {@link LockOrder#grant}, the one order of the project and grant locks; the revocation of grants
@@ -86,6 +86,15 @@ public class WriteGate {
             AnsweredCall answered, @Nullable Predicate<Target> preAuthorized) {
         // outside a tool call there is no tool and no digest: that is the call ToolCall.Outside, which matches nothing signed
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
+        return admit(author, channel, lookup, answered, preAuthorized);
+    }
+
+    /**
+     * As {@link #open} for an author who was proven before: the call was accepted then and is carried out now, by the grants that
+     * the author has now.
+     */
+    public GateSession admit(AuthorId author, Channel channel, Supplier<Resolution> lookup, AnsweredCall answered,
+            @Nullable Predicate<Target> preAuthorized) {
         Resolution resolution = lookup.get();
         LedgerException failure = resolution.failure();
         if (failure != null) {

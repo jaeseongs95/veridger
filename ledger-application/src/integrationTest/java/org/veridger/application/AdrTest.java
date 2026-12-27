@@ -5,7 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -403,9 +403,6 @@ class AdrTest {
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("milestone", "nope", null))))).isEqualTo(LookupCode.NOT_FOUND);
         assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
-                new LinkInput("criterion", "X", null))))
-                .satisfies(refusal("links.kind", ValidationReason.UNKNOWN_VALUE, "criterion"));
-        assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2,
                 new LinkInput("issue", issue, null), new LinkInput("issue", issue, true))))
                 .satisfies(refusal("links", ValidationReason.MUST_DIFFER_FROM, "issue:" + issue));
         assertThatThrownBy(() -> adrs(s).save(Scenario.AUTHOR, links(adr.id(), 2, new LinkInput(null, issue, null))))
@@ -591,6 +588,7 @@ class AdrTest {
                 null, null, 50, null, "M-ADR")).items()).extracting(HistoryService.HistoryView::entityId)
                 .contains(adr.id()).doesNotContain(issue);
     }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8004")
     @Test
     @DisplayName("ADR-49: ledger_correct, alone or in a batch, marks a history row of a decision record or of its link as erroneous only for a session that holds adr_update in the project of the record, as for the rows of the other records; the record itself is unchanged")

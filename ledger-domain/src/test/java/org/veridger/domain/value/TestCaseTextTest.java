@@ -65,10 +65,6 @@ class TestCaseTextTest {
         assertThat(TestCaseText.optionalTestRef(null, "test_ref")).isNull();
         assertThat(TestCaseText.optionalTestRef("   ", "test_ref")).isNull();
         assertThat(Objects.requireNonNull(TestCaseText.optionalTestRef("pkg::m", "test_ref")).value()).isEqualTo("pkg::m");
-        assertThat(TestCaseText.clipTitle(null)).isEmpty();
-        assertThat(TestCaseText.clipPurpose(null)).isEmpty();
-        assertThat(TestCaseText.clipTitle("a\u0007\u202Eb")).isEqualTo("ab");
-        assertThat(TestCaseText.clipPurpose("a\u0000\u007F\u2066\u200Bb")).isEqualTo("ab");
         assertThat(reasonOf(() -> TestCaseText.requiredTitle(null, "title"))).isEqualTo(ValidationReason.REQUIRED);
         assertThat(reasonOf(() -> TestCaseText.requiredTitle("  ", "title"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
         assertThat(TestCaseText.optionalPriority(" P1 ", "priority")).isEqualTo(TestCasePriority.P1);
@@ -76,8 +72,6 @@ class TestCaseTextTest {
         assertThat(TestCaseText.optionalTestRef(" ", "test_ref")).isNull();
         assertThat(Objects.requireNonNull(TestCaseText.optionalTestRef("com.acme.A.test()", "test_ref")).value()).isEqualTo("com.acme.A.test()");
         assertThat(TestCaseText.manualRefKey("VDG-TC-MANUAL-0001")).isEqualTo("manual:VDG-TC-MANUAL-0001");
-        assertThat(TestCaseText.clipTitle("a\nb\tc\u202Ed" + "x".repeat(350))).hasSize(300);
-        assertThat(TestCaseText.clipPurpose("a\r\nb\u202Ec" + "x".repeat(2100))).hasSize(2000);
     }
 
     @Test
@@ -133,8 +127,6 @@ class TestCaseTextTest {
         assertThat(TestCaseText.optionalMultiLine(hangulFiller, "steps", TestCaseText.MAX_STEPS)).isNull();
         assertThat(TestCaseText.optionalTestRef(hangulFiller, "test_ref")).isNull();
         assertThat(TestCaseText.optionalPriority(hangulFiller, "priority")).isNull();
-        assertThat(TestCaseText.clipTitle(hangulFiller)).isEmpty();
-        assertThat(TestCaseText.clipPurpose(hangulFiller)).isEmpty();
         assertThat(TestCaseText.requiredTitle("\u00A0hello" + hangulFiller, "title")).isEqualTo("hello");
     }
 
@@ -171,18 +163,6 @@ class TestCaseTextTest {
             assertThat(reasonOf(() -> TestCaseText.requiredKindCode(raw, "kind"))).as(raw)
                     .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7824")
-    @Test
-    @DisplayName("a title and a purpose made from an older text keep the text behind leading invisible or dropped characters, in NFC")
-    void clippedTextsKeepTheVisibleText() {
-        assertThat(TestCaseText.clipTitle(" ".repeat(300) + "abc")).isEqualTo("abc");
-        assertThat(TestCaseText.clipTitle(Character.toString(0x3164).repeat(300) + "abc")).isEqualTo("abc");
-        assertThat(TestCaseText.clipTitle("a\r\nb")).isEqualTo("a b");
-        assertThat(TestCaseText.clipTitle("e\u200B\u0301")).isEqualTo("é");
-        assertThat(TestCaseText.clipPurpose("\n".repeat(2000) + "abc")).isEqualTo("abc");
-        assertThat(TestCaseText.clipPurpose("a\r\nb\rc")).isEqualTo("a\nb\nc");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7825")

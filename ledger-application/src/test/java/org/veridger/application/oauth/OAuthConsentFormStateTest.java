@@ -9,7 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.oauth.OAuthScreens.ConsentFormState;
+import org.veridger.application.oauth.OAuthConsentScreens.ConsentFormState;
 
 /** What the consent page reads of the kept form to show and open the group of each project. */
 @VeridgerKind("UNIT")

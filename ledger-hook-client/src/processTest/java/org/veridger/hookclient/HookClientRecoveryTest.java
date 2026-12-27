@@ -159,7 +159,7 @@ class HookClientRecoveryTest {
             }
         };
         ResidentLauncher launcher = new ResidentLauncher(setup.state(), setup.environment(), setup.jar(), setup.finder(),
-                setup.client(), unkillable, setup.addressFile(), 40L, Ticker.SYSTEM, null);
+                setup.client(), new ResidentEnd(unkillable, 40L, Ticker.SYSTEM), setup.addressFile(), Ticker.SYSTEM, null);
         return new HookClient(setup.jar(), setup.finder(), setup.client(), launcher, HookClient.CALL_BUDGET_MILLIS, Ticker.SYSTEM);
     }
 

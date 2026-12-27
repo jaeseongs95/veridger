@@ -286,7 +286,7 @@ class ProjectFormErrorsTest {
                 TestOwners.OWNER);
 
         // 1. Filter & milestone selectors exclude the inactive project
-        for (String path : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/",
+        for (String path : List.of("/issues", "/specs", "/tasks", "/history", "/",
                 "/milestones")) {
             String html = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -301,7 +301,6 @@ class ProjectFormErrorsTest {
         for (String path : List.of("/issues?project=" + inactiveSeed.project(),
                 "/specs?project=" + inactiveSeed.project(),
                 "/tasks?project=" + inactiveSeed.project(),
-                "/criteria?project=" + inactiveSeed.project(),
                 "/milestones?project=" + inactiveSeed.project(),
                 "/history?project=" + inactiveSeed.project(),
                 "/?project=" + inactiveSeed.project())) {
@@ -389,7 +388,7 @@ class ProjectFormErrorsTest {
         Browser browser = Browser.signedIn(mvc);
         jdbc.sql("UPDATE project SET active = 0 WHERE active = 1").update();
         try {
-            for (String path : List.of("/issues", "/specs", "/tasks", "/criteria", "/milestones")) {
+            for (String path : List.of("/issues", "/specs", "/tasks", "/milestones")) {
                 String koHtml = browser.perform(browser.get(path).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                         .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
                 assertThat(koHtml).as("KO all-inactive guidance on %s", path)

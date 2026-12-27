@@ -261,6 +261,20 @@ public class WorkRuleReadRepository {
                 .query((rs, _) -> setRow(rs)).optional();
     }
 
+    /** The own sets of these projects by project. */
+    public Map<String, SetRow> projectSets(Collection<String> projectIds) {
+        Map<String, SetRow> out = new LinkedHashMap<>();
+        for (List<String> chunk : InLists.chunks(projectIds)) {
+            jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
+                    + "draft_rev, state, version FROM work_rule_set WHERE kind = :kind AND project_id IN (:projects)")
+                    .param("kind", WorkRuleSetKind.PROJECT.token())
+                    .param("projects", chunk)
+                    .query((rs, _) -> setRow(rs)).list()
+                    .forEach(row -> out.put(Objects.requireNonNull(row.projectId(), "projectId"), row));
+        }
+        return out;
+    }
+
     public List<SetRow> listSets() {
         return jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
                 + "draft_rev, state, version FROM work_rule_set ORDER BY set_code")
@@ -290,6 +304,20 @@ public class WorkRuleReadRepository {
                 .query((rs, _) -> new LinkedSetRow(rs.getString("project_id"), rs.getString("set_code"),
                         rs.getInt("sort_order")))
                 .list();
+    }
+
+    /** The links of these projects to shared sets, in no order that a caller may count on. */
+    public List<LinkedSetRow> linkedSetsOfProjects(Collection<String> projectIds) {
+        List<LinkedSetRow> out = new ArrayList<>();
+        for (List<String> chunk : InLists.chunks(projectIds)) {
+            out.addAll(jdbc.sql("SELECT project_id, set_code, sort_order FROM work_rule_set_project "
+                    + "WHERE project_id IN (:projects)")
+                    .param("projects", chunk)
+                    .query((rs, _) -> new LinkedSetRow(rs.getString("project_id"), rs.getString("set_code"),
+                            rs.getInt("sort_order")))
+                    .list());
+        }
+        return out;
     }
 
     public List<LinkedSetRow> linkedProjectsOfSet(String setCode) {

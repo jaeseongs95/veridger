@@ -59,6 +59,11 @@ public class UploadClient {
             return Objects.equals(local.size(), size) && Objects.equals(local.sha256(), sha256);
         }
 
+        /** Whether the server names another file than the one that was measured here; what it leaves out says nothing. */
+        boolean isOfAnother(PreparedFile.Measure local) {
+            return size != null && size != local.size() || sha256 != null && !Objects.equals(sha256, local.sha256());
+        }
+
         boolean isCompleted() {
             return Objects.equals(state, "COMPLETED");
         }
@@ -230,7 +235,8 @@ public class UploadClient {
             UploadStatusPayload status = readStatus(base, uploadId, ticket);
             Position position = status.position();
             if (position.isInside(local)) {
-                boolean everyByte = position.nextSequence() > 0L && position.received() == local.size();
+                boolean everyByte = position.nextSequence() > 0L && position.received() == local.size()
+                        && !status.isOfAnother(local);
                 return everyByte || status.isCompleted() && status.isOf(local)
                         ? new Sent(uploadId, status.attachmentId(), status.seqOrFirst(), position.received())
                         : new Stopped(causeCode, position.received(), position.nextSequence());

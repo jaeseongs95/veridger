@@ -211,7 +211,7 @@ class FormRecoveryAndSecurityHtmlTest {
     @DisplayName("every table of the pages is told by its name: its wrap is a region with a name that the keyboard can reach, "
             + "and the table has a caption")
     void everyTableIsANamedRegionWithACaption() throws IOException {
-        Pattern table = Pattern.compile("(<div\\b(?:[^>\"]|\"[^\"]*\")*>)?\\s*<table\\b(?:[^>\"]|\"[^\"]*\")*>(.*?)</table>",
+        Pattern table = Pattern.compile("(<div\\b(?:[^>\"]|\"[^\"]*\")*>)?\\s*(?:<!--/\\*@thymesVar[^>]*>[^>]*\\*/-->\\s*)?<table\\b(?:[^>\"]|\"[^\"]*\")*>(.*?)</table>",
                 Pattern.DOTALL);
         List<String> unnamed = new ArrayList<>();
         int tables = 0;
@@ -313,16 +313,15 @@ class FormRecoveryAndSecurityHtmlTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7082")
     @Test
-    @DisplayName("one error is one alert: the sentence next to an input is described by the input and the note of a refused "
-            + "limit by its preview, and neither is an alert beside the alert of the form")
+    @DisplayName("one error is one alert: the sentence next to an input is described by the input and is no alert "
+            + "beside the alert of the form")
     void aFieldErrorIsNoAlertOfItsOwn() throws Exception {
         List<String> twice = new ArrayList<>();
         int sentences = 0;
         try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
             for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
                 for (Element element : elements(Files.readString(tpl, StandardCharsets.UTF_8))) {
-                    boolean note = Objects.requireNonNullElse(element.getAttributeValue("th:if"), "").contains("limitExceeded()");
-                    if (note || "field-error".equals(element.getAttributeValue("class"))) {
+                    if ("field-error".equals(element.getAttributeValue("class"))) {
                         sentences++;
                         if ("alert".equals(element.getAttributeValue("role"))) {
                             twice.add(tpl.getFileName() + ": " + element.getAttributeMap());

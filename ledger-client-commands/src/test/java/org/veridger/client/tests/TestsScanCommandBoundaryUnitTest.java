@@ -76,9 +76,9 @@ class TestsScanCommandBoundaryUnitTest {
         return Calls.writing(output, messages());
     }
 
-    private TestsScanCommand command(int maxFiles, int maxTests) {
-        return new TestsScanCommand(ciClient, json, maxTests, new ScanConfiguration().languageDiscovery(),
-                new SourceFiles(maxFiles, Files::list));
+    private TestsScanCommand command() {
+        return new TestsScanCommand(ciClient, json, new ScanConfiguration().languageDiscovery(),
+                new SourceFiles(Files::list));
     }
 
     private Path write(String path, String text) throws IOException {
@@ -114,22 +114,14 @@ class TestsScanCommandBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7689")
     @Test
-    @DisplayName("more files or more tests than the limits are refused, the files of all folders and operands counted together")
-    void limits() throws IOException {
+    @DisplayName("the tests of all files are counted together")
+    void theTestsOfAllFilesAreCounted() throws IOException {
         write("repo/AlphaTest.java", ALPHA);
         write("repo/sub/BetaTest.java", BETA);
         String repo = tmp.resolve("repo").toString();
         DefaultApplicationArguments root = new DefaultApplicationArguments("--root=" + repo);
 
-        assertRefused(ClientErrorCode.TESTS_TOO_MANY_FILES, () -> command(1, 10).run(List.of(repo), root, call()));
-        assertRefused(ClientErrorCode.TESTS_TOO_MANY_FILES, () -> command(1, 10).run(
-                List.of(repo + "/sub", repo + "/AlphaTest.java"), root, call()));
-        assertThatThrownBy(() -> command(10, 1).run(List.of(repo), root, call()))
-                .isInstanceOfSatisfying(CliException.class, refused -> {
-                    assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_FILE_INVALID);
-                    assertThat(refused.arguments()).contains("tests.problem.TOO_MANY_CASES");
-                });
-        command(2, 2).run(List.of(repo), root, call());
+        command().run(List.of(repo), root, call());
         assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
     }
 
@@ -142,7 +134,7 @@ class TestsScanCommandBoundaryUnitTest {
         when(ciClient.upload(any(), any())).thenReturn("{\"ok\":true}");
 
         for (Path tokenFile : List.of(token, tmp.resolve("future.jwt"))) {
-            command(10, 10).run(List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
+            command().run(List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
                     "--oidc", "--oidc-token-file=" + tokenFile, "--url=https://example.test",
                     "--operation-key=scan-" + tokenFile.getFileName()), call());
         }
@@ -163,7 +155,12 @@ class TestsScanCommandBoundaryUnitTest {
             "--ci --project=P --oidc-token-file=t.jwt --operation-key=k", "--project=P"})
     @DisplayName("options that are wrong or do not go together are refused before a file is read")
     void optionsThatAreRefused(String options) {
-        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> command(10, 10).run(List.of(tmp.toString()),
+        TestsScanCommand withoutFiles = new TestsScanCommand(ciClient, json, new ScanConfiguration().languageDiscovery(),
+                new SourceFiles(folder -> {
+                    throw new AssertionError("the folder is read: " + folder);
+                }));
+
+        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> withoutFiles.run(List.of(tmp.toString()),
                 new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)")), call()));
     }
 
@@ -175,16 +172,16 @@ class TestsScanCommandBoundaryUnitTest {
         write("repo/sub/BetaTest.java", BETA);
         String repo = tmp.resolve("repo").toString();
 
-        command(10, 10).run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
+        command().run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
         assertThat(json.readTree(output.info()).path("firstTests")).extracting(JsonNode::asString)
                 .containsExactly("demo.AlphaTest.a()");
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(java.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + repo, "--lang=js,python"), call()));
         Path otherRoot = Files.createDirectories(tmp.resolve("other-root"));
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(java.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + otherRoot, "--exclude=AlphaTest.java"), call()));
         Path unsafe = write("repo/Beta\u200FTest.java", BETA);
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10, 10).run(List.of(unsafe.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(unsafe.toString()),
                 new DefaultApplicationArguments("--root=" + repo), call()));
     }
 
@@ -217,8 +214,8 @@ class TestsScanCommandBoundaryUnitTest {
                 return listing.toList().stream().onClose(open::decrementAndGet);
             }
         };
-        TestsScanCommand command = new TestsScanCommand(ciClient, json, 100,
-                new ScanConfiguration().languageDiscovery(), new SourceFiles(100, counting));
+        TestsScanCommand command = new TestsScanCommand(ciClient, json,
+                new ScanConfiguration().languageDiscovery(), new SourceFiles(counting));
 
         command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());
 
@@ -265,8 +262,8 @@ class TestsScanCommandBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7696")
     @Test
-    @DisplayName("a discoverer work folder that cannot be deleted is logged as a warning with the failure, not swallowed")
-    void aDiscovererWorkFolderThatCannotBeDeletedIsLoggedWithItsFailure() {
+    @DisplayName("a discoverer work folder that cannot be listed to delete it is logged as a warning with the failure, not swallowed")
+    void aDiscovererWorkFolderThatCannotBeListedIsLoggedWithItsFailure() {
         Path missing = tmp.resolve("definitely-does-not-exist");
 
         assertWarned(logOf(LanguageDiscovery.class, () -> LanguageDiscovery.deleteQuietly(missing)), missing,

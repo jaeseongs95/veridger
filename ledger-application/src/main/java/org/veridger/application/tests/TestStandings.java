@@ -160,7 +160,7 @@ public class TestStandings {
      */
     private List<MilestoneCase> shownCases(String project, String milestoneId, MilestoneCaseView view,
             @Nullable String contains, String start, int limit, boolean includeCi) {
-        List<MilestoneCase> out = new ArrayList<>(limit);
+        List<MilestoneCase> out = new ArrayList<>();
         String after = start;
         int batch = limit;
         while (out.size() < limit) {
@@ -179,7 +179,7 @@ public class TestStandings {
                 break;
             }
             after = candidates.getLast().caseId();
-            batch = Math.min(batch * 2, MAX_CANDIDATE_PAGE);
+            batch = (int) Math.min(batch * 2L, MAX_CANDIDATE_PAGE);
         }
         return out;
     }

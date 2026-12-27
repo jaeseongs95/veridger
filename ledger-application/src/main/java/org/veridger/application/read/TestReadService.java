@@ -12,22 +12,16 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.write.TestGate;
 import org.veridger.application.write.TestMilestones;
-import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.KeysetPage;
-import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestCaseState;
@@ -35,6 +29,7 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.rule.TestView;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -84,7 +79,8 @@ public class TestReadService {
      * One project-owned test case with its full specification for QA, the test that checks it (none when no sync linked one), and
      * the milestones and specifications it is linked to.
      */
-    public record CaseRow(String id, String kind, String title, String purpose, @Nullable String preconditions,
+    public record CaseRow(String id, String kind, String title, @Nullable String summary, String purpose,
+            @Nullable String preconditions,
             @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
             @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
             List<String> tags, @Nullable String priorId, String state, long version, @Nullable TestRow test,
@@ -151,14 +147,11 @@ public class TestReadService {
     private final ProjectRepository projects;
     private final TestMilestones milestones;
     private final TestCaseRepository caseRepo;
-    private final LinkedTestRepository linkedTests;
-    private final TestCaseSpecRepository specs;
+    private final CaseRows caseRows;
+    private final ScopeReads scopeReads;
     private final TestTagRepository tags;
     private final TestRunRepository runs;
     private final TestStandings standings;
-    private final TestScopeRepository scopes;
-    private final TestGate testGate;
-    private final EntityLookupRepository lookup;
     private final Cursors cursors;
 
     public View read(Query q) {
@@ -205,8 +198,8 @@ public class TestReadService {
         long after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::number).orElse(0L);
         List<TestCaseRepository.Case> rows = caseRepo.casePage(project, wanted, after, limit + 1);
         List<TestCaseRepository.Case> slice = rows.size() > limit ? rows.subList(0, limit) : rows;
-        CaseLinks links = links(project, slice);
-        Page<CaseRow> page = page(rows, limit, filter, c -> caseRow(c, links), c -> Long.toString(c.caseNo()));
+        CaseRows.CaseLinks links = caseRows.links(project, slice);
+        Page<CaseRow> page = page(rows, limit, filter, c -> CaseRows.caseRow(c, links), c -> Long.toString(c.caseNo()));
         TestTally tally = milestoneId == null ? null : TestTally.of(standings.of(project, milestoneId).values());
         return new View("catalog", project, milestoneId, tally, null, null, page.items(), null, null, null,
                 page.truncated(), page.nextCursor(), null, null);
@@ -225,7 +218,7 @@ public class TestReadService {
             found = caseRepo.findCase(project, canonical)
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         }
-        return new View("case", project, null, null, caseRow(found, links(project, List.of(found))), null, null, null,
+        return new View("case", project, null, null, CaseRows.caseRow(found, caseRows.links(project, List.of(found))), null, null, null,
                 null, null, false, null, null, null);
     }
 
@@ -267,9 +260,10 @@ public class TestReadService {
         Filter filter = Filter.of(project, milestone.id(), "gaps", null, false);
         String after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
         List<Map.Entry<String, TestStanding>> unmet = all.entrySet().stream().filter(e -> !e.getValue().satisfied())
-                .filter(e -> e.getKey().compareTo(after) > 0).sorted(Map.Entry.comparingByKey())
+                .filter(e -> IdOrder.BY_NUMBER.compare(e.getKey(), after) > 0)
+                .sorted(Map.Entry.comparingByKey(IdOrder.BY_NUMBER))
                 .limit(limit + 1L).toList();
-        Page<GapRow> page = page(unmet, limit, filter, gapRows(project, unmet), Map.Entry::getKey);
+        Page<GapRow> page = page(unmet, limit, filter, caseRows.gapRows(project, unmet), Map.Entry::getKey);
         return new View("gaps", project, milestone.id(), TestTally.of(all.values()), null, null, null, null, null,
                 page.items(), page.truncated(), page.nextCursor(), null, null);
     }
@@ -278,27 +272,20 @@ public class TestReadService {
         if (id == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
-        EntityLookupRepository.TypedFound owner = lookup.findAny(List.of(id)).stream()
-                .filter(f -> f.entity() == HistoryEntity.ISSUE || f.entity() == HistoryEntity.TASK)
-                .filter(f -> Objects.equals(f.row().projectId(), project)).findFirst()
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_scope", id)));
-        TestScopeRepository.Owner key = new TestScopeRepository.Owner(owner.entity().name(), owner.row().id());
-        List<TestScopeRepository.Selector> selectors = scopes.selectors(key);
-        String milestoneId = selectors.isEmpty() ? null : selectors.getFirst().milestoneId();
-        ScopeRow row = new ScopeRow(owner.entity().token(), owner.row().id(), milestoneId, selectors.stream()
-                .map(s -> new SelectorRow(s.selectorNo(), s.mode().name(), s.kind().name(), s.pattern(), s.createdBy(),
-                        s.createdAt()))
-                .toList());
+        ScopeReads.Scope scope = scopeReads.of(project, id);
+        ScopeRow row = scope.row();
+        String milestoneId = row.milestoneId();
         if (milestoneId == null) {
             return new View("scope", project, null, TestTally.EMPTY, null, null, null, null, null, List.of(),
                     false, null, row, null);
         }
-        Filter filter = Filter.of(project, milestoneId, "scope", key.id(), false);
+        Filter filter = Filter.of(project, milestoneId, "scope", row.id(), false);
         String after = cursors.decode(cursor, PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
-        Map<String, TestStanding> inScope = testGate.standingsOf(key, project, milestoneId);
-        List<Map.Entry<String, TestStanding>> rows = inScope.entrySet().stream().filter(e -> e.getKey().compareTo(after) > 0)
-                .sorted(Map.Entry.comparingByKey()).limit(limit + 1L).toList();
-        Page<GapRow> page = page(rows, limit, filter, gapRows(project, rows), Map.Entry::getKey);
+        Map<String, TestStanding> inScope = scope.standings();
+        List<Map.Entry<String, TestStanding>> rows = inScope.entrySet().stream()
+                .filter(e -> IdOrder.BY_NUMBER.compare(e.getKey(), after) > 0)
+                .sorted(Map.Entry.comparingByKey(IdOrder.BY_NUMBER)).limit(limit + 1L).toList();
+        Page<GapRow> page = page(rows, limit, filter, caseRows.gapRows(project, rows), Map.Entry::getKey);
         return new View("scope", project, milestoneId,
                 TestTally.of(inScope.values()), null, null, null, null, null,
                 page.items(), page.truncated(), page.nextCursor(), row, null);
@@ -311,19 +298,6 @@ public class TestReadService {
                 t -> new TagRow(t.code(), t.name(), t.state().token(), t.version()), TestTagRepository.Tag::code);
         return new View("tags", project, null, null, null, null, null, null, null, null, page.truncated(),
                 page.nextCursor(), null, page.items());
-    }
-
-    /** The rows of the cases of a page, with what is known of each: its kind and title and its test. */
-    private Function<Map.Entry<String, TestStanding>, GapRow> gapRows(String project,
-            List<Map.Entry<String, TestStanding>> rows) {
-        List<String> ids = rows.stream().map(Map.Entry::getKey).toList();
-        Map<String, TestCaseRepository.Case> cases = caseRepo.cases(ids);
-        Map<String, LinkedTestRepository.LinkedTest> tests = linkedTests.ofCases(project, ids);
-        return e -> {
-            TestCaseRepository.Case c = cases.get(e.getKey());
-            return new GapRow(e.getKey(), c == null ? null : c.kindCode(), c == null ? null : c.title(),
-                    !tests.containsKey(e.getKey()), e.getValue().name());
-        };
     }
 
     private static ResultRow resultRow(String caseId, TestCaseRepository.@Nullable Case c, TestCaseResult result) {
@@ -343,35 +317,6 @@ public class TestReadService {
         boolean truncated = rows.size() > limit;
         return cursors.page(new KeysetPage<>(truncated ? rows.subList(0, limit) : rows, truncated), PageCursor.Kind.TESTS,
                 filter, view, _ -> null, id);
-    }
-
-    /** What the cases of a page are linked to, by case. */
-    private record CaseLinks(Map<String, List<TestCaseRepository.CaseMilestone>> milestones,
-            Map<String, List<TestCaseSpecRepository.Link>> specs, Map<String, LinkedTestRepository.LinkedTest> tests,
-            Map<String, List<TestTagRepository.Tag>> tags) {
-    }
-
-    private CaseLinks links(String project, List<TestCaseRepository.Case> cases) {
-        List<String> ids = TestCaseRepository.ids(cases);
-        return new CaseLinks(caseRepo.milestonesByCases(project, ids), specs.specsOfCases(project, ids),
-                linkedTests.ofCases(project, ids), tags.tagsOfCases(project, ids));
-    }
-
-    private static CaseRow caseRow(TestCaseRepository.Case c, CaseLinks links) {
-        List<String> tags = links.tags().getOrDefault(c.id(), List.of()).stream().map(TestTagRepository.Tag::code).sorted()
-                .toList();
-        List<String> msIds = links.milestones().getOrDefault(c.id(), List.of()).stream()
-                .map(TestCaseRepository.CaseMilestone::milestoneId).toList();
-        List<String> specIds = links.specs().getOrDefault(c.id(), List.of()).stream()
-                .map(TestCaseSpecRepository.Link::specId).toList();
-        LinkedTestRepository.LinkedTest test = links.tests().get(c.id());
-        return new CaseRow(c.id(), c.kindCode(), c.title(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
-                c.expectedResult(), c.postconditions(), c.environment(),
-                c.priority() == null ? null : c.priority().token(), tags, c.priorId(), c.state().token(), c.version(),
-                test == null ? null : new TestRow(test.testName(), test.suite(), test.framework(), test.sourcePath(),
-                        test.disabled()),
-                msIds, specIds, c.createdBy(), c.createdAt(),
-                c.updatedBy(), c.updatedAt());
     }
 
     private static RunRow runRow(TestRunRepository.Run r) {

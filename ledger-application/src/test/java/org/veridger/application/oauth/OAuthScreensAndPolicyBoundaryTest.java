@@ -15,8 +15,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,8 +45,6 @@ import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
-import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
-import org.veridger.application.oauth.OAuthScreens.ConsentSubmission;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.application.oauth.OAuthScreens.SettingInput;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
@@ -130,12 +129,8 @@ class OAuthScreensAndPolicyBoundaryTest {
         withBlanks.add("app.example.com");
         assertThat(OAuthUriPolicy.requireValidDcrRedirectHosts(withBlanks)).containsExactly("app.example.com");
 
-        List<String> tooManyHosts = new ArrayList<>();
-        for (int i = 0; i <= OAuthUriPolicy.MAX_DCR_REDIRECT_HOSTS; i++) {
-            tooManyHosts.add("h" + i + ".example.com");
-        }
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidDcrRedirectHosts(tooManyHosts))
-                .satisfies(refusal("dcr_redirect_hosts", ValidationReason.MUST_HOLD_ITEMS, "0", "32"));
+        List<String> manyHosts = IntStream.range(0, 100).mapToObj("h%02d.example.com"::formatted).toList();
+        assertThat(OAuthUriPolicy.requireValidDcrRedirectHosts(manyHosts)).containsExactlyElementsOf(manyHosts);
 
         // extractRedirectHost: null, blank, no host, malformed URI, valid URI
         assertThat(OAuthUriPolicy.extractRedirectHost(null)).isEmpty();
@@ -157,14 +152,8 @@ class OAuthScreensAndPolicyBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6025")
     @Test
-    @DisplayName("OAuthScreens covers ConsoleQuery filters, 6-arg constructors, audit method labels, refreshed windows, and setting/key/CI input validation")
+    @DisplayName("OAuthScreens covers ConsoleQuery filters, audit method labels, refreshed windows, and setting/key/CI input validation")
     void oauthScreensBoundaries() {
-        // 6-arg ConsentSubmission backward-compatible constructor
-        AuthorizeQuery authQ = new AuthorizeQuery("oc_1", "http://127.0.0.1:8080/cb", "code", "st", "c".repeat(43),
-                "S256", "https://mcp.example/mcp", "mcp:tools", "https://mcp.example/mcp");
-        ConsentSubmission sub = new ConsentSubmission(authQ, "oauth:abc", List.of(), "", "approve", "direct");
-        assertThat(sub.consentId()).isNull();
-
         // ConsoleQuery.hasConnectionFilters across every field combination
         assertThat(new ConsoleQuery(false, null, false, null, 50, null, "  ", "  ", "  ", "  ", null)
                 .hasConnectionFilters()).isFalse();
@@ -230,19 +219,17 @@ class OAuthScreensAndPolicyBoundaryTest {
         when(keyAdminService.listRecentRequests(10)).thenReturn(List.of());
         when(keyBootstrapService.listVerifyingKeys(any())).thenReturn(List.of());
         when(keyStore.toJwks(any())).thenReturn(List.of());
-        // one row more than each list shows is read, and the page knows of the list that is cut
+        // the page shows every token and every trust policy there is
         CiToken token = new CiToken("ct_1", "DEMO", null, "CI", "vdu_abcd", "0".repeat(64), CiToken.UPLOAD_SCOPE, ACTOR.value(),
                 NOW, NOW.plusSeconds(60), null, null, null);
         OidcTrustPolicy listed = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
                 "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 4L, ACTOR.value(), NOW, ACTOR.value(), NOW);
-        when(ciTokenService.listAll(201)).thenReturn(Collections.nCopies(201, token));
-        when(oidcTrustService.listAll(201)).thenReturn(Collections.nCopies(200, listed));
+        when(ciTokenService.listAll()).thenReturn(Collections.nCopies(201, token));
+        when(oidcTrustService.listAll()).thenReturn(Collections.nCopies(202, listed));
 
         PageModel fullOn = screens.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
-        assertThat(fullOn.attributes()).containsEntry("ciTokens", Collections.nCopies(200, token))
-                .containsEntry("ciTokensCut", true)
-                .containsEntry("ciTrustPolicies", Collections.nCopies(200, listed))
-                .containsEntry("ciTrustPoliciesCut", false).containsEntry("ciListLimit", 200);
+        assertThat(fullOn.attributes()).containsEntry("ciTokens", Collections.nCopies(201, token))
+                .containsEntry("ciTrustPolicies", Collections.nCopies(202, listed));
         SettingInput renderedOn = (SettingInput) Objects.requireNonNull(fullOn.attributes().get("settingForm"));
         assertThat(renderedOn.dcrEnabled()).isEqualTo("true");
         assertThat(renderedOn.dcrMaxClients()).isEqualTo("25");

@@ -54,6 +54,8 @@ class TestPagesBoundaryTest {
         assertThat(SafeMarkdown.plainText("`".repeat(4000))).startsWith("`");
         assertThat(SafeMarkdown.plainText("**a".repeat(2000))).startsWith("aaa");
         assertThat(SafeMarkdown.plainText("*a".repeat(2000))).startsWith("aaa");
+        String fits = "a".repeat(SafeMarkdown.MAX_INPUT_CHARS - 1);
+        assertThat(SafeMarkdown.plainText(fits + "\uD83D\uDE00")).as("a character that the limit would split is left out").isEqualTo(fits);
         // shortTitle: clips at 80 code points without splitting surrogates.
         assertThat(testPages.shortTitle("A *plain* title")).isEqualTo("A *plain* title");
         assertThat(testPages.shortTitle("A".repeat(100))).isEqualTo("A".repeat(80) + "…");

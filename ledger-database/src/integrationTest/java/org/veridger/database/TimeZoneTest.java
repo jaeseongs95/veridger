@@ -31,7 +31,6 @@ import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.AttachmentStorageRepository;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.HistoryMilestoneRepository;
@@ -43,6 +42,7 @@ import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.LinkedTestRepository;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
@@ -53,16 +53,13 @@ import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.repository.SessionKeyRepository;
-import org.veridger.database.repository.SessionKeyStateRepository;
-import org.veridger.database.repository.SessionTokenRepository;
-import org.veridger.database.repository.SessionTokenStateRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestJobRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.VerificationRepository;
@@ -73,6 +70,7 @@ import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
 import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.RecordingDataSource.Binding;
 import org.veridger.database.support.Seed;
 import org.veridger.database.time.UtcTime;
@@ -82,7 +80,6 @@ import org.veridger.domain.model.Adr;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.HostKey;
@@ -98,8 +95,6 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.model.SessionPublicKey;
-import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.SpecFields;
 import org.veridger.domain.model.Task;
@@ -125,6 +120,7 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestJobState;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.rule.VerificationVerdict;
@@ -229,7 +225,7 @@ class TimeZoneTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9827")
-    @DisplayName("SCH-019: every timestamp column is written through the single utc conversion")
+    @DisplayName("SCH-019: every timestamp column that the code writes is written through the single utc conversion")
     @Test
     void sch019_everyTimestampColumnIsWrittenThroughTheSingleUtcConversion() {
         String zone = "Asia/Seoul";
@@ -261,14 +257,8 @@ class TimeZoneTest {
             expected.put("session_grant.last_used_at", I.plusSeconds(4));
             expected.put("grant_preset.created_at", I.plusSeconds(59));
             expected.put("grant_preset.updated_at", I.plusSeconds(60));
-            expected.put("session_key.registered_at", I);
-            expected.put("session_key.revoked_at", I.plusSeconds(6));
             expected.put("host_key.registered_at", I);
             expected.put("host_key.revoked_at", I.plusSeconds(13));
-            expected.put("session_token.issued_at", I);
-            expected.put("session_token.expires_at", I.plusSeconds(3600));
-            expected.put("session_token.revoked_at", I.plusSeconds(7));
-            expected.put("session_token.last_used_at", I.plusSeconds(4));
             expected.put("owner_audit.occurred_at", I);
             expected.put("history.occurred_at", I);
             expected.put("history_milestone.occurred_at", I.plusSeconds(62));
@@ -332,7 +322,6 @@ class TimeZoneTest {
             expected.put("verification.recorded_at", I.plusSeconds(26));
             expected.put("verification_retraction.retracted_at", I.plusSeconds(27));
             expected.put("verification_waiver.waived_at", I.plusSeconds(28));
-            expected.put("criterion_version_link.restored_at", I.plusSeconds(29));
             expected.put("project_attr_def.created_at", I.plusSeconds(30));
             expected.put("project_attr.created_at", I.plusSeconds(31));
             expected.put("test_case.created_at", I.plusSeconds(32));
@@ -351,6 +340,9 @@ class TimeZoneTest {
             expected.put("test_ingest.created_at", I.plusSeconds(42));
             expected.put("test_ingest.purge_after", I.plusSeconds(43));
             expected.put("test_ingest_file.created_at", I.plusSeconds(44));
+            expected.put("test_job.accepted_at", I.plusSeconds(65));
+            expected.put("test_job.started_at", I.plusSeconds(66));
+            expected.put("test_job.changed_at", I.plusSeconds(66));
             expected.put("test_completion_waiver.waived_at", I.plusSeconds(45));
             expected.put("work_rule_ver.created_at", I.plusSeconds(46));
             expected.put("work_rule_rev.published_at", I.plusSeconds(47));
@@ -359,7 +351,9 @@ class TimeZoneTest {
             expected.put("work_rule_proposal.decided_at", I.plusSeconds(50));
             expected.put("work_rule_ack.acked_at", I.plusSeconds(51));
             expected.put("work_rule_waiver.waived_at", I.plusSeconds(52));
-            assertThat(expected.keySet()).containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS);
+            assertThat(expected.keySet()).as("every column that the code writes")
+                    .containsExactlyInAnyOrderElementsOf(SchemaCatalogTest.TIMESTAMP_COLUMNS.stream()
+                            .filter(column -> !column.matches("session_(key|token)\\..*")).toList());
             Map<String, LocalDateTime> actual = expected.keySet().stream().collect(Collectors.toMap(
                     column -> column, column -> rawWall(ctx, "SELECT MAX(" + column.substring(column.indexOf('.') + 1)
                             + ") FROM " + column.substring(0, column.indexOf('.')))));
@@ -379,10 +373,10 @@ class TimeZoneTest {
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         ctx.txVoid(() -> {
             cases.insertCases(List.of(
-                    new TestCaseRepository.Case(caseId, p, "UNIT", 1, 1, "Case 1", "Verify case 1", null, null, null,
+                    new TestCaseRepository.Case(caseId, p, "UNIT", 1, 1, "Case 1", null, "Verify case 1", null, null, null,
                             null, null, null, null, "k", "b".repeat(64), "b".repeat(64), null, null, null, TestCaseState.ACTIVE, 0,
                             Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(53)),
-                    new TestCaseRepository.Case(caseId2, p, "UNIT", 2, 2, "Case 2", "Verify case 2", null, null, null,
+                    new TestCaseRepository.Case(caseId2, p, "UNIT", 2, 2, "Case 2", null, "Verify case 2", null, null, null,
                             null, null, null, null, "k2", "a".repeat(64), "a".repeat(64), null, null, null, TestCaseState.ACTIVE, 0,
                             Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(53))));
             cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(p, caseId, milestone, false, 0,
@@ -403,15 +397,16 @@ class TimeZoneTest {
             runs.insertShard(run, 1, "d".repeat(64), 1, Seed.ALICE.value(), I.plusSeconds(37));
             List<TestRunRepository.Result> results = List.of(new TestRunRepository.Result(caseId, 1, TestOutcome.PASS,
                     false, 1, null, null));
-            runs.insertResults(run, results);
+            StoredResults.insert(ctx, run, results);
             runs.publish(open, 1, 1, 0, 0, 0, 0, I.plusSeconds(36));
-            runs.applyResults(p, milestone, open, results, 1, I.plusSeconds(38));
+            runs.applyRun(p, milestone, open, 1, I.plusSeconds(38));
             // a later result of CI moves the time of the last result and leaves that of the last result outside CI
             TestRunRepository.Run ci = new TestRunRepository.Run(code + "-TR-0002", p, milestone, 2, "rk2", "c".repeat(64), null,
                     TestRunSource.CI, "sub", "main", "abc", 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(),
                     I.plusSeconds(35), null, 0);
             runs.insertRun(ci);
-            runs.applyResults(p, milestone, ci, results, 2, I.plusSeconds(61));
+            StoredResults.insert(ctx, ci.id(), results);
+            runs.applyRun(p, milestone, ci, 2, I.plusSeconds(61));
             JdbcClient jdbc = ctx.jdbc();
             jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
                     + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'TAG', 'K', "
@@ -426,6 +421,11 @@ class TimeZoneTest {
                     + "created_at) VALUES ('00000000-0000-0000-0000-000000000002', 1, :key, 'k1', 1, :sha, :at)")
                     .param("key", "e".repeat(32)).param("sha", "f".repeat(64))
                     .param("at", UtcTime.toDb(I.plusSeconds(44))).update();
+            TestJobRepository jobs = ctx.bean(TestJobRepository.class);
+            TestJobRepository.Key job = new TestJobRepository.Key("claude:a", "job");
+            jobs.insert(new TestJobRepository.Job(job, ReceiptOperation.TEST_SYNC, p, "00000000-0000-0000-0000-000000000002",
+                    "{}", TestJobState.WAITING, 0, null, I.plusSeconds(65), null));
+            jobs.begin(job, I, I.plusSeconds(66));
         });
     }
 
@@ -466,22 +466,10 @@ class TimeZoneTest {
         GrantStateRepository grants = ctx.bean(GrantStateRepository.class);
         ctx.tx(() -> grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE_CREATE, I.plusSeconds(4)));
         ctx.tx(() -> grants.revoke(grant.id(), I.plusSeconds(5)));
-        SessionPublicKey key = ctx.tx(() -> ctx.bean(SessionKeyRepository.class).insert(SessionPublicKey.register(
-                ids.next(Counter.SESSION_KEY), Seed.ALICE, "MCowBQYDK2VwAyEA" + "A".repeat(43), "c".repeat(64),
-                AuthorId.OWNER, I, null)));
-        ctx.tx(() -> ctx.bean(SessionKeyStateRepository.class).close(key.id(), I.plusSeconds(6)));
         HostKey hostKey = ctx.tx(() -> ctx.bean(HostKeyRepository.class).insert(HostKey.register(
                 ids.next(Counter.HOST_KEY), "tz-host", "MCowBQYDK2VwAyEA" + "B".repeat(43), "e".repeat(64), "cli:tz", I,
                 null)));
         ctx.tx(() -> ctx.bean(HostKeyStateRepository.class).close(hostKey.id(), I.plusSeconds(13)));
-        SessionToken token = ctx.tx(() -> ctx.bean(SessionTokenRepository.class).insert(SessionToken.issue(
-                ids.next(Counter.SESSION_TOKEN), Seed.ALICE, "d".repeat(64), "pgtk_tz", AuthorId.OWNER, I,
-                I.plusSeconds(3600), null)));
-        SessionTokenStateRepository tokenStates = ctx.bean(SessionTokenStateRepository.class);
-        ctx.txVoid(() -> {
-            tokenStates.touchLastUsed(token.id(), I.plusSeconds(4));
-            tokenStates.revoke(token.id(), I.plusSeconds(7));
-        });
         ctx.tx(() -> ctx.bean(OwnerAuditRepository.class).insert(new OwnerAuditEntry(
                 ids.next(Counter.OWNER_AUDIT), I, "owner", OwnerAction.GRANT_ISSUED, "claude:a|p", null)));
         long historyId = ids.next(Counter.HISTORY);
@@ -507,15 +495,11 @@ class TimeZoneTest {
                     project.id().value(), DeliverableTarget.ISSUE, issue.id().value(), "RESOLVED", null, 0, 0, 0, 0,
                     0, 0, "no runner", Seed.ALICE.value(), I.plusSeconds(45)));
         });
-        // the archive of a 12.x criterion link to another version, restored by the owner tool
-        Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "G1");
+        String milestoneId = "ms:" + project.id().value() + ":1.0";
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(project.id().value(), milestoneId, "1.0", null));
         ctx.txVoid(() -> ctx.bean(HistoryMilestoneRepository.class).insert(List.of(new HistoryMilestoneRepository.Row(historyId,
-                criterion.milestoneId(), project.id().value(), "1.0", I.plusSeconds(62)))));
-        ctx.txVoid(() -> ctx.bean(CriterionVersionArchiveRepository.class).insert(
-                new CriterionVersionArchiveRepository.Archived(
-                        project.id().value(), criterion.id().value(), "0.9", "v-0.9", criterion.milestoneId(),
-                        CriterionVersionArchiveRepository.SourceKind.BACKUP, null, I.plusSeconds(29), "cli:alice")));
-        writeTestTimestamps(ctx, project, criterion.milestoneId());
+                milestoneId, project.id().value(), "1.0", I.plusSeconds(62)))));
+        writeTestTimestamps(ctx, project, milestoneId);
         writeWorkRuleTimestamps(ctx, project, issue, historyId);
         ctx.tx(() -> ctx.bean(ReceiptRepository.class).insert(Receipt.reserve(
                 new OperationKey(UUID.randomUUID().toString()), ReceiptOperation.SAVE, Sha256.of("a".repeat(64)),
@@ -562,7 +546,7 @@ class TimeZoneTest {
                     AdminSessionRevocationReason.REVOKED);
         });
         writeOAuthTimestampColumns(ctx, ids);
-        writeCiTimestampColumns(ctx, project.id().value(), criterion.milestoneId());
+        writeCiTimestampColumns(ctx, project.id().value(), milestoneId);
         var grantPresets = ctx.bean(org.veridger.database.repository.GrantPresetRepository.class);
         ctx.txVoid(() -> {
             grantPresets.insert(new org.veridger.domain.model.GrantPreset("gp_tz_1", "TZ Preset", null,

@@ -3,8 +3,8 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 import org.veridger.testing.TestOwners;
 
 import java.time.Instant;

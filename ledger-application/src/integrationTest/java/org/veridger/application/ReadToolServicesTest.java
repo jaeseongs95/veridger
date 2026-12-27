@@ -3,7 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
@@ -66,27 +66,22 @@ class ReadToolServicesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8623")
     @Test
-    @DisplayName("details for more than 10 ids are refused at ids before anything is read; 10 ids with details and any number without are accepted; an empty or missing list is refused as before")
-    void theLimitOfIdsWithDetails(Scenario s) {
-        SaveResult issue = s.newIssue("one of ten");
+    @DisplayName("details are given for any number of ids; an empty or missing list is refused")
+    void detailsOfAnyNumberOfIds(Scenario s) {
+        SaveResult issue = s.newIssue("one of twelve");
         GetWithDetailsService service = s.bean(GetWithDetailsService.class);
         List<String> eleven = IntStream.rangeClosed(101, 111).mapToObj(s::issueId).toList();
-        List<String> ten = Stream.concat(Stream.of(issue.id()), eleven.stream().limit(9)).toList();
+        List<String> twelve = Stream.concat(eleven.stream(), Stream.of(issue.id())).toList();
 
-        LedgerException tooMany = Expect.failure(() -> service.get(eleven, true), ValidationCode.VALIDATION_FAILED);
-
-        assertThat(Expect.firstIssue(tooMany).path()).isEqualTo("ids");
-        assertThat(Expect.firstIssue(tooMany).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(Expect.firstIssue(tooMany).reasonArgs()).containsExactly("1", "10");
-        assertThat(Objects.requireNonNull(service.get(ten, true).details()).issues())
+        assertThat(Objects.requireNonNull(service.get(twelve, true).details()).issues())
                 .extracting(DetailService.IssueDetail::id)
                 .containsExactly(issue.id());
         assertThat(service.get(eleven, false).result().notFound()).hasSize(11);
         assertThat(service.get(eleven, null).result().notFound()).hasSize(11);
         LedgerException missing = Expect.failure(() -> service.get(null, true), ValidationCode.VALIDATION_FAILED);
         LedgerException empty = Expect.failure(() -> service.get(List.of(), true), ValidationCode.VALIDATION_FAILED);
-        assertThat(missing).satisfies(refusal("ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
-        assertThat(empty).satisfies(refusal("ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
+        assertThat(missing).satisfies(refusal("ids", ValidationReason.REQUIRED));
+        assertThat(empty).satisfies(refusal("ids", ValidationReason.REQUIRED));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8624")

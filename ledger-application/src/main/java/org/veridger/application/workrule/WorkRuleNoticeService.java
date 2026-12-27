@@ -102,7 +102,7 @@ public class WorkRuleNoticeService {
         return readService.noticesFor(AuthorId.of(authorText), projects);
     }
 
-    /** Resolves project IDs for arbitrary entity IDs (issue, spec, task, criterion, adr) for link/move notice coverage. */
+    /** Resolves project IDs for arbitrary entity IDs (issue, spec, task, adr) for link/move notice coverage. */
     public Set<String> projectsOfEntities(@Nullable Collection<@Nullable String> entityIds) {
         if (entityIds == null || entityIds.isEmpty()) {
             return Set.of();

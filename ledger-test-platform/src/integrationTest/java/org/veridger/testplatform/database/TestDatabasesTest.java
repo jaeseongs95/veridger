@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -249,7 +250,17 @@ class TestDatabasesTest {
             assertThat(TestSql.client(seoul).sql("SELECT current_setting('TimeZone')").query(String.class).single())
                     .isEqualTo("Asia/Seoul");
             assertThat(seoul.getMaximumPoolSize()).isEqualTo(ClonedDatabase.EXTRA_POOL_SIZE);
-            assertThatThrownBy(() -> database.newOwnerPool("UTC'; DROP")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> database.newOwnerPool("UTC'; DROP")).isInstanceOf(DateTimeException.class);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10353")
+    @Test
+    @DisplayName("a pool of the tests keeps the connection it was checked with, and holds no idle connection for good")
+    void aPoolKeepsItsFirstConnection() {
+        try (ClonedDatabase database = DATABASES.newDatabase(); HikariDataSource pool = database.newOwnerPool("UTC")) {
+            assertThat(pool.getHikariPoolMXBean().getTotalConnections()).isEqualTo(1);
+            assertThat(pool.getMinimumIdle()).isZero();
         }
     }
 }

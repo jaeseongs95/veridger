@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -15,7 +14,6 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
@@ -23,7 +21,6 @@ import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.json.LedgerJson;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.HistoryRepository;
@@ -44,7 +41,6 @@ import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.CanonicalPayload;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -58,7 +54,7 @@ import org.springframework.stereotype.Component;
  * <p>Resolves endpoints without throwing before caller authentication (F8). The endpoints of a composite row come from
  * the row itself: its before-snapshot or changes when they name them, otherwise its key and {@code owner_key} read by
  * {@link HistoryKey}; a key that does not name its records one way is refused, never matched against the rows that
- * exist. Pins mutable-project entities ({@code spec}, {@code task}, {@code milestone_criterion}) inside the write
+ * exist. Pins mutable-project entities ({@code spec}, {@code task}) inside the write
  * transaction to prevent concurrent project-move races (F7).
  */
 @Component
@@ -67,36 +63,26 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     /** How a refusal names an entry of the history. */
     private static final String HISTORY_ENTRY = "history";
 
-    private final WriteGate gate;
-    private final Rows rows;
     private final HistoryRepository historyRows;
-    private final HistoryWriter history;
     private final AttachmentLinks attachments;
     private final LedgerJson json;
     private final VerificationRepository verifications;
     private final AdrRepository adrs;
-    private final Clock clock;
 
-    public CorrectOperation(WriteGate gate, ReceiptService receipts, Rows rows, HistoryRepository historyRows,
-            HistoryWriter history, AttachmentLinks attachments, LedgerJson json,
-            VerificationRepository verifications, AdrRepository adrs, Clock clock) {
-        super(gate, receipts, ReceiptOperation.CORRECT, CorrectResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    public CorrectOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, LedgerJson json,
+            VerificationRepository verifications, AdrRepository adrs) {
+        super(tools, ReceiptOperation.CORRECT, CorrectResult.class);
         this.historyRows = historyRows;
-        this.history = history;
         this.attachments = attachments;
         this.json = json;
         this.verifications = verifications;
         this.adrs = adrs;
-        this.clock = clock;
     }
 
     sealed interface EndpointRef {
         record IssueRef(IssueId id, Scope scope) implements EndpointRef {}
         record SpecRef(SpecId id, Scope scope) implements EndpointRef {}
         record TaskRef(TaskId id, Scope scope) implements EndpointRef {}
-        record CriterionRef(CriterionId id, Scope scope) implements EndpointRef {}
         /** A decision record: its project is pinned, as every write of a record does ({@link AdrSaveOperation}). */
         record AdrRef(ProjectId project, Scope scope) implements EndpointRef {}
     }
@@ -105,7 +91,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         record IssueEnd(IssueId id, Scope scope) implements Endpoint {}
         record SpecEnd(SpecId id, Scope scope) implements Endpoint {}
         record TaskEnd(TaskId id, Scope scope) implements Endpoint {}
-        record CriterionEnd(CriterionId id, Scope scope) implements Endpoint {}
         record AdrEnd(AdrId id, ProjectId project, Scope scope) implements Endpoint {}
     }
 
@@ -122,7 +107,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                     case Endpoint.IssueEnd e -> (EndpointRef) new EndpointRef.IssueRef(e.id(), e.scope());
                     case Endpoint.SpecEnd e -> new EndpointRef.SpecRef(e.id(), e.scope());
                     case Endpoint.TaskEnd e -> new EndpointRef.TaskRef(e.id(), e.scope());
-                    case Endpoint.CriterionEnd e -> new EndpointRef.CriterionRef(e.id(), e.scope());
                     case Endpoint.AdrEnd e -> new EndpointRef.AdrRef(e.project(), e.scope());
                 }).toList()).orElse(List.of());
     }
@@ -147,7 +131,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             }
             case SPEC -> addSpec(origin.entityId(), scope, endpoints, parts);
             case TASK -> addTask(origin.entityId(), scope, endpoints, parts);
-            case CRITERION -> addCriterion(origin.entityId(), scope, endpoints, parts);
             case ISSUE_CASE -> HistoryKey.issueCase(origin.entityId(), origin.ownerKey()).ifPresentOrElse(
                     key -> addIssue(key.issue().value(), scope, endpoints, parts), () -> unreadable(origin, parts));
             case DELIVERABLE -> addDeliverableTarget(origin, scope, endpoints, parts);
@@ -165,12 +148,13 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                         addIssue(relation.a().value(), scope, endpoints, parts);
                         addIssue(relation.b().value(), scope, endpoints, parts);
                     }, () -> unreadable(origin, parts));
-            case CRITERION_LINK -> addCriterionLinkTargets(origin, scope, endpoints, parts);
             // a milestone has no record of its own to correct: its rows are changed by a new operation on the milestone
             case MILESTONE -> refuse(origin, ValidationException.invalid("history_id", ValidationReason.CANNOT_BE_SAVED,
                     HistoryEntity.MILESTONE.token()), parts);
-            // a row about test cases or work rules is changed by a new operation rather than history correction
-            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+            // a row about test cases or work rules is changed by a new operation rather than history correction, and the release
+            // criteria of earlier releases are gone
+            case CRITERION, CRITERION_LINK, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE,
+                    RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 refuse(origin, ValidationException.invalid("history_id", ValidationReason.CANNOT_BE_SAVED,
                         origin.entity().token()), parts);
             case VERIFICATION -> addVerificationTargets(origin, scope, endpoints, parts);
@@ -204,7 +188,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
         IssueId id = parsed.orElseThrow();
         endpoints.add(new Endpoint.IssueEnd(id, scope));
-        parts.add(rows.issueTarget(id, scope));
+        parts.add(rows().issueTarget(id, scope));
     }
 
     private void addSpec(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
@@ -215,7 +199,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
         SpecId id = parsed.orElseThrow();
         endpoints.add(new Endpoint.SpecEnd(id, scope));
-        parts.add(rows.specTarget(id, scope));
+        parts.add(rows().specTarget(id, scope));
     }
 
     private void addTask(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
@@ -226,18 +210,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
         TaskId id = parsed.orElseThrow();
         endpoints.add(new Endpoint.TaskEnd(id, scope));
-        parts.add(rows.taskTarget(id, scope));
-    }
-
-    private void addCriterion(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
-        Optional<CriterionId> parsed = CriterionId.parse(raw);
-        if (parsed.isEmpty()) {
-            parts.add(Resolution.failed(CriterionId.malformed()));
-            return;
-        }
-        CriterionId id = parsed.orElseThrow();
-        endpoints.add(new Endpoint.CriterionEnd(id, scope));
-        parts.add(rows.criterionTarget(id, scope));
+        parts.add(rows().taskTarget(id, scope));
     }
 
     private void addAdr(String raw, Scope scope, List<Endpoint> endpoints, List<Resolution> parts) {
@@ -312,43 +285,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }, () -> unreadable(origin, parts));
     }
 
-    /**
-     * The ends of a criterion link row: the row before an UNLINK, which names exactly one target, otherwise its key read by
-     * {@link HistoryKey} with the link kind that the row's changes record (the key does not say whether the target is a
-     * task, an issue or a spec).
-     */
-    private void addCriterionLinkTargets(HistoryEntry origin, Scope scope, List<Endpoint> endpoints,
-            List<Resolution> parts) {
-        if (origin.beforeData() != null) {
-            Snapshot.CriterionLinkRow snap = json.read(origin.beforeData(), Snapshot.CriterionLinkRow.class);
-            int targets = (snap.taskId() != null ? 1 : 0) + (snap.issueId() != null ? 1 : 0)
-                    + (snap.specId() != null ? 1 : 0);
-            if (targets != 1) {
-                unreadable(origin, parts);
-                return;
-            }
-            addCriterion(snap.criterionId(), scope, endpoints, parts);
-            if (snap.taskId() != null) {
-                addTask(snap.taskId(), scope, endpoints, parts);
-            } else if (snap.issueId() != null) {
-                addIssue(snap.issueId(), scope, endpoints, parts);
-            } else {
-                addSpec(snap.specId(), scope, endpoints, parts);
-            }
-            return;
-        }
-        json.read(origin.changes(), ChangeSet.class).linkKind()
-                .flatMap(kind -> HistoryKey.criterionLink(origin.entityId(), origin.ownerKey(), kind))
-                .ifPresentOrElse(link -> {
-                    addCriterion(link.criterionId().value(), scope, endpoints, parts);
-                    switch (link.kind()) {
-                        case CRITERION_TASK -> addTask(Objects.requireNonNull(link.taskId()).value(), scope, endpoints, parts);
-                        case CRITERION_ISSUE -> addIssue(Objects.requireNonNull(link.issueId()).value(), scope, endpoints, parts);
-                        default -> addSpec(Objects.requireNonNull(link.specId()).value(), scope, endpoints, parts);
-                    }
-                }, () -> unreadable(origin, parts));
-    }
-
     private static void unreadable(HistoryEntry origin, List<Resolution> parts) {
         refuse(origin, HistoryKey.unreadable(origin.entity()), parts);
     }
@@ -410,7 +346,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             HistoryWriter.Entry entry = HistoryWriter.Entry.of(row.entity(), row.entityId(),
                     HistoryOp.CORRECT, changes).correcting(id).withAttachment(c.attachmentId())
                     .withOwner(row.ownerKey()).withProject(projectId);
-            long newId = ctx.appendHistory(history, withMilestones(entry, plan.endpoints()));
+            long newId = append(ctx, withMilestones(entry, plan.endpoints()));
             if (retraction) {
                 retract(ctx, row.entityId(), newId);
             }
@@ -424,7 +360,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
      */
     private static HistoryWriter.Entry withMilestones(HistoryWriter.Entry entry, List<Endpoint> endpoints) {
         return switch (entry.entity()) {
-            case ISSUE, SPEC, TASK, CRITERION, ADR -> entry;
+            case ISSUE, SPEC, TASK, ADR -> entry;
             case ADR_LINK -> entry.withMilestonesOf(HistoryKey.adrLinkEnds(entry.entityId()));
             default -> entry.withMilestonesOf(endpoints.stream().map(CorrectOperation::item)
                     .toArray(EntryMilestones.Item[]::new));
@@ -436,7 +372,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             case Endpoint.IssueEnd _ -> HistoryEntity.ISSUE;
             case Endpoint.SpecEnd _ -> HistoryEntity.SPEC;
             case Endpoint.TaskEnd _ -> HistoryEntity.TASK;
-            case Endpoint.CriterionEnd _ -> HistoryEntity.CRITERION;
             case Endpoint.AdrEnd _ -> HistoryEntity.ADR;
         };
         return new EntryMilestones.Item(kind, entityId(endpoint));
@@ -446,7 +381,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private void retract(WriteContext ctx, String verificationId, long historyId) {
         String reason = ctx.reason().text();
         String by = ctx.author().value();
-        Instant now = clock.instant();
+        Instant now = now();
         if (ctx.isBatched()) {
             Objects.requireNonNull(ctx.batch()).afterHistory(historyId, realId -> verifications.insertRetraction(
                     new VerificationRepository.Retraction(verificationId, realId, reason, by, now)));
@@ -456,7 +391,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     }
 
     /**
-     * Pins mutable-project targets in canonical entity order (issue -> spec -> task -> criterion) first, then authorizes
+     * Pins mutable-project targets in canonical entity order (issue -> spec -> task) first, then authorizes
      * every pinned {@code (project, scope)} once in canonical {@code session_grant} order so concurrent project moves
      * cannot slip past authorization or deadlock on {@code session_grant}.
      */
@@ -472,16 +407,15 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             ProjectId project = switch (endpoint) {
                 case Endpoint.IssueEnd e -> {
                     if (holdIssues) {
-                        yield ctx.pinIssue(rows, e.id());
+                        yield ctx.pinIssue(rows(), e.id());
                     }
                     ctx.requirePinnedIssue(e.id());
-                    yield rows.issue(e.id()).projectId();
+                    yield rows().issue(e.id()).projectId();
                 }
-                case Endpoint.SpecEnd e -> ctx.pinSpec(rows, e.id());
-                case Endpoint.TaskEnd e -> ctx.pinTask(rows, e.id());
-                case Endpoint.CriterionEnd e -> ctx.pinCriterion(rows, e.id());
+                case Endpoint.SpecEnd e -> ctx.pinSpec(rows(), e.id());
+                case Endpoint.TaskEnd e -> ctx.pinTask(rows(), e.id());
                 case Endpoint.AdrEnd e -> {
-                    ctx.pinProject(rows, e.project());
+                    ctx.pinProject(rows(), e.project());
                     yield e.project();
                 }
             };
@@ -492,7 +426,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
         }
         // the owner at the admin console holds no grants: the console is the owner's own door, not an agent session
         if (!ctx.session().console()) {
-            ctx.authorize(gate, targets);
+            authorize(ctx, targets);
         }
         return primaryProject;
     }
@@ -502,7 +436,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             case Endpoint.IssueEnd ignored -> 0;
             case Endpoint.SpecEnd ignored -> 1;
             case Endpoint.TaskEnd ignored -> 2;
-            case Endpoint.CriterionEnd ignored -> 3;
             // the only endpoint of its correction: the project pin is the first lock of the order
             case Endpoint.AdrEnd ignored -> -1;
         };
@@ -513,7 +446,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             case Endpoint.IssueEnd e -> e.id().value();
             case Endpoint.SpecEnd e -> e.id().value();
             case Endpoint.TaskEnd e -> e.id().value();
-            case Endpoint.CriterionEnd e -> e.id().value();
             case Endpoint.AdrEnd e -> e.id().value();
         };
     }
@@ -523,7 +455,6 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             case Endpoint.IssueEnd e -> e.scope();
             case Endpoint.SpecEnd e -> e.scope();
             case Endpoint.TaskEnd e -> e.scope();
-            case Endpoint.CriterionEnd e -> e.scope();
             case Endpoint.AdrEnd e -> e.scope();
         };
     }

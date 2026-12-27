@@ -6,10 +6,9 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Records one run of test cases of a milestone, in one of three ways: with its results written inline (1 to
- * {@value TestResultsOperation#MAX_RESULTS}, published at once: for manual cases and small suites); with {@code upload},
- * which begins a run whose results come as a file over HTTP; or with {@code ingestId}, which reads that file and
- * publishes the run. A run key, when given, names the run: the same key with the same results (or the same file)
+ * Records one run of test cases of a milestone, in one of three ways: with its results written inline
+ * (published at once: for manual cases and small suites); with {@code upload}, which begins a run whose results come as a
+ * file over HTTP; or with {@code ingestId}, which reads that file and publishes the run. A run key, when given, names the run: the same key with the same results (or the same file)
  * answers the run again, and with other results is refused.
  */
 public record TestResultsCommand(String operationKey, String projectId, @Nullable String milestoneId,

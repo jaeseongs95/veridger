@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import java.io.ByteArrayOutputStream;
+import java.io.Console;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
@@ -53,8 +54,11 @@ public final class Main {
                 return new AgentPipe(SharedResident.of(environment), System.out, errors(), CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT))
                         .run(System.in);
             }
+            // a host reads UTF-8, a person what the terminal shows
+            Console console = ClientCommand.isOfAHost(arguments) ? null : System.console();
             return new ClientCommand(HookClient.of(environment), AgentProgram.of(environment), Wire.MAX_STDIN_BYTES,
-                    ClientCommand::processStarted).run(arguments, System.in, System.out, System.err);
+                    ClientCommand::processStarted).run(arguments, System.in, CommandOutput.on(System.out, console),
+                            CommandOutput.on(System.err, console));
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
             return unavailable(errors(), unusable);
         }

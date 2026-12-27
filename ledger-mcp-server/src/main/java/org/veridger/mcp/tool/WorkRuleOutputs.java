@@ -213,9 +213,7 @@ public final class WorkRuleOutputs {
             @JsonProperty("items") List<DraftItem> items,
             @JsonProperty("diff") DraftDiff diff,
             @JsonProperty("active_rule_count") int activeRuleCount,
-            @JsonProperty("max_active_rules") int maxActiveRules,
             @JsonProperty("project_canonical_bytes") int projectCanonicalBytes,
-            @JsonProperty("max_canonical_bytes") int maxCanonicalBytes,
             @JsonProperty("pending_proposals") List<Proposal> pendingProposals,
             @JsonProperty("untrusted_content") boolean untrustedContent) {
 
@@ -342,7 +340,7 @@ public final class WorkRuleOutputs {
                 v.diff().retired());
         List<Proposal> proposals = v.pendingProposals().stream().map(WorkRuleOutputs::proposal).toList();
         return new RuleDrafts(v.projectId(), v.setCode(), v.draftRev(), items, diff, v.activeRuleCount(),
-                v.maxActiveRules(), v.projectCanonicalBytes(), v.maxCanonicalBytes(), proposals, v.untrustedContent());
+                v.projectCanonicalBytes(), proposals, v.untrustedContent());
     }
 
     private static DraftItem draftItem(WorkRuleModels.DraftItemView d) {

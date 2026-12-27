@@ -16,7 +16,6 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.admin.api.RequestFields;
 import org.veridger.application.admin.RefusedPages;
 import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -90,7 +89,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private final AdminProblems problems;
     private final LocaleResolver locales;
     private final SecurityErrorPages securityPages;
-    /** Only the console, whose pages are the ones that are read again, has it: not the setup mode, which has no database. */
+    /** Only the console has it: the page of the setup mode is read without a transaction, for there is no database. */
     private final ObjectProvider<RefusedPages> refusedPages;
 
     /**
@@ -109,8 +108,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      * failure with a path in {@code inputs} (the wire path of the failure to the name of the input) the page gets
      * {@code fieldErrors} (input name to a sentence for a person, in the order of the failures), {@code firstErrorField} (the
      * input to focus) and a banner that points at the marked inputs. The banner names what is wrong with every other path
-     * itself ({@link AdminProblems#unmarkedMessage}), here as for a form that marks no input. A value that is taken already
-     * has no path; its input is the one named for {@link #TAKEN_VALUE}.
+     * itself ({@link AdminProblems#unmarkedMessage}), here as for a form that marks no input. Another failure has no path: its
+     * input is the one named for its code and what it is about ({@link #refused}), or for its code alone, as for
+     * {@link #TAKEN_VALUE}.
      */
     public static void recoverHtml(HttpServletRequest request, String view,
             Supplier<Map<String, @Nullable Object>> model, Map<String, String> inputs) {
@@ -205,7 +205,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             if (status < 500
                     && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery(var view, var model, var inputs, var saves)) {
                 Map<String, @Nullable Object> page = new LinkedHashMap<>(
-                        saves ? refusedPages.getObject().readAndSave(model) : refusedPages.getObject().read(model));
+                        recovered(model, saves));
                 page.put("formErrorDetail", detail);
                 page.put("formErrorCode", code);
                 if (AdminProblems.isOutdated(failure)) {
@@ -230,6 +230,14 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 .body(problem);
     }
 
+    private Map<String, @Nullable Object> recovered(Supplier<Map<String, @Nullable Object>> model, boolean saves) {
+        RefusedPages pages = refusedPages.getIfAvailable();
+        if (pages == null) {
+            return model.get();
+        }
+        return saves ? pages.readAndSave(model) : pages.read(model);
+    }
+
     /**
      * A browser navigation that a filter refused before the dispatcher ran, so no view can be rendered: it gets the page
      * of {@link SecurityErrorPages}; a fetch of a page script ({@link SecurityErrorPages#wantsPage}) keeps the problem.
@@ -239,19 +247,30 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     /** What is wrong with the inputs, by the path of the failure; nothing for a failure that is not about an input. */
-    private Map<String, String> inputSentences(LedgerException failure, @Nullable String detail, Locale locale) {
+    private Map<String, String> inputSentences(LedgerException failure, @Nullable String detail, Map<String, String> inputs,
+            Locale locale) {
         if (failure instanceof ValidationException invalid) {
             return problems.fieldMessages(invalid, locale);
         }
-        return failure instanceof ConflictException && failure.code() == ConflictCode.DUPLICATE_KEY && detail != null
-                ? Map.of(TAKEN_VALUE, detail) : Map.of();
+        if (detail == null) {
+            return Map.of();
+        }
+        String code = failure.code().token();
+        return failure.args().isEmpty() ? Map.of(code, detail)
+                : Map.of(inputs.containsKey(refused(failure.code(), failure.args().getFirst()))
+                        ? refused(failure.code(), failure.args().getFirst()) : code, detail);
+    }
+
+    /** The key of a form's inputs for a failure without a path that is about {@code subject}, the first argument of the failure. */
+    public static String refused(ErrorCode code, String subject) {
+        return code.token() + ":" + subject;
     }
 
     /** Puts the sentences of the failed inputs on the page: next to the inputs of the form, and in its banner for the others. */
     private void explain(Map<String, @Nullable Object> model, LedgerException failure, @Nullable String detail,
             Map<String, String> inputs, Locale locale) {
         Map<String, String> byInput = new LinkedHashMap<>();
-        inputSentences(failure, detail, locale).forEach((path, sentence) -> {
+        inputSentences(failure, detail, inputs, locale).forEach((path, sentence) -> {
             String input = resolveInputName(path, inputs);
             if (input != null) {
                 byInput.putIfAbsent(input, sentence);

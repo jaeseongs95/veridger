@@ -88,6 +88,10 @@ public record DeployLayout(Platform platform,
     public static final String ADMIN_JAR = "ledger-admin-web.jar";
     public static final String CLI_JAR = "ledger-cli.jar";
     public static final String SERVER_TOOL_JAR = "ledger-server-tool.jar";
+    /** The host updater in the installation folder, which systemd starts. */
+    public static final String UPDATER_SH = "veridger-updater.sh";
+    /** The host updater in the installation folder, which the Windows task starts. */
+    public static final String UPDATER_CMD = "veridger-updater.cmd";
     /** Where systemd reads the units of the administrator (Spring Boot, "Installing Spring Boot Applications"). */
     public static final String UNIT_DIRECTORY = "/etc/systemd/system";
 

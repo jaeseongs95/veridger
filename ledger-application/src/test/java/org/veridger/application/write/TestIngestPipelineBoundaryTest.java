@@ -13,8 +13,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -39,11 +39,8 @@ import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.WriteGate;
-import org.veridger.testformat.IngestFormatException;
-import org.veridger.testformat.IngestProblem;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
-import org.veridger.testformat.TestRecord;
 import org.veridger.application.write.TestIngestSteps.ChunkRecorded;
 import org.veridger.application.write.TestIngestSteps.ManifestStart;
 import org.veridger.application.write.TestIngestSteps.Start;
@@ -72,6 +69,9 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
+import org.veridger.testformat.TestRecord;
 
 @VeridgerKind("UNIT")
 class TestIngestPipelineBoundaryTest {
@@ -568,12 +568,14 @@ class TestIngestPipelineBoundaryTest {
     @Test
     void theRoomRefusesAnAuthorWithTooManyStagedFiles() {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
-        TestIngestRoom room = new TestIngestRoom(ingests, mock(UploadStagingRepository.class),
-                TestIngestProperties.defaults(), CLOCK);
+        TestIngestRoom room = new TestIngestRoom(ingests, mock(), mock(UploadStagingRepository.class),
+                TestIngestProperties.defaults());
+        TestResultsOperation.Upload upload = new TestResultsOperation.Upload(10, Sha256.ofText("x"), TestIngestFormat.TEST_NDJSON);
+        TestIngestRoom.Destination run = new TestIngestRoom.Destination("M1", "ACME-TR-0001", null);
         when(ingests.stagedInProject("P1", NOW)).thenReturn(0);
         when(ingests.stagedByAuthor(AUTHOR.value(), NOW)).thenReturn(TestIngestProperties.defaults().stagedPerAuthor());
 
-        assertThatThrownBy(() -> room.require("P1", AUTHOR.value(), 10))
+        assertThatThrownBy(() -> room.stage("P1", AUTHOR.value(), upload, run, NOW))
                 .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_author"));
     }
 
@@ -582,7 +584,8 @@ class TestIngestPipelineBoundaryTest {
     void aSyncOfAStagedFileIsRefusedWithoutAStoreAndAnUploadIsNot() {
         TestSyncService publisher = mock(TestSyncService.class);
         TestSyncFlow flow = new TestSyncFlow(publisher,
-                new StaticListableBeanFactory().getBeanProvider(TestManifestService.class));
+                new StaticListableBeanFactory().getBeanProvider(TestManifestService.class),
+                new StaticListableBeanFactory().getBeanProvider(TestJobs.class));
         TestSyncResult expected = mock(TestSyncResult.class);
         TestSyncCommand withUpload = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "MANIFEST_NDJSON"), "ing-1", null, "r");
@@ -591,6 +594,8 @@ class TestIngestPipelineBoundaryTest {
         assertThat(flow.sync("a", withUpload)).isSameAs(expected);
         assertThatThrownBy(() -> flow.sync("a", fromFile("ing-m")))
                 .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
+        assertThatThrownBy(() -> flow.sync("a", fromFile("ing-m"), true))
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7741")
@@ -598,7 +603,8 @@ class TestIngestPipelineBoundaryTest {
     void resultsOfAStagedFileAreRefusedWithoutAStoreAndAnUploadIsNot() {
         TestSyncService publisher = mock(TestSyncService.class);
         TestResultsFlow flow = new TestResultsFlow(publisher,
-                new StaticListableBeanFactory().getBeanProvider(TestIngestService.class));
+                new StaticListableBeanFactory().getBeanProvider(TestIngestService.class),
+                new StaticListableBeanFactory().getBeanProvider(TestJobs.class));
         TestResultsResult expected = mock(TestResultsResult.class);
         TestResultsCommand withUpload = new TestResultsCommand("op", "P1", "M1", null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "TEST_NDJSON"), "ing-1", "r");

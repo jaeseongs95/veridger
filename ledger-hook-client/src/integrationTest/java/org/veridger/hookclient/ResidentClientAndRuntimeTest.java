@@ -300,7 +300,7 @@ class ResidentClientAndRuntimeTest {
         ClientEnvironment environment = new ClientEnvironment(home.toString(), null, null, Path.of("java"), dir, dir.resolve("client.jar"));
         // the resident program answers, so the launcher is never asked to start one: a start fails the test
         ResidentLauncher launcher = new ResidentLauncher(StateFolder.locate(home.toString(), null), environment, jar, finder, client,
-                processes, addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, _ -> {
+                new ResidentEnd(processes, ResidentLauncher.GONE_WAIT_MILLIS, ticker), addressFile, ticker, _ -> {
                     throw new AssertionError("the hook client started a resident program while one answers");
                 });
         HookClient hookClient = new HookClient(jar, finder, client, launcher, HookClient.CALL_BUDGET_MILLIS, ticker);

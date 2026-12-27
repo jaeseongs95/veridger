@@ -3,7 +3,6 @@
 package org.veridger.client.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -267,16 +266,5 @@ class JavaTestFinderTest {
                 + annotation + " @Test void t() {} @Test void u() {} @Test @DisplayName(Other.NAME) void v() {} }"));
 
         assertThat(finder.tests()).extracting(JavaTest::displayName).containsExactly("Adds an item", null, null);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7662")
-    @Test
-    @DisplayName("more tests than the collection holds end the scan")
-    void tooManyTests() {
-        TestCollection one = new TestCollection(1);
-        JavaTestFinder finder = new JavaTestFinder(files("A.java",
-                "@VeridgerKind(\"UNIT\") class A { @Test void t() {} @Test void u() {} }"));
-
-        assertThatThrownBy(() -> finder.addTo(one, null)).isInstanceOf(IllegalStateException.class);
     }
 }

@@ -39,7 +39,6 @@ import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectId;
@@ -81,7 +80,6 @@ final class BatchBuffer {
     private final Set<IssueId> pinnedIssues;
     private final Set<SpecId> pinnedSpecs;
     private final Set<TaskId> pinnedTasks;
-    private final Set<CriterionId> pinnedCriteria;
     private final Set<Target> authorizedGrants;
     private final Map<String, CodeDirection> heldRelationKinds;
     private final List<PendingCase> pendingCases = new ArrayList<>();
@@ -94,20 +92,19 @@ final class BatchBuffer {
     private final WorkRuleHeadCache workRuleHeads = new WorkRuleHeadCache();
 
     BatchBuffer(Set<ProjectId> pinnedProjects, Set<IssueId> pinnedIssues, Set<SpecId> pinnedSpecs,
-            Set<TaskId> pinnedTasks, Set<CriterionId> pinnedCriteria, Set<Target> authorizedGrants,
+            Set<TaskId> pinnedTasks, Set<Target> authorizedGrants,
             Map<String, CodeDirection> heldRelationKinds) {
         this.pinnedProjects = new HashSet<>(pinnedProjects);
         this.pinnedIssues = new HashSet<>(pinnedIssues);
         this.pinnedSpecs = new HashSet<>(pinnedSpecs);
         this.pinnedTasks = new HashSet<>(pinnedTasks);
-        this.pinnedCriteria = new HashSet<>(pinnedCriteria);
         this.authorizedGrants = Set.copyOf(authorizedGrants);
         this.heldRelationKinds = Map.copyOf(heldRelationKinds);
     }
 
     /** The buffer of a write that holds its rows itself and only writes its history together ({@link #appendHistory}). */
     static BatchBuffer ofHistory() {
-        return new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
+        return new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
     }
 
     /** Whether the code of the relation kind was held in this direction by the planner (Phase 1.6). */
@@ -131,10 +128,6 @@ final class BatchBuffer {
         return pinnedTasks.contains(id);
     }
 
-    boolean hasPinnedCriterion(CriterionId id) {
-        return pinnedCriteria.contains(id);
-    }
-
     void markPinnedIssue(IssueId id) {
         pinnedIssues.add(id);
     }
@@ -145,10 +138,6 @@ final class BatchBuffer {
 
     void markPinnedTask(TaskId id) {
         pinnedTasks.add(id);
-    }
-
-    void markPinnedCriterion(CriterionId id) {
-        pinnedCriteria.add(id);
     }
 
     boolean isAuthorized(Target target) {

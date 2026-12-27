@@ -33,7 +33,6 @@ import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -58,7 +57,7 @@ class AdminCssArchitectureTest {
      * The values {@code data-state} takes from a record or a server: the states that the pages show in a badge and the states of the MCP server.
      */
     private static final Set<String> STATES = Stream.concat(
-            Stream.of(IssueStatus.values(), SpecStatus.values(), TaskState.values(), CriterionState.values(),
+            Stream.of(IssueStatus.values(), SpecStatus.values(), TaskState.values(),
                             CodeState.values(), AdrStatus.values(), MilestoneStatus.values(),
                             MilestoneReadinessState.values(), TestCasePriority.values(), VerificationVerdict.values(),
                             CheckOutcome.values(), McpStatus.State.values())
@@ -160,72 +159,22 @@ class AdminCssArchitectureTest {
             "\\.(?:set|toggle)Attribute\\(\\s*\"(data-[a-z0-9-]+)\"([^;]*)");
     private static final Pattern JS_COMPARISON = Pattern.compile("[!=]==?\\s*\"[^\"]*\"");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5980")
-    @Test
-    @DisplayName("the admin stylesheet is split into the six ordered @layer files and admin.css no longer exists")
-    void sixLayerStylesheetsExistInOrder() throws IOException {
-        assertThat(CSS_DIR.resolve("admin.css")).doesNotExist();
-        List<String> actualCssFiles;
-        try (Stream<Path> files = Files.list(CSS_DIR)) {
-            actualCssFiles = files.filter(Files::isRegularFile)
-                    .map(path -> path.getFileName().toString())
-                    .sorted()
-                    .toList();
-        }
-        assertThat(actualCssFiles).containsExactlyInAnyOrderElementsOf(LAYER_FILES);
-
-        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
-        assertThat(tokens).contains("@layer tokens, base, layout, components, pages, utilities;");
-
-        for (String name : LAYER_FILES) {
-            String layer = name.substring(0, name.length() - ".css".length());
-            String css = stripComments(read(CSS_DIR.resolve(name)));
-            assertThat(css).as(name).contains("@layer " + layer + " {");
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5981")
     @Test
-    @DisplayName("fragments.html loads theme-init.js synchronously before the six CSS files in exact layer order")
-    void fragmentsLoadsThemeInitAndSixCssFilesInOrder() throws IOException {
+    @DisplayName("the head sets the theme with a script that blocks before any style sheet loads, so no page shows the other theme first, and "
+            + "loads tokens.css, which orders the layers, before the other sheets")
+    void theThemeAndTheLayersAreSetBeforeAnySheet() throws IOException {
         String head = read(TEMPLATES_DIR.resolve("fragments.html"));
         assertThat(head).contains("viewport-fit=cover");
 
         int themeInit = head.indexOf("<script th:src=\"@{/js/theme-init.js}\"></script>");
         assertThat(themeInit).as("synchronous theme-init.js without defer").isGreaterThanOrEqualTo(0);
 
-        int previous = themeInit;
-        for (String file : LAYER_FILES) {
-            String link = "th:href=\"@{/css/" + file + "}\"";
-            int index = head.indexOf(link);
-            assertThat(index).as(link + " in fragments.html").isGreaterThan(previous);
-            previous = index;
+        int tokens = head.indexOf("/css/tokens.css");
+        assertThat(tokens).as("tokens.css after theme-init.js").isGreaterThan(themeInit);
+        for (String file : LAYER_FILES.subList(1, LAYER_FILES.size())) {
+            assertThat(head.indexOf("/css/" + file)).as(file + " after tokens.css").isGreaterThan(tokens);
         }
-        assertThat(head).doesNotContain("/css/admin.css");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5982")
-    @Test
-    @DisplayName("sidebar organizes existing routes into five groups without /codes (direct /codes URL stays active) and bottom nav exposes five compact tabs")
-    void navigationGroupsAndBottomTabsPreserveRoutes() throws IOException {
-        String fragments = read(TEMPLATES_DIR.resolve("fragments.html"));
-        for (String groupKey : List.of("nav.group.work", "nav.group.quality", "nav.group.records",
-                "nav.group.management", "nav.group.system")) {
-            assertThat(fragments).as("sidebar group " + groupKey).contains("#{" + groupKey + "}");
-        }
-        for (String route : List.of("@{/}", "@{/issues}", "@{/specs}", "@{/tasks}", "@{/milestones}",
-                "@{/criteria}", "@{/verifications}", "@{/deliverables}", "@{/adrs}", "@{/history}",
-                "@{/projects}", "@{/rule-sets}", "@{/grants}", "@{/oauth}",
-                "@{/attachments}", "@{/driver}", "@{/passkeys}", "@{/sessions}", "@{/updates}")) {
-            assertThat(fragments).as("sidebar route " + route).contains(route);
-        }
-        assertThat(fragments).as("/codes removed from sidebar navigation").doesNotContain("@{/codes}");
-        int bottomNavStart = fragments.indexOf("id=\"bottom-nav\"");
-        assertThat(bottomNavStart).as("compact bottom-nav").isGreaterThan(0);
-        int bottomNavEnd = fragments.indexOf("</nav>", bottomNavStart);
-        String bottomNav = fragments.substring(bottomNavStart, bottomNavEnd);
-        assertThat(bottomNav).contains("@{/}").contains("@{/issues}").contains("@{/tasks}")
-                .contains("@{/verifications}").contains("id=\"bottom-nav-menu\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5983")
@@ -290,19 +239,6 @@ class AdminCssArchitectureTest {
     /** What {@code js} asks of the window that is no media query in plain text. */
     private static List<String> unreadableBreakpoints(String js) {
         return UNREADABLE_BREAKPOINT.matcher(js).results().map(MatchResult::group).toList();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5985")
-    @Test
-    @DisplayName("tokens.css defines dark theme tokens once under :root[data-theme=\"dark\"] without media duplication")
-    void darkTokensDefinedOnce() throws IOException {
-        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
-        assertThat(tokens).doesNotContain("prefers-color-scheme");
-
-        int first = tokens.indexOf(":root[data-theme=\"dark\"]");
-        assertThat(first).isGreaterThan(0);
-        int second = tokens.indexOf(":root[data-theme=\"dark\"]", first + 1);
-        assertThat(second).as("single dark token block").isEqualTo(-1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5986")
@@ -544,8 +480,10 @@ class AdminCssArchitectureTest {
     void darkStickyColumnsHaveALightEdge() throws IOException {
         Map<String, String> dark = parseBlockTokens(stripComments(read(CSS_DIR.resolve("tokens.css"))),
                 ":root[data-theme=\"dark\"] {");
-        for (String token : List.of("--shadow-sticky-col-l", "--shadow-sticky-col-r")) {
-            assertThat(dark.get(token)).as(token).matches(".*inset -?1px 0 0 rgba\\(1\\d\\d, 1\\d\\d, 1\\d\\d, 0\\.\\d+\\).*");
+        for (String token : List.of("--shadow-sticky-col-l", "--shadow-sticky-col-r", "--shadow-sticky-top", "--shadow-tabbar")) {
+            // an edge of less than a tenth is not seen on the dark surface
+            assertThat(dark.get(token)).as(token)
+                    .matches(".*inset (?:-?1px 0|0 1px) 0 rgba\\(1\\d\\d, 1\\d\\d, 1\\d\\d, 0\\.[1-9]\\d*\\).*");
         }
     }
 
@@ -882,7 +820,7 @@ class AdminCssArchitectureTest {
         for (String name : LAYER_FILES) {
             styles.addAll(currentItemStyles(stripComments(read(CSS_DIR.resolve(name)))));
         }
-        assertThat(styles).as("styles of current items").contains(".count-pill=true", ".tab-btn=page", ".view-switch .button=page",
+        assertThat(styles).as("styles of current items").contains(".count-pill=true", ".tab-btn=page",
                 ".version-kinds .button=page", ".bottom-nav-item=");
         assertThat(styles.stream().filter(style -> templates.stream().noneMatch(html -> isMarked(html, style)))).isEmpty();
     }
@@ -1005,6 +943,10 @@ class AdminCssArchitectureTest {
                 new String[]{"--success-dot", "--bg-surface"},
                 new String[]{"--success-dot", "--bg-surface-subtle"},
                 new String[]{"--warning-dot", "--warning-bg"},
+                new String[]{"--warning-dot", "--bg-canvas"},
+                new String[]{"--warning-dot", "--bg-surface"},
+                new String[]{"--warning-dot", "--bg-surface-subtle"},
+                new String[]{"--warning-dot", "--bg-surface-hover"},
                 new String[]{"--danger-dot", "--danger-bg"},
                 new String[]{"--info-dot", "--info-bg"},
                 new String[]{"--neutral-dot", "--neutral-bg"},

@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -36,6 +37,7 @@ public class OAuthSettingCommand implements Command {
     static final String STATE = "state";
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<OAuthSettingService> oauthSettings;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -58,7 +60,7 @@ public class OAuthSettingCommand implements Command {
         OAuthOperationalState parsed = rawState == null ? null : parseState(rawState);
         CliLedger target = DatabaseBeans.require(ledger);
         if (parsed == null) {
-            OAuthSetting current = target.call(() -> target.oauthSettings().readStored());
+            OAuthSetting current = target.call(() -> DatabaseBeans.require(oauthSettings).readStored());
             output.info(messages.get("oauth-setting.shown",
                     current.opState().name(),
                     flagText(current.dcrEnabledFlag()),
@@ -69,7 +71,7 @@ public class OAuthSettingCommand implements Command {
                     current.updatedAt() == null ? "-" : current.updatedAt().toString()));
             return;
         }
-        OAuthSetting updated = target.call(() -> target.oauthSettings().narrowOperationalState(parsed, target.actor()));
+        OAuthSetting updated = target.call(() -> DatabaseBeans.require(oauthSettings).narrowOperationalState(parsed, target.actor()));
         output.info(messages.get("oauth-setting.updated", updated.opState().name()));
     }
 

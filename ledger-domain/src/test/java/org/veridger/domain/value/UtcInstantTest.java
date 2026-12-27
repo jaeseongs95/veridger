@@ -3,13 +3,15 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 
 /** DOM-034: a time a caller gives, with a zone, and its text in UTC. */
 @VeridgerKind("UNIT")
@@ -26,7 +28,8 @@ class UtcInstantTest {
         assertThat(offset.toString()).endsWith("Z");
         assertThat(UtcInstant.parse("t", "2026-11-05T10:00:00.123456Z").toString()).endsWith("Z");
         for (String bad : new @Nullable String[] {"2026-11-05T10:00:00", "2026-11-05", "", "yesterday", null}) {
-            Expect.assertInvalid(() -> UtcInstant.parse("observed_at", bad));
+            assertThatThrownBy(() -> UtcInstant.parse("observed_at", bad)).satisfies(refusal("observed_at",
+                    bad == null ? ValidationReason.REQUIRED : ValidationReason.MUST_BE_ISO_8601_INSTANT));
         }
     }
 }

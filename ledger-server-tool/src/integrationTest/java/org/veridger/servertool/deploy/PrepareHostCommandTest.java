@@ -221,7 +221,7 @@ class PrepareHostCommandTest {
         assertThat(result.code()).isEmpty();
         assertThat(result.exitCode()).isZero();
         assertThat(Files.readString(backup)).isEqualTo(FOREIGN_UNIT);
-        assertThat(Files.readString(unit)).contains("Rendered by `ledger-cli render-deploy`").doesNotContain("Description=hand-written");
+        assertThat(Files.readString(unit)).contains("Rendered by `ledger-server-tool render-deploy`").doesNotContain("Description=hand-written");
         assertThat(output.info()).contains(backup.toString()).contains("Prepared the host for the instance veridger");
         // the backup was there already; the first-run sentence ("Kept the previous file") is not printed
         assertThat(output.info()).contains("already holds the same bytes").doesNotContain("Kept the previous file");

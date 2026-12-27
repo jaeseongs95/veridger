@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.ManualClientCommand;
 import org.veridger.application.oauth.OAuthAdminService.RegisteredClient;
 import org.veridger.commandline.CliMessages;
@@ -35,6 +36,7 @@ public class OAuthClientAddCommand implements Command {
     private static final Set<String> OPTIONS = Set.of("auth-method");
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<OAuthAdminService> oauth;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -61,7 +63,7 @@ public class OAuthClientAddCommand implements Command {
         List<String> redirectUris = operands.subList(1, operands.size());
 
         CliLedger target = DatabaseBeans.require(ledger);
-        RegisteredClient created = target.call(() -> target.oauth().registerManualClient(
+        RegisteredClient created = target.call(() -> DatabaseBeans.require(oauth).registerManualClient(
                 new ManualClientCommand(clientName, redirectUris, authMethod), target.actor()));
         output.info(messages.get("oauth-client-add.added", created.client().clientId(), created.client().clientName(),
                 created.client().authMethod().wireValue()));

@@ -201,8 +201,19 @@ class AnsiRulesTest {
     void standardSyntaxIsNotCalledVendorSyntax() {
         assertThat(new SqlText("x", "MERGE INTO t USING s ON t.a = s.a").findings(Group.VENDOR_SYNTAX)).isEmpty();
         assertThat(Stream.of(Banned.values()).filter(banned -> banned.group() == Group.UNUSED_STANDARD_SYNTAX)).containsExactly(
-                Banned.MERGE, Banned.WITH_RECURSIVE, Banned.NULLS_NOT_DISTINCT, Banned.ROW_VALUE_COMPARISON,
-                Banned.TIMESTAMP_LITERAL);
+                Banned.MERGE, Banned.NULLS_NOT_DISTINCT, Banned.TIMESTAMP_LITERAL);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8301")
+    @Test
+    @DisplayName("ANSI-001: a recursive query and a comparison of row values, which are standard, are allowed; a partial index is not")
+    void standardQueriesAreAllowed() {
+        for (String standard : List.of("WITH RECURSIVE r (id) AS (SELECT t.id FROM t UNION ALL SELECT t.id FROM t JOIN r ON t.up = r.id) "
+                + "SELECT r.id FROM r", "SELECT t.a FROM t WHERE (t.a, t.b) > (:a, :b)")) {
+            assertThat(new SqlText("x", standard).findings(Set.of(Group.values()))).as(standard).isEmpty();
+        }
+        assertThat(new SqlText("x", "CREATE INDEX i ON t (a) WHERE a > 1").findings(Group.VENDOR_SYNTAX))
+                .containsExactly(Banned.PARTIAL_INDEX);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6453")
@@ -316,7 +327,8 @@ class AnsiRulesTest {
      */
     private static final Map<String, Set<String>> NO_VALUE_OF_A_CALLER = Map.of(
             "AttentionSql.java", Set.of("text(", "entity", "completedState", "completedAt", "kind.name()"),
-            "DeliverableQueryRepository.java", Set.of("kind"));
+            "DeliverableQueryRepository.java", Set.of("kind"),
+            "MilestoneRepository.java", Set.of("states.done()", "states.unverified()"));
 
     /** The entry of {@code allowed} that covers {@code expression}: the same text, or the method that it calls. */
     private static Optional<String> entryFor(String expression, Set<String> allowed) {
@@ -335,12 +347,15 @@ class AnsiRulesTest {
         assertThat(Stream.of("\"WHERE id = \" + id", "\"WHERE id = '\" + id + \"'\"", "\"WHERE a = 1 \" + \"AND id <> \" + id",
                 "\"WHERE id LIKE \" + id", "\"WHERE id IN (\" + id + \")\"", "\"WHERE id = %s\".formatted(id)",
                 "String.format(\"FROM %s WHERE a = %s AND id = '%s'\", table, A, id)", "(\"FROM %s \" + JOIN + \"WHERE id = %s\").formatted(T, id)",
-                "IDS.formatted(id)", "\"\"\"\n    SELECT a FROM t\n    WHERE id = %s\n    \"\"\".formatted(id)"))
+                "IDS.formatted(id)", "\"\"\"\n    SELECT a FROM t\n    WHERE id = %s\n    \"\"\".formatted(id)",
+                "new StringBuilder(\"SELECT a\").append(\" WHERE id = \").append(id).append(\" AND b = :b\")",
+                "sql.append(\" AND id IN (\").append(id).append(\")\")"))
                 .allSatisfy(planted -> assertThat(pastedValuesOf(planted)).as(planted).containsExactly("id"));
         assertThat(Stream.of("\"WHERE state = \" + ACTIVE", "\"WHERE state = \" + StateParameters.of(state)",
                 "\"WHERE state = '%s'\".formatted(State.ACTIVE.name())", "\"SELECT \" + column + \" FROM \" + table",
                 "\"WHERE a.id = \" + table + \".id\"", "\"FROM %s WHERE %s = :id AND a.id = %s.id\".formatted(table, column, table)",
-                "\"WHERE id = :id\" /* = */ + ORDER"))
+                "\"WHERE id = :id\" /* = */ + ORDER", "sql.append(\" WHERE \").append(column).append(\" = :id\")",
+                "sql.append(\"WHERE a.id = \").append(table).append(\".id\")"))
                 .allSatisfy(clean -> assertThat(pastedValuesOf(clean)).as(clean).isEmpty());
 
         Map<String, Set<String>> used = new TreeMap<>();
@@ -429,7 +444,6 @@ class AnsiRulesTest {
                 new Corpus(Banned.MERGE, "MERGE INTO t USING s ON t.a = s.a"),
                 new Corpus(Banned.ON_DUPLICATE_KEY, "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 1"),
                 new Corpus(Banned.FOR_UPDATE_OR_SHARE, "SELECT 1 FROM t FOR UPDATE"),
-                new Corpus(Banned.WITH_RECURSIVE, "WITH RECURSIVE r AS (SELECT 1 FROM t) SELECT * FROM r"),
                 new Corpus(Banned.JSON_FUNCTION, "SELECT json_agg(a) FROM t"),
                 new Corpus(Banned.ARRAY_FUNCTION, "SELECT unnest(a) FROM t"),
                 new Corpus(Banned.NOW_FUNCTION, "SELECT now() FROM t"),
@@ -437,7 +451,6 @@ class AnsiRulesTest {
                 new Corpus(Banned.ADVISORY_LOCK, "SELECT pg_advisory_lock(1) FROM t"),
                 new Corpus(Banned.SEQUENCE_CALL, "SELECT nextval(s) FROM t"),
                 new Corpus(Banned.NULLS_NOT_DISTINCT, "CREATE UNIQUE INDEX i ON t (a) NULLS NOT DISTINCT"),
-                new Corpus(Banned.ROW_VALUE_COMPARISON, "SELECT 1 FROM t WHERE (a, b) < (1, 2)"),
                 new Corpus(Banned.PARTIAL_INDEX, "CREATE INDEX i ON t (a) WHERE a > 1"),
                 new Corpus(Banned.TIMESTAMP_LITERAL, "SELECT TIMESTAMP '1970-01-01 00:00:00' FROM t"),
                 new Corpus(Banned.SELECT_WITHOUT_FROM, "INSERT INTO t (a) SELECT :a WHERE NOT EXISTS (SELECT 1 FROM t)"),

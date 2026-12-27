@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
@@ -61,6 +62,7 @@ public class SetupCommand implements Command {
     private final PackagedSeed seed;
     private final ObjectProvider<ApplicationAccountAccess> applicationAccount;
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<CommonCodeService> codes;
     private final AttachmentKeySetup attachmentKey;
     private final CliOutput output;
     private final CliMessages messages;
@@ -90,7 +92,7 @@ public class SetupCommand implements Command {
         List<CodeCommand> commands = wanted.stream().map(code -> new CodeCommand(code.group().name(), code.code(),
                 code.nameKo(), code.nameEn(), code.descriptionKo(), code.descriptionEn(), code.sortOrder(), code.state().name())).toList();
         // one use case, one service method, one transaction: a seed that fails half way leaves no part of it behind
-        int added = target.call(() -> target.codes().seed(commands, target.actor()));
+        int added = target.call(() -> DatabaseBeans.require(codes).seed(commands, target.actor()));
         output.info(messages.get("setup.seeded", String.valueOf(added)));
         SeedReport report = SeedReport.compare(wanted, current(target, wanted));
         output.info(messages.get("setup.report", String.valueOf(report.seed()), String.valueOf(report.present()),
@@ -108,10 +110,10 @@ public class SetupCommand implements Command {
     }
 
     /** The codes of the database in the groups the seed names. */
-    private static List<SeedCode> current(CliLedger target, List<SeedCode> wanted) {
+    private List<SeedCode> current(CliLedger target, List<SeedCode> wanted) {
         List<SeedCode> database = new ArrayList<>();
         for (CodeGroup group : wanted.stream().map(SeedCode::group).distinct().toList()) {
-            for (CommonCode code : target.call(() -> target.codes().list(group))) {
+            for (CommonCode code : target.call(() -> DatabaseBeans.require(codes).list(group))) {
                 database.add(SeedReport.of(code));
             }
         }

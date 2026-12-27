@@ -4,9 +4,9 @@
 <!--/*@thymesVar id="addForm" type="org.veridger.admin.console.MilestonesController.MilestoneForm"*/-->
 <!--/*@thymesVar id="archivedCount" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="chosenMilestones" type="java.util.Set<java.lang.String>"*/-->
 <!--/*@thymesVar id="closedCount" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestonesController.MilestoneForm"*/-->
-<!--/*@thymesVar id="maxBulkStatus" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="statusTab" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(#{milestones.title})}"><title>Ledger admin</title></head>
@@ -50,9 +50,7 @@
          th:text="#{milestones.tab.all(${activeCount + closedCount + archivedCount})}">All</a>
     </nav>
 
-    <div data-milestone-list
-         th:attr="data-max-bulk=${maxBulkStatus},data-selected-pattern=#{milestones.select.count('{0}')},
-                  data-limit-pattern=#{milestones.select.limit('{0}')}">
+    <div data-milestone-list th:attr="data-selected-pattern=#{milestones.select.count('{0}')}">
       <div class="card milestone-selection" data-milestone-selection hidden>
         <strong role="status" data-milestone-selected-count></strong>
         <button th:if="${statusTab == 'ACTIVE' or statusTab == 'ALL'}" type="button" class="secondary btn-sm"
@@ -63,7 +61,6 @@
                 data-milestone-bulk-action="ACTIVE" th:text="#{milestones.action.restore}">Activate again</button>
         <button type="button" class="secondary btn-sm milestone-selection-clear" data-milestone-select="CLEAR"
                 th:text="#{milestones.select.clear}">Clear selection</button>
-        <p class="hint" role="status" data-milestone-limit></p>
       </div>
 
       <section class="card">
@@ -97,6 +94,7 @@
                     th:with="own=${@milestonePages.listParameters(choice.selected(), statusTab)},data=${@milestonePages.data(m)}">
                   <td role="cell" class="cell-choice">
                     <label class="check-target"><input type="checkbox" class="milestone-select-box" th:value="${m.id()}"
+                           th:checked="${chosenMilestones != null and chosenMilestones.contains(m.id() + ':' + m.version())}"
                            th:aria-label="#{milestones.selectRow(${m.name()})}"></label>
                   </td>
                   <td role="cell" class="cell-main">

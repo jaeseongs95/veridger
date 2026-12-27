@@ -71,6 +71,8 @@ final class InstallWorkflow {
         Set<String> previouslyRunning;
         try {
             platform.verifyToolsAvailable(plan);
+            // before the services stop: a file that is missing or of another version costs no downtime
+            verifyStagedInputs(plan);
             steps.renderDeployCheck(plan);
             previouslyRunning = platform.queryRunningServices(plan);
         } catch (InterruptedException interrupted) {
@@ -88,7 +90,6 @@ final class InstallWorkflow {
             platform.stopServices(plan);
             steps.requireFreePorts(plan);
             backup = backupFactory.capture(plan);
-            verifyStagedInputs(plan);
             // asked while the previous JARs are still in place
             boolean addsMigrations = UpdateMigrationCatalog.addsMigrations(plan.lib(), plan.jars());
             platform.ensureServiceUser(plan);

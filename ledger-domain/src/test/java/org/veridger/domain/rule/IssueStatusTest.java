@@ -15,6 +15,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.value.AuthorId;
@@ -202,8 +203,11 @@ class IssueStatusTest {
         Issue merged = open.transitioned(IssueStatus.MERGED, LIVE, now);
         assertThat(merged.mergedInto()).isEqualTo(LIVE);
         assertThat(merged.transitioned(IssueStatus.OPEN, null, now).mergedInto()).isNull();
-        Expect.assertNotStorable(open.transitioned(IssueStatus.MERGED, null, now));
-        Expect.assertNotStorable(open.transitioned(IssueStatus.MERGED, open.id(), now));
-        Expect.assertNotStorable(merged.transitioned(IssueStatus.OPEN, LIVE, now));
+        Expect.assertNotStorable(open.transitioned(IssueStatus.MERGED, null, now),
+                "merged_into", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS);
+        Expect.assertNotStorable(open.transitioned(IssueStatus.MERGED, open.id(), now),
+                "merged_into", ValidationReason.MUST_NOT_BE_THE_ISSUE_ITSELF);
+        Expect.assertNotStorable(merged.transitioned(IssueStatus.OPEN, LIVE, now),
+                "merged_into", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS);
     }
 }

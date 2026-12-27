@@ -199,8 +199,8 @@ class AttachmentRecordWireTest {
         var batch = Calls.Batch.of(seed.actors().author(), Calls.Op.recordCase(seed.issue(), "Earlier observation"),
                 Calls.Op.recordDeliverable(seed.issue(), "missing-attachment"));
 
-        var error = session.failed("ledger_batch", Args.from(session.mapper(), batch).with("operationKey", key));
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_batch", Args.from(session.mapper(), batch).with("operationKey", key),
+                "ops[1].attachment_id", "is required");
         assertThat(Ledger.receipts(context, key)).isZero();
     }
 
@@ -213,8 +213,8 @@ class AttachmentRecordWireTest {
         var review = Args.from(session.mapper(), Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED",
                 reviewer));
         var before = Ledger.history(session, seed.project());
-        var denied = session.failed("ledger_review", review.with("evidence_uri", "D:/reports/verification.txt"));
-        assertThat(denied.code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_review", review.with("evidence_uri", "D:/reports/verification.txt"), "attachment_id",
+                "is required");
         assertThat(Ledger.history(session, seed.project())).isEqualTo(before);
 
         String uploaded = Ledger.uploadEvidence(session, reviewer);
@@ -235,7 +235,7 @@ class AttachmentRecordWireTest {
         String attachment = Ledger.uploadEvidence(session, author);
         var call = Args.from(session.mapper(), Calls.RecordCase.of(seed.issue(), "observed", author))
                 .with("evidence", "D:/reports/trace.txt");
-        assertThat(session.failed("ledger_record_case", call).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_record_case", call, "attachment_id", "is required");
         assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, reader)).code())
                 .isEqualTo(NOT_FOUND);
 
@@ -332,8 +332,7 @@ class AttachmentRecordWireTest {
             assertThat(property.description()).contains("attachment").doesNotStartWith("param.");
         }
         assertThat(inputs.get("ledger_review").required()).doesNotContain("evidence_uri");
-        for (String tool : List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
-                "ledger_link")) {
+        for (String tool : List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_link")) {
             assertThat(inputs.get(tool).properties()).doesNotContainKey("attachment_id");
         }
     }

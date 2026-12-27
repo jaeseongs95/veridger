@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The compact filter bar of a list: the main search field (or project choice) stays in the bar, the full filter form opens
-// in a sheet dialog, and each active filter is a chip that removes it. The form, its GET request and the URL stay the same.
+// in a sheet dialog, and each active filter is a chip that removes it. The form, its GET request and the URL stay the same. A
+// form that stays on the page keeps its bar; the bar and the sheet go with a form that is replaced.
 
 import { isComposingKey, message } from "./dom.js";
 import { bindDialogBehavior, closeModal, isImeComposing, openModal } from "./modal.js";
+
+// The bars of the page: the form, what was put around it, and the way of the form out of the sheet.
+let bars = [];
 
 const IGNORED_FILTERS = new Set(["size", "dateZone", "sort", "direction", "dateField"]);
 
@@ -183,11 +187,12 @@ function enhanceFilterForm(form, index) {
   document.getElementById("main")?.appendChild(sheet);
   bindDialogBehavior(sheet);
 
-  sheet.addEventListener("close", () => {
+  const putBack = () => {
     if (anchor.parentNode && form.parentNode === body) {
       anchor.parentNode.insertBefore(form, anchor.nextSibling);
     }
-  });
+  };
+  sheet.addEventListener("close", putBack);
   form.addEventListener("submit", () => {
     if (sheet.open) { closeModal(sheet, { force: true }); }
   });
@@ -195,9 +200,20 @@ function enhanceFilterForm(form, index) {
     body.appendChild(form);
     openModal(sheet, trigger);
   });
+  bars.push({ form, putBack, sheet, around: [bar, anchor, sheet] });
 }
 
 /** Connects the compact filter bar of every list filter form (form.list-filters) of the page. */
-export function connectListFilters() {
+export function connectListFilters(signal) {
+  bars = bars.filter(({ form, around }) => {
+    if (form.isConnected) { return true; }
+    around.forEach((node) => node.remove());
+    return false;
+  });
+  // the page is changed around the form in its own place, not in the sheet
+  signal.addEventListener("abort", () => bars.forEach(({ sheet, putBack }) => {
+    closeModal(sheet, { force: true });
+    putBack();
+  }), { once: true });
   document.querySelectorAll("form.list-filters").forEach(enhanceFilterForm);
 }

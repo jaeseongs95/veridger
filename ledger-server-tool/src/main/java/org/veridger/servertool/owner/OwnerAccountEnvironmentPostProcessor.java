@@ -22,8 +22,7 @@ import org.veridger.servertool.secret.StdinSecretInput;
  * Puts {@link OwnerAccountPropertySource} in front of the other sources when the command line has
  * {@code --owner-account=<account>} (registered in {@code META-INF/spring.factories}; Boot calls it while it prepares the
  * environment, before any bean is made). Only the command line is read for the option: an environment variable of the
- * same name changes nothing. The option is declared by the commands that use it ({@code migrate}, {@code setup},
- * {@code criterion-version-links});
+ * same name changes nothing. The option is declared by the commands that use it ({@code migrate}, {@code setup});
  * every other command refuses it as an unknown option.
  *
  * <p>Why an environment post-processor (principle 2.1): the DataSource is made from {@code ledger.jdbc.*} when the context
@@ -39,11 +38,9 @@ public class OwnerAccountEnvironmentPostProcessor implements EnvironmentPostProc
     public static final String STDIN = "stdin";
 
     /**
-     * The commands that declare the option: the schema migration, the first setup (which migrates), and the restore of 12.x
-     * criterion links into their archive, which only the owner account may write ({@link ServerCommand#cliName}).
+     * The commands that declare the option: the schema migration and the first setup, which migrates ({@link ServerCommand#cliName}).
      */
-    private static final Set<String> COMMANDS = Set.of(ServerCommand.MIGRATE.cliName(), ServerCommand.SETUP.cliName(),
-            ServerCommand.CRITERION_VERSION_LINKS.cliName());
+    private static final Set<String> COMMANDS = Set.of(ServerCommand.MIGRATE.cliName(), ServerCommand.SETUP.cliName());
 
     /**
      * Whether this post-processor acts for the program that starts. It is registered in the {@code spring.factories} of this module, so

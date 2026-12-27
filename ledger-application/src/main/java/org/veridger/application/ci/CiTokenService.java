@@ -124,8 +124,8 @@ public class CiTokenService {
     }
 
     @Transactional(readOnly = true)
-    public List<CiToken> listAll(int limit) {
-        return tokens.listAll(Math.clamp(limit, 1, 500));
+    public List<CiToken> listAll() {
+        return tokens.listAll();
     }
 
     @Transactional(readOnly = true)

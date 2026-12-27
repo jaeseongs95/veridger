@@ -114,19 +114,6 @@ class TestScopeRepositoryTest {
         assertThat(scopes.memberCount(issue)).isZero();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7478")
-    @Test
-    @DisplayName("the members of an owner are paged after a case, at most as many as asked for")
-    void membersArePaged() {
-        List<String> ids = rows.cases(5);
-        scopes.replaceMembers(task, project, milestone, ids);
-
-        assertThat(scopes.memberPage(task, "", 2)).containsExactly(ids.get(0), ids.get(1));
-        assertThat(scopes.memberPage(task, ids.get(1), 2)).containsExactly(ids.get(2), ids.get(3));
-        assertThat(scopes.memberPage(task, ids.get(3), 2)).containsExactly(ids.get(4));
-        assertThat(scopes.memberPage(task, ids.get(4), 2)).isEmpty();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9992")
     @Test
     @DisplayName("a member that stays is not written again, and the members move with their owner to another milestone")
@@ -170,7 +157,7 @@ class TestScopeRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7480")
     @Test
-    @DisplayName("a case leaves the scopes of one milestone, or every scope of its project")
+    @DisplayName("a case leaves the scopes of one milestone and stays in those of another")
     void aCaseLeavesTheScopes() {
         List<String> ids = rows.cases(2);
         String later = rows.milestone("2.0", 2);
@@ -180,9 +167,5 @@ class TestScopeRepositoryTest {
         scopes.removeCaseFromMilestone(project, milestone, ids.get(0));
         assertThat(scopes.members(issue)).containsExactly(ids.get(1));
         assertThat(scopes.members(task)).containsExactly(ids.get(0), ids.get(1));
-
-        scopes.removeCaseFromProject(project, ids.get(1));
-        assertThat(scopes.members(issue)).isEmpty();
-        assertThat(scopes.members(task)).containsExactly(ids.get(0));
     }
 }

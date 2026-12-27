@@ -34,7 +34,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.VisibleText;
 
 /**
- * The owner's retirement of an OAuth signing key ({@code ledger-cli oauth-key-retire}). A retired key never signs again
+ * The owner's retirement of an OAuth signing key ({@code ledger-server-tool oauth-key-retire}). A retired key never signs again
  * and is never brought back by the startup; it still verifies the access tokens it issued before its retirement for
  * the access-token lifetime, the longest such a token can be valid, and then leaves the JWKS and the verification (see
  * {@link OAuthSigningKey#canVerifyAt}). Refresh tokens are not signed, so the sessions of the clients go on with tokens

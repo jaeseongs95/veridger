@@ -23,7 +23,7 @@ import org.veridger.domain.rule.Scope;
 
 /**
  * Session-centric view model of the {@code /grants} console: the live grants of a session grouped by project, each project
- * summed up by permission group (the issue, spec, task, criterion, deliverable, milestone, decision record, verification
+ * summed up by permission group (the issue, spec, task, deliverable, milestone, decision record, verification
  * record, test and work rule groups, and the verify permission) for the matrix of the detail panel and the groups of the
  * scope editor, and the counts the list row shows.
  */
@@ -34,7 +34,7 @@ public final class SessionAccessView {
      * The permission groups of the matrix, in its column order: a permission belongs to the group its token starts with
      * (the group and an underscore). The verify permission is its own column after them.
      */
-    public static final List<String> GROUPS = List.of("issue", "spec", "task", "criterion", "deliverable", "milestone",
+    public static final List<String> GROUPS = List.of("issue", "spec", "task", "deliverable", "milestone",
             "adr", "verification", "test", "rule");
 
     /** The token of the project read permission. */

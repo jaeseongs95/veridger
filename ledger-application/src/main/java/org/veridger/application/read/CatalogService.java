@@ -126,8 +126,7 @@ public class CatalogService {
      */
     public record MilestoneView(String milestoneId, String name, long sortOrder, @Nullable String description,
             String status, long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks,
-            long totalTasks, long criteriaTotal, long criteriaMet, long criteriaNotMet,
-            long criteriaAwaitingVerification, long closedUnverified, long version) {}
+            long totalTasks, long closedUnverified, long version) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
     public record ProjectListing(ProjectView project, @Nullable List<MilestoneView> milestones) {
@@ -184,9 +183,7 @@ public class CatalogService {
                                 .map(r -> new MilestoneView(r.id(), r.name(), r.sortOrder(), r.description(),
                                         r.status().name(),
                                         r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
-                                        r.openTasks(), r.totalTasks(), r.criteriaTotal(), r.criteriaMet(),
-                                        r.criteriaNotMet(), r.criteriaAwaitingVerification(),
-                                        r.closedUnverified(), r.version()))
+                                        r.openTasks(), r.totalTasks(), r.closedUnverified(), r.version()))
                                 .toList()));
     }
 
@@ -328,7 +325,7 @@ public class CatalogService {
     /** The items from {@code start} (by key, in list order), at most max rows, with the cursor when more follow. */
     private <T, R> Page<R> slice(List<T> ordered, int start, MaxRows maxRows, PageCursor.Kind kind, Object criteria,
             Function<T, String> key, Function<T, R> view) {
-        int end = Math.min(start + maxRows.value(), ordered.size());
+        int end = start + Math.min(maxRows.value(), ordered.size() - start);
         List<R> items = ordered.subList(start, end).stream().map(view).toList();
         boolean more = end < ordered.size();
         String next = more ? cursors.encode(kind, criteria, null, key.apply(ordered.get(end - 1))) : null;

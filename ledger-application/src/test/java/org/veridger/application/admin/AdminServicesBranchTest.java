@@ -13,7 +13,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -324,7 +324,7 @@ class AdminServicesBranchTest {
         when(milestones.list(List.of("p1"), false))
                 .thenReturn(List.of(new MilestoneRepository.Entry("p1", "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L)));
         when(milestones.readiness("p1", false)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1, 0, 0, 0, 1L)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1, 2, 0, 0, 0, 0, 1L)));
         assertThat(service.list("p1")).singleElement().satisfies(v -> assertThat(v.name()).isEqualTo("1.0.0"));
         assertThat(service.readiness("p1", false)).hasSize(1);
 
@@ -376,13 +376,9 @@ class AdminServicesBranchTest {
 
         // Lifecycle transitions: changeStatus & changeStatuses validation, readiness guard, and bulk audit
         assertThatThrownBy(() -> service.changeStatuses("p1", null, MilestoneStatus.CLOSED, false, OWNER))
-                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
+                .satisfies(refusal("milestone_ids", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.changeStatuses("p1", List.of(), MilestoneStatus.CLOSED, false, OWNER))
-                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
-        List<ReadMilestone> overCap = java.util.stream.IntStream.rangeClosed(1, MilestoneService.MAX_BULK_STATUS + 1)
-                .mapToObj(i -> read("mid-" + i)).toList();
-        assertThatThrownBy(() -> service.changeStatuses("p1", overCap, MilestoneStatus.CLOSED, false, OWNER))
-                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
+                .satisfies(refusal("milestone_ids", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.changeStatus("p1", read(null), MilestoneStatus.CLOSED, false, OWNER))
                 .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.changeStatus("p1", read("x".repeat(201)), MilestoneStatus.CLOSED, false, OWNER))
@@ -407,7 +403,7 @@ class AdminServicesBranchTest {
 
         // Ready milestone transitions without force and records batched owner audit
         when(milestones.readiness("p1", true)).thenReturn(List.of(new MilestoneRepository.Readiness(
-                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1L)));
+                "mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 1L)));
         when(milestones.updateStatus("p1", "mid-1", MilestoneStatus.CLOSED)).thenReturn(true);
         assertThat(service.changeStatus("p1", read("mid-1"), MilestoneStatus.CLOSED, false, OWNER)).isTrue();
         verify(audit).recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of("1.0.0"));
@@ -467,7 +463,7 @@ class AdminServicesBranchTest {
 
         // createItem delegates with ItemForm fields
         service.createItem(OWNER, "p1", "mid-1", HistoryEntity.ISSUE, new ItemForm("op-1", null, "Title", "ARC", "P2",
-                "sym", "cause", null, null, null, null, null, null, null, "reason long enough"));
+                "sym", "cause", null, null, null, null, "reason long enough"));
         verify(saves).createForMilestone(eq(OWNER), any(), eq("1.0.0"));
 
         // changeItemMilestone: missing item, attach, detach

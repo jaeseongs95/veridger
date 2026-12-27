@@ -3,7 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import java.util.Objects;
@@ -93,16 +93,6 @@ class GateTest {
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                             s.withEvidence(Scenario.AUTHOR, s.move("spec", sp.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
                 }),
-                Named.of("criterion to MET", s -> {
-                    SaveResult c = s.newCriterion("1", "r1", "c1");
-                    s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            s.withEvidence(Scenario.AUTHOR, s.move("criterion", c.id(), 1, "MET", Scenario.EVIDENCE)));
-                }),
-                Named.of("criterion to NOT_MET", s -> {
-                    SaveResult c = s.newCriterion("2", "r1", "c2");
-                    s.bean(TransitionService.class).transition(Scenario.AUTHOR,
-                            s.withEvidence(Scenario.AUTHOR, s.move("criterion", c.id(), 1, "NOT_MET", Scenario.EVIDENCE)));
-                }),
                 Named.of("out of VERIFIED", s -> {
                     SaveResult i = s.verifiedIssue("i");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR,
@@ -151,11 +141,6 @@ class GateTest {
                         s.create("spec", null, s.specFields("g")))),
                 new Op("save task", Scope.TASK_CREATE, s -> a -> s.bean(SaveService.class).save(a,
                         s.create("task", null, s.taskFields("g")))),
-                new Op("save criterion", Scope.CRITERION_CREATE, s -> {
-                    s.ensureMilestone("r");
-                    return a -> s.bean(SaveService.class).save(a,
-                            s.create("criterion", s.criterionId("G"), s.criterionFields("r", "c")));
-                }),
                 new Op("edit issue", Scope.ISSUE_UPDATE, s -> {
                     SaveResult issue = s.newIssue("before");
                     return a -> s.bean(SaveService.class).save(a,
@@ -170,11 +155,6 @@ class GateTest {
                     SaveResult task = s.newTask("before");
                     return a -> s.bean(SaveService.class).save(a,
                             s.edit("task", task.id(), 1, java.util.Map.of("title", "after")));
-                }),
-                new Op("edit criterion", Scope.CRITERION_UPDATE, s -> {
-                    SaveResult criterion = s.newCriterion("E", "r", "before");
-                    return a -> s.bean(SaveService.class).save(a,
-                            s.edit("criterion", criterion.id(), 1, java.util.Map.of("criterion_text", "after")));
                 }),
                 new Op("transition issue", Scope.ISSUE_UPDATE, s -> {
                     SaveResult i = s.newIssue("g");
@@ -230,24 +210,6 @@ class GateTest {
                     SaveResult i2 = s.newIssue("g2");
                     return a -> s.bean(LinkService.class).link(a,
                             new LinkCommand(Scenario.uuid(), "same_site", i1.id(), i2.id(), Scenario.REASON, null));
-                }),
-                new Op("link criterion_task", Scope.CRITERION_UPDATE, s -> {
-                    SaveResult c = s.newCriterion("L1", "r", "c");
-                    SaveResult t = s.newTask("g");
-                    return a -> s.bean(LinkService.class).link(a,
-                            new LinkCommand(Scenario.uuid(), "criterion_task", c.id(), t.id(), Scenario.REASON, null));
-                }),
-                new Op("link criterion_issue", Scope.CRITERION_UPDATE, s -> {
-                    SaveResult c = s.newCriterion("L2", "r", "c");
-                    SaveResult i = s.newIssue("g");
-                    return a -> s.bean(LinkService.class).link(a,
-                            new LinkCommand(Scenario.uuid(), "criterion_issue", c.id(), i.id(), Scenario.REASON, null));
-                }),
-                new Op("link criterion_spec", Scope.CRITERION_UPDATE, s -> {
-                    SaveResult c = s.newCriterion("L3", "r", "c");
-                    SaveResult sp = s.newSpec("g");
-                    return a -> s.bean(LinkService.class).link(a,
-                            new LinkCommand(Scenario.uuid(), "criterion_spec", c.id(), sp.id(), Scenario.REASON, null));
                 }),
                 new Op("correct an issue row", Scope.ISSUE_UPDATE, s -> {
                     SaveResult i = s.newIssue("g");
@@ -500,8 +462,6 @@ class GateTest {
                     "DISPUTED", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
             Expect.fails(() -> s.bean(ReviewService.class).review(null, s.move("task", malformed, 1, "ACTIVE", null)),
                     TrustCode.HOST_ATTESTATION_REQUIRED);
-            Expect.fails(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("criterion", malformed, 1,
-                    "MET", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
         Expect.fails(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("nothing", s.issueId(1), 1,
                 "DISPUTED", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
@@ -547,10 +507,7 @@ class GateTest {
         return Stream.of(
                 new LinkKindCase(LinkKind.ISSUE_TASK, Scope.ISSUE_UPDATE),
                 new LinkKindCase(LinkKind.ISSUE_SPEC, Scope.SPEC_UPDATE),
-                new LinkKindCase(LinkKind.SPEC_TASK, Scope.SPEC_UPDATE),
-                new LinkKindCase(LinkKind.CRITERION_TASK, Scope.CRITERION_UPDATE),
-                new LinkKindCase(LinkKind.CRITERION_ISSUE, Scope.CRITERION_UPDATE),
-                new LinkKindCase(LinkKind.CRITERION_SPEC, Scope.CRITERION_UPDATE));
+                new LinkKindCase(LinkKind.SPEC_TASK, Scope.SPEC_UPDATE));
     }
 
     /** The two ends of a link. */
@@ -571,9 +528,6 @@ class GateTest {
             case ISSUE_TASK -> new Ends(s.newIssue("first").id(), createIn(s, "task", second).id());
             case ISSUE_SPEC -> new Ends(s.newIssue("first").id(), createIn(s, "spec", second).id());
             case SPEC_TASK -> new Ends(s.newSpec("first").id(), createIn(s, "task", second).id());
-            case CRITERION_TASK -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "task", second).id());
-            case CRITERION_ISSUE -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "issue", second).id());
-            case CRITERION_SPEC -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "spec", second).id());
             case ISSUE_RULE, TEST_CASE_MILESTONE, TEST_CASE_SPEC, RELATION ->
                 throw new IllegalArgumentException(kind.token());
         };
@@ -624,9 +578,6 @@ class GateTest {
             case ISSUE_TASK -> new Ends(s.newIssue("one").id(), s.newTask("one").id());
             case ISSUE_SPEC -> new Ends(s.newIssue("one").id(), s.newSpec("one").id());
             case SPEC_TASK -> new Ends(s.newSpec("one").id(), s.newTask("one").id());
-            case CRITERION_TASK -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
-            case CRITERION_ISSUE -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
-            case CRITERION_SPEC -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
             case ISSUE_RULE, TEST_CASE_MILESTONE, TEST_CASE_SPEC, RELATION ->
                 throw new IllegalArgumentException(kind.kind().token());
         };
@@ -702,17 +653,13 @@ class GateTest {
     void gate47_unknownOtherEnd(Scenario s) {
         SaveResult issue = s.newIssue("i");
         SaveResult spec = s.newSpec("sp");
-        SaveResult criterion = s.newCriterion("1", "r1", "c1");
         long history = s.historyCount();
         record Missing(LinkKind kind, String a, String b, String what) {
         }
         for (Missing missing : List.of(
                 new Missing(LinkKind.ISSUE_TASK, issue.id(), s.taskId(99), "task"),
                 new Missing(LinkKind.ISSUE_SPEC, issue.id(), s.specId(99), "spec"),
-                new Missing(LinkKind.SPEC_TASK, spec.id(), s.taskId(99), "task"),
-                new Missing(LinkKind.CRITERION_TASK, criterion.id(), s.taskId(98), "task"),
-                new Missing(LinkKind.CRITERION_ISSUE, criterion.id(), s.issueId(97), "issue"),
-                new Missing(LinkKind.CRITERION_SPEC, criterion.id(), s.specId(96), "spec"))) {
+                new Missing(LinkKind.SPEC_TASK, spec.id(), s.taskId(99), "task"))) {
             LedgerException e = Expect.failure(() -> s.bean(LinkService.class).link(Scenario.AUTHOR,
                     link(missing.kind(), new Ends(missing.a(), missing.b()), null)), LookupCode.NOT_FOUND);
             assertThat(e.args()).containsExactly(missing.what(), missing.b());

@@ -32,7 +32,7 @@ class DeprecationNoticeTest {
 
     private static MessageSourceAccessor messages(Locale locale) {
         ResourceBundleMessageSource source = new ResourceBundleMessageSource();
-        source.setBasenames("messages/ledger-errors", "messages/ledger-reasons", "messages/mcp");
+        source.setBasenames("messages/ledger-errors", "messages/ledger-subjects", "messages/ledger-reasons", "messages/mcp");
         source.setDefaultEncoding("UTF-8");
         source.setFallbackToSystemLocale(false);
         return new MessageSourceAccessor(source, locale);

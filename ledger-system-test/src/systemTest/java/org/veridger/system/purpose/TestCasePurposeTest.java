@@ -157,7 +157,7 @@ class TestCasePurposeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0099")
     @Test
-    @DisplayName("one failed value of a case that several values were tried for fails the case")
+    @DisplayName("a pass whose parts hold a failure is refused, and the case stays unmet")
     void aFailedPartCannotHideInAPass() {
         String number = testCase();
         String task = taskWithScope(number);

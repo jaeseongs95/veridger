@@ -464,13 +464,13 @@ public final class UpdateService {
         } catch (IOException | IllegalArgumentException e) {
             throw new ApplyFailure(ERROR_SIGNATURE, "the signature of " + SHA256SUMS + " is not valid for the release key", e);
         }
-        String sumsText = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(sumsBytes)).toString();
         try {
+            String sumsText = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(sumsBytes)).toString();
             verifier.verifyManifestRelease(sumsText, latest.tagName());
+            return sumsText;
         } catch (IOException e) {
             throw new ApplyFailure(ERROR_SIGNATURE, "the signed " + SHA256SUMS + " is not the one of this release", e);
         }
-        return sumsText;
     }
 
     /**

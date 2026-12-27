@@ -68,9 +68,9 @@ class PayloadLimitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9660")
     @Test
-    @DisplayName("MCW-022: a body above the limit on the CI API is HTTP 413 PAYLOAD_TOO_LARGE before the body is read, in "
-            + "plain and chunked form; a body within it reaches the endpoint, which refuses the unknown credential")
-    void anOversizeCiBodyIsRefusedBeforeItIsRead(RawHttp http, McpSession session) {
+    @DisplayName("MCW-022: a body above the limit on the CI API is HTTP 413 PAYLOAD_TOO_LARGE before the credential "
+            + "is looked at, in plain and chunked form; a body within it reaches the endpoint, which refuses the unknown credential")
+    void anOversizeCiBodyIsRefusedBeforeItsCredential(RawHttp http, McpSession session) {
         String oversize = "{\"operation_key\":\"ci-oversize\",\"reason\":\"" + "x".repeat(OVERSIZE) + "\"}";
         Header bearer = Header.bearer("vdc_" + "u".repeat(43));
 

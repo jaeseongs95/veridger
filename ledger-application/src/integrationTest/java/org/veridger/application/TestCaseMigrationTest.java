@@ -98,7 +98,7 @@ class TestCaseMigrationTest {
         TestRuns.newCase(s, "by hand");
         String retired = earlierCase(s, "org.shop.CartTest.gone()");
         s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, null,
+                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, null,
                 Scenario.REASON));
 
         assertThat(s.bean(TestCaseMigration.class).migrationCases(s.projectId()))

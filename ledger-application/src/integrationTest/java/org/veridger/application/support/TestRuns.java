@@ -3,7 +3,6 @@
 package org.veridger.application.support;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,7 +30,6 @@ import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.testing.TestOwners;
@@ -88,16 +86,11 @@ public final class TestRuns {
     public static List<String> newCases(Scenario s, List<String> titles) {
         titles.stream().filter(title -> title.contains("::")).map(TestRuns::tagName).distinct().forEach(name -> tag(s, name));
         List<BatchOpInput> cases = titles.stream().map(title -> (BatchOpInput) new BatchOpInput.TestCaseSave(s.projectId(), null,
-                null, "UNIT", title, "Verify " + title, null, null, null, null, null, null, null,
+                null, "UNIT", title, null, "Verify " + title, null, null, null, null, null, null, null,
                 title.contains("::") ? List.of(tagCode(tagName(title))) : List.of(), null, null, List.of(), null,
                 Scenario.REASON)).toList();
-        List<String> ids = new ArrayList<>(titles.size());
-        for (int from = 0; from < cases.size(); from += BatchOpKind.MAX_OPS_PER_BATCH) {
-            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                    cases.subList(from, Math.min(from + BatchOpKind.MAX_OPS_PER_BATCH, cases.size()))).results()
-                    .forEach(result -> ids.add(((TestCaseSaveResult) result).id()));
-        }
-        return ids;
+        return cases.isEmpty() ? List.of() : s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), cases).results()
+                .stream().map(result -> ((TestCaseSaveResult) result).id()).toList();
     }
 
     /** The name of the tag of a title such as {@code a::one}. */
@@ -113,7 +106,7 @@ public final class TestRuns {
     public static TestCaseSaveResult newCase(Scenario s, String title, String... milestones) {
         List<String> tags = title.contains("::") ? List.of(tag(s, tagName(title))) : List.of();
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(),
-                s.projectId(), null, null, "UNIT", title, "Verify " + title, null, null, null, null, null, null, null, tags,
+                s.projectId(), null, null, "UNIT", title, null, "Verify " + title, null, null, null, null, null, null, null, tags,
                 null, null, List.of(milestones), null, Scenario.REASON));
     }
 
@@ -123,7 +116,7 @@ public final class TestRuns {
         attributeOf(s, other, "test_cases", "Y");
         s.grant(Scenario.AUTHOR, other, "test_sync");
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), other, null,
-                null, "UNIT", "Foreign", "Of another project", null, null, null, null, null, null, null, null, null, null,
+                null, "UNIT", "Foreign", null, "Of another project", null, null, null, null, null, null, null, null, null, null,
                 null, null, Scenario.REASON)).id();
     }
 

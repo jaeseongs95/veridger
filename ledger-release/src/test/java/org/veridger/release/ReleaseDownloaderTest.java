@@ -518,37 +518,38 @@ class ReleaseDownloaderTest {
                 try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of(), true, 1, Duration.ofSeconds(1))) {
                     throw new AssertionError("expected IllegalArgumentException");
                 }
-            }).isInstanceOf(IllegalArgumentException.class);
+            }).isInstanceOf(IllegalArgumentException.class).hasMessage("allowedHosts must not be empty");
             assertThatThrownBy(() -> {
                 try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("  "), true, 1, Duration.ofSeconds(1))) {
                     throw new AssertionError("expected IllegalArgumentException");
                 }
-            }).isInstanceOf(IllegalArgumentException.class);
+            }).isInstanceOf(IllegalArgumentException.class).hasMessage("allowedHosts must not contain blank entries");
             assertThatThrownBy(() -> {
                 try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("github.com"), true, -1,
                         Duration.ofSeconds(1))) {
                     throw new AssertionError("expected IllegalArgumentException");
                 }
-            }).isInstanceOf(IllegalArgumentException.class);
+            }).isInstanceOf(IllegalArgumentException.class).hasMessage("maxRedirects must not be negative");
             assertThatThrownBy(() -> {
                 try (ReleaseDownloader _ = new ReleaseDownloader(unreachable, Set.of("github.com"), true, 1,
                         Duration.ofSeconds(-1))) {
                     throw new AssertionError("expected IllegalArgumentException");
                 }
-            }).isInstanceOf(IllegalArgumentException.class);
+            }).isInstanceOf(IllegalArgumentException.class).hasMessage("requestTimeout must be positive");
 
             try (HttpClient autoRedirect = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
                 assertThatThrownBy(() -> new ReleaseDownloader(autoRedirect, Set.of("github.com"), true, 1,
-                        Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
+                        Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class)
+                                .hasMessage("httpClient must use Redirect.NEVER");
             }
 
             try (ReleaseDownloader downloader = loopbackDownloader(1)) {
                 assertThatThrownBy(() -> downloader.downloadBytes(URI.create(baseUrl + "/ok"), -1))
-                        .isInstanceOf(IllegalArgumentException.class);
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("maxBytes must be between 0 and ");
                 assertThatThrownBy(() -> downloader.downloadBytes(URI.create(baseUrl + "/ok"), Integer.MAX_VALUE))
-                        .isInstanceOf(IllegalArgumentException.class);
+                        .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("maxBytes must be between 0 and ");
                 assertThatThrownBy(() -> downloader.downloadToFile(URI.create(baseUrl + "/ok"), Path.of("a.jar"), -1))
-                        .isInstanceOf(IllegalArgumentException.class);
+                        .isInstanceOf(IllegalArgumentException.class).hasMessage("maxBytes must not be negative");
             }
         }
     }

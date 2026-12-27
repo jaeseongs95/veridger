@@ -11,6 +11,7 @@ import java.io.DataOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -63,26 +64,37 @@ class WireTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2445")
     @Test
-    @DisplayName("a request that lies about its sizes is refused before anything is allocated: too many words, a negative or huge length, a body that ends early, bytes after the end")
+    @DisplayName("a request that lies about its sizes is refused before anything is allocated: too many words, a negative or huge length, a body that ends early, bytes after the end, a word that is no UTF-8")
     void refusesWhatIsOutsideTheLimits() throws IOException {
         byte[] tooManyArgs = call(Wire.MAX_ARGUMENTS + 1, 0, 0, 0);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(tooManyArgs))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(tooManyArgs))).isInstanceOf(IOException.class)
+                .hasMessage("the call has an unusable number of words");
         byte[] negativeArgs = call(-1, 0, 0, 0);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(negativeArgs))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(negativeArgs))).isInstanceOf(IOException.class)
+                .hasMessage("the call has an unusable number of words");
         byte[] hugeArg = call(1, Wire.MAX_ARGUMENT_BYTES + 1, 0, 0);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(hugeArg))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(hugeArg)))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("a word of the call");
         byte[] maxIntStdin = call(0, 0, Integer.MAX_VALUE, 0);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(maxIntStdin))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(maxIntStdin)))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("the standard input of the call");
         byte[] overLimitStdin = call(0, 0, Wire.MAX_STDIN_BYTES + 1, 0);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(overLimitStdin))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(overLimitStdin)))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("the standard input of the call");
         byte[] negativeStdin = call(0, 0, -5, 0);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(negativeStdin))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(negativeStdin))).isInstanceOf(IOException.class)
+                .hasMessage("a length in the message is negative");
         byte[] truncatedStdin = call(0, 0, 10, 4);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(truncatedStdin))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(truncatedStdin))).isInstanceOf(IOException.class)
+                .hasMessage("the message ends before its content");
         byte[] withTail = wire.encode(new HookCall(List.of("codex"), new byte[3]));
         byte[] longer = java.util.Arrays.copyOf(withTail, withTail.length + 1);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(longer))).isInstanceOf(IOException.class);
-        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(new byte[2]))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(longer))).isInstanceOf(IOException.class)
+                .hasMessage("the call has bytes after its end");
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(new byte[2]))).isInstanceOf(EOFException.class);
+        byte[] noUtf8 = wire.encode(new HookCall(List.of("codex"), new byte[0]));
+        noUtf8[2 * Integer.BYTES] = (byte) 0xFF;
+        assertThatThrownBy(() -> wire.decodeCall(new ByteArrayInputStream(noUtf8))).isInstanceOf(CharacterCodingException.class);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2446")

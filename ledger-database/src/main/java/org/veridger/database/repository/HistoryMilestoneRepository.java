@@ -53,7 +53,6 @@ public class HistoryMilestoneRepository {
         String query = switch (kind) {
             case ISSUE, SPEC, TASK, ADR -> "SELECT item_id, milestone_id FROM milestone_item "
                     + "WHERE project_id = :project AND item_kind = :kind AND item_id IN (:ids)";
-            case CRITERION -> "SELECT id, milestone_id FROM milestone_criterion WHERE project_id = :project AND id IN (:ids)";
             case TEST_CASE -> "SELECT case_id, milestone_id FROM test_case_milestone "
                     + "WHERE project_id = :project AND case_id IN (:ids)";
             default -> throw new IllegalArgumentException("no milestones of its own: " + kind);

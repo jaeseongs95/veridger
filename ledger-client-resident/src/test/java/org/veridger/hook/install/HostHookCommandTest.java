@@ -78,7 +78,7 @@ class HostHookCommandTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6958")
     @ParameterizedTest
     @ValueSource(strings = {"/a\nb", "/a\rb", "/a\0b"})
-    @DisplayName("a path with a line break is refused in every form")
+    @DisplayName("a path with a line break or a NUL character is refused in every form")
     void lineBreakIsRefused(String path) {
         for (CommandStyle style : CommandStyle.values()) {
             for (Client client : Client.values()) {

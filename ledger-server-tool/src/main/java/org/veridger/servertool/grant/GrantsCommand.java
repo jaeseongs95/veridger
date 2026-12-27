@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.GrantService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
@@ -29,6 +30,7 @@ import org.veridger.servertool.database.DatabaseBeans;
 public class GrantsCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<GrantService> grants;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -43,8 +45,8 @@ public class GrantsCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         CliLedger target = DatabaseBeans.require(ledger);
-        List<SessionGrant> live = target.call(() -> operands.isEmpty() ? target.grants().liveAll()
-                : target.grants().live(operands.getFirst()));
+        List<SessionGrant> live = target.call(() -> operands.isEmpty() ? DatabaseBeans.require(grants).liveAll()
+                : DatabaseBeans.require(grants).live(operands.getFirst()));
         if (live.isEmpty()) {
             output.info(messages.get("grants.none"));
             return;

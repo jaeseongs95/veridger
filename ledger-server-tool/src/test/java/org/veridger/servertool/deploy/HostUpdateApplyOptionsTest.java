@@ -48,7 +48,7 @@ class HostUpdateApplyOptionsTest {
     void rejectsInvalidInstanceNames(String name) {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 name, LIB, ETC, 8765, 8865, "owner/repo", Duration.ofSeconds(60), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("invalid instance name");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7181")
@@ -58,10 +58,10 @@ class HostUpdateApplyOptionsTest {
     void rejectsInvalidPorts(int port) {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, port, 8865, "owner/repo", Duration.ofSeconds(60), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("mcpPort must be between ");
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, port, "owner/repo", Duration.ofSeconds(60), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("adminPort must be between ");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7182")
@@ -88,10 +88,10 @@ class HostUpdateApplyOptionsTest {
     void rejectsNonPositiveHealthCeiling() {
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ZERO, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 1 and 2147483647");
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ofSeconds(-5), null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 1 and 2147483647");
         assertThatThrownBy(() -> new HostUpdateApplyOptions(
                 "veridger", LIB, ETC, 8765, 8865, "owner/repo", Duration.ofSeconds(1L << 31), null))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 1 and 2147483647");

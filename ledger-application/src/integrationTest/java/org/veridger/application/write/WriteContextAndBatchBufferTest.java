@@ -49,7 +49,6 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectId;
@@ -92,13 +91,11 @@ class WriteContextAndBatchBufferTest {
             ctx.requirePinnedIssue(items.issue());
             assertThat(ctx.pinSpec(rows, items.spec())).isEqualTo(project);
             assertThat(ctx.pinTask(rows, items.task())).isEqualTo(project);
-            assertThat(ctx.pinCriterion(rows, items.criterion())).isEqualTo(project);
 
             // markCreated* are safe no-ops outside a batch
             ctx.markCreatedIssue(items.issue());
             ctx.markCreatedSpec(items.spec());
             ctx.markCreatedTask(items.task());
-            ctx.markCreatedCriterion(items.criterion());
 
             ctx.authorize(gate, List.of(new Target(project, Scope.ISSUE_UPDATE)));
             ctx.holdRelationDirection(codes, "same_family", CodeDirection.CANONICAL);
@@ -125,7 +122,6 @@ class WriteContextAndBatchBufferTest {
         IssueId issueId = items.issue();
         SpecId specId = items.spec();
         TaskId taskId = items.task();
-        CriterionId critId = items.criterion();
 
         Rows rows = s.bean(Rows.class);
         WriteGate gate = s.bean(WriteGate.class);
@@ -134,7 +130,7 @@ class WriteContextAndBatchBufferTest {
 
         Target authorizedTarget = new Target(project, Scope.ISSUE_UPDATE);
         Target liveButUnbufferedTarget = new Target(project, Scope.SPEC_UPDATE);
-        BatchBuffer emptyBuffer = new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(),
+        BatchBuffer emptyBuffer = new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(),
                 Set.of(authorizedTarget), Map.of("blocks", CodeDirection.GIVEN));
         WriteContext ctx = context(Scenario.AUTHOR, emptyBuffer);
         assertThat(ctx.isBatched()).isTrue();
@@ -160,21 +156,14 @@ class WriteContextAndBatchBufferTest {
                         assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
                         assertThat(e.args()).containsExactly("task", taskId.value());
                     });
-            assertThatThrownBy(() -> ctx.pinCriterion(rows, critId))
-                    .isInstanceOfSatisfying(ConflictException.class, e -> {
-                        assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
-                        assertThat(e.args()).containsExactly("criterion", critId.value());
-                    });
 
             // markCreated* adds each entity to the pinned set so subsequent pins succeed
             ctx.markCreatedIssue(issueId);
             ctx.markCreatedSpec(specId);
             ctx.markCreatedTask(taskId);
-            ctx.markCreatedCriterion(critId);
             ctx.requirePinnedIssue(issueId);
             assertThat(ctx.pinSpec(rows, specId)).isEqualTo(project);
             assertThat(ctx.pinTask(rows, taskId)).isEqualTo(project);
-            assertThat(ctx.pinCriterion(rows, critId)).isEqualTo(project);
 
             // Already authorized target passes
             ctx.authorize(gate, List.of(authorizedTarget));
@@ -214,7 +203,7 @@ class WriteContextAndBatchBufferTest {
         }));
 
         // Pre-pinned project succeeds inside batch
-        BatchBuffer pinnedProjectBuf = new BatchBuffer(Set.of(project), Set.of(), Set.of(), Set.of(), Set.of(),
+        BatchBuffer pinnedProjectBuf = new BatchBuffer(Set.of(project), Set.of(), Set.of(), Set.of(),
                 Set.of(), Map.of());
         WriteContext pinnedProjectCtx = context(Scenario.AUTHOR, pinnedProjectBuf);
         assertThat(pinnedProjectBuf.hasPinnedProject(project)).isTrue();
@@ -230,7 +219,7 @@ class WriteContextAndBatchBufferTest {
         ProjectId project = ProjectId.of(s.projectId());
         Instant now = s.ctx().clock().instant();
 
-        BatchBuffer buffer = new BatchBuffer(Set.of(project), Set.of(issueId), Set.of(), Set.of(), Set.of(),
+        BatchBuffer buffer = new BatchBuffer(Set.of(project), Set.of(issueId), Set.of(), Set.of(),
                 Set.of(new Target(project, Scope.ISSUE_UPDATE)), Map.of("blocks", CodeDirection.GIVEN));
         assertThat(buffer.hasHeldRelationKind("blocks", CodeDirection.GIVEN)).isTrue();
         assertThat(buffer.hasHeldRelationKind("blocks", CodeDirection.CANONICAL)).isFalse();
@@ -383,7 +372,7 @@ class WriteContextAndBatchBufferTest {
     @DisplayName("BatchBuffer latestRecordedVerification honors operation order, and a retraction is claimed once")
     void batchBufferLatestRecordedVerificationHonorsOrder(Scenario s) {
         ProjectId project = ProjectId.of(s.projectId());
-        BatchBuffer buffer = new BatchBuffer(Set.of(project), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
+        BatchBuffer buffer = new BatchBuffer(Set.of(project), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
         WriteContext batched = context(Scenario.AUTHOR, buffer);
         WriteContext unbatched = new WriteContext(new GateSession(AuthorId.of(Scenario.AUTHOR), Channel.AUTHOR),
                 Reason.of(Scenario.REASON), OperationKey.parse(Scenario.uuid()));

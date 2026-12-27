@@ -29,7 +29,6 @@ public final class OAuthUriPolicy {
     public static final String SCOPE_OFFLINE_ACCESS = "offline_access";
     public static final List<String> SUPPORTED_SCOPES = List.of(SCOPE_MCP_TOOLS, SCOPE_OFFLINE_ACCESS);
     public static final int DCR_CLIENT_NAME_MAX = 64;
-    public static final int MAX_DCR_REDIRECT_HOSTS = 32;
     private static final Set<String> ALLOWED_SCOPE_SET = Set.copyOf(SUPPORTED_SCOPES);
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "[::1]", "::1", "localhost");
     private static final Set<String> LOOPBACK_IP_LITERALS = Set.of("127.0.0.1", "[::1]");
@@ -51,7 +50,7 @@ public final class OAuthUriPolicy {
         }
         URI parsed;
         try {
-            parsed = new URI(VisibleText.stripEdges(raw));
+            parsed = new URI(oneLine(raw));
         } catch (URISyntaxException invalid) {
             return Optional.empty();
         }
@@ -105,7 +104,7 @@ public final class OAuthUriPolicy {
         if (!VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000 || raw.indexOf('*') >= 0) {
             return Optional.empty();
         }
-        String trimmed = VisibleText.stripEdges(raw);
+        String trimmed = oneLine(raw);
         if (!Objects.equals(raw, trimmed)) {
             return Optional.empty();
         }
@@ -139,7 +138,7 @@ public final class OAuthUriPolicy {
         if (!VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000) {
             return Optional.empty();
         }
-        String trimmed = VisibleText.stripEdges(raw);
+        String trimmed = oneLine(raw);
         if (!Objects.equals(raw, trimmed)) {
             return Optional.empty();
         }
@@ -254,8 +253,8 @@ public final class OAuthUriPolicy {
 
     /** Validates and deduplicates a non-empty list of concrete redirect URIs. */
     public static List<String> requireValidRedirectUris(@Nullable List<@Nullable String> uris) {
-        if (uris == null || uris.isEmpty() || uris.size() > 10) {
-            throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
+        if (uris == null || uris.isEmpty()) {
+            throw ValidationException.invalid("redirect_uris", ValidationReason.REQUIRED);
         }
         Set<String> distinct = new LinkedHashSet<>();
         for (String uri : uris) {
@@ -272,8 +271,8 @@ public final class OAuthUriPolicy {
      * trailing single-segment HTTPS path wildcards).
      */
     public static List<String> requireValidManualRedirectUris(@Nullable List<@Nullable String> uris) {
-        if (uris == null || uris.isEmpty() || uris.size() > 10) {
-            throw ValidationException.invalid("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10");
+        if (uris == null || uris.isEmpty()) {
+            throw ValidationException.invalid("redirect_uris", ValidationReason.REQUIRED);
         }
         Set<String> distinct = new LinkedHashSet<>();
         for (String uri : uris) {
@@ -323,7 +322,7 @@ public final class OAuthUriPolicy {
         if (!VisibleText.hasVisibleGlyph(raw)) {
             return Optional.empty();
         }
-        String trimmed = VisibleText.stripEdges(raw).toLowerCase(Locale.ROOT);
+        String trimmed = oneLine(raw).toLowerCase(Locale.ROOT);
         if (!isValidRedirectHost(trimmed)) {
             return Optional.empty();
         }
@@ -363,7 +362,7 @@ public final class OAuthUriPolicy {
         return (c < 'a' || c > 'z') && (c < '0' || c > '9');
     }
 
-    /** Validates and deduplicates 0 to {@value #MAX_DCR_REDIRECT_HOSTS} exact DCR redirect hostnames. */
+    /** Validates and deduplicates the exact DCR redirect hostnames. */
     public static List<String> requireValidDcrRedirectHosts(@Nullable List<@Nullable String> hosts) {
         if (hosts == null || hosts.isEmpty()) {
             return List.of();
@@ -378,10 +377,6 @@ public final class OAuthUriPolicy {
                             ValidationReason.OAUTH_REDIRECT_HOST_INVALID));
             normalized.add(valid);
         }
-        if (normalized.size() > MAX_DCR_REDIRECT_HOSTS) {
-            throw ValidationException.invalid("dcr_redirect_hosts", ValidationReason.MUST_HOLD_ITEMS,
-                    "0", Integer.toString(MAX_DCR_REDIRECT_HOSTS));
-        }
         return List.copyOf(normalized);
     }
 
@@ -391,7 +386,7 @@ public final class OAuthUriPolicy {
             return "";
         }
         try {
-            URI parsed = new URI(VisibleText.stripEdges(redirectUri));
+            URI parsed = new URI(oneLine(redirectUri));
             return parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
         } catch (URISyntaxException invalid) {
             return "";
@@ -501,5 +496,11 @@ public final class OAuthUriPolicy {
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         }
         return "/".equals(trimmed) ? "" : trimmed;
+    }
+
+    /** The address without its invisible edges; empty when nothing is left or a character inside it is one that nobody sees. */
+    private static String oneLine(String raw) {
+        String value = VisibleText.stripEdges(raw);
+        return VisibleText.firstDisallowed(value, false) < 0 ? value : "";
     }
 }

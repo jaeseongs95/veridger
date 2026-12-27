@@ -11,7 +11,7 @@ repositories {
 tasks.withType<JavaCompile>().configureEach {
     options.release = 25
     options.encoding = "UTF-8"
-    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+    options.compilerArgs.addAll(listOf("-Xlint:all,-processing", "-Werror"))
 }
 
 // The entries of the version catalog that the convention plugins apply to the modules (the BOMs, the patched libraries and their
@@ -66,7 +66,26 @@ sourceSets.main {
     java.srcDir(generateCatalogConstants)
 }
 
+// The test adapter of the product, for the tests of this build too. The project ledger-test-adapter needs the plugins of this build,
+// so this build compiles the sources of the adapter itself. It takes a copy of them, because an IDE gives a source folder to one
+// module only.
+val adapterSources = tasks.register<Sync>("adapterSources") {
+    description = "Copies the sources of ledger-test-adapter, which the tests of the build logic run with."
+    from("../ledger-test-adapter/src/main/java")
+    into(layout.buildDirectory.dir("generated/sources/adapter/java"))
+}
+val adapter = sourceSets.create("adapter") {
+    java.srcDir(adapterSources)
+    resources.srcDir("../ledger-test-adapter/src/main/resources")
+}
+
 dependencies {
+    "adapterCompileOnly"(platform(libs.spring.boot.bom))
+    "adapterCompileOnly"("org.junit.platform:junit-platform-launcher")
+    "adapterCompileOnly"("org.jspecify:jspecify")
+    "adapterCompileOnly"(libs.lombok)
+    "adapterAnnotationProcessor"(libs.lombok)
+    testCompileOnly(adapter.output)
     // The tests of the build logic: JUnit and AssertJ in the versions of the Boot BOM, the ones the tests of the modules use (so
     // the dependency verification already knows them).
     testImplementation(platform(libs.spring.boot.bom))
@@ -121,4 +140,12 @@ gradlePlugin {
             implementationClass = "org.veridger.gradle.TimedProcessTestsPlugin"
         }
     }
+}
+
+apply(from = "../adapters/gradle/veridger-tests.gradle")
+(extensions.getByName("veridgerTests") as groovy.lang.GroovyObject).apply {
+    setProperty("adapterFiles", adapter.output)
+    setProperty("suite", "java")
+    // the paths of the tests are those of the repository, as in the files of the modules
+    setProperty("projectRoot", rootDir.parentFile)
 }

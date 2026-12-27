@@ -13,9 +13,8 @@ import org.jspecify.annotations.Nullable;
  * The result of a test for each of its test cases, with the parts it is made of: a row of a parameterized test, a repetition, a
  * dynamic test, or the run of an inheriting class.
  *
- * @param partCount how many parts there are, those that are not kept included
- * @param parts     the parts that are kept, at most {@link ManifestFormat#MAX_PARTS}: the errors first, then the failures, then
- *                  the others in the order they ran
+ * @param partCount how many parts there are, those that a file did not list included
+ * @param parts     the parts that are known: the errors first, then the failures, then the others in the order they ran
  */
 record CaseResult(RunResult total, int partCount, List<Part> parts) {
 
@@ -47,7 +46,7 @@ record CaseResult(RunResult total, int partCount, List<Part> parts) {
     static CaseResult ofRuns(List<Part> runs) {
         List<Part> parts = joinedByKey(runs).stream()
                 .map(part -> new Part(part.variant(), part.name(), part.result().ofPart())).toList();
-        return new CaseResult(RunResult.join(runs.stream().map(Part::result).toList()), parts.size(), kept(parts));
+        return new CaseResult(RunResult.join(runs.stream().map(Part::result).toList()), parts.size(), failedFirst(parts));
     }
 
     /** The result that a line gives which lists no parts: one part without a name. */
@@ -57,7 +56,7 @@ record CaseResult(RunResult total, int partCount, List<Part> parts) {
 
     /**
      * This result joined with the one of another file. A part that both files name is one part with the graver result. A part
-     * that is in both files, but that one of them does not keep, cannot be recognized: it counts twice, so the number of parts
+     * that is in both files, but that one of them does not list, cannot be recognized: it counts twice, so the number of parts
      * is then the most there can be.
      */
     CaseResult mergedWith(CaseResult other) {
@@ -65,7 +64,7 @@ record CaseResult(RunResult total, int partCount, List<Part> parts) {
         both.addAll(other.parts);
         List<Part> joined = joinedByKey(both);
         long count = (long) partCount + other.partCount - (both.size() - joined.size());
-        return new CaseResult(RunResult.join(List.of(total, other.total)), Math.clamp(count, 1, Integer.MAX_VALUE), kept(joined));
+        return new CaseResult(RunResult.join(List.of(total, other.total)), Math.clamp(count, 1, Integer.MAX_VALUE), failedFirst(joined));
     }
 
     private static List<Part> joinedByKey(List<Part> runs) {
@@ -77,7 +76,7 @@ record CaseResult(RunResult total, int partCount, List<Part> parts) {
                 .map(part -> new Part(part.getKey().variant(), part.getKey().name(), RunResult.join(part.getValue()))).toList();
     }
 
-    private static List<Part> kept(List<Part> parts) {
-        return parts.stream().sorted(FAILED_FIRST).limit(ManifestFormat.MAX_PARTS).toList();
+    private static List<Part> failedFirst(List<Part> parts) {
+        return parts.stream().sorted(FAILED_FIRST).toList();
     }
 }

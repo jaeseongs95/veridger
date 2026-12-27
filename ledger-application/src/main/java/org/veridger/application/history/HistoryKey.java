@@ -7,7 +7,6 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueRuleLink;
@@ -17,9 +16,7 @@ import org.veridger.domain.model.Link;
 import org.veridger.domain.model.SpecTaskLink;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.SpecId;
@@ -33,7 +30,7 @@ import org.veridger.domain.workrule.WorkRuleId;
  *
  * <p>Links and cases are {@code <owner>|<other>} (a relation {@code <a>|<b>|<kind>}), deliverables
  * {@code <target>:<targetId>@<kind>:<ref>}. An issue, ADR or work rule id has a fixed syntax without {@code |}, {@code :}
- * or {@code @}; the id of a spec, task or criterion is free text and may hold all three. So the key alone does not always
+ * or {@code @}; the id of a spec or task is free text and may hold all three. So the key alone does not always
  * tell where one id ends: the row's {@code owner_key}, which the write stores from its command, does. A key is read only
  * when exactly one reading is possible: from the owner when the row has one, otherwise from the fixed syntax of one side
  * or from a key that has a single separator. Every other key is unreadable, never guessed.
@@ -53,13 +50,22 @@ public record HistoryKey(HistoryEntity entity, String id) {
     public record CaseKey(IssueId issue, String caseId) {
     }
 
+    /** The ends of a criterion link row: the id of the release criterion and that of the record it was linked to. */
+    public record CriterionLinkKey(String criterion, String target) {
+
+        /** The {@code entity_id} of the row with {@code hidden} in the place of the record. */
+        public String withoutTarget(String hidden) {
+            return pair(criterion, hidden);
+        }
+    }
+
     /** The two sides of a {@code <left>|<right>} key. */
     private record Ends(String left, String right) {
     }
 
     /** Which side of a {@code <left>|<right>} key has a fixed syntax without {@code |}. */
     private enum FixedSide {
-        LEFT, RIGHT, NONE
+        LEFT, NONE
     }
 
     /**
@@ -91,14 +97,13 @@ public record HistoryKey(HistoryEntity entity, String id) {
             case IssueSpecLink l -> pair(l.issueId().value(), l.specId().value());
             case SpecTaskLink l -> pair(l.specId().value(), l.taskId().value());
             case IssueRelation l -> pair(pair(l.a().value(), l.b().value()), l.relation().value());
-            case CriterionLink l -> pair(l.criterionId().value(), criterionTarget(l));
             case IssueRuleLink l -> pair(l.issueId().value(), l.ruleId().value());
         };
     }
 
     /**
      * The {@code owner_key} of the history rows of a link: the id that the key starts with (the issue of an issue link or
-     * relation, the spec of a spec link, the criterion of a criterion link).
+     * relation, the spec of a spec link).
      */
     public static String owner(Link link) {
         return switch (link) {
@@ -106,7 +111,6 @@ public record HistoryKey(HistoryEntity entity, String id) {
             case IssueSpecLink l -> l.issueId().value();
             case SpecTaskLink l -> l.specId().value();
             case IssueRelation l -> l.a().value();
-            case CriterionLink l -> l.criterionId().value();
             case IssueRuleLink l -> l.issueId().value();
         };
     }
@@ -134,8 +138,6 @@ public record HistoryKey(HistoryEntity entity, String id) {
             case IssueSpecLink l -> items(HistoryEntity.ISSUE, l.issueId().value(), HistoryEntity.SPEC, l.specId().value());
             case SpecTaskLink l -> items(HistoryEntity.SPEC, l.specId().value(), HistoryEntity.TASK, l.taskId().value());
             case IssueRelation l -> items(HistoryEntity.ISSUE, l.a().value(), HistoryEntity.ISSUE, l.b().value());
-            case CriterionLink l -> items(HistoryEntity.CRITERION, l.criterionId().value(), criterionTargetKind(l),
-                    criterionTarget(l));
             case IssueRuleLink l -> new EntryMilestones.Item[] {
                 new EntryMilestones.Item(HistoryEntity.ISSUE, l.issueId().value())};
         };
@@ -154,13 +156,6 @@ public record HistoryKey(HistoryEntity entity, String id) {
 
     private static EntryMilestones.Item[] items(HistoryEntity a, String aId, HistoryEntity b, String bId) {
         return new EntryMilestones.Item[] {new EntryMilestones.Item(a, aId), new EntryMilestones.Item(b, bId)};
-    }
-
-    private static HistoryEntity criterionTargetKind(CriterionLink link) {
-        if (link.taskId() != null) {
-            return HistoryEntity.TASK;
-        }
-        return link.issueId() != null ? HistoryEntity.ISSUE : HistoryEntity.SPEC;
     }
 
     /**
@@ -258,28 +253,11 @@ public record HistoryKey(HistoryEntity entity, String id) {
     }
 
     /**
-     * The link of a {@code CRITERION_LINK} row of the link kind {@code kind} (the key does not say whether its target is
-     * a task, an issue or a spec; the {@code kind} of the row's changes does). A kind that is not a criterion kind reads
-     * nothing.
+     * The ends of a {@code CRITERION_LINK} row of an earlier release: the release criterion, which is gone, and the record it was
+     * linked to, of which the key does not say whether it is a task, an issue or a spec.
      */
-    public static Optional<CriterionLink> criterionLink(String entityId, @Nullable String ownerKey, LinkKind kind) {
-        FixedSide fixed = kind == LinkKind.CRITERION_ISSUE ? FixedSide.RIGHT : FixedSide.NONE;
-        Optional<Ends> ends = split(entityId, ownerKey, fixed);
-        if (ends.isEmpty()) {
-            return Optional.empty();
-        }
-        Optional<CriterionId> criterion = CriterionId.parse(ends.orElseThrow().left());
-        if (criterion.isEmpty()) {
-            return Optional.empty();
-        }
-        CriterionId c = criterion.orElseThrow();
-        String target = ends.orElseThrow().right();
-        return switch (kind) {
-            case CRITERION_TASK -> TaskId.parse(target).map(t -> CriterionLink.toTask(c, t));
-            case CRITERION_ISSUE -> IssueId.parse(target).map(i -> CriterionLink.toIssue(c, i));
-            case CRITERION_SPEC -> SpecId.parse(target).map(sp -> CriterionLink.toSpec(c, sp));
-            default -> Optional.empty();
-        };
+    public static Optional<CriterionLinkKey> criterionLink(String entityId, @Nullable String ownerKey) {
+        return split(entityId, ownerKey, FixedSide.NONE).map(ends -> new CriterionLinkKey(ends.left(), ends.right()));
     }
 
     /** The ends of an {@code ISSUE_CASE} row. */
@@ -326,15 +304,6 @@ public record HistoryKey(HistoryEntity entity, String id) {
         return left + LINK_SEPARATOR + right;
     }
 
-    private static String criterionTarget(CriterionLink link) {
-        TaskId task = link.taskId();
-        if (task != null) {
-            return task.value();
-        }
-        IssueId issue = link.issueId();
-        return issue != null ? issue.value() : Objects.requireNonNull(link.specId()).value();
-    }
-
     /**
      * The two sides of {@code <left>|<right>}: after the owner when there is one, else at the only {@code |} that the
      * fixed syntax of one side allows, else at the single {@code |} of the key.
@@ -346,7 +315,6 @@ public record HistoryKey(HistoryEntity entity, String id) {
         } else {
             at = switch (fixed) {
                 case LEFT -> key.indexOf(LINK_SEPARATOR);
-                case RIGHT -> key.lastIndexOf(LINK_SEPARATOR);
                 case NONE -> key.indexOf(LINK_SEPARATOR) == key.lastIndexOf(LINK_SEPARATOR)
                         ? key.indexOf(LINK_SEPARATOR) : -1;
             };

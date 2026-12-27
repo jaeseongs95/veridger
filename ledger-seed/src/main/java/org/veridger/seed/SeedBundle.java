@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
  * from its two text files ({@link SeedSources#CATEGORIES} and {@link SeedSources#DEFAULTS_FILE}) and checked line by line; the
  * program reads them as class path resources below {@value #RESOURCE_DIRECTORY}. The seed is read once, on the first question,
  * and then lives in memory; nothing is written. The data is moved into the ledger database, which is always a DBMS that the
- * operator installs, by {@code ledger-cli setup}.
+ * operator installs, by {@code ledger-server-tool setup}.
  */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SeedBundle {

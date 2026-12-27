@@ -338,7 +338,7 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
         assertThat(english).contains("<select id=\"attachment-storage-path\" name=\"directory\" required",
                 "<option value=\"" + DIRECTORY + "\" selected=\"selected\">In use: " + DIRECTORY + "</option>",
                 "<option value=\"" + ALTERNATE + "\">" + ALTERNATE + "</option>",
-                "class=\"secondary\">Use this location<", "aria-describedby=\"attachment-storage-help\"")
+                "class=\"secondary\">Use this location<", "aria-describedby=\"attachment-storage-chosen attachment-storage-help\"")
                 .doesNotContain("<datalist", "id=\"attachment-storage-no-other\"", "type=\"text\" required maxlength=\"1000\"");
         assertThat(english.indexOf("In use: " + DIRECTORY)).isLessThan(english.indexOf(">" + ALTERNATE + "<"));
         assertThat(page(browser, "ko")).contains(">사용 중: " + DIRECTORY + "</option>", "이 위치 사용", "준비된 위치로 바꾸기");
@@ -362,7 +362,7 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
         assertUniqueIds(refused);
         String select = tag(refused, "select", "attachment-storage-path");
         assertThat(select).contains("aria-invalid=\"true\"",
-                "aria-describedby=\"attachment-storage-select-message attachment-storage-help\"");
+                "aria-describedby=\"attachment-storage-select-message attachment-storage-chosen attachment-storage-help\"");
         assertThat(describedBy(refused, select)).as("the select is described by its own alert, which is on the page")
                 .first().isEqualTo("attachment-storage-select-message");
         assertThat(tag(refused, "input", "attachment-storage-name")).as("the form that was not sent is not marked")
@@ -399,7 +399,7 @@ class AttachmentLocationScreenTest extends AttachmentFolders {
                 .first().isEqualTo("attachment-storage-new-message");
         assertThat(tag(refused, "select", "attachment-storage-path")).as("the form that was not sent is not marked")
                 .doesNotContain("aria-invalid", "-message")
-                .contains("aria-describedby=\"attachment-storage-help\"");
+                .contains("aria-describedby=\"attachment-storage-chosen attachment-storage-help\"");
         assertThat(refused).doesNotContain("id=\"attachment-storage-select-message\"");
         assertUniqueIds(refused);
         int message = refused.indexOf("id=\"attachment-storage-new-message\" class=\"alert alert-warning\" role=\"alert\"");

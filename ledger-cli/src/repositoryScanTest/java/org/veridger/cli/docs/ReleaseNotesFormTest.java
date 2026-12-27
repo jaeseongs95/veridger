@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -28,6 +29,9 @@ class ReleaseNotesFormTest {
 
     private static final Pattern SCHEMA_MARKER = Pattern.compile("(?i)schema[- ]version\\s*[:=]\\s*V?(\\d+)");
     private static final Pattern SCHEMA_LINE = Pattern.compile("Schema-Version: V\\d+");
+    private static final Map<Language, Pattern> LIMITATIONS = Map.of(
+            Language.EN, Pattern.compile("(?m)^- \\*\\*Known limitations:\\*\\*"),
+            Language.KO, Pattern.compile("(?m)^- \\*\\*알려진 제한(?: 사항)?:\\*\\*"));
     private static final Pattern PLACEHOLDER = Pattern.compile(
             "There (?:is nothing|are no) .*|Nothing (?:is|was) .*|.{0,40}[은는] 없습니다\\.");
 
@@ -80,6 +84,16 @@ class ReleaseNotesFormTest {
         assertThat(ReleaseNotes.sectionPositions(note.part(Language.KO.partHeading()), Language.KO))
                 .isEqualTo(ReleaseNotes.sectionPositions(note.part(Language.EN.partHeading()), Language.EN));
         assertThat(note.headings()).containsExactly(Language.EN.partHeading(), Language.KO.partHeading());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8152")
+    @Test
+    @DisplayName("the last section of both parts has the list of known limitations; the notes published without it are these and no other")
+    void theKnownLimitationsAreListed() {
+        assertThat(ReleaseNotes.versions()).filteredOn(version -> Stream.of(Language.values()).anyMatch(language ->
+                !LIMITATIONS.get(language).matcher(ReleaseNotes.section(ReleaseNotes.note(version).part(language.partHeading()),
+                        language.sections().getLast())).find()))
+                .containsExactlyInAnyOrder("1.1.0", "2.0.1", "2.0.2", "10.0.1", "16.1.0", "17.0.1", "17.0.2");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6180")

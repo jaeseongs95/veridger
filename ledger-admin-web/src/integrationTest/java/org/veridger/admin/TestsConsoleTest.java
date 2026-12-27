@@ -521,16 +521,12 @@ class TestsConsoleTest {
         String historyHtml = owner.perform(owner.get("/history?entity=test_plan"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(historyHtml)
-                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                        + "<span class=\"code muted\">" + Pattern.quote(planId) + "</span>\\s*"
-                        + "<span class=\"code muted\">#\\d+</span>")
+                .containsPattern("<span class=\"code muted\" title=\"[^\"]* " + Pattern.quote(planId) + "\">#\\d+</span>")
                 .doesNotContain("/tests/plans", "/tests/revisions");
         String testCaseHistoryHtml = owner.perform(owner.get("/history?project=" + project.project() + "&entity=test_case"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(testCaseHistoryHtml)
-                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                        + "<a class=\"code\" href=\"/tests/" + Pattern.quote(canonicalId) + "\">"
-                        + Pattern.quote(canonicalId) + "</a>\\s*<span class=\"code muted\">#\\d+</span>");
+                .containsPattern("<a [^>]* href=\"/tests/" + Pattern.quote(canonicalId) + "\"[^>]*>#\\d+</a>");
 
         // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND the expectedVersion that it sent
         String editCsrf = owner.csrfOf(caseLocation);
@@ -554,7 +550,7 @@ class TestsConsoleTest {
         assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
                 .contains("Stale edit preserving user text")
                 .contains("name=\"expectedVersion\" value=\"0\"").doesNotContain("name=\"expectedVersion\" value=\"1\"")
-                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(caseLocation)
+                .containsPattern("<a [^>]*href=\"" + Pattern.quote(caseLocation)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
         // The form that came back, sent once more, does not undo the first edit either
         owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf)).andExpect(status().isConflict());
@@ -715,6 +711,31 @@ class TestsConsoleTest {
         String korean = owner.perform(owner.get("/tests?project=" + project.project()).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(rowOf(korean, inAll)).contains(">4.0.0</a>", ">외 5건</span>");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10339")
+    @Test
+    @DisplayName("the list shows the summary of a test case, and the start of its title once the edit form clears the summary")
+    void theListShowsTheSummaryOfACase() throws Exception {
+        Seeded project = testsProject(false);
+        String longTitle = "The export keeps its columns ".repeat(8).strip();
+        Browser owner = Browser.signedIn(mvc);
+        String list = "/tests?project=" + project.project();
+        String url = Objects.requireNonNull(owner.perform(owner.form("/tests", Form.of("project", project.project(),
+                "kind", "UNIT", "title", longTitle, "summary", "Columns of the export", "purpose", "Why",
+                "operationKey", UUID.randomUUID().toString()), owner.csrfOf("/tests/new?project=" + project.project())))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl());
+        String id = url.substring("/tests/".length());
+
+        assertThat(rowOf(page(owner, list), id)).contains(">Columns of the export</a>", "title=\"" + longTitle + "\"")
+                .doesNotContain(">The export keeps");
+        assertThat(page(owner, url)).contains("<dd>Columns of the export</dd>",
+                "name=\"summary\" type=\"text\" maxlength=\"100\" value=\"Columns of the export\"");
+
+        owner.perform(owner.form(url + "/edit", Form.of("projectId", project.project(), "expectedVersion", "0",
+                "title", longTitle, "summary", "", "purpose", "Why", "state", "ACTIVE",
+                "operationKey", UUID.randomUUID().toString()), owner.csrfOf(url))).andExpect(status().is3xxRedirection());
+        assertThat(rowOf(page(owner, list), id)).contains(">The export keeps").doesNotContain("Columns of the export");
     }
 
     /** The English page at {@code uri}. */

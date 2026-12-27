@@ -59,6 +59,10 @@ public final class DriverRegistrar {
     private final DriverLoader loader;
     /** The configured JDBC URL the driver has to accept, null when none is configured. */
     private final @Nullable String jdbcUrl;
+    /** The reasons for a form with an empty field. */
+    public static final String JAR_MISSING = "the jar path is missing";
+    public static final String CLASS_MISSING = "the driver class name is missing";
+
     /** The one directory a driver jar must be in. */
     private final Path allowedDirectory;
 
@@ -73,11 +77,10 @@ public final class DriverRegistrar {
         // the embedded database is never the ledger database: decided before any file is looked at (and so before any code runs)
         EmbeddedDatabaseRefusal.require(jdbcUrl, className);
         if (jar == null || jar.isBlank()) {
-            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of("the jar path is missing"));
+            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of(JAR_MISSING));
         }
         if (className == null || className.isBlank()) {
-            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("the driver class name is missing"));
+            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of(CLASS_MISSING));
         }
         Path real = insideTheAllowedDirectory(jar.strip());
         try {

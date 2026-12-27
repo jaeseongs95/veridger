@@ -19,7 +19,6 @@ public enum CliCommand implements CommandName {
     DRIVER_REGISTER(ServerCommand.DRIVER_REGISTER),
     MIGRATE(ServerCommand.MIGRATE),
     SETUP(ServerCommand.SETUP),
-    CRITERION_VERSION_LINKS(ServerCommand.CRITERION_VERSION_LINKS),
     PASSKEY_CODE(ServerCommand.PASSKEY_CODE),
     PROJECT_ADD(ServerCommand.PROJECT_ADD),
     PROJECT_ATTR_SET(ServerCommand.PROJECT_ATTR_SET),

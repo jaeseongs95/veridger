@@ -5,7 +5,6 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -16,12 +15,8 @@ import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService;
-import org.veridger.application.read.ListService.CriteriaQuery;
-import org.veridger.application.read.ListService.CriterionItem;
-import org.veridger.application.read.ListService.CriterionLinkCounts;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.IssuesQuery;
-import org.veridger.application.read.ListService.MilestoneRollup;
 import org.veridger.application.read.ListService.SpecItem;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TaskItem;
@@ -34,9 +29,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The list screens of the console: the issues, specifications, tasks and milestone criteria of a project, and the history, each
+ * The list screens of the console: the issues, specifications and tasks of a project, and the history, each
  * filtered and paged, with the lists the filter forms offer (the projects, the codes, the milestones) and what the rows of the page
- * need beside them (the roll-ups of the milestones, the sessions that name the authors). The milestones of an issue, specification
+ * need beside them (the sessions that name the authors). The milestones of an issue, specification
  * or task row are in the row itself (the list reads them once with the page); only the history, whose rows are of every kind, has
  * them beside its rows. The screen answers the data; the console turns it into the model of its page (the links, the page size
  * choices, the paging).
@@ -76,11 +71,6 @@ public class ListScreens {
             @Nullable String attention, @Nullable String milestone, int limit, @Nullable String cursor) {
     }
 
-    /** The narrowing and the page of the milestone criteria list. */
-    public record CriterionRequest(@Nullable String project, @Nullable String state, @Nullable String milestone,
-            int limit, @Nullable String cursor, boolean archived) {
-    }
-
     /** The narrowing and the page of the history; an absent project means every project. */
     public record HistoryRequest(@Nullable String project, @Nullable String entity, @Nullable String entityId,
             @Nullable String op, @Nullable String authorId, @Nullable String milestone, int limit,
@@ -112,26 +102,6 @@ public class ListScreens {
         return itemScreen(request.project(), request.milestone(), new LinkedHashMap<>(), TaskItem::ownerActorId,
                 project -> lists.tasks(new TasksQuery(project, request.state(), request.owner(), request.attention(),
                         request.limit(), request.cursor(), request.milestone()), dates, true));
-    }
-
-    public ListScreen<CriterionItem> criteria(CriterionRequest request, DateRange dates) {
-        return screen(request.project(), request.milestone(), new LinkedHashMap<>(), (choice, project, listed, data) -> {
-            Page<CriterionItem> page = listed ? lists.criteria(new CriteriaQuery(project, request.state(), request.milestone(),
-                    request.limit(), request.cursor(), request.archived()), dates, true) : emptyPage();
-            var rollups = !listed ? List.<MilestoneRollup>of()
-                    : lists.milestoneRollups(project, request.archived(), request.milestone());
-            var rawLinkCounts = lists.criterionLinkCounts(page.items().stream().map(CriterionItem::id).toList());
-            Map<String, CriterionLinkCounts> linkCounts = new LinkedHashMap<>();
-            for (CriterionItem item : page.items()) {
-                linkCounts.put(item.id(), rawLinkCounts.getOrDefault(item.id(), CriterionLinkCounts.ZERO));
-            }
-            boolean customMilestone = !VisibleText.token(request.milestone()).isEmpty()
-                    && rollups.stream().noneMatch(rollup -> Objects.equals(rollup.milestone(), request.milestone()));
-            data.put("rollups", rollups);
-            data.put("customMilestone", customMilestone);
-            data.put("linkCounts", linkCounts);
-            return new ListScreen<>(choice, data, page, null);
-        });
     }
 
     /** What a list shows of the project that is chosen. */

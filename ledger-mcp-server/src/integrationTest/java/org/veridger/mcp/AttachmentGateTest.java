@@ -174,7 +174,7 @@ class AttachmentGateTest {
         keys.enroll();
         Map<String, Object> forged = pageOf("forged-ticket", null);
         forged.put("_hostAttestation", keys.token(author, "artifact_download_chunk", "", ArgumentsDigest.of(forged)));
-        assertThat(session.failed("artifact_download_chunk", forged).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("artifact_download_chunk", forged, "downloadTicket", "a live download ticket");
 
         assertThat(rows()).isEqualTo(rowsBefore);
         assertThat(files()).isEqualTo(filesBefore);

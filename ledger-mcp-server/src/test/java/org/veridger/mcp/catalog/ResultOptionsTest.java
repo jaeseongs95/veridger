@@ -9,13 +9,13 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -117,25 +117,11 @@ class ResultOptionsTest {
                 .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
                         .satisfies(issue -> {
                             assertThat(issue.path()).isEqualTo("fields");
-                            assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-                            assertThat(issue.reasonArgs()).containsExactly("1", "16");
+                            assertThat(issue.reason()).isEqualTo(ValidationReason.REQUIRED);
                         }));
 
-        List<String> sixteen = new ArrayList<>();
-        for (int i = 1; i <= 16; i++) {
-            sixteen.add("f" + i);
-        }
-        assertThat(ResultOptions.parse(Map.of("fields", sixteen), schema).structuredOnly()).isFalse();
-
-        List<String> seventeen = new ArrayList<>(sixteen);
-        seventeen.add("f17");
-        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", seventeen), schema))
-                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
-                        .satisfies(issue -> {
-                            assertThat(issue.path()).isEqualTo("fields");
-                            assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-                            assertThat(issue.reasonArgs()).containsExactly("1", "16");
-                        }));
+        List<String> many = IntStream.rangeClosed(1, 17).mapToObj(i -> "f" + i).toList();
+        assertThat(ResultOptions.parse(Map.of("fields", many), schema).structuredOnly()).isFalse();
 
         assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", Collections.singletonList(null)), schema))
                 .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
@@ -305,15 +291,11 @@ class ResultOptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6626")
     @Test
-    @DisplayName("ATA-048: param result_fields states the limits of ResultOptions (16 paths of up to 4 names) and the fields that always stay, and that structured_only turns the text into OK")
+    @DisplayName("ATA-048: param result_fields names the fields that always stay, and that structured_only turns the text into OK")
     void resultOptionTexts() throws IOException {
         Properties en = texts("/messages/mcp.properties");
         Properties ko = texts("/messages/mcp_ko.properties");
 
-        assertThat(en.getProperty("param.result_fields"))
-                .contains("1.." + ResultOptions.MAX_FIELDS, "up to " + ResultOptions.MAX_PATH_NAMES + " names");
-        assertThat(ko.getProperty("param.result_fields"))
-                .contains("1.." + ResultOptions.MAX_FIELDS, ResultOptions.MAX_PATH_NAMES + "단계");
         for (Properties texts : List.of(en, ko)) {
             assertThat(texts.getProperty("param.result_fields"))
                     .contains("truncated", "next_cursor", "at_from", "at_to", "not_found", "chain_truncated");

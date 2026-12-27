@@ -6,7 +6,11 @@ import java.io.PrintStream;
 import org.springframework.stereotype.Component;
 import org.veridger.files.CommandOutput;
 
-/** The only place that touches the process standard streams: the output of every command goes to standard output. */
+/**
+ * The only place that touches the process standard streams: the output of every command goes to standard output. It is the answer of
+ * the program and no log: it is there before the logging of the application starts and after it ended (the help, a refused command
+ * line), and no setting of the logging takes it away from the script that reads it.
+ */
 @Component
 public final class StreamCliOutput implements CliOutput {
 

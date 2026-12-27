@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="acks" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.AckView>"*/-->
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
 <!--/*@thymesVar id="addDraftKey" type="java.lang.String"*/-->
@@ -12,6 +13,7 @@
 <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
+<!--/*@thymesVar id="linkSetForm" type="org.veridger.admin.console.WorkRulesController.LinkSetForm"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="formOutdated" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="fromRev" type="java.lang.Long"*/-->
@@ -166,7 +168,10 @@
             th:action="@{/projects/{id}/rules/sets/reorder(id=${project.id()})}" class="form-wide">
         <div class="form-field">
           <label for="reorder-codes" th:text="#{rules.linkedSets.reorderLabel}">Set order (comma-separated codes)</label>
-          <input id="reorder-codes" name="orderedCodes" type="text" spellcheck="false" required th:value="${setOrderForm.orderedCodes()}">
+          <input id="reorder-codes" name="orderedCodes" type="text" spellcheck="false" required th:value="${setOrderForm.orderedCodes()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('orderedCodes')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('orderedCodes')} ? 'reorder-codes-error'">
+          <p th:replace="~{fragments :: inputError('orderedCodes', 'reorder-codes-error')}">Not valid.</p>
           <input type="hidden" name="shown" th:value="${setOrderForm.shown()}">
         </div>
         <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.reorderBtn}">Update order</button>
@@ -178,14 +183,19 @@
         <div class="form-grid">
           <div class="form-field">
             <label for="link-set-code" th:text="#{rules.linkedSets.choose}">Link shared set</label>
-            <select id="link-set-code" name="setCode" required>
+            <select id="link-set-code" name="setCode" required
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('setCode')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('setCode')} ? 'link-set-code-error'">
               <option th:each="s : ${availableSharedSets}" th:value="${s.setCode()}"
+                      th:selected="${linkSetForm != null and linkSetForm.setCode() == s.setCode()}"
                       th:text="${s.setCode() + ' — ' + s.name()}">SET</option>
             </select>
+            <p th:replace="~{fragments :: inputError('setCode', 'link-set-code-error')}">Not valid.</p>
           </div>
           <div class="form-field">
             <label for="link-set-order" th:text="#{rules.field.sortOrder}">Order (optional)</label>
-            <input id="link-set-order" name="sortOrder" type="number" inputmode="numeric" min="0" max="999999">
+            <input id="link-set-order" name="sortOrder" type="number" inputmode="numeric" min="0" max="999999"
+                   th:value="${linkSetForm?.sortOrder()}">
           </div>
         </div>
         <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.linkBtn}">Link set</button>
@@ -249,14 +259,15 @@
         <caption class="sr-only" th:text="#{rules.violations.title}">Rule violations</caption>
         <thead role="rowgroup">
           <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">Rule ID</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Rule</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.violations.count}">Issues</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{nav.issues}">Linked issues</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">Rule ID</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="v : ${violations}" role="row">
+            <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">Rule ID</span><span th:text="${v.ruleId()}">R-1</span></td>
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Rule</span><span th:text="${v.title()}">Rule title</span></td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{rules.violations.count}">Issues</span><span th:text="${v.issueIds().size()}">1</span></td>
             <td class="cell-targets col-p1" role="cell">
@@ -266,7 +277,6 @@
                    th:href="@{/issues/{id}(id=${issueId})}" th:text="${issueId}">P1-I-0001</a>
               </div>
             </td>
-            <td class="code cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">Rule ID</span><span th:text="${v.ruleId()}">R-1</span></td>
           </tr>
         </tbody>
       </table>

@@ -3,7 +3,6 @@
 package org.veridger.application.read;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,7 +19,6 @@ import org.veridger.database.repository.SearchQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AdrStatus;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -37,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Multi-entity structured keyword search across issues, specifications, tasks, and milestone criteria, newest first.
+ * Multi-entity structured keyword search across issues, specifications, tasks and decision records, newest first.
  */
 @Service
 @Transactional(readOnly = true)
@@ -45,7 +43,6 @@ import org.springframework.validation.annotation.Validated;
 @RequiredArgsConstructor
 public class SearchService {
 
-    public static final int MAX_KEYWORDS = 20;
     public static final int MAX_KEYWORD_CHARS = 200;
 
     private static final List<String> ALLOWED_KINDS = Arrays.stream(SearchQueryRepository.Kind.values())
@@ -66,16 +63,13 @@ public class SearchService {
         for (AdrStatus s : AdrStatus.values()) {
             out.add(s.name());
         }
-        for (CriterionState s : CriterionState.values()) {
-            out.add(s.name());
-        }
         return Set.copyOf(out);
     }
 
     public record SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
-            @Size(max = MAX_KEYWORDS, message = "{reason.MUST_HOLD_ITEMS}") @Nullable List<@Nullable String> keywords,
-            @Nullable String match, @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom,
-            @Nullable String createdTo, @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
+            @Nullable List<@Nullable String> keywords, @Nullable String match,
+            @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom, @Nullable String createdTo,
+            @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
             @Nullable String milestoneId) {
 
         public SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
@@ -170,8 +164,7 @@ public class SearchService {
             if (versionScoped) {
                 return List.of();
             }
-            throw ValidationException.invalid("keywords", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_KEYWORDS));
+            throw ValidationException.invalid("keywords", ValidationReason.REQUIRED);
         }
         List<String> out = new ArrayList<>(raw.size());
         for (String kw : raw) {
@@ -204,8 +197,7 @@ public class SearchService {
     }
 
     private static String encodeSortKey(SearchQueryRepository.Hit hit) {
-        Instant sortAt = hit.createdAt() == null ? Instant.EPOCH : hit.createdAt();
-        return new UtcInstant(sortAt) + "|" + kindToken(hit.kind());
+        return new UtcInstant(hit.createdAt()) + "|" + kindToken(hit.kind());
     }
 
     private static SearchQueryRepository.Position toPosition(Cursors.Position pos) {

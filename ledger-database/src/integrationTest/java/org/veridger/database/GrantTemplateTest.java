@@ -104,7 +104,7 @@ class GrantTemplateTest {
     private static final Map<Set<String>, Set<String>> TABLES_BY_RIGHTS = Map.ofEntries(
             // written by the owner account only
             Map.entry(Set.of("SELECT"),
-                    Set.of("criterion_version_link", "schema_history")),
+                    Set.of("schema_history")),
             // written once: a record is never changed nor removed
             Map.entry(Set.of("SELECT", "INSERT"),
                     Set.of("attachment", "attachment_file", "attachment_location", "attachment_storage", "code_namespace",
@@ -121,14 +121,14 @@ class GrantTemplateTest {
             // changed, never removed
             Map.entry(Set.of("SELECT", "INSERT", "UPDATE"),
                     Set.of("adr", "common_code", "deliverable", "host_key", "issue", "ledger_session", "milestone",
-                    "milestone_criterion", "oauth_key_request", "oauth_signing_key", "owner_passkey_code",
+                    "oauth_key_request", "oauth_signing_key", "owner_passkey_code",
                     "owner_passkey_counter", "project", "project_attr_def", "project_rules_head", "request_receipt",
                     "session_grant", "session_key", "session_token", "spec", "task", "test_case", "test_case_seq",
                     "test_ci_token", "test_ingest", "test_ms_summary", "test_oidc_trust", "test_result", "test_run",
                     "test_tag", "work_rule", "work_rule_proposal", "work_rule_set")),
             // links and parts: replaced, never changed
             Map.entry(Set.of("SELECT", "INSERT", "DELETE"),
-                    Set.of("adr_link", "criterion_link", "grant_preset_scope", "issue_relation", "issue_rule_link", "issue_spec",
+                    Set.of("adr_link", "grant_preset_scope", "issue_relation", "issue_rule_link", "issue_spec",
                     "issue_task", "milestone_item", "project_attr", "spec_task", "test_case_spec", "test_case_tag",
                     "test_ingest_file", "test_oidc_jti", "test_result_part", "test_scope_drop", "test_scope_member",
                     "test_selector")),
@@ -136,7 +136,7 @@ class GrantTemplateTest {
             Map.entry(Set.of("SELECT", "INSERT", "UPDATE", "DELETE"),
                     Set.of("admin_session_family", "admin_session_token", "grant_preset", "oauth_auth_code", "oauth_client",
                     "oauth_pending_consent", "oauth_refresh_token", "oauth_token_family", "test_case_milestone",
-                    "test_case_state", "test_case_test", "test_ci_exchange", "upload_staging", "work_rule_draft",
+                    "test_case_state", "test_case_test", "test_ci_exchange", "test_job", "upload_staging", "work_rule_draft",
                     "work_rule_set_project")));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0289")

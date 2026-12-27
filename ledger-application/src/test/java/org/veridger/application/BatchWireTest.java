@@ -48,7 +48,7 @@ class BatchWireTest {
             case TEST_SCOPE -> new BatchOpInput.TestScope("project", "task", "P-T-0001", "add", "ms-id", "1.0.0",
                     "INCLUDE", "TAG", "fast", 1, "reason");
             case TEST_TAG -> new BatchOpInput.TestTag("project", "rename", "FAST", "fast", 1L, "reason");
-            case TEST_CASE_SAVE -> new BatchOpInput.TestCaseSave("project", "P-TC-UNIT-0001", 1L, "UNIT", "Title",
+            case TEST_CASE_SAVE -> new BatchOpInput.TestCaseSave("project", "P-TC-UNIT-0001", 1L, "UNIT", "Title", null,
                     "Verify behavior", "Pre", "Inputs", "Steps", "Expected", "Post", "Environment", "P1", List.of("fast"),
                     "ACTIVE", List.of("ms-id"), List.of("1.0.0"), List.of("P-S-0001"), "reason");
         };

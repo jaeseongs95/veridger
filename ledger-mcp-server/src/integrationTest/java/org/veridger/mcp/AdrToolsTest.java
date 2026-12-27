@@ -108,12 +108,10 @@ class AdrToolsTest {
         assertThat(again.code()).isEqualTo("ADR_NOT_ACCEPTED");
         ToolError missing = session.failed("ledger_adr", Map.of("id", scenario.code() + "-ADR-0404"));
         assertThat(missing.code()).isEqualTo("NOT_FOUND");
-        ToolError malformed = session.failed("ledger_adr", Map.of("id", "not-an-adr"));
-        assertThat(malformed.code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_adr", Map.of("id", "not-an-adr"), "adr_id", "-ADR-<number of 4 or more digits>");
         // an entry of links that is null is named, it is no internal error
-        ToolError nullLink = session.failed("ledger_adr_save", call(Scenario.AUTHOR, "id", successor.id(),
-                "expected_version", 1, "links", Collections.singletonList(null)));
-        assertThat(nullLink.code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_adr_save", call(Scenario.AUTHOR, "id", successor.id(),
+                "expected_version", 1, "links", Collections.singletonList(null)), "links[0]", "is required");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0894")

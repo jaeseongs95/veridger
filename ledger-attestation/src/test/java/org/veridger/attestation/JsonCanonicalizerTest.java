@@ -104,9 +104,12 @@ class JsonCanonicalizerTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1792")
     @DisplayName("An integer outside [-(2**53)+1, (2**53)-1] is an IllegalArgumentException, alone, nested and in the digest")
     void anIntegerBeyondTheExactRangeIsRefused(Number integer) {
-        assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(integer)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(List.of(object("a", integer)))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ArgumentsDigest.of(object("n", integer))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(integer)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("an integer outside ");
+        assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(List.of(object("a", integer)))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("an integer outside ");
+        assertThatThrownBy(() -> ArgumentsDigest.of(object("n", integer))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("an integer outside ");
     }
 
     @Test
@@ -118,7 +121,7 @@ class JsonCanonicalizerTest {
         assertThat(JsonCanonicalizer.canonicalize(new BigDecimal("1e300"))).isEqualTo("1e+300");
         assertThat(JsonCanonicalizer.canonicalize(new BigDecimal("9007199254740993"))).isEqualTo("9007199254740992");
         assertThatThrownBy(() -> JsonCanonicalizer.canonicalize(new java.util.concurrent.atomic.AtomicLong(1)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("not a JSON number type: ");
     }
 
     @Test

@@ -666,8 +666,11 @@ public final class HeadlessBrowser {
                 String errors;
                 try (BufferedReader output = tool.inputReader(StandardCharsets.UTF_8);
                         BufferedReader errorOutput = tool.errorReader(StandardCharsets.UTF_8)) {
+                    // both are read at once: a tool that fills the one that nobody reads would never end
+                    CompletableFuture<String> told = CompletableFuture.supplyAsync(
+                            () -> errorOutput.lines().collect(Collectors.joining("\n")));
                     lines = output.lines().toList();
-                    errors = errorOutput.lines().collect(Collectors.joining("\n"));
+                    errors = told.join();
                 }
                 while (true) {
                     try {

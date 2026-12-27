@@ -117,10 +117,10 @@ class HostKeyServiceTest {
         String otherLabel = label();
         LedgerException sameKey = Expect.failure(() -> keys.register(command(otherLabel, pair), CLI),
                 ConflictCode.DUPLICATE_KEY);
-        assertThat(sameKey.args()).containsExactly("public key " + fingerprint(pair));
+        assertThat(sameKey.args()).containsExactly("public_key", fingerprint(pair));
         LedgerException sameLabel = Expect.failure(() -> keys.register(command(label, pair()), CLI),
                 ConflictCode.DUPLICATE_KEY);
-        assertThat(sameLabel.args()).containsExactly("host key label " + label);
+        assertThat(sameLabel.args()).containsExactly("host_key_label", label);
         assertThat(audits(ctx, "HOST_KEY_REGISTERED", otherLabel)).isZero();
         assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
         assertThat(keys.liveKeys().stream().filter(key -> key.label().equals(otherLabel))).isEmpty();
@@ -263,8 +263,12 @@ class HostKeyServiceTest {
 
         Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, fingerprint(pair())), CLI),
                 "fingerprint", ValidationReason.KEY_FINGERPRINT_DIFFERS, fingerprint(pair));
-        Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, null), CLI), "fingerprint",
-                ValidationReason.REQUIRED);
+        for (@Nullable String missing : new @Nullable String[] {null, "", " \n"}) {
+            Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, missing), CLI), "fingerprint",
+                    ValidationReason.REQUIRED);
+        }
+        Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, "ab\u200Bcd"), CLI), "fingerprint",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+200B");
         assertThat(keys.liveKeys()).extracting(HostKey::label).doesNotContain(label);
         assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isZero();
 

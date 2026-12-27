@@ -3,7 +3,7 @@
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="spec" type="org.veridger.application.read.DetailService.SpecDetail"*/-->
 <!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
-<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
+<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
 <!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
 <head th:replace="~{fragments :: head(${spec.id()})}"><title>Ledger admin</title></head>
 <body>
@@ -28,7 +28,7 @@
     </div>
   </div>
 
-  <div class="detail-layout">
+  <div class="detail-layout" data-parts>
     <aside class="detail-aside">
       <th:block th:if="${verification != null}">
         <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
@@ -60,7 +60,7 @@
       <th:block th:replace="~{fragments :: milestonePanel(${spec.id()}, ${spec.projectId()}, 'spec', '/specs/milestones')}"></th:block>
     </aside>
 
-    <div class="detail-main">
+    <div class="detail-main" data-parts>
       <section class="card">
         <h2 th:text="#{spec.summary}">Summary</h2>
         <div th:if="${spec.summary() != null and !#strings.isEmpty(spec.summary())}" class="md-prose" th:utext="${markdown.render(spec.summary())}">summary</div>
@@ -82,17 +82,21 @@
             <caption class="sr-only" th:text="#{spec.testCases}">Test cases that check this specification</caption>
             <thead role="rowgroup">
               <tr role="row">
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.kind}">Kind</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{common.state}">State</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{spec.testCases.test}">Test</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{spec.testCases.standings}">Result by milestone</th>
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               <tr th:each="c : ${spec.testCases()}" role="row">
                 <!--/*@thymesVar id="c" type="org.veridger.application.tests.SpecCases.SpecCase"*/-->
+                <td class="cell-id col-p1" role="cell">
+                  <span class="cell-label" th:text="#{col.id}">ID</span>
+                  <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">PRJ-TC-UNIT-0001</a>
+                </td>
                 <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{col.title}">Title</span>
                   <a th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.title()}">Title</a>
@@ -120,10 +124,6 @@
                     </li>
                   </ul>
                 </td>
-                <td class="cell-id col-p2" role="cell">
-                  <span class="cell-label" th:text="#{col.id}">ID</span>
-                  <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">PRJ-TC-UNIT-0001</a>
-                </td>
               </tr>
             </tbody>
           </table>
@@ -141,14 +141,13 @@
         <th:block th:replace="~{fragments :: deliverables(items=${spec.deliverables()})}"></th:block>
       </section>
 
-      <details class="disclosure" open th:if="${!#lists.isEmpty(spec.childSpecs()) or !#lists.isEmpty(spec.tasks()) or !#lists.isEmpty(spec.issues()) or !#lists.isEmpty(spec.criteria())}">
+      <details class="disclosure" open th:if="${!#lists.isEmpty(spec.childSpecs()) or !#lists.isEmpty(spec.tasks()) or !#lists.isEmpty(spec.issues())}">
         <summary th:text="#{item.links}">Links</summary>
         <div class="disclosure-body">
           <ul class="link-list">
             <li th:each="cs : ${spec.childSpecs()}"><a class="code" th:href="@{/specs/detail(id=${cs})}" th:text="${cs}">child</a></li>
             <li th:each="t : ${spec.tasks()}"><a class="code" th:href="@{/tasks/detail(id=${t})}" th:text="${t}">task</a></li>
             <li th:each="i : ${spec.issues()}"><a class="code" th:href="@{/issues/{id}(id=${i})}" th:text="${i}">issue</a></li>
-            <li th:each="c : ${spec.criteria()}"><a class="code" th:href="@{/criteria/detail(id=${c})}" th:text="${c}">criterion</a></li>
           </ul>
         </div>
       </details>
@@ -156,6 +155,7 @@
       <section th:replace="~{fragments :: recentChanges(changes=${spec.recentChanges()}, historyHref=@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})})}"></section>
     </div>
   </div>
+  <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

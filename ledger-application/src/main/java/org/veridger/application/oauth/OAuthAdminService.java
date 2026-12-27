@@ -63,8 +63,8 @@ import org.veridger.domain.value.VisibleText;
 public class OAuthAdminService {
 
     private static final int CLIENT_NAME_MAX = 200;
+    /** The most redirect URIs of a dynamic registration, which anybody can send without signing in. */
     private static final int MAX_REDIRECT_URIS = 10;
-    private static final int MAX_SELECTED_REVOKE = 200;
     private static final int REASON_MAX = 400;
     /** The most rows of one page of a console list. */
     private static final int MAX_PAGE = 100;
@@ -106,7 +106,7 @@ public class OAuthAdminService {
         }
     }
 
-    /** Owner command to register a manual OAuth client via Admin Web or {@code ledger-cli}. */
+    /** Owner command to register a manual OAuth client via Admin Web or {@code ledger-server-tool}. */
     public record ManualClientCommand(@Nullable String clientName, @Nullable List<@Nullable String> redirectUris,
             @Nullable OAuthClientAuthMethod authMethod) {
     }
@@ -404,10 +404,6 @@ public class OAuthAdminService {
         }
         if (unique.isEmpty()) {
             throw ValidationException.invalid("family_ids", ValidationReason.REQUIRED);
-        }
-        if (unique.size() > MAX_SELECTED_REVOKE) {
-            throw ValidationException.invalid("family_ids", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_SELECTED_REVOKE));
         }
         List<String> ordered = unique.stream().sorted(OAuthTokenRepository.FAMILY_LOCK_ORDER).toList();
         return audit.recordFirst(actor, OwnerAction.OAUTH_GRANT_REVOKED, "selected:" + ordered.size(), () -> {

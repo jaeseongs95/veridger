@@ -39,9 +39,9 @@ class CatalogTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7501")
     @Test
-    @DisplayName("E-01 / E-32 / MCC-001 / CLI-041: tools/list (no tool grants anything) holds exactly the 50 tools (23 write/signed, 5 snake_case attachment, 1 download, 21 read) with accurate ToolAnnotations")
-    void theServerHasFiftyToolsWithAnnotations(McpSession session) {
-        assertThat(session.tools()).extracting(Tool::name).hasSize(50)
+    @DisplayName("E-01 / E-32 / MCC-001 / CLI-041: tools/list (no tool grants anything) holds exactly the 47 tools (22 write/signed, 5 snake_case attachment, 1 download, 19 read) with accurate ToolAnnotations")
+    void theServerHasItsToolsWithAnnotations(McpSession session) {
+        assertThat(session.tools()).extracting(Tool::name).hasSize(47)
                 .containsExactlyInAnyOrderElementsOf(ToolNames.all());
         for (Tool tool : session.tools()) {
             ToolAnnotations annotations = tool.annotations();

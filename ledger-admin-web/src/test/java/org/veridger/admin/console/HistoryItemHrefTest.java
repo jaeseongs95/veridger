@@ -9,10 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.history.HistoryKey;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.SpecTaskLink;
-import org.veridger.domain.value.CriterionId;
-import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
@@ -28,15 +25,11 @@ class HistoryItemHrefTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7305")
     @Test
-    @DisplayName("a link row of a spec or criterion whose id holds '|' links to that spec or criterion through its owner_key")
+    @DisplayName("a link row of a spec whose id holds '|' links to that spec through its owner_key")
     void linkRowOfIdWithBarLinksToItsOwner() {
         SpecTaskLink specTask = new SpecTaskLink(SpecId.of("S|1"), TaskId.of("T"));
         assertThat(links.historyItemHref("spec_task", HistoryKey.entityId(specTask), HistoryKey.owner(specTask)))
                 .isEqualTo("/specs/detail?id=S%7C1");
-
-        CriterionLink toIssue = CriterionLink.toIssue(CriterionId.of("C|1"), IssueId.of("P-I-0001"));
-        assertThat(links.historyItemHref("criterion_link", HistoryKey.entityId(toIssue), HistoryKey.owner(toIssue)))
-                .isEqualTo("/criteria/detail?id=C%7C1");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7306")
@@ -57,8 +50,6 @@ class HistoryItemHrefTest {
     void ambiguousRowWithoutOwnerGetsNoLink() {
         // spec "S" and task "1|T", or spec "S|1" and task "T"
         assertThat(links.historyItemHref("spec_task", "S|1|T", null)).isNull();
-        // criterion "C" and task "1|P-I-0001", or criterion "C|1" and issue "P-I-0001": the key does not say which kind
-        assertThat(links.historyItemHref("criterion_link", "C|1|P-I-0001", null)).isNull();
         // spec "S" with the reference "pr:1@commit:abc", or spec "S@pr:1" with the reference "abc"
         assertThat(links.historyItemHref("deliverable", "spec:S@pr:1@commit:abc", null)).isNull();
         // the two-argument form is the same reading without an owner
@@ -79,5 +70,14 @@ class HistoryItemHrefTest {
     void adrLinkRowLinksToTheRecord() {
         assertThat(links.historyItemHref("adr_link", "P-ADR-0001|spec:S|1", "P-ADR-0001")).isEqualTo("/adrs/P-ADR-0001");
         assertThat(links.historyItemHref("adr_link", "P-ADR-0001|spec:S|1", null)).isEqualTo("/adrs/P-ADR-0001");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8150")
+    @Test
+    @DisplayName("the rows of a release criterion and of its links, which an earlier release wrote, get no link")
+    void criterionRowsOfAnEarlierReleaseGetNoLink() {
+        assertThat(links.historyItemHref("criterion", "P-RC-0001", null)).isNull();
+        assertThat(links.historyItemHref("criterion_link", "P-RC-0001|P-I-0001", "P-RC-0001")).isNull();
+        assertThat(links.historyItemHref("criterion_link", "P-RC-0001|P-I-0001", null)).isNull();
     }
 }

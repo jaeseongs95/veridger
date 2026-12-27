@@ -4,9 +4,10 @@
 // dialog, and the attachment view of a row loaded into a dialog (or its single file downloaded directly). A request that
 // fails says so in the dialog.
 
-import { parseJsonObject } from "./dom.js";
+import { parseJsonObject, reasonOf, refusalOf } from "./dom.js";
 import { redrawWrap } from "./grid.js";
 import { closeModal, openModal } from "./modal.js";
+import { whileWaiting } from "./progress.js";
 
 function showNone(cell) {
   const muted = document.createElement("span");
@@ -78,7 +79,7 @@ export function connectHistoryChanges(signal) {
   document.addEventListener("veridger:grids-ready", enhanceHistoryChangeCells, { signal });
 }
 
-/** Connects the attachment dialog of the page: the details of an attachment, or its download. */
+/** Connects the attachment dialog of the page: the details of an attachment, the viewer of one file, or its download. */
 export function connectAttachments(signal) {
   const attachmentDialog = document.getElementById("modal-history-attachment");
   if (!attachmentDialog) { return; }
@@ -92,17 +93,20 @@ export function connectAttachments(signal) {
     body.replaceChildren(status);
   };
   // The view of an attachment that the server answers with; a failed request or an answer without the view is an error.
-  const attachmentView = async (url) => {
+  const attachmentView = (url) => whileWaiting(async () => {
     const response = await fetch(url, { signal, redirect: "error", headers: { "X-Veridger-Partial": "1" } });
-    if (!response.ok) { throw new Error("Attachment request failed"); }
+    if (!response.ok) { throw refusalOf(response, "The view of an attachment"); }
     const content = new DOMParser().parseFromString(await response.text(), "text/html")
       .querySelector("[data-attachment-content]");
     if (!content) { throw new Error("Attachment view missing"); }
     return content;
-  };
+  });
   document.addEventListener("click", async (event) => {
     const trigger = event.target.closest("[data-attachment-url]");
-    if (!trigger || pendingTrigger === trigger) { return; }
+    // a link opened in another tab or window goes to the page of the view
+    if (!trigger || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+    event.preventDefault();
+    if (pendingTrigger === trigger) { return; }
     pendingTrigger = trigger;
     const details = trigger.hasAttribute("data-attachment-details");
     const stale = () => signal.aborted || pendingTrigger !== trigger || (details && !attachmentDialog.open);
@@ -123,13 +127,14 @@ export function connectAttachments(signal) {
         body.replaceChildren();
         return;
       }
+      if (content.dataset.attachmentTitle) { title.textContent = content.dataset.attachmentTitle; }
       body.replaceChildren(content);
       content.dispatchEvent(new Event("veridger:attachment", { bubbles: true }));
       if (!details) { openModal(attachmentDialog, trigger); }
     } catch (err) {
       if (stale()) { return; }
       console.error("Failed to load attachment details", err);
-      showMessage(attachmentDialog.dataset.error, "alert");
+      showMessage(reasonOf(err, attachmentDialog.dataset.error), "alert");
       if (!details) { openModal(attachmentDialog, trigger); }
     } finally {
       if (pendingTrigger === trigger) { pendingTrigger = null; }

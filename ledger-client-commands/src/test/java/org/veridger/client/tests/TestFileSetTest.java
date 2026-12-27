@@ -72,6 +72,17 @@ class TestFileSetTest {
         assertThat(TestFileSet.expand(Calls.silent(), List.of(work + "/../work/*.xml"))).containsExactly(work.resolve("sibling.xml"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8300")
+    @Test
+    @DisplayName("a glob names more than 10,000 files, each once and sorted")
+    void namesEveryFile() throws IOException {
+        for (int i = 0; i <= 10_000; i++) {
+            Files.createFile(tmp.resolve("TEST-" + i + ".xml"));
+        }
+
+        assertThat(TestFileSet.expand(Calls.silent(), List.of(tmp + "/*.xml", tmp + "/TEST-0.xml"))).hasSize(10_001).isSorted();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7682")
     @Test
     @DisplayName("an output file behind a link and \"..\" is refused as an input is")

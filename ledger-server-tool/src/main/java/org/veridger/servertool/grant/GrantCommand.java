@@ -35,6 +35,7 @@ public class GrantCommand implements Command {
     static final String EXPIRES = "expires";
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<GrantService> grants;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -59,7 +60,7 @@ public class GrantCommand implements Command {
         String author = operands.get(0);
         String project = operands.get(1);
         List<String> scopes = operands.subList(2, operands.size());
-        List<Long> issued = target.call(() -> target.grants()
+        List<Long> issued = target.call(() -> DatabaseBeans.require(grants)
                 .grant(new GrantService.GrantCommand(author, project, scopes, expires, note), target.actor()));
         output.info(messages.get("grant.issued", author, project, String.join(",", scopes),
                 expires == null ? messages.get("grant.never") : expires,

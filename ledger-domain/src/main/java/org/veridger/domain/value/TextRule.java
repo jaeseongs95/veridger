@@ -39,10 +39,6 @@ public enum TextRule {
     ORIGIN_QUOTE(2000, false, Lines.MANY),
     MILESTONE_NAME(100, true, Lines.ONE),
     MILESTONE_DESCRIPTION(1000, true, Lines.MANY),
-    GOAL_LABEL(200, false, Lines.ONE),
-    /** 200: room for the long codes of imported milestone criteria. */
-    CRITERION_CODE(200, false, Lines.ONE),
-    CRITERION_TEXT(4000, false, Lines.MANY),
     OBSERVATION(4000, true, Lines.MANY),
     EVIDENCE(2000, true, Lines.MANY),
     SOURCE_QUOTE(2000, false, Lines.MANY),
@@ -108,7 +104,7 @@ public enum TextRule {
 
     /**
      * The value of a field that has to be given and may be empty (purpose, success condition, symptom, root cause,
-     * summary, acceptance criteria, criterion text): {@code null} fails with REQUIRED; blank becomes {@code ""},
+     * summary, acceptance criteria): {@code null} fails with REQUIRED; blank becomes {@code ""},
      * which the row stores as NULL via {@link #emptyToNull}.
      */
     public String givenOrEmpty(@Nullable String raw) {

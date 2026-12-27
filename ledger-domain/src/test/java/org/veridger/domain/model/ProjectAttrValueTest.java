@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.CodeValue;
 
@@ -33,13 +34,21 @@ class ProjectAttrValueTest {
         assertThat(text.key()).isEqualTo(ProjectAttrValue.SINGLE);
         assertThat(main.display()).isEqualTo("WEB");
         assertThat(text.display()).isEqualTo("x");
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, null, 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", CodeGroup.PROJECT_KIND, null, "x", 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", null, null, null, 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, -1));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, CodeValue.of("WEB"), null, 0));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "x", 0));
-        Expect.assertNotStorable(new ProjectAttrValue("memo", "-", null, null, "x", 1));
-        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, 2));
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, null, null, 0),
+                "value", ValidationReason.MUST_BE_EXACTLY_ONE_OF);
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", CodeGroup.PROJECT_KIND, null, "x", 0),
+                "value", ValidationReason.MUST_BE_EXACTLY_ONE_OF);
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", null, null, null, 0),
+                "value", ValidationReason.MUST_BE_EXACTLY_ONE_OF);
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, -1),
+                "main_flag", ValidationReason.OUT_OF_RANGE);
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", null, CodeValue.of("WEB"), null, 0),
+                "value", ValidationReason.MUST_BE_EXACTLY_ONE_OF);
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "-", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "x", 0),
+                "value", ValidationReason.MUST_BE_EXACTLY_ONE_OF);
+        Expect.assertNotStorable(new ProjectAttrValue("memo", "-", null, null, "x", 1),
+                "main_flag", ValidationReason.EXISTS_ONLY_FOR);
+        Expect.assertNotStorable(new ProjectAttrValue("kind", "WEB", CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), null, 2),
+                "main_flag", ValidationReason.OUT_OF_RANGE);
     }
 }

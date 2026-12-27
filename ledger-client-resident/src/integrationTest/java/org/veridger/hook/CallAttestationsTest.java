@@ -50,8 +50,8 @@ class CallAttestationsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10165")
     @ParameterizedTest
-    @ValueSource(longs = {0, 60, 3600})
-    @DisplayName("what the program signs for a call has the author and the key of the hook's signature, the tool and the arguments of its own call, and the age that the hook's signature had when the call came, however old that is and however long the work has taken since: the server decides on it")
+    @ValueSource(longs = {-30, 0, 60, 3600})
+    @DisplayName("what the program signs for a call has the author and the key of the hook's signature, the tool and the arguments of its own call, and the age that the hook's signature had when the call came, however old that is, also when the clock was set back since, and however long the work has taken since: the server decides on it")
     void theCallsThatFollowAreSignedForTheSameSession(long age, HookFixture fixture) {
         JsonNode call = signedByTheHook(fixture);
         AtomicReference<Instant> now = new AtomicReference<>(HookFixture.NOW.plusSeconds(age));

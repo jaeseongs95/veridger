@@ -22,7 +22,6 @@ public enum ValidationReason {
     REQUIRED_WHEN_SET("reason.REQUIRED_WHEN_SET"),
     REQUIRED_WITH_SCOPE("reason.REQUIRED_WITH_SCOPE"),
     REQUIRED_TO_EDIT("reason.REQUIRED_TO_EDIT"),
-    REQUIRED_FOR_CRITERION("reason.REQUIRED_FOR_CRITERION"),
     REQUIRED_FOR_IMPORTED_OPERATIONS("reason.REQUIRED_FOR_IMPORTED_OPERATIONS"),
     /** {0} = the longest length in characters. */
     MUST_BE_AT_MOST_CHARS("reason.MUST_BE_AT_MOST_CHARS"),
@@ -58,6 +57,8 @@ public enum ValidationReason {
     MUST_NOT_BE_THE_SPEC_ITSELF("reason.MUST_NOT_BE_THE_SPEC_ITSELF"),
     /** {0} = the property it must differ from. */
     MUST_DIFFER_FROM("reason.MUST_DIFFER_FROM"),
+    /** {0} = the character or the text it must not contain. */
+    MUST_NOT_CONTAIN("reason.MUST_NOT_CONTAIN"),
     MUST_MENTION_A_FIELD("reason.MUST_MENTION_A_FIELD"),
     /** {0} = the operations the property exists for. */
     EXISTS_ONLY_FOR("reason.EXISTS_ONLY_FOR"),
@@ -73,7 +74,7 @@ public enum ValidationReason {
     ISSUE_ID_FORMAT("reason.ISSUE_ID_FORMAT"),
     ADR_ID_FORMAT("reason.ADR_ID_FORMAT"),
     MUST_BE_POSITIVE("reason.MUST_BE_POSITIVE"),
-    /** {0} = the longest length in characters: an id of a spec, task or criterion has 1 to {0} characters, no whitespace, no control character. */
+    /** {0} = the longest length in characters: an id of a spec or task has 1 to {0} characters, no whitespace, no control character. */
     MUST_BE_ID("reason.MUST_BE_ID"),
     /** {0} = the id of the same kind that this id equals when the case is ignored (an import reports the later one). */
     ID_DIFFERS_ONLY_IN_CASE("reason.ID_DIFFERS_ONLY_IN_CASE"),
@@ -116,6 +117,7 @@ public enum ValidationReason {
     KEY_BLOCK_AUTHOR_DIFFERS("reason.KEY_BLOCK_AUTHOR_DIFFERS"),
     /** The defect is merged, through the chain of its merge targets, into itself (an import cannot order the rows). */
     MERGE_CHAIN_LOOPS("reason.MERGE_CHAIN_LOOPS"),
+    PARENT_CHAIN_LOOPS("reason.PARENT_CHAIN_LOOPS"),
     /** {0} = the number of stored relations of the code: their ends are kept under the direction it has, so it cannot change. */
     DIRECTION_IN_USE("reason.DIRECTION_IN_USE"),
     /** {0} = the earlier deliverable id that shares the same target, kind, reference and location. */

@@ -81,7 +81,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 WorkRuleOutputs.Proposal.class).phases()).isEmpty();
 
         WorkRuleOutputs.RuleDrafts emptyDrafts = MAPPER.readValue("{\"draft_rev\":0,\"active_rule_count\":0,"
-                + "\"max_active_rules\":200,\"project_canonical_bytes\":0,\"max_canonical_bytes\":65536,"
+                + "\"project_canonical_bytes\":0,"
                 + "\"untrusted_content\":true}", WorkRuleOutputs.RuleDrafts.class);
         assertThat(emptyDrafts.items()).isEmpty();
         assertThat(emptyDrafts.pendingProposals()).isEmpty();
@@ -146,7 +146,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 null, 0L);
         return new WorkRuleModels.RuleDraftsView("p1", "S", 1L,
                 List.of(fullDraft, retiringDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
-                200, 0, 65536, List.of(retireProp), true);
+                0, List.of(retireProp), true);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6769")
@@ -245,9 +245,9 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 new WriteOutputs.TestCaseSaved(WriteStatus.COMMITTED, "p1", "P1-TC-UNIT-0001", "UNIT", "Case title",
                         "ACTIVE", 0L, List.of("M1"), 18L, author, null, null),
                 new WriteOutputs.TestSynced(WriteStatus.COMMITTED, "p1", "backend", List.of("M1"), 1, 1, 0, List.of(), 0,
-                        List.of(), 1, 0, 19L, author, null, null, null),
+                        List.of(), 1, 0, 19L, author, null, null, null, null),
                 new WriteOutputs.TestResultsRecorded(WriteStatus.COMMITTED, "p1", "M1", "RUN1", "k", false, 1, 0,
-                        0, 0, 0, 1, 1, 0, 20L, author, null, "COMPLETE", null, null),
+                        0, 0, 0, 1, 1, 0, 20L, author, null, "COMPLETE", null, null, null),
                 new AdrOutputs.AdrSaved(WriteStatus.COMMITTED, "E-ADR-0001", "p1", "PROPOSED", 1L, List.of(), 20L,
                         author, author, null),
                 new WorkRuleOutputs.RuleDecided(WriteStatus.COMMITTED, "E-P-0001", "p1", "E", "ACCEPTED", 1L, 21L,

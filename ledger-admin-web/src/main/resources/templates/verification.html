@@ -29,30 +29,9 @@
         <time th:replace="~{fragments :: time(${v.performedAt()})}">t</time>
         <span aria-hidden="true">&middot;</span>
         <span th:text="${@sessionNames.label(v.performedBy(), v.recordedAt())}">author</span>
+        <span aria-hidden="true">&middot;</span>
+        <a href="#verification-targets" th:text="#{verification.targets(${v.targets().size()})}">Targets (1)</a>
       </p>
-      <dl class="facts">
-        <dt th:text="#{common.project}">Project</dt>
-        <dd><a th:href="@{/verifications(project=${v.projectId()})}" th:text="${projectName != null ? projectName : v.projectId()}">Project</a></dd>
-        <dt th:text="#{verifications.targets}">Targets</dt>
-        <dd>
-          <span th:each="t : ${v.targets()}" class="cell-target">
-            <!--/*@thymesVar id="t" type="org.veridger.application.read.VerificationReadService.TargetView"*/-->
-            <span class="badge" th:text="${@labels.entity(t.entity())}">Issue</span>
-            <a th:if="${t.found()}" class="code" th:with="targetHref=${@links.historyItemHref(t.entity(), t.id())}" th:href="@{${targetHref}}" th:text="${t.id()}">ID</a>
-            <span th:if="${t.found()}" class="badge" th:data-state="${t.state()}" th:text="${@labels.historyState(t.entity(), t.state())}">Open</span>
-            <span th:unless="${t.found()}" class="code" th:text="(${t.id()} + ' (' + #{verifications.targetMissing} + ')')">ID</span>
-          </span>
-        </dd>
-        <dt th:text="#{verification.performedAt}">Performed at</dt>
-        <dd class="num"><time th:replace="~{fragments :: time(${v.performedAt()})}">t</time></dd>
-        <dt th:text="#{verifications.at}">Recorded at</dt>
-        <dd class="num"><time th:replace="~{fragments :: time(${v.recordedAt()})}">t</time></dd>
-        <!--/*/ <th:block th:if="${v.environment() != null}"> /*/-->
-          <dt th:text="#{verification.environment}">Environment</dt>
-          <dd class="pre-wrap" th:text="${v.environment()}">env</dd>
-        <!--/*/ </th:block> /*/-->
-      </dl>
-      <p class="hint" th:text="#{verification.immutable}">Verification records are never changed.</p>
     </div>
     <div class="page-header-actions">
       <a th:if="${v.historyId() != null}" class="button secondary btn-sm"
@@ -72,66 +51,108 @@
     <span><span th:text="#{verification.retractedNotice(${@sessionNames.label(v.retraction().retractedBy(), v.retraction().retractedAt())})}">Retracted</span> (<time th:replace="~{fragments :: time(${v.retraction().retractedAt()})}">t</time>): <span class="pre-wrap" th:text="${v.retraction().reason()}">reason</span></span>
   </div>
 
-  <section class="card" aria-labelledby="verification-method-heading">
-    <h2 id="verification-method-heading" th:text="#{verification.method}">Method</h2>
-    <div class="md-prose" th:utext="${markdown.render(v.methodSummary())}">method</div>
-  </section>
+  <div class="detail-layout" data-parts>
+    <aside class="detail-aside">
+      <section class="card" aria-labelledby="verification-details-heading">
+        <h2 id="verification-details-heading" th:text="#{verification.details}">Record</h2>
+        <dl class="facts">
+          <dt th:text="#{common.project}">Project</dt>
+          <dd><a th:href="@{/verifications(project=${v.projectId()})}" th:text="${projectName != null ? projectName : v.projectId()}">Project</a></dd>
+          <dt th:text="#{verifications.actor}">Recorded by</dt>
+          <dd th:text="${@sessionNames.label(v.performedBy(), v.recordedAt())}">author</dd>
+          <dt th:text="#{verification.performedAt}">Performed at</dt>
+          <dd class="num"><time th:replace="~{fragments :: time(${v.performedAt()})}">t</time></dd>
+          <dt th:text="#{verifications.at}">Recorded at</dt>
+          <dd class="num"><time th:replace="~{fragments :: time(${v.recordedAt()})}">t</time></dd>
+          <!--/*/ <th:block th:if="${v.environment() != null}"> /*/-->
+            <dt th:text="#{verification.environment}">Environment</dt>
+            <dd class="pre-wrap" th:text="${v.environment()}">env</dd>
+          <!--/*/ </th:block> /*/-->
+        </dl>
+        <p class="hint verification-immutable" th:text="#{verification.immutable}">Verification records are never changed.</p>
+      </section>
 
-  <section class="card" aria-labelledby="verification-items-heading"
-           th:with="passed=${v.itemsWithOutcome('PASS')}, failed=${v.itemsWithOutcome('FAIL')}, na=${v.itemsWithOutcome('NA')}">
-    <h2 id="verification-items-heading" th:text="#{verification.items(${v.items().size()})}">Check items (2)</h2>
-    <p class="hint" th:text="#{verification.items.summary(${passed}, ${failed}, ${na})}">2 passed</p>
-    <div class="table-wrap" role="region" tabindex="0" th:attr="aria-labelledby='verification-items-heading'">
-      <table id="verification-items" class="verification-items adaptive-table" role="table">
-        <caption class="sr-only" th:text="#{verification.items(${v.items().size()})}">Check items</caption>
-        <thead role="rowgroup">
-          <tr role="row">
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{verification.item.no}">#</th>
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{verification.item.what}">What</th>
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{verification.item.outcome}">Outcome</th>
-            <th scope="col" role="columnheader" class="col-p1" th:text="#{verification.item.actual}">Actual</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{verification.item.expected}">Expected</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{verification.item.how}">How</th>
-          </tr>
-        </thead>
-        <tbody role="rowgroup">
-          <tr th:each="i : ${v.items()}" th:class="${i.outcome() == 'FAIL'} ? 'item-failed'" th:attr="data-outcome=${i.outcome()}" role="row">
-            <!--/*@thymesVar id="i" type="org.veridger.application.read.VerificationReadService.ItemView"*/-->
-            <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{verification.item.no}">#</span><th:block th:text="${i.no()}">1</th:block></td>
-            <th scope="row" role="rowheader" class="cell-title col-p1" th:attr="aria-label=#{verification.item.row(${i.no()}, ${i.what()})}"><span class="cell-label" th:text="#{verification.item.what}">What</span><span th:text="${i.what()}">what</span></th>
-            <td class="col-p1" role="cell"><span class="cell-label" th:text="#{verification.item.outcome}">Outcome</span><span class="badge" th:data-state="${i.outcome() == 'NA' ? 'CANCELLED' : i.outcome()}"
-                      th:text="${@labels.verificationOutcome(i.outcome())}">Passed</span></td>
-            <td class="pre-wrap col-p1" role="cell"><span class="cell-label" th:text="#{verification.item.actual}">Actual</span><span th:text="${i.actual() != null ? i.actual() : #messages.msg('common.noneValue')}">actual</span></td>
-            <td class="pre-wrap col-p2" role="cell"><span class="cell-label" th:text="#{verification.item.expected}">Expected</span><span th:text="${i.expected() != null ? i.expected() : #messages.msg('common.noneValue')}">expected</span></td>
-            <td class="pre-wrap col-p2" role="cell"><span class="cell-label" th:text="#{verification.item.how}">How</span><span th:text="${i.how() != null ? i.how() : #messages.msg('common.noneValue')}">how</span></td>
-          </tr>
-        </tbody>
-      </table>
+      <section th:if="${!#lists.isEmpty(sameTarget)}" class="card" aria-labelledby="verification-same-heading">
+        <h2 id="verification-same-heading" th:text="#{verification.sameTarget}">Verifications of the same target</h2>
+        <ol id="verification-same-target" class="plain-list">
+          <li th:each="s : ${sameTarget}" th:attr="aria-current=${s.id() == v.id()} ? 'true'">
+            <a th:href="@{/verifications/{id}(id=${s.id()})}"><time th:replace="~{fragments :: time(${s.recordedAt()})}">t</time></a>
+            <span class="badge" th:data-state="${s.result()}" th:text="${@labels.verificationResult(s.result())}">Passed</span>
+            <span th:if="${s.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
+            <span th:if="${s.id() == v.id()}" class="hint" th:text="|(#{verification.current})|">(current)</span>
+          </li>
+        </ol>
+      </section>
+    </aside>
+
+    <div class="detail-main" data-parts>
+      <section class="card" aria-labelledby="verification-method-heading">
+        <h2 id="verification-method-heading" th:text="#{verification.method}">Method</h2>
+        <div class="md-prose" th:utext="${markdown.render(v.methodSummary())}">method</div>
+      </section>
+
+      <section class="card" aria-labelledby="verification-items-heading"
+               th:with="passed=${v.itemsWithOutcome('PASS')}, failed=${v.itemsWithOutcome('FAIL')}, na=${v.itemsWithOutcome('NA')}">
+        <h2 id="verification-items-heading" th:text="#{verification.items(${v.items().size()})}">Check items (2)</h2>
+        <p class="hint" th:text="#{verification.items.summary(${passed}, ${failed}, ${na})}">2 passed</p>
+        <div class="table-wrap" role="region" tabindex="0" th:attr="aria-labelledby='verification-items-heading'">
+          <table id="verification-items" class="verification-items adaptive-table" role="table">
+            <caption class="sr-only" th:text="#{verification.items(${v.items().size()})}">Check items</caption>
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{verification.item.no}">#</th>
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{verification.item.what}">What</th>
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{verification.item.outcome}">Outcome</th>
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{verification.item.actual}">Actual</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{verification.item.expected}">Expected</th>
+                <th scope="col" role="columnheader" class="col-p2" th:text="#{verification.item.how}">How</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              <tr th:each="i : ${v.items()}" th:class="${i.outcome() == 'FAIL'} ? 'item-failed'" th:attr="data-outcome=${i.outcome()}" role="row">
+                <!--/*@thymesVar id="i" type="org.veridger.application.read.VerificationReadService.ItemView"*/-->
+                <td class="num col-p1" role="cell"><span class="cell-label" th:text="#{verification.item.no}">#</span><th:block th:text="${i.no()}">1</th:block></td>
+                <th scope="row" role="rowheader" class="cell-title col-p1" th:attr="aria-label=#{verification.item.row(${i.no()}, ${i.what()})}"><span class="cell-label" th:text="#{verification.item.what}">What</span><span th:text="${i.what()}">what</span></th>
+                <td class="col-p1" role="cell"><span class="cell-label" th:text="#{verification.item.outcome}">Outcome</span><span class="badge" th:data-state="${i.outcome() == 'NA' ? 'CANCELLED' : i.outcome()}"
+                          th:text="${@labels.verificationOutcome(i.outcome())}">Passed</span></td>
+                <td class="pre-wrap col-p1" role="cell"><span class="cell-label" th:text="#{verification.item.actual}">Actual</span><span th:text="${i.actual() != null ? i.actual() : #messages.msg('common.noneValue')}">actual</span></td>
+                <td class="pre-wrap col-p2" role="cell"><span class="cell-label" th:text="#{verification.item.expected}">Expected</span><span th:text="${i.expected() != null ? i.expected() : #messages.msg('common.noneValue')}">expected</span></td>
+                <td class="pre-wrap col-p2" role="cell"><span class="cell-label" th:text="#{verification.item.how}">How</span><span th:text="${i.how() != null ? i.how() : #messages.msg('common.noneValue')}">how</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="verification-targets" class="card" aria-labelledby="verification-targets-heading">
+        <h2 id="verification-targets-heading" th:text="#{verification.targets(${v.targets().size()})}">Targets (1)</h2>
+        <ul class="target-rows">
+          <li th:each="t : ${v.targets()}" class="target-row">
+            <!--/*@thymesVar id="t" type="org.veridger.application.read.VerificationReadService.TargetView"*/-->
+            <span class="target-kind" th:text="${@labels.entity(t.entity())}">Issue</span>
+            <a th:if="${t.found()}" class="target-link" th:with="targetHref=${@links.historyItemHref(t.entity(), t.id())}" th:href="@{${targetHref}}">
+              <span class="code" th:text="${t.id()}">ID</span>
+              <span th:if="${t.title() != null}" class="target-title" th:text="${t.title()}">title</span>
+            </a>
+            <span th:if="${t.found()}" class="badge" th:data-state="${t.state()}" th:text="${@labels.historyState(t.entity(), t.state())}">Open</span>
+            <span th:unless="${t.found()}" class="target-link"><span class="code" th:text="${t.id()}">ID</span></span>
+            <span th:unless="${t.found()}" class="hint" th:text="#{verifications.targetMissing}">not found</span>
+          </li>
+        </ul>
+      </section>
+
+      <section id="verification-evidence" class="card" aria-labelledby="verification-evidence-heading">
+        <h2 id="verification-evidence-heading" th:text="#{verification.attachments(${v.attachmentIds().size()})}">Evidence (0)</h2>
+        <p th:if="${#lists.isEmpty(v.attachmentIds())}" class="hint" th:text="#{verification.noEvidence}">No evidence attached.</p>
+        <ul th:unless="${#lists.isEmpty(v.attachmentIds())}" class="plain-list">
+          <li th:each="a : ${v.attachmentIds()}">
+            <!--/*@thymesVar id="a" type="java.lang.String"*/-->
+            <th:block th:replace="~{fragments :: attachedFiles(${a})}"></th:block>
+          </li>
+        </ul>
+      </section>
     </div>
-  </section>
-
-  <section id="verification-evidence" class="card" aria-labelledby="verification-evidence-heading">
-    <h2 id="verification-evidence-heading" th:text="#{verification.attachments(${v.attachmentIds().size()})}">Evidence (0)</h2>
-    <p th:if="${#lists.isEmpty(v.attachmentIds())}" class="hint" th:text="#{verification.noEvidence}">No evidence attached.</p>
-    <ul th:unless="${#lists.isEmpty(v.attachmentIds())}" class="plain-list">
-      <li th:each="a : ${v.attachmentIds()}">
-        <!--/*@thymesVar id="a" type="java.lang.String"*/-->
-        <th:block th:replace="~{fragments :: attachedFiles(${a})}"></th:block>
-      </li>
-    </ul>
-  </section>
-
-  <section th:if="${!#lists.isEmpty(sameTarget)}" class="card" aria-labelledby="verification-same-heading">
-    <h2 id="verification-same-heading" th:text="#{verification.sameTarget}">Verifications of the same target</h2>
-    <ol id="verification-same-target" class="plain-list">
-      <li th:each="s : ${sameTarget}" th:attr="aria-current=${s.id() == v.id()} ? 'true'">
-        <a th:href="@{/verifications/{id}(id=${s.id()})}"><time th:replace="~{fragments :: time(${s.recordedAt()})}">t</time></a>
-        <span class="badge" th:data-state="${s.result()}" th:text="${@labels.verificationResult(s.result())}">Passed</span>
-        <span th:if="${s.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
-        <span th:if="${s.id() == v.id()}" class="hint" th:text="|(#{verification.current})|">(current)</span>
-      </li>
-    </ol>
-  </section>
+  </div>
 
   <dialog th:if="${v.retraction() == null}" id="modal-verification-retract" class="modal-dialog modal-dialog-sm"
           th:attr="data-open-on-load=${#bools.isTrue(retractFailed)}"
@@ -167,6 +188,7 @@
       </form>
     </div>
   </dialog>
+  <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

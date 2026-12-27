@@ -7,13 +7,13 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.veridger.testformat.TestNames;
-import org.veridger.testformat.TestNdjsonReader;
 import org.veridger.application.write.WriteResult.TestSyncResult.UnnumberedTest;
 import org.veridger.database.repository.LinkedTestRepository.LinkedTest;
 import org.veridger.domain.error.ValidationException;
@@ -40,16 +40,16 @@ record SuiteTests(String suite, List<SuiteTest> tests) {
             boolean disabled) {
     }
 
-    /** Checks the tests of a call; {@code max} is how many there may be. */
-    static SuiteTests of(@Nullable String suite, @Nullable List<TestSyncCommand.@Nullable TestInput> input, int max) {
+    /** Checks the tests of a call. */
+    static SuiteTests of(@Nullable String suite, @Nullable List<TestSyncCommand.@Nullable TestInput> input) {
         if (suite == null || VisibleText.isBlank("suite", suite)) {
             throw ValidationException.invalid("suite", ValidationReason.REQUIRED);
         }
         if (TestNames.isInvalidLabel(suite)) {
             throw ValidationException.invalid("suite", ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
         }
-        if (input == null || input.isEmpty() || input.size() > max) {
-            throw ValidationException.invalid(FIELD, ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(max));
+        if (input == null || input.isEmpty()) {
+            throw ValidationException.invalid(FIELD, ValidationReason.REQUIRED);
         }
         List<SuiteTest> tests = new ArrayList<>(input.size());
         Set<String> names = new HashSet<>();
@@ -89,23 +89,18 @@ record SuiteTests(String suite, List<SuiteTest> tests) {
     }
 
     private static List<String> caseIds(String path, String kind, List<@Nullable String> input) {
-        if (input.size() > TestNdjsonReader.MAX_CASE_IDS) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(TestNdjsonReader.MAX_CASE_IDS));
-        }
-        List<String> out = new ArrayList<>(input.size());
+        Set<String> out = new LinkedHashSet<>();
         for (String raw : input) {
             if (!TestCaseId.isValid(raw)) {
                 throw ValidationException.invalid(path, ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM);
             }
             TestCaseId id = TestCaseId.of(raw);
-            if (out.contains(id.value())) {
+            if (!out.add(id.value())) {
                 throw ValidationException.invalid(path, ValidationReason.LISTED_TWICE, id.value());
             }
             if (!Objects.equals(id.kindCode(), kind)) {
                 throw ValidationException.invalid(path, ValidationReason.TEST_KIND_DIFFERS, id.value(), id.kindCode(), kind);
             }
-            out.add(id.value());
         }
         return List.copyOf(out);
     }

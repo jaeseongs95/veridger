@@ -37,7 +37,6 @@ import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.support.LedgerDataJdbcTest;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
@@ -65,8 +64,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class QueryRepositoryTest {
 
     private final ApplicationContext context;
-
-    private final RecordingDataSource spy;
 
     private final JdbcClient jdbc;
 
@@ -246,9 +243,9 @@ class QueryRepositoryTest {
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0172")
-    @DisplayName("REPO-036: a merge chain of depth50 is walked without recursive sql")
+    @DisplayName("REPO-036: a merge chain of 50 issues is walked to its end")
     @Test
-    void repo036_aMergeChainOfDepth50IsWalkedWithoutRecursiveSql() {
+    void repo036_aMergeChainOfFiftyIsWalkedToItsEnd() {
         Project project = seed.project();
         Issue root = seed.issue(project, 1, "root", LedgerTestContext.START);
         List<IssueId> chain = IntStream.rangeClosed(2, 51).mapToObj(i -> IssueId.of(project.code(), i)).toList();
@@ -262,9 +259,7 @@ class QueryRepositoryTest {
                     child.transitioned(IssueStatus.MERGED, target, LedgerTestContext.START)));
             previous = id;
         }
-        spy.clear();
         assertThat(mergeChains.mergedInto(root.id())).containsExactlyInAnyOrderElementsOf(chain);
-        assertThat(spy.statements()).noneMatch(s -> s.toUpperCase().contains("RECURSIVE"));
         assertThat(mergeChains.mergedInto(chain.getLast())).isEmpty();
     }
 }

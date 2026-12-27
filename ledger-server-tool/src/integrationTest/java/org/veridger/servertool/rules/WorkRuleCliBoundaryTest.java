@@ -198,7 +198,7 @@ class WorkRuleCliBoundaryTest {
         assertThat(run("rules-import", "--set=P1", "--from=" + dirAsInput).code())
                 .contains(ServerErrorCode.RULES_FILE_INVALID);
 
-        // rules-publish boundaries: extra operand, dry-run NO_CHANGE, dry-run LIMIT_EXCEEDED (>200 rules)
+        // rules-publish boundaries: extra operand, dry-run NO_CHANGE, dry-run of more than 200 rules
         assertThat(run("rules-publish", "extra", "--set=P1", "--reason=valid reason text").code())
                 .contains(ErrorCode.TOO_MANY_ARGUMENTS);
 
@@ -210,11 +210,11 @@ class WorkRuleCliBoundaryTest {
         for (int i = 1; i <= 205; i++) {
             manyRules.append("- SHOULD keep rule number ").append(i).append('\n');
         }
-        Path overLimitMd = tmp.resolve("over-limit.md");
-        Files.writeString(overLimitMd, manyRules.toString(), StandardCharsets.UTF_8);
-        assertThat(run("rules-import", "--set=P1", "--from=" + overLimitMd).exitCode()).isZero();
-        RecordingOutput limitOut = new RecordingOutput();
-        assertThat(run(limitOut, "rules-publish", "--set=P1", "--dry-run").exitCode()).isZero();
-        assertThat(limitOut.info()).contains("LIMIT_EXCEEDED");
+        Path manyMd = tmp.resolve("many-rules.md");
+        Files.writeString(manyMd, manyRules.toString(), StandardCharsets.UTF_8);
+        assertThat(run("rules-import", "--set=P1", "--from=" + manyMd).exitCode()).isZero();
+        RecordingOutput manyOut = new RecordingOutput();
+        assertThat(run(manyOut, "rules-publish", "--set=P1", "--dry-run").exitCode()).isZero();
+        assertThat(manyOut.info()).contains("READY").doesNotContain("LIMIT_EXCEEDED");
     }
 }

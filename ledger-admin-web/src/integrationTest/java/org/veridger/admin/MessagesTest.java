@@ -38,7 +38,6 @@ import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
@@ -150,7 +149,8 @@ class MessagesTest {
         for (TaskState state : TaskState.values()) {
             names.add("task.state." + state);
         }
-        for (CriterionState state : CriterionState.values()) {
+        // the states that the history of a release criterion of an earlier release names
+        for (String state : List.of("UNKNOWN", "PLANNED", "ACTIVE", "COMPLETED", "MET", "NOT_MET")) {
             names.add("criterion.state." + state);
         }
         for (HistoryEntity entity : HistoryEntity.values()) {

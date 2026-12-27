@@ -104,11 +104,12 @@ class HostUpdateHealthProbeTest {
         when(client.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<InputStream>>any()))
                 .thenReturn(response(503, "{\"status\":\"UP\"}"))
                 .thenReturn(response(200, "{\"status\":\"DOWN\"}"))
+                .thenReturn(response(200, "{\"components\":{\"ping\":{\"status\":\"UP\"}},\"status\":\"DOWN\"}"))
                 .thenThrow(new IOException("refused"))
                 .thenThrow(new IllegalArgumentException("For input string: \"99999999999999999999\""));
 
         try (SystemHostUpdateHealthProbe probe = new SystemHostUpdateHealthProbe(client, Duration.ofSeconds(2))) {
-            for (String reason : List.of("HTTP 503", "the answer was not UP", "no answer (IOException)",
+            for (String reason : List.of("HTTP 503", "the answer was not UP", "the answer was not UP", "no answer (IOException)",
                     "invalid answer (IllegalArgumentException)")) {
                 assertThat(probe.probe(8765)).isEqualTo(new HostUpdateHealthProbe.ProbeResult(false, reason));
             }
@@ -127,14 +128,16 @@ class HostUpdateHealthProbeTest {
 
         try (SystemHostUpdateHealthProbe probe = new SystemHostUpdateHealthProbe(client, Duration.ofSeconds(2))) {
             assertThat(probe.probe(8765).up()).isFalse();
-            assertThatThrownBy(() -> probe.probe(0)).isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> probe.probe(70_000)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> probe.probe(0)).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("port must be between ");
+            assertThatThrownBy(() -> probe.probe(70_000)).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("port must be between ");
         }
 
         try (HttpClient redirecting = mock(HttpClient.class)) {
             when(redirecting.followRedirects()).thenReturn(HttpClient.Redirect.ALWAYS);
             assertThatThrownBy(() -> new SystemHostUpdateHealthProbe(redirecting, Duration.ofSeconds(2)))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(IllegalArgumentException.class).hasMessage("httpClient must use Redirect.NEVER");
         }
     }
 }

@@ -32,6 +32,8 @@ import org.jspecify.annotations.Nullable;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -493,7 +495,7 @@ class HttpOidcKeySourceBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1615")
     @Test
-    @DisplayName("defaultTransport never follows redirects, returns empty body on non-200, and enforces maxBytes cap")
+    @DisplayName("defaultTransport never follows redirects, returns empty body on non-200, and enforces maxBytes cap; it does not read the rest of an answer that it refuses")
     void defaultTransportEnforcesNoRedirectAndResponseSizeCap() throws Exception {
         AtomicInteger redirectTargetHits = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -532,6 +534,22 @@ class HttpOidcKeySourceBoundaryTest {
                 out.write(body);
             }
         });
+        // more than the buffers of the two ends hold: the issuer can send all of it only to a client that reads all of it
+        BlockingQueue<Boolean> sentAll = new LinkedBlockingQueue<>();
+        for (int status : List.of(200, 500)) {
+            server.createContext("/endless-" + status, ex -> {
+                boolean sent = false;
+                try (OutputStream out = ex.getResponseBody()) {
+                    ex.sendResponseHeaders(status, 0);
+                    for (int mebibyte = 0; mebibyte < 64; mebibyte++) {
+                        out.write(new byte[1 << 20]);
+                    }
+                    sent = true;
+                } finally {
+                    sentAll.add(sent);
+                }
+            });
+        }
         server.start();
         try {
             int port = server.getAddress().getPort();
@@ -560,6 +578,15 @@ class HttpOidcKeySourceBoundaryTest {
                     Duration.ofSeconds(5), 128))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("exceeded 128 bytes");
+
+            assertThatThrownBy(() -> transport.get(URI.create("http://127.0.0.1:" + port + "/endless-200"), LOOPBACK,
+                    Duration.ofSeconds(5), 128))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("exceeded 128 bytes");
+            assertThat(sentAll.take()).as("the rest of a body that is too large is read").isFalse();
+            assertThat(transport.get(URI.create("http://127.0.0.1:" + port + "/endless-500"), LOOPBACK,
+                    Duration.ofSeconds(5), 128).statusCode()).isEqualTo(500);
+            assertThat(sentAll.take()).as("the body of a refusal is read").isFalse();
         } finally {
             server.stop(0);
         }

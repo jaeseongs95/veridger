@@ -9,9 +9,16 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class Text {
 
-    /** Every file the command renders says so with these words (a comment in the format of the file); {@link DeployFiles} knows its own files by them. */
-    static final String MARKER = "Rendered by `ledger-cli render-deploy`";
+    /** Every file the command renders says so with these words (a comment in the format of the file). */
+    static final String MARKER = "Rendered by `ledger-server-tool render-deploy`";
+    /** What the files of a release before 18.2.0 say instead. */
+    private static final String FORMER_MARKER = "Rendered by `ledger-cli render-deploy`";
     static final String GENERATED = "# " + MARKER + " (deploy/install.sh). Do not edit: the next run replaces this file.";
+
+    /** Whether the command rendered the file that has this text, in this release or an earlier one. */
+    static boolean isRendered(String text) {
+        return text.contains(MARKER) || text.contains(FORMER_MARKER);
+    }
 
     /** One line with {@code \n} as the line end, whatever the platform is: the output is the same everywhere. */
     static void line(StringBuilder text, String line) {

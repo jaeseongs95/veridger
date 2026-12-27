@@ -1,4 +1,20 @@
 {
   "//": "SPDX-License-Identifier: AGPL-3.0-or-later",
-  "type": "commonjs"
+  "name": "@jaeseongs95/veridger-test-adapter",
+  "version": "18.1.1",
+  "description": "Links the tests of Jest, Vitest and node:test to the test cases of Veridger and writes the manifest and the results as files, with zero network calls.",
+  "license": "AGPL-3.0-or-later",
+  "type": "commonjs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaeseongs95/veridger.git",
+    "directory": "adapters/js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "veridger-*.js",
+    "veridger-*.d.ts"
+  ]
 }

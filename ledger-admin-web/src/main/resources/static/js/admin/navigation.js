@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The SPA navigation of the console: a link to a page of the console or a form sent to the application loads the next page
-// with fetch and swaps its content in place ("veridger:before-page", then "veridger:page"), with the history, the scroll
-// position and the focus of a full page load. Anything else (another origin, a file upload, a download) is left to the browser.
+// with fetch and shows it in place ("veridger:before-page", then "veridger:page"), with the history, the scroll position and
+// the focus of a full page load. When the same page comes again (a filter, the next rows, a saved change), only the parts of it
+// that changed are replaced (parts.js). Anything else (another origin, a file upload, a download) is left to the browser.
 
 import { addressOf, appBase, parseJsonObject, showToast, removeToast } from "./dom.js";
+import { showPage } from "./parts.js";
+import { startWaiting } from "./progress.js";
+import { returnTo, spotOf } from "./spot.js";
 
 // The code of the server's refusal of a form whose token is gone (AdminCode).
 const CSRF_REJECTED = "CSRF_REJECTED";
@@ -18,15 +22,28 @@ function refusalCode(response, text) {
   return new DOMParser().parseFromString(text, "text/html").querySelector("[data-error-code]")?.dataset.errorCode;
 }
 
+// Shows a page of the console in place; the browser loads it where the navigation is not started or does not know the page.
+let show = (url) => {
+  window.location.assign(url);
+  return true;
+};
+
+/**
+ * Goes to {@code url}, as if {@code origin} (the control that was used) were a link to it. Answers whether it does: not while a form
+ * is being sent.
+ */
+export function visit(url, origin) {
+  return show(url, origin);
+}
+
 /** Starts the navigation once for the document; a page without the navigation status (sign-in, setup) has none. */
 export function startNavigation() {
   const status = document.getElementById("navigation-status");
   if (!status || !window.history.pushState) { return; }
 
-  const progress = document.getElementById("nav-progress");
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = appBase();
-  const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes", "project-attributes",
+  const detailPaths = ["specs/detail", "tasks/detail", "codes", "project-attributes",
     "tests/new"];
   const pages = new Set([...navLinks.map((link) => addressOf(link.href)?.pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);
@@ -37,7 +54,6 @@ export function startNavigation() {
   let nextEntry = 0;
   let currentEntry = nextEntry;
   let pending;
-  let progressTimer = 0;
   const scrollPositions = new Map();
   const resultToasts = new Set();
   const waitToasts = new Set();
@@ -68,7 +84,7 @@ export function startNavigation() {
     document.querySelectorAll("[data-spa-nav-error]").forEach((el) => el.remove());
   }
 
-  function showNavError(url, entry) {
+  function showNavError(url, entry, reason) {
     const alerts = document.querySelector(".global-alerts");
     if (!alerts) { return; }
     clearNavError();
@@ -78,7 +94,7 @@ export function startNavigation() {
     banner.dataset.spaNavError = "";
 
     const msg = document.createElement("span");
-    msg.textContent = status.dataset.loadFailed || "Could not load the page.";
+    msg.textContent = reason || status.dataset.loadFailed || "Could not load the page.";
     banner.appendChild(msg);
 
     const actions = document.createElement("div");
@@ -108,38 +124,22 @@ export function startNavigation() {
   }
 
   function setBusy(busy) {
-    const main = document.getElementById("main");
-    if (main) { main.setAttribute("aria-busy", String(busy)); }
-    status.textContent = busy ? status.dataset.loading : "";
-    if (progressTimer) {
-      window.clearTimeout(progressTimer);
-      progressTimer = 0;
-    }
-    if (progress) {
-      if (busy) {
-        progressTimer = window.setTimeout(() => { progress.hidden = false; }, 300);
-      } else {
-        progress.hidden = true;
-      }
-    }
+    document.getElementById("main")?.setAttribute("aria-busy", String(busy));
   }
 
-  function replacePage(incoming) {
+  // Answers what is new on the page, or null when all of it is.
+  function replacePage(incoming, change) {
     document.dispatchEvent(new Event("veridger:before-page"));
     document.title = incoming.title;
     document.documentElement.lang = incoming.documentElement.lang;
-    for (const selector of ["#main", ".topbar-location", ".global-alerts", ".topbar .logout",
-      "#bottom-nav", ".view-mode-switch", 'meta[name="_csrf"]', 'meta[name="_csrf_header"]']) {
-      const previous = document.querySelector(selector);
-      const fresh = incoming.querySelector(selector);
-      if (previous && fresh) { previous.replaceWith(fresh); }
-    }
+    const added = showPage(incoming, change);
     const activeHref = incoming.querySelector("#sidebar a[aria-current='page']")?.getAttribute("href");
     navLinks.forEach((link) => {
       if (link.getAttribute("href") === activeHref) { link.setAttribute("aria-current", "page"); }
       else { link.removeAttribute("aria-current"); }
     });
     document.dispatchEvent(new Event("veridger:page"));
+    return added;
   }
 
   // Whether the node "first" comes before the node "second" in the document: "second" is inside "first" or starts after it.
@@ -190,18 +190,37 @@ export function startNavigation() {
     }
   }
 
-  function focusPage(url, position, sent) {
+  // After a part of the page was replaced on a request from inside it (a filter, the next rows, a sorted list), the owner stays
+  // where they were: the control they used keeps the focus, and the window its position, unless that has left the first new part
+  // above it; then the part is shown from its start and takes the focus.
+  function stayInPlace(spot, position, added) {
+    window.scrollTo(...position);
+    const first = added.find((element) => !element.matches("dialog") && element.getClientRects().length > 0);
+    if (first && first.getBoundingClientRect().top < 0) {
+      first.scrollIntoView({ block: "start" });
+      if (!first.hasAttribute("tabindex")) { first.setAttribute("tabindex", "-1"); }
+      first.focus({ preventScroll: true });
+    } else if (!returnTo(spot)) {
+      focusHeading();
+    }
+  }
+
+  function focusHeading() {
+    const main = document.getElementById("main");
+    if (main.contains(document.activeElement)) { return; }
+    const heading = main.querySelector("h1") || main;
+    heading.setAttribute("tabindex", "-1");
+    heading.focus({ preventScroll: true });
+  }
+
+  function focusPage(url, position, sent, spot) {
     const main = document.getElementById("main");
     const outcome = sent && formOutcome(main);
     if (outcome) {
       showOutcome(outcome);
       return true;
     }
-    if (!main.contains(document.activeElement)) {
-      const heading = main.querySelector("h1") || main;
-      heading.setAttribute("tabindex", "-1");
-      heading.focus({ preventScroll: true });
-    }
+    if (!returnTo(spot)) { focusHeading(); }
     const anchor = url.hash && document.getElementById(decodeFragment(url.hash.slice(1)));
     if (position) { window.scrollTo(...position); }
     else if (anchor) { anchor.scrollIntoView(); }
@@ -252,13 +271,15 @@ export function startNavigation() {
 
   // Shows the page a request came back with. The request itself succeeded (its change is saved): a failure here is a fault of
   // the page, logged, and the result page is then loaded by the browser instead of being reported as a failed write.
-  function showLoaded(incoming, destination, { url, body, form, entry, response, preservedScroll }) {
+  function showLoaded(incoming, destination, { url, body, form, entry, response, position, spot }) {
     try {
       if (body && !response.redirected && destination.pathname !== displayed.pathname) {
         destination.href = displayed.href;
       }
       destination.hash = (body && response.redirected && form.dataset.spaAnchor) || url.hash;
-      replacePage(incoming);
+      const samePage = destination.pathname === displayed.pathname;
+      const now = spotOf(document.activeElement) ?? spot;
+      const added = replacePage(incoming, { samePage, form });
       if (entry === undefined && destination.href !== displayed.href) {
         currentEntry = followingEntry();
         window.history.pushState({ veridgerEntry: currentEntry }, "", destination);
@@ -269,26 +290,32 @@ export function startNavigation() {
         }
       }
       displayed = destination;
-      const restoreScroll = entry !== undefined ? scrollPositions.get(entry)
-        : (response.redirected ? preservedScroll : undefined);
-      const showedOutcome = focusPage(destination, restoreScroll, Boolean(body));
-      if (preservedScroll && response.redirected && !showedOutcome) { announceResult(); }
+      if (added && !body && now && entry === undefined && !destination.hash) {
+        stayInPlace(now, position, added);
+        return;
+      }
+      const stays = body && response.redirected && form.hasAttribute("data-spa-preserve-scroll");
+      const restoreScroll = entry !== undefined ? scrollPositions.get(entry) : (stays ? position : undefined);
+      const showedOutcome = focusPage(destination, restoreScroll, Boolean(body),
+        added && (stays || entry !== undefined) ? now : null);
+      if (stays && !showedOutcome) { announceResult(); }
     } catch (fault) {
       console.error("Failed to show the loaded page", fault);
       loadDocument(destination);
     }
   }
 
-  async function navigate(url, { body, form, entry } = {}) {
+  async function navigate(url, { body, form, entry, origin } = {}) {
     pending?.controller.abort();
     clearNavError();
     const request = { controller: new AbortController(), write: Boolean(body) };
     pending = request;
-    const preservedScroll = body && form?.hasAttribute("data-spa-preserve-scroll")
-      ? [window.scrollX, window.scrollY]
-      : undefined;
-    scrollPositions.set(currentEntry, [window.scrollX, window.scrollY]);
+    const position = [window.scrollX, window.scrollY];
+    // a button that is locked while its form is sent loses the focus: where it was is read before that
+    const spot = spotOf(document.activeElement) ?? spotOf(origin);
+    scrollPositions.set(currentEntry, position);
     setBusy(true);
+    const done = startWaiting();
     // a change that failed is told on its form (with the reason when the server gave one); a page that failed to load is told
     // in the navigation status
     const reportFailure = (reason) => {
@@ -302,7 +329,7 @@ export function startNavigation() {
         form.prepend(warning);
         form.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
       } else {
-        showNavError(url, entry);
+        showNavError(url, entry, reason);
       }
     };
     try {
@@ -336,13 +363,14 @@ export function startNavigation() {
         return;
       }
 
-      showLoaded(incoming, destination, { url, body, form, entry, response, preservedScroll });
+      showLoaded(incoming, destination, { url, body, form, entry, response, position, spot });
     } catch (failure) {
       // a request that a later one replaced has nothing to tell
       if (pending !== request || request.controller.signal.aborted) { return; }
       console.error("Failed to load the page", failure);
       reportFailure(undefined);
     } finally {
+      done();
       if (pending === request) {
         pending = undefined;
         setBusy(false);
@@ -362,8 +390,15 @@ export function startNavigation() {
     const url = addressOf(link.href);
     if (!url || !isPage(url) || (url.hash && url.pathname === displayed.pathname && url.search === displayed.search)) { return; }
     event.preventDefault();
-    if (!refusedWhileWriting()) { void navigate(url); }
+    if (!refusedWhileWriting()) { void navigate(url, { origin: link }); }
   });
+
+  show = (url, origin) => {
+    if (refusedWhileWriting()) { return false; }
+    if (isPage(url)) { void navigate(url, { origin }); }
+    else { window.location.assign(url); }
+    return true;
+  };
 
   document.addEventListener("submit", (event) => {
     const form = event.target;
@@ -383,9 +418,9 @@ export function startNavigation() {
     new FormData(form, button).forEach((value, name) => { fields.append(name, String(value)); });
     if (method === "get") {
       action.search = fields.toString();
-      void navigate(action);
+      void navigate(action, { form, origin: button });
     } else {
-      void navigate(action, { body: fields, form });
+      void navigate(action, { body: fields, form, origin: button });
     }
   });
 

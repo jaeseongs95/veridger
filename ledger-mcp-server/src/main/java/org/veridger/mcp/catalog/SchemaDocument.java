@@ -94,8 +94,7 @@ final class SchemaDocument {
         Map<String, Object> properties = Objects.requireNonNull(
                 map(root.computeIfAbsent(PROPERTIES, ignored -> new SchemaNode())));
         properties.put(ResultOptions.FIELD_SELECTION_ARGUMENT, copy(Map.of("type", "array", "minItems", 1,
-                "maxItems", ResultOptions.MAX_FIELDS, "items", Map.of("type", "string", "maxLength", ResultOptions.MAX_PATH_LENGTH),
-                DESCRIPTION, fieldsDescription)));
+                "items", Map.of("type", "string", "maxLength", ResultOptions.MAX_PATH_LENGTH), DESCRIPTION, fieldsDescription)));
         properties.put(ResultOptions.STRUCTURED_ONLY, copy(Map.of("type", "boolean", DESCRIPTION, structuredDescription)));
     }
 

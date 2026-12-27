@@ -115,7 +115,7 @@ public final class DeployFiles {
             return List.of();
         }
         List<String> lines = Files.readAllLines(file, StandardCharsets.ISO_8859_1);
-        return lines.stream().anyMatch(line -> line.contains(Text.MARKER)) ? lines : List.of();
+        return lines.stream().anyMatch(Text::isRendered) ? lines : List.of();
     }
 
     private List<Path> targets(HostPaths paths, @Nullable Path root, List<RenderedFile> files) {
@@ -192,7 +192,7 @@ public final class DeployFiles {
             return false;
         }
         // the marker is ASCII: a one-byte decoding finds it in any text and never fails on a file of another encoding
-        return new String(folder.readAllBytes(name, MAX_RENDERED_BYTES), StandardCharsets.ISO_8859_1).contains(Text.MARKER);
+        return Text.isRendered(new String(folder.readAllBytes(name, MAX_RENDERED_BYTES), StandardCharsets.ISO_8859_1));
     }
 
     /** The digest of a file as large as a JAR may be, which is read in pieces. */

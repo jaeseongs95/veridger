@@ -25,7 +25,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.CheckResult;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -61,7 +60,7 @@ class StateLiteralSourceTest {
             Map.entry("WorkRuleReadRepository.java", List.of(WorkRuleSetKind.class, WorkRuleSetState.class)),
             Map.entry("WorkRuleMutationRepository.java", List.of(WorkRuleProposalState.class, WorkRuleSetState.class)),
             Map.entry("MilestoneRepository.java", List.of(MilestoneStatus.class, IssueStatus.class, SpecStatus.class,
-                    TaskState.class, CriterionState.class, HistoryEntity.class)),
+                    TaskState.class, HistoryEntity.class)),
             Map.entry("MilestoneEvidenceRepository.java", List.of(HistoryEntity.class, HistoryOp.class)),
             Map.entry("TestRunRepository.java", List.of(TestRunState.class, TestRunSource.class, TestOutcome.class,
                     TestCaseState.class)),
@@ -73,16 +72,13 @@ class StateLiteralSourceTest {
             Map.entry("SpecQueryRepository.java", List.of(SpecStatus.class, HistoryEntity.class)),
             Map.entry("TaskQueryRepository.java", List.of(TaskState.class, DeliverableTarget.class)),
             Map.entry("StatsQueryRepository.java", List.of(HistoryEntity.class)),
-            Map.entry("CriterionQueryRepository.java", List.of(CriterionState.class, MilestoneStatus.class, HistoryEntity.class,
-                    HistoryOp.class)),
-            Map.entry("CriterionVersionArchiveRepository.java", List.of(HistoryEntity.class, HistoryOp.class)),
             Map.entry("DeliverableQueryRepository.java", List.of(DeliverableTarget.class, CheckResult.class)),
             Map.entry("VerificationRepository.java", List.of(HistoryEntity.class, HistoryOp.class, CheckOutcome.class,
                     VerificationVerdict.class)),
             Map.entry("VerificationQueryRepository.java", List.of(HistoryEntity.class, HistoryOp.class,
                     VerificationVerdict.class)),
             Map.entry("HistoryQueryRepository.java", List.of(HistoryEntity.class, HistoryOp.class)),
-            Map.entry("AttentionSql.java", List.of(IssueStatus.class, SpecStatus.class, TaskState.class, CriterionState.class,
+            Map.entry("AttentionSql.java", List.of(IssueStatus.class, SpecStatus.class, TaskState.class,
                     MilestoneStatus.class, TestCaseState.class, TestOutcome.class)));
 
     /** A comparison of the kind of a milestone item with a literal; the token of a kind is bound (StateParameters). */

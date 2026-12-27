@@ -63,6 +63,8 @@ public record HostUpdateApplyOptions(
     public static final long MAX_SIGNATURE_BYTES = 16_384L;
     /** Maximum accepted size for each staged server JAR. */
     public static final long MAX_JAR_BYTES = 256L * 1024L * 1024L;
+    /** Maximum accepted size for the host updater script of a release. */
+    public static final long MAX_SCRIPT_BYTES = 1024L * 1024L;
 
     /** Server JARs replaced atomically as one release set. */
     public static final List<String> SERVER_JARS = List.of(

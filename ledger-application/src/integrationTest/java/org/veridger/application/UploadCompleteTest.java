@@ -4,7 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.testing.Refusals.failedWith;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -17,22 +17,22 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.application.attachment.AttachmentReaders;
 import org.veridger.application.attachment.AttachmentStore;
+import org.veridger.application.attachment.KeptAttachments;
 import org.veridger.application.attachment.StorageKeys;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadService;
 import org.veridger.application.attachment.UploadService.ClosedFile;
 import org.veridger.application.attachment.UploadService.FinishPlan;
 import org.veridger.application.gate.WriteGate;
+import org.veridger.application.json.LedgerJson;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.Uploads;
 import org.veridger.database.repository.AttachmentFileRepository;
 import org.veridger.database.repository.AttachmentRepository;
-import org.veridger.database.repository.AttachmentStorageRepository;
-import org.veridger.application.json.LedgerJson;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.LookupCode;
@@ -85,8 +85,7 @@ class UploadCompleteTest {
                     row.declaredSize(), row.declaredSha256())));
         }
         UploadService completing = new UploadService(ctx.bean(WriteGate.class), reaperBeforeTheSecondRow(ctx),
-                ctx.bean(AttachmentRepository.class), ctx.bean(AttachmentFileRepository.class),
-                ctx.bean(AttachmentStorageRepository.class), ctx.bean(HistoryQueryRepository.class), ctx.bean(LedgerJson.class),
+                ctx.bean(KeptAttachments.class), ctx.bean(AttachmentReaders.class), ctx.bean(LedgerJson.class),
                 ctx.bean(AttachmentProperties.class), ctx.bean(StorageKeys.class),
                 ctx.bean(Clock.class));
 

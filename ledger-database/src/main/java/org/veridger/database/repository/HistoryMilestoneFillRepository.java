@@ -22,7 +22,6 @@ import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.OwnerAction;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -266,13 +265,13 @@ public class HistoryMilestoneFillRepository {
         }
         Change kind = marked.change("kind");
         String token = kind.after() == null ? kind.before() : kind.after();
-        if (Objects.equals(token, LinkKind.CRITERION_TASK.token())) {
+        if ("criterion_task".equals(token)) {
             return HistoryEntity.TASK;
         }
-        if (Objects.equals(token, LinkKind.CRITERION_ISSUE.token())) {
+        if ("criterion_issue".equals(token)) {
             return HistoryEntity.ISSUE;
         }
-        return Objects.equals(token, LinkKind.CRITERION_SPEC.token()) ? HistoryEntity.SPEC : null;
+        return "criterion_spec".equals(token) ? HistoryEntity.SPEC : null;
     }
 
     /** The milestones with what they were called over time, and the links as they are now. */

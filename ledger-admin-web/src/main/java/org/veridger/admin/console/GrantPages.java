@@ -20,7 +20,6 @@ import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.admin.Shown;
 import org.veridger.application.read.CatalogService.ProjectView;
-import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
@@ -149,7 +148,6 @@ public class GrantPages {
         model.put("scopeGroups", SessionAccessView.GROUPS);
         model.put("providedPresets", List.of(ProvidedPreset.values()));
         model.put("presets", access.presets());
-        model.put("presetLimit", GrantPreset.MAX_PRESETS);
         model.put("statuses", List.of(SessionListStatus.values()));
         model.put("sorts", List.of(SessionListSort.values()));
         model.put("sizes", Paging.SIZES);

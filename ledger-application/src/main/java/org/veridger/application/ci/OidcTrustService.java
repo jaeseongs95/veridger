@@ -61,7 +61,6 @@ public class OidcTrustService {
     public static final int MAX_SUBJECT_LENGTH = 500;
     public static final int MAX_CLAIM_NAME_LENGTH = 120;
     public static final int MAX_CLAIM_VALUE_LENGTH = 500;
-    public static final int MAX_CLAIM_RULES = 20;
 
     private static final Set<String> RESERVED_CLAIMS = Set.of("iss", "aud", "exp", "nbf", "iat", "jti");
 
@@ -189,8 +188,8 @@ public class OidcTrustService {
     }
 
     @Transactional(readOnly = true)
-    public List<OidcTrustPolicy> listAll(int limit) {
-        return trusts.listAll(Math.clamp(limit, 1, 500)).stream().map(this::toModel).toList();
+    public List<OidcTrustPolicy> listAll() {
+        return trusts.listAll().stream().map(this::toModel).toList();
     }
 
     @Transactional(readOnly = true)
@@ -264,10 +263,6 @@ public class OidcTrustService {
     private static List<OidcClaimRule> validateClaimRules(@Nullable List<@Nullable OidcClaimRule> input) {
         if (input == null || input.isEmpty()) {
             return List.of();
-        }
-        if (input.size() > MAX_CLAIM_RULES) {
-            throw ValidationException.invalid("claim_rules", ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(MAX_CLAIM_RULES));
         }
         List<OidcClaimRule> out = new ArrayList<>(input.size());
         for (int i = 0; i < input.size(); i++) {

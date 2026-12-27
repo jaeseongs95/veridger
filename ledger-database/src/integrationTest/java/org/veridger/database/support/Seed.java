@@ -6,16 +6,12 @@ import java.time.Instant;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionFields;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueFields;
@@ -28,7 +24,6 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectCode;
@@ -120,22 +115,5 @@ public final class Seed {
                 Patch.set("success"), Patch.absent(), Patch.absent(), Patch.absent());
         Task task = Task.plan(id, fields, LedgerTestContext.START);
         return LedgerTestContext.as(ALICE, () -> transactions.run(() -> beans.get(TaskRepository.class).save(task)));
-    }
-
-    public Criterion criterion(Project project, String id, String milestone, String code) {
-        CriterionFields fields = CriterionFields.of(Patch.set(project.id().value()), Patch.set(milestone),
-                Patch.absent(), Patch.absent(), Patch.set(code), Patch.set("criterion text"));
-        MilestoneRepository milestones = beans.get(MilestoneRepository.class);
-        return LedgerTestContext.as(ALICE, () -> transactions.run(() -> {
-            String msId = milestones.find(project.id().value(), milestone)
-                    .map(MilestoneRepository.Stored::id)
-                    .orElseGet(() -> {
-                        String createdId = "ms:" + project.id().value() + ":" + milestone;
-                        milestones.insert(project.id().value(), createdId, milestone, null);
-                        return createdId;
-                    });
-            Criterion criterion = Criterion.open(CriterionId.of(id), fields, msId);
-            return beans.get(CriterionRepository.class).save(criterion);
-        }));
     }
 }

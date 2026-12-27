@@ -109,7 +109,7 @@ class CiAndOAuthRepositoryBoundaryTest {
         assertThat(trusts.findById(policyId)).contains(row);
         assertThat(trusts.listByProject(pid.value())).extracting(PolicyRow::id).contains(policyId);
         assertThat(trusts.listActiveByProjectAndIssuer(pid.value(), issuer)).extracting(PolicyRow::id).contains(policyId);
-        assertThat(trusts.listAll(50)).extracting(PolicyRow::id).contains(policyId);
+        assertThat(trusts.listAll()).extracting(PolicyRow::id).contains(policyId);
 
         // Optimistic lock update: wrong expected version returns false, matching version succeeds and increments
         PolicyRow updated = new PolicyRow(policyId, pid.value(), "Main CI v2", issuer, "veridger:demo", "repo:acme/*",

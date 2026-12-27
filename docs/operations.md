@@ -27,7 +27,7 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 
 ### Pre-deployment gates and ledger ordering
 
-- **Independent pre-deployment approval:** Deploy only releases whose milestone scope has completed independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking defects across the target release and carried-over blockers, and with all required CI and quality checks passing.
+- **Independent pre-deployment approval:** Deploy only releases whose milestone scope has completed independent verification (`VERIFIED`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking defects across the target release and carried-over blockers, and with all required CI and quality checks passing.
 - **Chronological ledger registration:** Before starting any high-risk production deployment, schema migration, or rollback, register the deployment task in the project ledger and transition it to `ACTIVE` before modifying the host. Record execution evidence, installed version, schema state, and `/healthz` checks in chronological order rather than backfilling records after unlogged host changes.
 
 ### Update and migration procedure
@@ -39,39 +39,12 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
   From the checks to the end of that version, `migrate` locks the tables they read against writes, so a service that still runs cannot add a row in between; it waits for the version.
 - A 12.x database reaches this release through the `migrate` of 14.2.2, which applies `V32` (see the [upgrade path](compatibility.md#upgrade-path)); the next point describes that step.
 - A 12.x version ID that another project or another name also uses is no conflict: before `V32`, in the same step, `migrate` gives each such version an ID of its own (derived from its project, old ID and name, so the same data always gets the same ID) and moves its links with it, so that every version name of every project becomes a milestone with its links. The version that keeps the old ID is the one `V32` keeps (the first project, then the first name). Each new ID is written to the log of `migrate` with the project, the name and the old ID.
-- A database that still holds unresolved 12.x links from release criteria to versions other than their own milestone is below `V56` (`17.0.2`), so this release refuses it with `UPGRADE_PATH_REFUSED` before changing anything. Resolve those links while stepping through 14.2.2 on the [upgrade path](compatibility.md#upgrade-path); any links kept during that upgrade can be reviewed or restored into the read-only archive from ledger history afterward ([Restore criterion links to other versions](#restore-criterion-links-to-other-versions)).
+- A database that still holds unresolved 12.x links from release criteria to versions other than their own milestone is below `V56` (`17.0.2`), so this release refuses it with `UPGRADE_PATH_REFUSED` before changing anything. Resolve those links while stepping through 14.2.2 on the [upgrade path](compatibility.md#upgrade-path). The history rows that record them stay in the ledger.
 - After the schema files, `migrate` gives each milestone whose name was carried over in a form that cannot be looked up by name (white space at either end, white space only, or more than 100 characters) a unique name that can be: the name is stripped and shortened, and ` (2)`, ` (3)`, and so on are added when another milestone of the project already has it. `migrate` prints each rename and records it as `MILESTONE_RENAMED` in the owner's audit trail with the milestone ID and the old name. Running `migrate` again renames nothing.
-- After that, `migrate` numbers the milestones that have no order yet (an upgrade from 14.x gives every milestone a temporary one). Each project gets 1 to n in the order its milestones were made, as far as the ledger recorded it: the stored answer of the batch write that created a milestone is exact; otherwise the earliest record that linked an item to a milestone, or created a release criterion of it, under its current name is used. Milestones with no such record (made in the admin web and never linked, carried over from older releases, or renamed since their last record) come first, ordered by name with numbers compared by value. `migrate` prints the count for each project. A history row or stored batch answer that cannot be read is damaged: `migrate` stops with `INTEGRITY_VIOLATION` before that project is numbered and passes over no record. Each project is numbered in one transaction; if `migrate` stops part way, the next run numbers the rest, and a run with nothing left changes nothing. If the order is wrong, an agent can move a milestone with `ledger_batch` (`op=milestone`, `move_before_id`, `move_after_id` or `move_to`).
-- `V36` creates the release criterion table again, so its grants are lost until `migrate` grants the application account again; the tables that a schema version adds have no grants until then either. Run `migrate` with `--app-account`; a server started before the grants are applied stops at its start check with `SCHEMA_TABLE_NOT_GRANTED`. The start check reads every table that the grants of the application account include.
+- After that, `migrate` numbers the milestones that have no order yet (an upgrade from 14.x gives every milestone a temporary one). Each project gets 1 to n in the order its milestones were made, as far as the ledger recorded it: the stored answer of the batch write that created a milestone is exact; otherwise the earliest record that linked an item to a milestone under its current name is used. Milestones with no such record (made in the admin web and never linked, carried over from older releases, or renamed since their last record) come first, ordered by name with numbers compared by value. `migrate` prints the count for each project. A history row or stored batch answer that cannot be read is damaged: `migrate` stops with `INTEGRITY_VIOLATION` before that project is numbered and passes over no record. Each project is numbered in one transaction; if `migrate` stops part way, the next run numbers the rest, and a run with nothing left changes nothing. If the order is wrong, an agent can move a milestone with `ledger_batch` (`op=milestone`, `move_before_id`, `move_after_id` or `move_to`).
+- `V72` removes the release criteria: their tables and the permissions `criterion_create` and `criterion_update`. The history rows of the criteria stay in the ledger and can be read with `ledger_history` and on the **History** page.
+- The tables that a schema version adds have no grants until `migrate` grants the application account again. Run `migrate` with `--app-account`; a server started before the grants are applied stops at its start check with `SCHEMA_TABLE_NOT_GRANTED`. The start check reads every table that the grants of the application account include.
 - If you upgraded a 12.x database to 13.0.0 through 14.0.0, those releases ran `V32` without the data checks. To learn whether that upgrade dropped rows, restore the pre-upgrade backup to an isolated database and run the `ledger-cli migrate` of 14.2.2 against it (this release refuses a 12.x database with `UPGRADE_PATH_REFUSED`). If it stops with `SCHEMA_DATA_CONFLICT` for `V32`, the rows that the checks name were not carried into your ledger; recover what you need from that backup by hand.
-
-### Restore criterion links to other versions
-
-A 12.x ledger could link a release criterion to a version other than its own milestone. Milestones have no place for such a link, so the upgrade to milestones does not carry it: 13.0.0 through 14.0.0 dropped these links without a record, and 14.2.2 stops until the operator decides whether to discard or keep those links, recording each decision in ledger history. From 15.0.0, `ledger-server-tool criterion-version-links` keeps such links in a read-only archive. The criterion page of the admin web and `ledger_criterion` (`archived_version_links`) show them. An archived link is shown only: the criterion does not count toward the readiness of that milestone, and no rule of that milestone applies to it.
-
-In `18.0.0`, `criterion-version-links` reads **ledger history only**: the history rows written when keeping links during the upgrade to milestones, and 12.x history rows that linked a criterion to a version and were not undone. Because the 12.x admin console changed such links without writing a history row, the second kind can miss links; the command prints a warning when it lists them. The earlier `--source`, `--backup-url`, `--backup-account`, and `--backup-schema` options are removed.
-
-Each link is matched to the milestone its version became: the milestone with the same ID and name, otherwise the milestone with the same name, otherwise the milestone with the same ID (renamed since). A link without a matching milestone is reported as "no matching milestone" and is never restored. A link to the criterion's own milestone was carried by the upgrade and is left alone.
-
-1. List the links from ledger history and check the milestone of each one. Nothing is written.
-
-   ```
-   ledger-server-tool criterion-version-links list
-   ```
-
-   `--project=<id>` limits the run to one project.
-2. Run the restore as a dry run, then for real. Only the owner account writes the archive, so the restore needs `--owner-account`; its password is typed at a hidden prompt, or read from standard input with `--stdin`, and is never stored.
-
-   ```
-   ledger-server-tool criterion-version-links restore --dry-run
-   ledger-server-tool criterion-version-links restore --owner-account=<ddl-account>
-   ```
-
-3. To give up the remaining links instead, run `discard` (optionally with `--dry-run` or `--project=<id>`). It records each link as given up and changes nothing else.
-
-Each restored link gets one row in the archive and one `CRIT_LINK_RESTORED` row in the owner's audit trail; each given-up link gets one `CRIT_LINK_DISCARDED` row. A link that is already restored or given up is left alone, so running the command again writes nothing. A history row whose changes cannot be read is damaged: the command stops with `INTEGRITY_VIOLATION` before anything is written.
-
-To verify, run `list` again: the restored links show "restored already" and the given-up links show "recorded as given up". The criterion page shows the archived links under **Archived links to other versions**.
 
 ## Back up and restore
 

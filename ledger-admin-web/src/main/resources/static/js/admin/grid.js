@@ -135,15 +135,13 @@ const NARROWEST = 24;
 const TOKEN_SELECTOR = ".cell-id, code, .code, .fingerprint, .session-id, kbd, samp, pre";
 const SKIPPED_SELECTOR = ".sr-only, .cell-label, [hidden], .verification-targets-full";
 // Elements kept whole on one line.
-const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button";
+const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button, .time-part";
 const ACTION_GROUP_SELECTOR = ".project-actions, .action-btn-group";
 
-function resolveReadyIfIdle(notify = true) {
+function resolveReadyIfIdle() {
   if (pendingBuilds === 0) {
     document.documentElement.dataset.vgGridsReady = "true";
-    if (notify) {
-      document.dispatchEvent(new CustomEvent("veridger:grids-ready"));
-    }
+    document.dispatchEvent(new CustomEvent("veridger:grids-ready"));
   }
 }
 
@@ -489,7 +487,6 @@ function classify(th, sampleCells) {
     || sampleCells.some((c) => c.classList.contains("cell-time") || c.querySelector("time[datetime]") !== null);
   const isWide = sampleCells.some((c) =>
     c.classList.contains("cell-title")
-    || c.classList.contains("cell-criterion")
     || c.classList.contains("cell-reason")
     || c.classList.contains("session-cell")
     || c.classList.contains("project-description")
@@ -923,6 +920,8 @@ function upgradeTable(tableEl) {
   if (ariaLabel) { host.setAttribute("aria-label", ariaLabel); }
 
   tableEl.dataset.vgUpgraded = "true";
+  // the page keeps its height until the rows are drawn, so nothing below the list moves up and down again
+  wrap.style.minHeight = `${wrap.offsetHeight}px`;
   tableEl.replaceWith(host);
 
   /** @type {GridRecord} */
@@ -1024,6 +1023,7 @@ function upgradeTable(tableEl) {
   record.settleBuild = () => {
     if (builtSettled) { return; }
     builtSettled = true;
+    wrap.style.minHeight = "";
     endOfBuild();
     pendingBuilds = Math.max(0, pendingBuilds - 1);
     resolveReadyIfIdle();
@@ -1097,9 +1097,11 @@ function upgradeTable(tableEl) {
   if (tbodyId) { byTargetId.set(tbodyId, record); }
 }
 
-function destroyAll() {
-  resizeObserver?.disconnect();
-  instances.forEach((record) => {
+// Ends the grids whose list is no longer on the page.
+function destroyGone() {
+  instances.forEach((record, host) => {
+    if (record.wrap.isConnected) { return; }
+    resizeObserver?.unobserve(host);
     record.destroyed = true;
     record.pendingFilter = null;
     if (record.built && !record.tabulator.destroyed) {
@@ -1112,17 +1114,15 @@ function destroyAll() {
     record.sortStatus = null;
     record.host.replaceChildren();
     record.settleBuild();
+    instances.delete(host);
+    byWrap.delete(record.wrap);
+    if (byTargetId.get(record.tbodyId) === record) { byTargetId.delete(record.tbodyId); }
   });
-  instances.clear();
-  byTargetId.clear();
-  byWrap.clear();
-  pendingBuilds = 0;
-  resolveReadyIfIdle(false);
 }
 
-/** Turns the tables of the page into grids, until the page is left (desktop shell only). */
+/** Turns the tables of the page into grids (desktop shell only); a grid lasts as long as its list is on the page. */
 export function connectGrids(signal) {
-  signal.addEventListener("abort", destroyAll, { once: true });
+  destroyGone();
   if (typeof gridClass() !== "function" || !ruler || isMobileShell()) {
     resolveReadyIfIdle();
     return;
@@ -1185,7 +1185,7 @@ function linkOrText(className, href, text) {
  */
 function buildAttentionRowData(item, includeProject) {
   // Column order matches overview.html:
-  // 0: Kind, 1: Title (link), 2: ID (link), 3: Entity, 4: Owner, 5: Updated, [6: Project]
+  // 0: ID (link), 1: Kind, 2: Title (link), 3: Entity, 4: Owner, 5: Updated, [6: Project]
   const safeHref = isSafeInternalHref(item.itemHref) ? item.itemHref : "";
   const nKind = linkOrText("", "", item.kindLabel || item.kind || "");
   const nTitle = linkOrText("cell-title", safeHref,
@@ -1212,12 +1212,12 @@ function buildAttentionRowData(item, includeProject) {
 
   const row = {
     __meta: { rowClass: "", searchText: ((item.title || "") + " " + (item.id || "")).toLowerCase() },
-    c0: (item.kindLabel || item.kind || "").toLowerCase(),
-    __n_0: nKind,
-    c1: (item.title || item.id || "").toLowerCase(),
-    __n_1: nTitle,
-    c2: (item.id || "").toLowerCase(),
-    __n_2: nId,
+    c0: (item.id || "").toLowerCase(),
+    __n_0: nId,
+    c1: (item.kindLabel || item.kind || "").toLowerCase(),
+    __n_1: nKind,
+    c2: (item.title || item.id || "").toLowerCase(),
+    __n_2: nTitle,
     c3: (item.entityLabel || item.entity || "").toLowerCase(),
     __n_3: nEntity,
     c4: (item.ownerLabel || "").toLowerCase(),

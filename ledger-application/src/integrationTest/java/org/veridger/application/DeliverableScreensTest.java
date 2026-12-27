@@ -4,7 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -323,7 +323,6 @@ class DeliverableScreensTest {
         Recorded r = Objects.requireNonNull(recorded);
         DeliverableService service = s.bean(DeliverableService.class);
 
-        assertRefused(() -> query(service, s, "criterion", null, null, null, null), ValidationReason.UNKNOWN_VALUE);
         assertRefused(() -> query(service, s, null, "not a code", null, null, null), ValidationReason.MUST_MATCH);
         s.bean(CommonCodeService.class).set(new CodeCommand("DELIVERABLE_KIND", RETIRED_KIND, "옛 종류", "Old kind", null, null,
                 90, "INACTIVE"), TestOwners.OWNER);

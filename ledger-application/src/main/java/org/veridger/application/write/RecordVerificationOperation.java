@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -17,11 +16,9 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
-import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.EntryMilestones;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.application.write.WriteResult.RecordVerificationResult;
@@ -65,36 +62,20 @@ import org.springframework.stereotype.Component;
 @Component
 public class RecordVerificationOperation extends WriteOperation<RecordVerificationCommand, RecordVerificationResult> {
 
-    /** The most targets of one record. */
-    public static final int MAX_TARGETS = 50;
-    /** The most check items of one record. */
-    public static final int MAX_ITEMS = 200;
-    /** The most evidence attachments of one record. */
-    public static final int MAX_ATTACHMENTS = 20;
-
-    private final WriteGate gate;
-    private final Rows rows;
     private final IdAllocator ids;
     private final VerificationRepository verifications;
     private final WorkRuleReadRepository workRules;
     private final WorkRuleAckGate ackGate;
-    private final HistoryWriter history;
     private final AttachmentLinks attachments;
-    private final Clock clock;
 
-    public RecordVerificationOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
-            VerificationRepository verifications, WorkRuleReadRepository workRules, WorkRuleAckGate ackGate,
-            HistoryWriter history, AttachmentLinks attachments, Clock clock) {
-        super(gate, receipts, ReceiptOperation.RECORD_VERIFICATION, RecordVerificationResult.class);
-        this.gate = gate;
-        this.rows = rows;
+    public RecordVerificationOperation(WriteTools tools, IdAllocator ids, VerificationRepository verifications,
+            WorkRuleReadRepository workRules, WorkRuleAckGate ackGate, AttachmentLinks attachments) {
+        super(tools, ReceiptOperation.RECORD_VERIFICATION, RecordVerificationResult.class);
         this.ids = ids;
         this.verifications = verifications;
         this.workRules = workRules;
         this.ackGate = ackGate;
-        this.history = history;
         this.attachments = attachments;
-        this.clock = clock;
     }
 
     @Override
@@ -149,23 +130,23 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
         for (String attachment : evidence) {
             attachments.requireOwnedBy(attachment, ctx.author());
         }
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        ctx.pinProject(rows, project);
-        Project row = rows.project(project);
+        Instant now = now();
+        ctx.pinProject(rows(), project);
+        Project row = rows().project(project);
         for (TargetRef target : lockOrder(targets)) {
             ProjectId owner = switch (target.entity()) {
-                case ISSUE -> ctx.pinIssue(rows, IssueId.of(target.id()));
-                case SPEC -> ctx.pinSpec(rows, SpecId.of(target.id()));
+                case ISSUE -> ctx.pinIssue(rows(), IssueId.of(target.id()));
+                case SPEC -> ctx.pinSpec(rows(), SpecId.of(target.id()));
                 // targets() accepts issue, spec and task only
-                default -> ctx.pinTask(rows, TaskId.of(target.id()));
+                default -> ctx.pinTask(rows(), TaskId.of(target.id()));
             };
             if (!Objects.equals(owner, project)) {
-                throw gate.elsewhere(ctx.session(), new Resolution.Found(owner, target.entity().token(), target.id()),
+                throw gate().elsewhere(ctx.session(), new Resolution.Found(owner, target.entity().token(), target.id()),
                         ValidationException.invalid("targets[" + targets.indexOf(target) + "].id",
                                 ValidationReason.TARGET_IN_OTHER_PROJECT, project.value()));
             }
         }
-        ctx.authorize(gate, List.of(new Target(project, Scope.VERIFICATION_REC)));
+        authorize(ctx, List.of(new Target(project, Scope.VERIFICATION_REC)));
         List<VerificationRepository.Item> stampedItems = stampRuleVersions(ctx, project, items);
         long number = ids.nextVerificationNo(row.code());
         VerificationId id = VerificationId.of(row.code(), number);
@@ -186,7 +167,7 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
                 .with("performed_at", null, ChangeSet.text(performedAt == null ? now : performedAt))
                 .with("environment", null, environment)
                 .with("attachment_ids", null, evidence.isEmpty() ? null : String.join(", ", evidence));
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.VERIFICATION, id.value(),
+        long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.VERIFICATION, id.value(),
                 HistoryOp.CREATE, changes).withOwner(id.value()).withProject(project.value())
                 .withMilestonesOf(targets.stream().map(t -> new EntryMilestones.Item(t.entity(), t.id()))
                         .toArray(EntryMilestones.Item[]::new)));
@@ -202,9 +183,8 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     }
 
     private static List<TargetRef> targets(@Nullable List<RecordVerificationCommand.@Nullable TargetInput> input) {
-        if (input == null || input.isEmpty() || input.size() > MAX_TARGETS) {
-            throw ValidationException.invalid("targets", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_TARGETS));
+        if (input == null || input.isEmpty()) {
+            throw ValidationException.invalid("targets", ValidationReason.REQUIRED);
         }
         List<TargetRef> out = new ArrayList<>(input.size());
         Set<String> seen = new HashSet<>();
@@ -237,8 +217,8 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
 
     private static List<VerificationRepository.Item> items(
             @Nullable List<RecordVerificationCommand.@Nullable ItemInput> input) {
-        if (input == null || input.isEmpty() || input.size() > MAX_ITEMS) {
-            throw ValidationException.invalid("items", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(MAX_ITEMS));
+        if (input == null || input.isEmpty()) {
+            throw ValidationException.invalid("items", ValidationReason.REQUIRED);
         }
         List<VerificationRepository.Item> out = new ArrayList<>(input.size());
         for (int i = 0; i < input.size(); i++) {
@@ -300,10 +280,6 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     private static List<String> attachmentIds(@Nullable List<@Nullable String> input) {
         if (input == null || input.isEmpty()) {
             return List.of();
-        }
-        if (input.size() > MAX_ATTACHMENTS) {
-            throw ValidationException.invalid("attachment_ids", ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(MAX_ATTACHMENTS));
         }
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < input.size(); i++) {

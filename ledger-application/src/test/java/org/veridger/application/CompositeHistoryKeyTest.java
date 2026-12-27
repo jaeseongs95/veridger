@@ -14,7 +14,6 @@ import org.veridger.application.history.HistoryKey.DeliverableKey;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueRuleLink;
@@ -24,9 +23,7 @@ import org.veridger.domain.model.SpecTaskLink;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
@@ -77,15 +74,9 @@ class CompositeHistoryKeyTest {
         assertThat(HistoryKey.issueRelation(HistoryKey.entityId(relation), HistoryKey.owner(relation))).contains(relation);
         assertThat(HistoryKey.issueRelation(HistoryKey.entityId(relation), null)).contains(relation);
 
-        CriterionLink toTask = CriterionLink.toTask(CriterionId.of("C1"), TaskId.of("E2E-T-0001"));
-        CriterionLink toIssue = CriterionLink.toIssue(CriterionId.of("C1"), I1);
-        CriterionLink toSpec = CriterionLink.toSpec(CriterionId.of("C1"), SpecId.of("E2E-S-0001"));
-        for (CriterionLink link : new CriterionLink[] {toTask, toIssue, toSpec}) {
-            assertThat(HistoryKey.owner(link)).isEqualTo("C1");
-            assertThat(HistoryKey.criterionLink(HistoryKey.entityId(link), "C1", link.kind())).contains(link);
-            assertThat(HistoryKey.criterionLink(HistoryKey.entityId(link), null, link.kind())).contains(link);
-        }
-        assertThat(HistoryKey.entityId(toIssue)).isEqualTo("C1|E2E-I-0001");
+        // the link of a release criterion of an earlier release: its row stays, the kind of its target is not in the key
+        assertThat(HistoryKey.criterionLink("C1|E2E-T-0001", "C1")).contains(new HistoryKey.CriterionLinkKey("C1", "E2E-T-0001"));
+        assertThat(HistoryKey.criterionLink("C1|E2E-T-0001", null)).contains(new HistoryKey.CriterionLinkKey("C1", "E2E-T-0001"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7089")
@@ -129,13 +120,9 @@ class CompositeHistoryKeyTest {
         assertThat(HistoryKey.specTask("P|X|T", HistoryKey.owner(first))).contains(first);
         assertThat(HistoryKey.specTask("P|X|T", HistoryKey.owner(second))).contains(second);
         assertThat(HistoryKey.specTask("P|X|T", null)).as("without the owner two readings remain").isEmpty();
-
-        CriterionLink critFirst = CriterionLink.toTask(CriterionId.of("C|X"), TaskId.of("T"));
-        CriterionLink critSecond = CriterionLink.toTask(CriterionId.of("C"), TaskId.of("X|T"));
-        assertThat(HistoryKey.entityId(critFirst)).isEqualTo(HistoryKey.entityId(critSecond));
-        assertThat(HistoryKey.criterionLink("C|X|T", "C|X", LinkKind.CRITERION_TASK)).contains(critFirst);
-        assertThat(HistoryKey.criterionLink("C|X|T", "C", LinkKind.CRITERION_TASK)).contains(critSecond);
-        assertThat(HistoryKey.criterionLink("C|X|T", null, LinkKind.CRITERION_TASK)).isEmpty();
+        assertThat(HistoryKey.criterionLink("C|X|T", "C|X")).contains(new HistoryKey.CriterionLinkKey("C|X", "T"));
+        assertThat(HistoryKey.criterionLink("C|X|T", "C")).contains(new HistoryKey.CriterionLinkKey("C", "X|T"));
+        assertThat(HistoryKey.criterionLink("C|X|T", null)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7091")
@@ -149,9 +136,6 @@ class CompositeHistoryKeyTest {
         // an issue id holds no |, so the issue side ends the reading without the owner
         IssueTaskLink pipeTask = new IssueTaskLink(I1, TaskId.of("T|2"));
         assertThat(HistoryKey.issueTask(HistoryKey.entityId(pipeTask), null)).contains(pipeTask);
-        CriterionLink pipeCriterionToIssue = CriterionLink.toIssue(CriterionId.of("C|1"), I1);
-        assertThat(HistoryKey.criterionLink(HistoryKey.entityId(pipeCriterionToIssue), null, LinkKind.CRITERION_ISSUE))
-                .contains(pipeCriterionToIssue);
 
         // a task id that holds @: the owner reads it whole, where the first @ would cut it to W
         String atKey = HistoryKey.deliverableEntityId("task", "W@X", "code_change", "r");
@@ -192,9 +176,6 @@ class CompositeHistoryKeyTest {
         assertThat(HistoryKey.issueRelation("E2E-I-0001|E2E-I-0002", null)).as("no kind").isEmpty();
         assertThat(HistoryKey.issueRelation("E2E-I-0001|E2E-I-0001|caused_by", null)).as("one issue twice").isEmpty();
         assertThat(HistoryKey.issueRelation("E2E-I-0001|E2E-I-0002|not a code", null)).isEmpty();
-
-        assertThat(HistoryKey.criterionLink("C1|E2E-T-0001", null, LinkKind.SPEC_TASK)).as("not a criterion kind").isEmpty();
-        assertThat(HistoryKey.criterionLink("C1|not-an-issue", null, LinkKind.CRITERION_ISSUE)).isEmpty();
 
         assertThat(HistoryKey.deliverable("bogus:E2E-I-0001@code_change:r", null)).as("unknown target").isEmpty();
         assertThat(HistoryKey.deliverable(":E2E-I-0001@code_change:r", null)).isEmpty();

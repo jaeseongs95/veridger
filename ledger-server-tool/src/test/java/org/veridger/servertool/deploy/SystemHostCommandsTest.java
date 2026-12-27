@@ -183,17 +183,18 @@ class SystemHostCommandsTest {
     @DisplayName("CommandSpec rejects invalid arguments, environment names, timeout and maxOutputBytes")
     void validatesCommandSpec(@TempDir Path temp) {
         assertThatThrownBy(() -> CommandSpec.forJava(List.of(), temp, Duration.ofSeconds(1), 10))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("arguments must not be empty");
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("   "), temp, Duration.ofSeconds(1), 10))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("executable argument must not be blank");
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("java", "a\0b"), temp, Duration.ofSeconds(1), 10))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("command argument must not contain NUL");
         assertThatThrownBy(() -> new CommandSpec(List.of("java"), temp, Map.of("A=B", "1"), Set.of(),
-                Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class);
+                Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class)
+                        .hasMessage("environment variable name is invalid");
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("java"), temp, Duration.ZERO, 10))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("timeout");
         assertThatThrownBy(() -> CommandSpec.forJava(List.of("java"), temp, Duration.ofSeconds(1), -1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("maxOutputBytes");
         assertThatThrownBy(() -> new CommandSpec(List.of("java"), temp, Map.of("Mode", "1", "MODE", "2"), Set.of(),
                 Duration.ofSeconds(1), 10, null, null)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("environment variable is given twice in different case: ");

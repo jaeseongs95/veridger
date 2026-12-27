@@ -170,21 +170,16 @@
   }
 
   .action-btn-group,
-  .project-actions,
-  .view-switch {
+  .project-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
   }
 
-  .view-switch {
-    margin-bottom: var(--space-3);
-  }
-
-  /* The current page of a row of page links (sub-section tabs, view switches, version kinds): one look for all of them,
+  /* The current page of a row of page links (sub-section tabs, version kinds): one look for both,
      with a bar under it that does not depend on color; as specific as a secondary button, which the links are */
-  :is(.tab-btn, .view-switch .button, .version-kinds .button)[aria-current="page"] {
+  :is(.tab-btn, .version-kinds .button)[aria-current="page"] {
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--accent);
@@ -1350,27 +1345,27 @@
      color of its own (closed, canceled, archived, P2, P3) keeps the neutral look of .badge. */
   /* Success badges */
   .badge-ACTIVE, .badge-PASS, .badge-ACCEPTED,
-  .badge:is([data-state="VERIFIED"], [data-state="MET"], [data-state="ACTIVE"], [data-state="READY_TO_CLOSE"],
+  .badge:is([data-state="VERIFIED"], [data-state="ACTIVE"], [data-state="READY_TO_CLOSE"],
     [data-state="UP"], [data-state="PASS"], [data-state="passed"], [data-state="ACCEPTED"]) {
     background: var(--success-bg);
     border-color: var(--success-border);
     color: var(--success-text);
   }
   .badge-ACTIVE::before, .badge-PASS::before, .badge-ACCEPTED::before,
-  .badge:is([data-state="VERIFIED"], [data-state="MET"], [data-state="ACTIVE"], [data-state="READY_TO_CLOSE"],
+  .badge:is([data-state="VERIFIED"], [data-state="ACTIVE"], [data-state="READY_TO_CLOSE"],
     [data-state="UP"], [data-state="PASS"], [data-state="passed"], [data-state="ACCEPTED"])::before {
     background: var(--success-dot);
   }
 
   /* Info badges */
-  .badge-APPROVED, .badge-COMPLETED, .badge-PLANNED,
+  .badge-APPROVED,
   .badge:is([data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
     [data-state="PROPOSED"]) {
     background: var(--info-bg);
     border-color: var(--info-border);
     color: var(--info-text);
   }
-  .badge-APPROVED::before, .badge-COMPLETED::before, .badge-PLANNED::before,
+  .badge-APPROVED::before,
   .badge:is([data-state="RESOLVED"], [data-state="COMPLETED"], [data-state="PLANNED"],
     [data-state="PROPOSED"])::before {
     background: var(--info-dot);
@@ -1391,15 +1386,15 @@
   }
 
   /* Danger badges */
-  .badge-NOT_MET, .badge-DOWN, .badge-FAIL,
-  .badge:is([data-state="DISPUTED"], [data-state="BLOCKED"], [data-state="NOT_MET"], [data-state="DOWN"],
+  .badge-DOWN, .badge-FAIL,
+  .badge:is([data-state="DISPUTED"], [data-state="BLOCKED"], [data-state="DOWN"],
     [data-state="FAIL"], [data-state="failed"]) {
     background: var(--danger-bg);
     border-color: var(--danger-border);
     color: var(--danger-text);
   }
-  .badge-NOT_MET::before, .badge-DOWN::before, .badge-FAIL::before,
-  .badge:is([data-state="DISPUTED"], [data-state="BLOCKED"], [data-state="NOT_MET"], [data-state="DOWN"],
+  .badge-DOWN::before, .badge-FAIL::before,
+  .badge:is([data-state="DISPUTED"], [data-state="BLOCKED"], [data-state="DOWN"],
     [data-state="FAIL"], [data-state="failed"])::before {
     background: var(--danger-dot);
   }
@@ -1493,18 +1488,6 @@
     font-weight: var(--weight-semibold);
     font-size: var(--text-base);
     margin: 0;
-  }
-
-  .onboarding-steps {
-    margin: var(--space-3) auto 0;
-    padding-left: var(--space-5);
-    max-width: 35rem;
-    text-align: left;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    color: var(--text-secondary);
-    font-size: var(--text-md);
   }
 
   /* Facts, Lists, Stepper & Disclosures */
@@ -1759,7 +1742,7 @@
   /* A link that stands alone (an id, or what a cell, a fact, a list entry, an alert or the way back holds) and the label around
      a box without a text are a target of at least 24px in both directions, however short the text is; a link in a sentence has
      the height of its line */
-  :where(td, dd, main li, .alert, .breadcrumb, [data-vg-cell]) > a,
+  :where(td, dd, main li, .alert, .breadcrumb, .verification-head, [data-vg-cell]) > a,
   a.code,
   .link-target,
   .check-target {
@@ -2339,7 +2322,7 @@
     a.code,
     .date-sort,
     .link-target,
-    :where(td, dd, main li, .alert, .breadcrumb, [data-vg-cell]) > a,
+    :where(td, dd, main li, .alert, .breadcrumb, .verification-head, [data-vg-cell]) > a,
     .check-target,
     .filter-check-row label,
     summary.button,
@@ -2534,7 +2517,7 @@
       padding-inline: var(--space-2);
     }
 
-    .results-table .cell-id > a:not(.criterion-id-link) {
+    .results-table .cell-id > a {
       white-space: nowrap;
     }
   }
@@ -2832,8 +2815,7 @@
     overflow-wrap: anywhere;
   }
 
-  [data-vg-cell].cell-title > a,
-  [data-vg-cell].cell-criterion > a {
+  [data-vg-cell].cell-title > a {
     color: var(--text-primary);
     font-weight: var(--weight-medium);
     text-decoration: none;
@@ -2853,8 +2835,7 @@
       background: var(--bg-surface-hover);
     }
 
-    [data-vg-cell].cell-title > a:hover,
-    [data-vg-cell].cell-criterion > a:hover {
+    [data-vg-cell].cell-title > a:hover {
       color: var(--accent);
       text-decoration: underline;
     }
@@ -3176,7 +3157,7 @@
     /* every link has the color of a link here, so the chosen one is filled; the focus ring and the dot are drawn on that fill */
     .filter-pill[aria-pressed="true"],
     .count-pill[aria-current="true"],
-    :is(.tab-btn, .view-switch .button, .version-kinds .button)[aria-current="page"] {
+    :is(.tab-btn, .version-kinds .button)[aria-current="page"] {
       forced-color-adjust: none;
       border-color: Highlight;
       background: Highlight;
@@ -3185,7 +3166,7 @@
 
     .filter-pill[aria-pressed="true"]:focus-visible,
     .count-pill[aria-current="true"]:focus-visible,
-    :is(.tab-btn, .view-switch .button, .version-kinds .button)[aria-current="page"]:focus-visible {
+    :is(.tab-btn, .version-kinds .button)[aria-current="page"]:focus-visible {
       outline-color: HighlightText;
       outline-offset: -5px;
     }

@@ -5,7 +5,7 @@ package org.veridger.application.workrule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -403,8 +403,8 @@ class WorkRuleLifecycleTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8886")
     @Test
-    @DisplayName("RULES_LIMIT enforces 200 active rules per set and 65536 canonical bytes")
-    void rulesLimitsEnforced(Scenario s) {
+    @DisplayName("a set holds more than 200 rules and more than 65,536 bytes, and is published for its project")
+    void aLargeSetIsPublished(Scenario s) {
         String bigByteSet = "BIGB" + s.code();
         sets.addSharedSet(bigByteSet, "Big Bytes", TestOwners.OWNER);
         sets.linkSharedSet(s.projectId(), bigByteSet, null, TestOwners.OWNER);
@@ -414,18 +414,17 @@ class WorkRuleLifecycleTest {
             s.stageDraft(bigByteSet,
                     addDraft("Big rule " + i, body3800, "SHOULD", List.of("GENERAL"), null, null, i));
         }
-        assertThatThrownBy(() -> publish.publishAsOwner(bigByteSet, PUBLISH_REASON, null, TestOwners.OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
+        assertThat(publish.publishAsOwner(bigByteSet, PUBLISH_REASON, null, TestOwners.OWNER).newVersions()).hasSize(18);
+        assertThat(publish.previewPublish(bigByteSet).affectedProjects())
+                .filteredOn(project -> project.projectId().equals(s.projectId())).singleElement()
+                .satisfies(project -> assertThat(project.canonicalBytes()).isGreaterThan(65_536));
 
         String manySet = "MANY" + s.code();
-        sets.addSharedSet(manySet, "Too Many Rules", TestOwners.OWNER);
+        sets.addSharedSet(manySet, "Many Rules", TestOwners.OWNER);
         for (int i = 0; i < 201; i++) {
             s.stageDraft(manySet,
                     addDraft("R" + i, "B" + i, "SHOULD", List.of("GENERAL"), null, null, i));
         }
-        assertThatThrownBy(() -> publish.publishAsOwner(manySet, PUBLISH_REASON, null, TestOwners.OWNER))
-                .isInstanceOfSatisfying(ConflictException.class,
-                        e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
+        assertThat(publish.publishAsOwner(manySet, PUBLISH_REASON, null, TestOwners.OWNER).newVersions()).hasSize(201);
     }
 }

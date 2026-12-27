@@ -50,7 +50,7 @@ public record LedgerMcpProperties(@Nullable String token,
      *
      * @param dcrEnabled     whether anyone who reaches the server may register a client (RFC 7591 dynamic client
      *                       registration, {@code POST /oauth/register}); off unless the operator turns it on, as the
-     *                       owner can always register clients in the admin web or with {@code ledger-cli}
+     *                       owner can always register clients in the admin web or with {@code ledger-server-tool}
      * @param dcrMaxClients  the most dynamically registered clients that may be live (not revoked) at once, 1 to
      *                       {@value #MAX_DCR_CLIENTS}; a registration over it is refused until the retention cleanup
      *                       removes unused ones (registered before the retention cutoff and with no code or token

@@ -10,9 +10,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
-import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.ProposalView;
 import org.veridger.application.workrule.WorkRuleModels.RuleDraftsView;
+import org.veridger.application.workrule.WorkRulePlanner.ProjectComposition;
 import org.veridger.application.workrule.WorkRulePlanner.PublishPlan;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -24,7 +24,6 @@ import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.workrule.WorkRuleProposalState;
-import org.veridger.domain.workrule.WorkRuleText;
 
 /**
  * Signed read service for {@code ledger_rule_drafts}. Requires caller proof ({@code _hostAttestation} or OAuth) and
@@ -56,15 +55,14 @@ public class RuleDraftsService {
                         List.of("work_rule_set", projectId.value())));
         List<DraftRow> draftRows = read.draftsOfSet(projectSet.setCode());
         PublishPlan plan = planner.planPublish(projectSet, draftRows, false);
-        int projectBytes = plan.limits().statuses().stream()
+        int projectBytes = plan.compositions().stream()
                 .findFirst()
-                .map(ProjectLimitStatus::canonicalBytes)
+                .map(ProjectComposition::totalCanonicalBytes)
                 .orElse(0);
         List<DraftItemView> items = draftRows.stream().map(WorkRulePlanner::toDraftView).toList();
         List<ProposalView> pending = readService.proposalsOfSet(projectSet.setCode(), WorkRuleProposalState.PENDING);
 
         return new RuleDraftsView(projectId.value(), projectSet.setCode(), projectSet.draftRev(), items, plan.diff(),
-                plan.activeRules().size(), WorkRuleText.MAX_ACTIVE_RULES_PER_SET, projectBytes,
-                WorkRuleText.MAX_CANONICAL_BYTES, pending, true);
+                plan.activeRules().size(), projectBytes, pending, true);
     }
 }

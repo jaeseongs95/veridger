@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneScreens;
 import org.veridger.application.admin.MilestoneService.ReadMilestone;
@@ -29,6 +31,10 @@ public class MilestonesController {
     /** The dialog of a milestone; {@code version} is the version that the dialog was opened with, absent for a new milestone. */
     public record MilestoneForm(@Nullable String project, @Nullable String milestoneId, @Nullable Long version,
             @Nullable String name, @Nullable String description, @Nullable String tab) {}
+
+    /** The inputs of the dialog for a milestone by the wire path of the failure. */
+    static final Map<String, String> INPUTS = Map.of("milestone_name", "name", "name", "name", "milestone_description",
+            "description", AdminHttpExceptionAdvice.TAKEN_VALUE, "name");
 
     private final MilestoneScreens screens;
     private final ChoiceLists choices;
@@ -47,14 +53,14 @@ public class MilestonesController {
 
     @PostMapping("/milestones")
     String add(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
-        screens.add(form.project(), form.name(), form.description(), form, pages.failure(request, "milestones"));
+        screens.add(form.project(), form.name(), form.description(), form, pages.failure(request, "milestones", INPUTS));
         return saved(form.project(), MilestoneStatus.ACTIVE.name(), FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }
 
     @PostMapping("/milestones/edit")
     String edit(@ModelAttribute MilestoneForm form, HttpServletRequest request, RedirectAttributes flash) {
         screens.update(form.project(), new ReadMilestone(form.milestoneId(), form.version()), form.name(), form.description(),
-                form, form.tab(), pages.failure(request, "milestones"));
+                form, form.tab(), pages.failure(request, "milestones", INPUTS));
         return saved(form.project(), MilestoneTab.orActive(form.tab()), FlashKeys.FlashMessage.of("milestones.saved"), flash);
     }
 
@@ -74,7 +80,8 @@ public class MilestonesController {
             @RequestParam(defaultValue = "") String tab, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         var result = screens.changeStatuses(project, params.get("milestoneIds"), params.get("versions"), status, force,
-                tab, owner, pages.failure(request, "milestones"));
+                tab, owner, pages.failure(request, "milestones", Map.of(),
+                        Pages.keeping("chosenMilestones", FormSelections.pairs(params.get("milestoneIds"), params.get("versions")))));
         return saved(project, FlashKeys.milestoneTab(tab), FlashKeys.milestoneStatus(result), flash);
     }
 

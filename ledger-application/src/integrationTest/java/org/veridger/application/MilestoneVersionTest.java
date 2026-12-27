@@ -184,7 +184,7 @@ class MilestoneVersionTest {
         List<Long> before = written(s);
 
         Expect.fails(() -> batch(s, edit.of(s, id, stale)), ConflictCode.VERSION_CONFLICT);
-        Expect.refused(() -> batch(s, edit.of(s, id, null)), "expected_version", ValidationReason.REQUIRED_TO_EDIT);
+        Expect.refused(() -> batch(s, edit.of(s, id, null)), "ops[0].expected_version", ValidationReason.REQUIRED_TO_EDIT);
         assertThat(stored(s, id)).isEqualTo(changed);
         assertThat(written(s)).isEqualTo(before);
 
@@ -202,9 +202,9 @@ class MilestoneVersionTest {
         String id = added(s, "Spring");
 
         Expect.refused(() -> batch(s, new BatchOpInput.Milestone(s.projectId(), "Spring", Scenario.REASON, false, "described", null,
-                null)), "expected_version", ValidationReason.REQUIRED_TO_EDIT);
+                null)), "ops[0].expected_version", ValidationReason.REQUIRED_TO_EDIT);
         Expect.refused(() -> batch(s, new BatchOpInput.Milestone(s.projectId(), "Summer", Scenario.REASON, true, null, null, null, null,
-                null, null, null, 0L)), "expected_version", ValidationReason.EXISTS_ONLY_FOR, "edit");
+                null, null, null, 0L)), "ops[0].expected_version", ValidationReason.EXISTS_ONLY_FOR, "edit");
 
         assertThat(stored(s, id).description()).isNull();
         assertThat(s.bean(MilestoneRepository.class).find(s.projectId(), "Summer")).isEmpty();

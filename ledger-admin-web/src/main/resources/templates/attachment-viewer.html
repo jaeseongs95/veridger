@@ -1,0 +1,36 @@
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="attachment" type="org.veridger.application.attachment.AttachmentPanels.Panel"*/-->
+<!-- the viewer of one attached file: in the dialog of a page, or on a page of its own -->
+<div xmlns:th="http://www.thymeleaf.org" class="attachment-viewer" data-attachment-content
+     th:attr="data-attachment-title=${#lists.isEmpty(attachment.files()) ? null : attachment.files().get(0).fileName()}">
+  <p th:if="${#lists.isEmpty(attachment.files())}" class="hint" th:text="#{history.attachment.notFound}">Attachment not found</p>
+  <th:block th:each="f : ${attachment.files()}">
+    <!--/*@thymesVar id="f" type="org.veridger.application.attachment.AttachmentPanels.FilePanel"*/-->
+    <div class="attachment-viewer-bar">
+      <p class="attachment-viewer-facts muted">
+        <span class="code" th:text="${f.mediaType()}">text/plain</span>
+        <span th:text="#{attachment.viewer.size(${f.sizeBytes()})}">0 bytes</span>
+        <span th:text="${@sessionNames.label(attachment.uploadedBy(), attachment.uploadedAt())}">author</span>
+        <time th:replace="~{fragments :: time(${attachment.uploadedAt()})}">t</time>
+      </p>
+      <a class="button secondary btn-sm" download th:if="${f.isDownload()}"
+         th:href="@{/attachments/{id}/download(id=${attachment.id()},seq=${f.seq()})}"
+         th:attr="aria-label=|#{history.attachment.download}: ${f.fileName()}|" th:text="#{history.attachment.download}">Download</a>
+    </div>
+    <p class="hint" th:if="${f.truncated()}" th:text="#{history.attachment.truncated}">Truncated preview</p>
+    <img class="attachment-viewer-image" th:if="${f.isImage()}"
+         th:src="@{/attachments/{id}/image(id=${attachment.id()},seq=${f.seq()})}" th:alt="${f.fileName()}" src="" alt="">
+    <th:block th:if="${f.isMarkdown()}">
+      <div class="md-prose attachment-viewer-prose" th:utext="${markdown.render(f.text())}">text</div>
+      <details class="attachment-disclosure">
+        <summary th:text="#{attachment.viewer.source}">Source</summary>
+        <pre class="attachment-text" tabindex="0" th:attr="aria-label=#{attachment.viewer.source}" th:text="${f.text()}">text</pre>
+      </details>
+    </th:block>
+    <pre th:if="${f.isText() and !f.isMarkdown()}" class="attachment-text" tabindex="0"
+         th:attr="aria-label=${f.fileName()}" th:text="${f.text()}">text</pre>
+    <p th:if="${f.state().name() == 'DOWNLOAD'}" class="hint" th:text="#{attachment.viewer.none}">No view of this format</p>
+    <p th:if="${f.state().name() == 'NOT_CONFIGURED'}" class="alert alert-warning" th:text="#{history.attachment.notConfigured}">Not configured</p>
+    <p th:if="${f.state().name() == 'UNAVAILABLE'}" class="alert alert-danger" th:text="#{history.attachment.unavailable}">Unavailable</p>
+  </th:block>
+</div>

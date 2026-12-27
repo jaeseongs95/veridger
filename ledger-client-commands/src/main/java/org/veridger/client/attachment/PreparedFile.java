@@ -12,9 +12,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.PlainFile;
 import org.veridger.commandline.UsageException;
@@ -26,9 +25,9 @@ import org.veridger.domain.rule.TransferLimits;
  * lowercase hex characters, {@code mediaType}). Rejects non-regular files, unreadable files, and files modified while
  * being read. Connects to nothing.
  */
+@Slf4j
 public record PreparedFile(String fileName, long size, String sha256, String mediaType) {
 
-    private static final Logger LOG = LoggerFactory.getLogger(PreparedFile.class);
     private static final String UNKNOWN_MEDIA_TYPE = "application/octet-stream";
     private static final int BUFFER_BYTES = TransferLimits.CHUNK_BYTES;
 
@@ -42,9 +41,8 @@ public record PreparedFile(String fileName, long size, String sha256, String med
     /** Measures {@code file} and builds the declaration record with {@code name} or the file's own filename. */
     public static PreparedFile of(Path file, @Nullable String name) {
         Measure measure = measure(file);
-        Path own = file.getFileName();
-        String fileName = name != null ? name : own == null ? file.toString() : own.toString();
-        return new PreparedFile(fileName, measure.size(), measure.sha256(), own == null ? UNKNOWN_MEDIA_TYPE : mediaType(own));
+        Path own = Objects.requireNonNull(file.getFileName(), "a regular file has a name");
+        return new PreparedFile(name == null ? own.toString() : name, measure.size(), measure.sha256(), mediaType(own));
     }
 
     /**

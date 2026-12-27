@@ -19,6 +19,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
+import org.veridger.application.read.DetailService;
+import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
@@ -38,7 +40,6 @@ import org.veridger.domain.error.TrustException;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -62,8 +63,8 @@ class BatchLockPlannerEdgeTest {
     private static BatchLockPlanner planner(Scenario s, Rows rows, TestMilestonePin pin) {
         return new BatchLockPlanner(rows, s.bean(ProjectRepository.class), s.bean(CorrectOperation.class),
                 s.bean(WriteGate.class), s.bean(CommonCodeRepository.class), s.bean(EntityLookupRepository.class),
-                s.bean(TestCaseRepository.class), s.bean(TestScopeRepository.class),
-                s.bean(MilestoneRepository.class), pin);
+                s.bean(TestCaseRepository.class), new BatchMilestonePins(s.bean(TestCaseRepository.class),
+                        s.bean(TestScopeRepository.class), s.bean(MilestoneRepository.class), pin));
     }
 
     /** The planner refuses nothing for the moved specification: it leaves it unpinned, and its operation answers. */
@@ -85,7 +86,6 @@ class BatchLockPlannerEdgeTest {
         SaveResult issue = s.newIssue("planner-edge-issue");
         SaveResult spec = s.newSpec("planner-edge-spec");
         SaveResult task = s.newTask("planner-edge-task");
-        SaveResult crit = s.newCriterion("pe-1", "M1", "C1");
         BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
         ProjectId project = ProjectId.of(s.projectId());
@@ -115,8 +115,6 @@ class BatchLockPlannerEdgeTest {
                         null, null),
                 new BatchOpInput.Transition("spec", s.specId(88), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
                 new BatchOpInput.Transition("task", s.taskId(88), 1L, "ACTIVE", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.Transition("criterion", "MISSING-C", 1L, "ACTIVE", Scenario.REASON, null, null, null,
-                        null),
                 // Deliverable defensive cases
                 new BatchOpInput.RecordDeliverable("unknown", "x", "code_change", Scenario.ref('a'), Scenario.REASON,
                         null, "s", null, null, null, null, null),
@@ -141,9 +139,6 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.Link("spec_task", "bad!code-S-0001", "bad!code-T-0001", Scenario.REASON, false),
                 new BatchOpInput.Link("spec_task", "NOPE-S-0001", "NOPE-T-0001", Scenario.REASON, false),
                 new BatchOpInput.Link("spec_task", s.specId(95), s.taskId(95), Scenario.REASON, false),
-                new BatchOpInput.Link("criterion_task", " ", null, Scenario.REASON, false),
-                new BatchOpInput.Link("criterion_issue", "MISSING-C-99", null, Scenario.REASON, false),
-                new BatchOpInput.Link("criterion_spec", crit.id(), null, Scenario.REASON, false),
                 // Correct with an unknown history id
                 new BatchOpInput.Correct(999_999_999L, Scenario.REASON, null),
                 // Milestone with an invalid projectId
@@ -151,9 +146,9 @@ class BatchLockPlannerEdgeTest {
                 // v17 test_case_milestone link, TestCaseSave, and TestScope defensive cases
                 new BatchOpInput.Link("test_case_milestone", " ", " ", Scenario.REASON, false),
                 new BatchOpInput.Link("test_case_milestone", s.code() + "-TC-UNIT-0001", "M1", Scenario.REASON, false),
-                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
+                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", null, "Purpose", null, null, null,
                         null, null, null, null, null, null, List.of("  "), List.of("1.0"), null, Scenario.REASON),
-                new BatchOpInput.TestCaseSave(s.projectId(), s.code() + "-TC-UNIT-0001", 1L, null, "Title", null, null,
+                new BatchOpInput.TestCaseSave(s.projectId(), s.code() + "-TC-UNIT-0001", 1L, null, "Title", null, null, null,
                         null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON),
                 new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "add", null, "M1", "include", "tag", "a",
                         null, Scenario.REASON),
@@ -169,7 +164,6 @@ class BatchLockPlannerEdgeTest {
         assertThat(buffer.hasPinnedProject(project)).isTrue();
         assertThat(buffer.hasPinnedIssue(IssueId.of(issue.id()))).isTrue();
         assertThat(buffer.hasPinnedSpec(SpecId.of(spec.id()))).isTrue();
-        assertThat(buffer.hasPinnedCriterion(CriterionId.of(crit.id()))).isTrue();
         assertThat(buffer.hasHeldRelationKind("blocks", CodeDirection.GIVEN)).isTrue();
         assertThat(buffer.hasHeldRelationKind("caused_by", CodeDirection.GIVEN)).isTrue();
         assertThat(buffer.hasHeldRelationKind("same_family", CodeDirection.CANONICAL)).isTrue();
@@ -201,7 +195,7 @@ class BatchLockPlannerEdgeTest {
         return List.of(
                 new BatchOpInput.TestScope(s.projectId(), "task", s.taskId(1), "add", milestoneId, null, "include", "tag",
                         "a", null, Scenario.REASON),
-                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
+                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", null, "Purpose", null, null, null,
                         null, null, null, null, null, null, List.of(milestoneId), null, null, Scenario.REASON),
                 new BatchOpInput.Milestone(s.projectId(), "renamed", Scenario.REASON, false, milestoneId, null, null, null,
                         null, null, null, s.readMilestone(milestoneId).version()),
@@ -327,7 +321,7 @@ class BatchLockPlannerEdgeTest {
                 "task", null, 0L, Fields.of(s.taskFields("omitted-ms-task")), Scenario.REASON, "3.0"));
         // Create a case linked to m2
         var createdCase = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
-                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Tier9 Case", "Verify Tier 9 pin order",
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Tier9 Case", null, "Verify Tier 9 pin order",
                 null, null, null, null, null, null, null, null, null, List.of(m2), null, null, Scenario.REASON));
 
         TestMilestonePin spyPin = org.mockito.Mockito.mock(TestMilestonePin.class);
@@ -338,7 +332,7 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.TestScope(s.projectId(), "task", scopedTask.id(), "add", null, null, "include",
                         "tag", "t9", null, Scenario.REASON),
                 new BatchOpInput.TestCaseSave(s.projectId(), createdCase.id(), createdCase.version(), null,
-                        "Tier9 Case Edited", null, null, null, null, null, null, null, null, null, null, null, null,
+                        "Tier9 Case Edited", null, null, null, null, null, null, null, null, null, null, null, null, null,
                         null, Scenario.REASON),
                 new BatchOpInput.Link("test_case_milestone", createdCase.id(), m1, Scenario.REASON, false),
                 new BatchOpInput.TestScope(s.projectId(), "task", "none", "add", null, "1.0", "include", "tag", "a",
@@ -409,8 +403,8 @@ class BatchLockPlannerEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8895")
     @Test
-    @DisplayName("Batch moving free-text spec, task, and criterion to another project updates destination grant targets")
-    void batchMoveSpecTaskCriterionUpdatesProjectTargets(Scenario s) {
+    @DisplayName("Batch moving free-text spec and task to another project updates destination grant targets")
+    void batchMoveSpecTaskUpdatesProjectTargets(Scenario s) {
         String p2 = s.otherProject();
         s.bean(MilestoneService.class).add(p2, "M1", null);
         s.grant(Scenario.AUTHOR, p2, "spec", "task", "issue");
@@ -419,49 +413,40 @@ class BatchLockPlannerEdgeTest {
                 s.create("spec", s.code() + ":FREE-BM-SPEC", s.specFields("movable-spec")));
         SaveResult freeTask = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("task", s.code() + ":FREE-BM-TASK", s.taskFields("movable-task")));
-        SaveResult crit = s.newCriterion("bm-1", "M1", "C1");
 
         BatchResult moved = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, freeSpec.id(), 1L),
                 new BatchOpInput.Save("task", Fields.of("project_id", p2), Scenario.REASON, freeTask.id(), 1L),
-                new BatchOpInput.Save("criterion", Fields.of("project_id", p2), Scenario.REASON, crit.id(), 1L),
-                new BatchOpInput.Link("spec_task", freeSpec.id(), freeTask.id(), Scenario.REASON, false),
-                new BatchOpInput.Link("criterion_spec", crit.id(), freeSpec.id(), Scenario.REASON, false)));
+                new BatchOpInput.Link("spec_task", freeSpec.id(), freeTask.id(), Scenario.REASON, false)));
 
-        assertThat(moved.count()).isEqualTo(5);
+        assertThat(moved.count()).isEqualTo(3);
         assertThat(s.spec(freeSpec.id()).projectId().value()).isEqualTo(p2);
         assertThat(s.task(freeTask.id()).projectId().value()).isEqualTo(p2);
-        assertThat(s.criterion(crit.id()).projectId().value()).isEqualTo(p2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8896")
     @Test
-    @DisplayName("a batch rename by the milestone id to a name with Unicode white space around it stores the stripped name, which its criterion then reads, and pins no criterion (a criterion keeps only the milestone id); a change by the name with such white space finds the milestone by the stripped name")
-    void renameWithUnicodeWhiteSpaceRenamesTheMilestoneWithoutPinningItsCriteria(Scenario s) {
+    @DisplayName("a batch rename by the milestone id to a name with Unicode white space around it stores the stripped name, which its items then read; a change by the name with such white space finds the milestone by the stripped name")
+    void renameWithUnicodeWhiteSpaceRenamesTheMilestone(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
-        SaveResult crit = s.newCriterion("ws-1", "M-WS", "C1");
-        String milestoneId = s.criterion(crit.id()).milestoneId();
+        s.ensureMilestone("M-WS");
+        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+                Fields.of(s.issueFields("of the milestone")), Scenario.REASON, "M-WS")).id();
+        var repository = s.bean(org.veridger.database.repository.MilestoneRepository.class);
+        String milestoneId = repository.find(s.projectId(), "M-WS").orElseThrow().id();
         BatchOpInput.Milestone rename = new BatchOpInput.Milestone(s.projectId(), "　M-WS-NEW ", Scenario.REASON,
                 false, milestoneId, null, null, null, null, null, null, 0L);
 
-        BatchBuffer buffer = s.ctx().tx(() -> s.bean(BatchLockPlanner.class).acquireLocks(AuthorId.of(Scenario.AUTHOR),
-                List.of(rename)));
-        assertThat(buffer.hasPinnedCriterion(CriterionId.of(crit.id())))
-                .as("a rename writes no criterion row, so the planner pins none").isFalse();
-
-        // the operation reads the new name by the rule of the name and renames the milestone the criterion refers to
+        // the operation reads the new name by the rule of the name
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(rename));
-        assertThat(s.criterionMilestone(crit.id())).isEqualTo("M-WS-NEW");
+        assertThat(s.bean(DetailService.class).issue(issue).milestones()).extracting(MilestoneRef::name)
+                .containsExactly("M-WS-NEW");
 
-        // a change by the name with that white space around it reaches the milestone and pins nothing either
+        // a change by the name with that white space around it reaches the milestone
         BatchOpInput.Milestone same = new BatchOpInput.Milestone(s.projectId(), " M-WS-NEW　", Scenario.REASON,
                 false, null, "described", null, null, null, null, null, 1L);
-        BatchBuffer unchanged = s.ctx().tx(() -> s.bean(BatchLockPlanner.class).acquireLocks(
-                AuthorId.of(Scenario.AUTHOR), List.of(same)));
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(same));
-        assertThat(s.bean(org.veridger.database.repository.MilestoneRepository.class).findById(s.projectId(),
-                milestoneId).orElseThrow().description()).isEqualTo("described");
-        assertThat(unchanged.hasPinnedCriterion(CriterionId.of(crit.id()))).isFalse();
+        assertThat(repository.findById(s.projectId(), milestoneId).orElseThrow().description()).isEqualTo("described");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8897")

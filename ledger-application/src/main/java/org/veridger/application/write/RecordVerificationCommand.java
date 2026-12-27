@@ -6,7 +6,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Records how issues, specifications or tasks of one project were verified: the targets (1 to 50), the method, the check items
+ * Records how issues, specifications or tasks of one project were verified: the targets, the method, the check items
  * (1 to 200, each with what was checked, how, what was expected, what was found, and its outcome), the overall result, when and
  * where it was performed, and sealed evidence attachments of the recording author (0 to 20).
  */

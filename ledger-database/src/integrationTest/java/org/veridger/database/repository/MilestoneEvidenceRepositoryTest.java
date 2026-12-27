@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
@@ -79,13 +78,13 @@ class MilestoneEvidenceRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7434")
     @Test
-    @DisplayName("the mentions of a milestone are the creations and links (with their history row id) of issues, specs, tasks and "
-            + "criteria whose changes name one, in the project asked for")
+    @DisplayName("the mentions of a milestone are the creations and links (with their history row id) of issues, specs and tasks "
+            + "whose changes name one, in the project asked for")
     void theMentionsOfAMilestoneAreRead() {
         String project = project().id().value();
         String other = project().id().value();
         long issue = history(project, "ISSUE", "P-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0);
-        long criterion = history(project, "CRITERION", "P-C-1", "LINK", "{\"milestone\":[null,\"1.0\"]}", T0.plusSeconds(1));
+        long linked = history(project, "TASK", "P-T-2", "LINK", "{\"milestone\":[null,\"1.0\"]}", T0.plusSeconds(1));
         history(project, "TASK", "P-T-1", "EDIT", "{\"milestone\":[null,\"1.0\"]}", T0);
         history(project, "SPEC", "P-S-1", "CREATE", "{\"title\":[null,\"x\"]}", T0);
         history(project, "MILESTONE", "m1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0);
@@ -94,7 +93,7 @@ class MilestoneEvidenceRepositoryTest {
         assertThat(evidence.mentions(project)).containsExactlyInAnyOrder(
                 new MilestoneEvidenceRepository.Mention(issue, "ISSUE", "P-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}",
                         T0),
-                new MilestoneEvidenceRepository.Mention(criterion, "CRITERION", "P-C-1", "LINK",
+                new MilestoneEvidenceRepository.Mention(linked, "TASK", "P-T-2", "LINK",
                         "{\"milestone\":[null,\"1.0\"]}", T0.plusSeconds(1)));
     }
 
@@ -109,24 +108,5 @@ class MilestoneEvidenceRepositoryTest {
         history(project().id().value(), "MILESTONE", "m3", "CREATE", "{}", T0);
 
         assertThat(evidence.creations(project)).containsExactly(entry("m1", T0));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7436")
-    @Test
-    @DisplayName("the criteria of a project are read with their milestone")
-    void theCriteriaOfAProjectAreReadWithTheirMilestone() {
-        String project = project().id().value();
-        String milestone = project + "|1.0";
-        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '1.0', 1, 'ACTIVE')")
-                .param("id", milestone).param("project", project).update();
-        for (String criterion : new String[] {project + "-C-1", project + "-C-2"}) {
-            jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, state, version, created_by) "
-                    + "VALUES (:id, :id, :project, :milestone, :code, 'UNKNOWN', 1, 'user:owner')").param("id", criterion)
-                    .param("project", project).param("milestone", milestone).param("code", criterion).update();
-        }
-
-        assertThat(evidence.criterionMilestones(project))
-                .containsExactlyInAnyOrderEntriesOf(Map.of(project + "-C-1", milestone, project + "-C-2", milestone));
-        assertThat(evidence.criterionMilestones(project().id().value())).isEmpty();
     }
 }

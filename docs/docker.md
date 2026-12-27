@@ -126,13 +126,15 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
 4. Create the secret files without trailing shell history leaks and set ownership so UID `10001` can read Veridger secrets on standalone Docker Compose:
 
    ```sh
-   umask 077
-   openssl rand -base64 32 > secrets/postgres_password
-   openssl rand -base64 32 > secrets/db_owner_password
-   openssl rand -base64 32 > secrets/ledger.jdbc.password
-   openssl rand -base64 32 > secrets/ledger.mcp.token
-   openssl rand -base64 32 > secrets/ledger.admin.token
-   cp secrets/ledger.mcp.token secrets/ledger.admin.agent-token
+   (
+     umask 077
+     openssl rand -base64 32 > secrets/postgres_password
+     openssl rand -base64 32 > secrets/db_owner_password
+     openssl rand -base64 32 > secrets/ledger.jdbc.password
+     openssl rand -base64 32 > secrets/ledger.mcp.token
+     openssl rand -base64 32 > secrets/ledger.admin.token
+     cp secrets/ledger.mcp.token secrets/ledger.admin.agent-token
+   )
    sudo chown 10001:10001 \
      secrets/db_owner_password \
      secrets/ledger.jdbc.password \

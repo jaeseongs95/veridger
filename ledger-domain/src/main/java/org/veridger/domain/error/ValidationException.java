@@ -50,6 +50,20 @@ public final class ValidationException extends LedgerException {
                 List.of(new ValidationIssue(path, reason, List.of(reasonArgs), List.of())), Map.of(), cause);
     }
 
+    /**
+     * The same failure for a value that is an element of a request: every path stands below {@code parent}
+     * ({@code reason} of the operation {@code ops[2]} is {@code ops[2].reason}), also the one that the code names in its arguments.
+     */
+    public ValidationException below(String parent) {
+        List<String> named = code() == ValidationCode.VALIDATION_FAILED
+                ? args().stream().map(path -> parent + '.' + path).toList() : args();
+        ValidationException placed = new ValidationException((ValidationCode) code(), named, issues.stream()
+                .map(issue -> new ValidationIssue(parent + '.' + issue.path(), issue.reason(), issue.reasonArgs(), issue.allowed()))
+                .toList(), details(), getCause());
+        placed.setStackTrace(getStackTrace());
+        return placed;
+    }
+
     @Override
     protected LedgerException copyWith(Map<String, List<String>> newDetails) {
         return new ValidationException((ValidationCode) code(), args(), issues, newDetails, getCause());

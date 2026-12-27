@@ -31,7 +31,7 @@ import org.springframework.transaction.TransactionException;
  * Applies the ANSI schema files {@code V{n}__*.sql} in order and records every attempt as a row of {@code schema_history}, in the
  * form that the three products share (the common migration applier, edition 2). It is the run of the operator's {@code migrate}
  * command; the applications only verify (see {@link SchemaVerifier}) and refuse to start on a schema that is not up to date,
- * naming {@code ledger-cli migrate}. The run itself opens no transaction: it loops over the files and calls the service
+ * naming {@code ledger-server-tool migrate}. The run itself opens no transaction: it loops over the files and calls the service
  * {@link SchemaFileApplier}, each of whose methods is one transaction (principle 4.4): one attempt of one file, the record of a
  * FAILED attempt, the history table itself.
  *
@@ -63,7 +63,7 @@ import org.springframework.transaction.TransactionException;
  * </ul>
  *
  * <p>Why the explicit command. The ledger migrates PostgreSQL, the one database it supports ({@link SqlBuilder}), by the command
- * {@code ledger-cli migrate} and not when the server starts, because the server never holds the
+ * {@code ledger-server-tool migrate} and not when the server starts, because the server never holds the
  * password of the DDL account: the schema is changed by the DDL account of the operator, the servers run on the application account
  * that can read and write the tables and cannot change them, so a server that is taken over cannot change the schema.
  *

@@ -15,8 +15,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -46,8 +46,6 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
-import org.veridger.testformat.TestNames;
-import org.veridger.testformat.TestNdjsonReader;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TestSyncResult.CaseWithoutTest;
@@ -56,10 +54,12 @@ import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.LinkedTestRepository.LinkedTest;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationReason;
@@ -81,6 +81,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.VisibleText;
+import org.veridger.testformat.TestNames;
 
 @VeridgerKind("UNIT")
 class TestSyncOperationBoundaryUnitTest {
@@ -105,13 +106,14 @@ class TestSyncOperationBoundaryUnitTest {
     private final TestScopes scopes = mock(TestScopes.class);
     private final HistoryWriter history = mock(HistoryWriter.class);
     private final TestIngestRepository ingests = mock(TestIngestRepository.class);
-    private final TestIngestRoom room = mock(TestIngestRoom.class);
     private final CiCaller ci = mock(CiCaller.class);
     private final ObjectProvider<TestIngestStore> store = mock();
 
-    private final TestSyncOperation op = new TestSyncOperation(mock(WriteGate.class), mock(ReceiptService.class), rows, codes,
-            attributes, milestones, caseRepo, linkedTests, runs, mock(TestMilestonePin.class), standings, scopes,
-            history, CLOCK, ingests, store, TestIngestProperties.defaults(), room);
+    private final TestSyncOperation op = new TestSyncOperation(
+            new WriteTools(mock(WriteGate.class), mock(ReceiptService.class), rows, history, CLOCK), codes, attributes,
+            milestones, caseRepo, linkedTests,
+            new CaseMilestones(caseRepo, runs, mock(TestMilestonePin.class), mock(MilestoneRepository.class), scopes, standings),
+            new TestIngestRoom(ingests, store, mock(UploadStagingRepository.class), TestIngestProperties.defaults()));
 
     @BeforeEach
     void aProjectWithThreeActiveCases() {
@@ -253,7 +255,7 @@ class TestSyncOperationBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7794")
     @Test
-    @DisplayName("a call that names no suite or a wrong one, no tests or too many, or a suite beside a file is refused before anything is read")
+    @DisplayName("a call that names no suite or a wrong one, no tests, or a suite beside a file is refused before anything is read")
     void aWrongCallIsRefused() {
         List<TestInput> one = List.of(test("pkg.A.one()", C1));
         for (String blank : Arrays.asList(null, " ")) {
@@ -262,9 +264,7 @@ class TestSyncOperationBoundaryUnitTest {
         }
         refused(new TestSyncCommand("op", "p1", null, null, null, null, "-x", List.copyOf(one), null, "r"), "suite",
                 ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
-        refused(inline(null), "tests", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
-        refused(inline(null, IntStream.rangeClosed(0, TestSyncOperation.MAX_TESTS).mapToObj(i -> test("t" + i))
-                .toArray(TestInput[]::new)), "tests", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
+        refused(inline(null), "tests", ValidationReason.REQUIRED);
         refused(new TestSyncCommand("op", "p1", null, null, null, null, "backend", null, null, "ing-1", null, "r"), "suite",
                 ValidationReason.EXISTS_ONLY_FOR, "tests");
         refused(new TestSyncCommand("op", "p1", null, null, null, null, null, null, null, "r"), "tests",
@@ -273,7 +273,7 @@ class TestSyncOperationBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7795")
     @Test
-    @DisplayName("a test is refused at its place: no name, no kind or a wrong one, a name given twice, a number of a wrong form, one twice, of another kind, and more than a test may have")
+    @DisplayName("a test is refused at its place: no name, no kind or a wrong one, a name given twice, a number of a wrong form, one twice, and one of another kind")
     void aWrongTestIsRefusedAtItsPlace() {
         refused(inline(null, test(" ")), "tests[0].name", ValidationReason.REQUIRED);
         refused(inline(null, test("\u202E")), "tests[0].name", ValidationReason.REQUIRED);
@@ -287,9 +287,6 @@ class TestSyncOperationBoundaryUnitTest {
         refused(inline(null, test("t", C1, C1)), "tests[0].case_ids", ValidationReason.LISTED_TWICE, C1);
         refused(inline(null, test("t", "DEMO-TC-INT-0001")), "tests[0].case_ids", ValidationReason.TEST_KIND_DIFFERS,
                 "DEMO-TC-INT-0001", "INT", "UNIT");
-        refused(inline(null, test("t", IntStream.rangeClosed(0, TestNdjsonReader.MAX_CASE_IDS)
-                .mapToObj("DEMO-TC-UNIT-1%03d"::formatted).toArray(String[]::new))), "tests[0].case_ids",
-                ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestNdjsonReader.MAX_CASE_IDS));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7796")
@@ -364,8 +361,7 @@ class TestSyncOperationBoundaryUnitTest {
     @Test
     @DisplayName("a CI caller syncs only the milestone it was given, whether it stages a file or sends the tests")
     void ciSyncsItsMilestoneOnly() {
-        when(room.answer(any())).thenReturn(new WriteResult.TestResultsResult.Upload("ing-1", 128L, "a".repeat(64),
-                "MANIFEST_NDJSON", 0L, "STAGED", null));
+        when(ingests.received(any())).thenReturn(new TestIngestRepository.Received(0L, 0, null));
         IllegalStateException other = new IllegalStateException("another milestone");
         doThrow(other).when(ci).requireMilestone("ms1");
         for (TestSyncCommand command : List.of(staged("ms1", null, null), inline("ms1", test("one", C1)))) {
@@ -386,8 +382,7 @@ class TestSyncOperationBoundaryUnitTest {
         verify(ingests, never()).insert(any());
 
         when(milestones.activeMilestones(eq("p1"), any(), any(), eq(List.of("fits")), any())).thenReturn(targets(135));
-        when(room.answer(any())).thenReturn(new WriteResult.TestResultsResult.Upload("ing-1", 128L, "a".repeat(64),
-                "MANIFEST_NDJSON", 0L, "STAGED", null));
+        when(ingests.received(any())).thenReturn(new TestIngestRepository.Received(0L, 0, null));
         assertThat(sync(staged(null, List.of("fits"), null)).milestoneIds()).hasSize(20);
         assertThat(stagedTargets()).hasSize(TestSyncOperation.MAX_ENCODED_TARGETS);
     }
@@ -515,7 +510,7 @@ class TestSyncOperationBoundaryUnitTest {
     }
 
     private static String digest(String suite, TestInput... tests) {
-        return SuiteTests.of(suite, List.of(tests), TestSyncOperation.MAX_TESTS).digest();
+        return SuiteTests.of(suite, List.of(tests)).digest();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7810")
@@ -525,7 +520,8 @@ class TestSyncOperationBoundaryUnitTest {
         List<TestInput> one = List.of(test("pkg.A.one()", C1));
         refused(new TestSyncCommand("op", "p1", null, null, null, null, "\t", one, null, "r"), "suite",
                 ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
-        refused(inline("\t", one.getFirst()), "milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        when(ingests.find("one")).thenReturn(Optional.of(manifest("one", TestIngestState.STAGED, "ms1", null, T0.plusSeconds(3600))));
+        refused(fromFile("one", "\t", null, null, null), "milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
         refused(new TestSyncCommand("op", "p1", null, null, null, null, "backend", one, "a\nb", "r"), "source_ref",
                 ValidationReason.CONTAINS_CONTROL_CHAR, "U+000A");
         refused(inline(null, new TestInput("t", "\t", null, null, null, null)), "tests[0].case_kind",

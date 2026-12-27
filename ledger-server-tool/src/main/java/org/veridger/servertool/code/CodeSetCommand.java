@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
 import org.veridger.commandline.CliMessages;
@@ -50,6 +51,7 @@ public class CodeSetCommand implements Command {
             .mapToObj(CodeAttributeSlot::column).toList();
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<CommonCodeService> codes;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -86,7 +88,7 @@ public class CodeSetCommand implements Command {
         CliLedger target = DatabaseBeans.require(ledger);
         CodeCommand command = new CodeCommand(operands.get(0), operands.get(1), operands.get(2), nameEn, descriptionKo,
                 descriptionEn, sort, state.name(), direction, attributes(arguments));
-        CodeResult result = target.call(() -> target.codes().set(command, target.actor()));
+        CodeResult result = target.call(() -> DatabaseBeans.require(codes).set(command, target.actor()));
         output.info(messages.get("code-set.set", result.code().group().name(), result.code().code().value(),
                 result.code().state().name(), String.valueOf(result.code().sortOrder()),
                 String.valueOf(result.revision())));

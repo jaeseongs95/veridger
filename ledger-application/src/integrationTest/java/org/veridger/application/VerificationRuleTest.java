@@ -42,6 +42,7 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordVerificationResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -58,6 +59,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.ArchivedAttachment;
 
 /**
  * VER: the completion of an issue (RESOLVED) or a task (COMPLETED) in a project that requires verification records needs a
@@ -514,10 +516,10 @@ class VerificationRuleTest {
                 "ops[0].targets", ValidationReason.REQUIRED);
         Expect.refused(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), Arrays.asList(new TargetInput("task", task), null), "Checked it.", List.of(item("a", "PASS")),
-                "PASS", Scenario.REASON, null, null, null))), "targets[1]", ValidationReason.REQUIRED);
+                "PASS", Scenario.REASON, null, null, null))), "ops[0].targets[1]", ValidationReason.REQUIRED);
         Expect.refused(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), List.of(new TargetInput("task", task)), "Checked it.", Arrays.asList(item("a", "PASS"), null),
-                "PASS", Scenario.REASON, null, null, null))), "items[1]", ValidationReason.REQUIRED);
+                "PASS", Scenario.REASON, null, null, null))), "ops[0].items[1]", ValidationReason.REQUIRED);
 
         assertThat(s.verificationCountInProject()).isZero();
     }
@@ -566,19 +568,13 @@ class VerificationRuleTest {
     }
 
     static Stream<Arguments> invalidRecords() {
-        List<ItemInput> many = IntStream.rangeClosed(1, 201).mapToObj(i -> item("item " + i, "PASS")).toList();
-        List<TargetInput> manyTargets = IntStream.rangeClosed(1, 51)
-                .mapToObj(i -> new TargetInput("issue", "X-I-" + String.format("%04d", i))).toList();
         return Stream.of(
                 Arguments.of("a failed item with a passing result", "PASS", null, List.of(item("a", "PASS"),
                         item("b", "FAIL")), "result", ValidationReason.VERDICT_CONTRADICTS_ITEMS),
-                Arguments.of("no item", "PASS", null, List.of(), "items", ValidationReason.MUST_HOLD_ITEMS),
-                Arguments.of("201 items", "PASS", null, many, "items", ValidationReason.MUST_HOLD_ITEMS),
+                Arguments.of("no item", "PASS", null, List.of(), "items", ValidationReason.REQUIRED),
                 Arguments.of("no target", "PASS", List.of(), List.of(item("a", "PASS")), "targets",
-                        ValidationReason.MUST_HOLD_ITEMS),
-                Arguments.of("51 targets", "PASS", manyTargets, List.of(item("a", "PASS")), "targets",
-                        ValidationReason.MUST_HOLD_ITEMS),
-                Arguments.of("an unknown kind", "PASS", List.of(new TargetInput("criterion", "X-C-1")),
+                        ValidationReason.REQUIRED),
+                Arguments.of("an unknown kind", "PASS", List.of(new TargetInput("milestone", "X-M-1")),
                         List.of(item("a", "PASS")), "targets[0].entity", ValidationReason.UNKNOWN_VALUE),
                 Arguments.of("an unknown outcome", "PASS", null, List.of(item("a", "MAYBE")), "items[0].outcome",
                         ValidationReason.UNKNOWN_VALUE),
@@ -591,7 +587,7 @@ class VerificationRuleTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8807")
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidRecords")
-    @DisplayName("VER-15: a record that contradicts itself or has too few or too many items or targets is refused before anything is written")
+    @DisplayName("VER-15: a record that contradicts itself or has no item or no target is refused before anything is written")
     void invalidRecordsAreRefused(String name, String result, @Nullable List<@Nullable TargetInput> targets,
             @Nullable List<@Nullable ItemInput> items, String path, ValidationReason reason, Scenario s) {
         String issue = s.newIssue("i").id();
@@ -606,9 +602,8 @@ class VerificationRuleTest {
     }
 
     static Stream<Arguments> malformedParts() {
-        List<String> many = IntStream.rangeClosed(1, 21).mapToObj(i -> "attachment-" + i).toList();
         return Stream.of(
-                part("no target list", _ -> null, "targets", ValidationReason.MUST_HOLD_ITEMS),
+                part("no target list", _ -> null, "targets", ValidationReason.REQUIRED),
                 part("an empty target", _ -> Collections.singletonList(null), "targets[0]",
                         ValidationReason.REQUIRED),
                 part("a target with a blank id", _ -> List.of(new TargetInput("issue", " ")), "targets[0].id",
@@ -621,11 +616,10 @@ class VerificationRuleTest {
                         "targets[0].id", ValidationReason.MUST_MATCH),
                 part("a malformed task id", _ -> List.of(new TargetInput("task", "not an id")),
                         "targets[0].id", ValidationReason.MUST_MATCH),
-                part("no item list", null, null, "items", ValidationReason.MUST_HOLD_ITEMS),
+                part("no item list", null, null, "items", ValidationReason.REQUIRED),
                 part("an empty item", Collections.singletonList(null), null, "items[0]", ValidationReason.REQUIRED),
                 part("a too long item", List.of(new ItemInput("w".repeat(2001), null, null, null, "PASS")), null,
                         "items[0].what", ValidationReason.MUST_BE_AT_MOST_CHARS),
-                part("21 attachments", List.of(item("a", "PASS")), many, "attachment_ids", ValidationReason.MUST_HOLD_ITEMS),
                 part("a blank attachment", List.of(item("a", "PASS")), List.of(" "), "attachment_ids[0]",
                         ValidationReason.REQUIRED),
                 part("an empty attachment", List.of(item("a", "PASS")), Collections.singletonList(null),
@@ -665,6 +659,26 @@ class VerificationRuleTest {
         assertThat(Expect.firstIssue(failure).path()).isEqualTo(path);
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(reason);
         assertThat(s.verificationCountInProject()).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10349")
+    @Test
+    @DisplayName("VER-15: one record holds 51 targets, 201 items and 21 pieces of evidence")
+    void aRecordOfManyThings(Scenario s) {
+        List<TargetInput> targets = IntStream.rangeClosed(1, 51)
+                .mapToObj(i -> new TargetInput("issue", s.newIssue("issue " + i).id())).toList();
+        List<ItemInput> items = IntStream.rangeClosed(1, 201).mapToObj(i -> item("item " + i, "PASS")).toList();
+        List<String> evidence = Stream.generate(() -> s.ctx().tx(() -> ArchivedAttachment.seed(
+                s.bean(AttachmentRepository.class), Scenario.AUTHOR))).limit(21).toList();
+
+        RecordVerificationResult recorded = s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR,
+                new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.copyOf(targets), "Ran the whole suite once.",
+                        List.copyOf(items), "PASS", Scenario.REASON, null, null, List.copyOf(evidence)));
+
+        var detail = s.bean(VerificationReadService.class).detail(recorded.id());
+        assertThat(detail.targets()).hasSize(51);
+        assertThat(detail.items()).hasSize(201);
+        assertThat(detail.attachmentIds()).containsExactlyInAnyOrderElementsOf(evidence);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8809")

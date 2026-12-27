@@ -21,7 +21,6 @@
 <!--/*@thymesVar id="noneHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
 <!--/*@thymesVar id="presetForm" type="org.veridger.admin.console.GrantsController.PresetForm"*/-->
-<!--/*@thymesVar id="presetLimit" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
 <!--/*@thymesVar id="providedPresets" type="java.util.List<org.veridger.domain.rule.ProvidedPreset>"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
@@ -145,7 +144,7 @@
     </div>
   </form>
 
-  <div class="grants-layout" th:classappend="${selectionRequested} ? 'has-selection'">
+  <div class="grants-layout" data-parts th:classappend="${selectionRequested} ? 'has-selection'">
     <section class="grants-list" aria-labelledby="sessions-directory-title">
       <h2 id="sessions-directory-title" tabindex="-1"
           th:attr="data-form-result=${focusTarget == 'sessions-directory-title'} ? 'true',data-grants-focus=${focusTarget == 'sessions-directory-title'} ? 'true'"
@@ -389,7 +388,6 @@
           <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
           <button type="button" class="ghost btn-sm" data-scope-reset hidden th:text="#{grants.matrix.reset}">Undo</button>
           <button type="button" class="secondary btn-sm" data-save-as-preset="edit-scopes-form"
-                  th:disabled="${#lists.size(presets) >= presetLimit}"
                   th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
         </div>
 
@@ -401,7 +399,11 @@
           </label>
         </div>
 
-        <div class="scope-chip-grid" role="group" th:attr="aria-label=#{grants.scopes}">
+        <p th:replace="~{fragments :: inputError('syncScopes', 'edit-scopes-error')}">Not valid.</p>
+        <div class="scope-chip-grid" role="group" th:attr="aria-label=#{grants.scopes}"
+             th:tabindex="${fieldErrors != null and fieldErrors.containsKey('syncScopes')} ? '-1'"
+             th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('syncScopes')} ? 'true'"
+             th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('syncScopes')} ? 'edit-scopes-error'">
           <div th:each="sc : ${scopes}"
                  class="scope-chip"
                  th:data-sensitive="${sc.token() == 'verify' or sc.token() == 'rule_publish' or sc.token() == 'rule_propose'} ? 'true'"
@@ -571,14 +573,16 @@
           </div>
         </div>
 
-        <fieldset class="scope-fieldset">
+        <fieldset class="scope-fieldset"
+                  th:tabindex="${fieldErrors != null and fieldErrors.containsKey('authorScopes')} ? '-1'"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('authorScopes')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('authorScopes')} ? 'enrolled-scopes-error'">
           <legend th:text="#{grants.scopes}">Scopes</legend>
           <div th:replace="~{preset-fragments :: picker('enrolled-expires', false)}"></div>
           <div class="preset-row">
             <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
             <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
             <button type="button" class="secondary btn-sm" data-save-as-preset="add-project-form"
-                    th:disabled="${#lists.size(presets) >= presetLimit}"
                     th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
           </div>
           <div th:replace="~{::scopeGroupPicker}"></div>
@@ -597,6 +601,7 @@
             <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
             <p th:text="#{grants.warning.rulePropose.body}">Proposals enter review as untrusted agent-authored data and do not publish rules directly.</p>
           </div>
+          <p th:replace="~{fragments :: inputError('authorScopes', 'enrolled-scopes-error')}">Not valid.</p>
         </fieldset>
 
         <div class="modal-footer">
@@ -767,13 +772,10 @@
     </div>
     <div class="modal-body">
       <div class="preset-manager-bar">
-        <span class="results-count" th:text="#{grants.presets.count(${#lists.size(presets)}, ${presetLimit})}">0 / 50 presets</span>
+        <span class="results-count" th:text="#{grants.presets.count(${#lists.size(presets)})}">0 presets</span>
         <button type="button" class="btn-sm" data-modal-open="modal-preset-editor" data-preset-mode="add"
-                th:disabled="${#lists.size(presets) >= presetLimit}"
                 th:text="#{grants.presets.add}">+ New preset</button>
       </div>
-      <p th:if="${#lists.size(presets) >= presetLimit}" class="alert alert-warning" role="status"
-         th:text="#{grants.presets.limitReached(${presetLimit})}">Maximum preset count reached.</p>
 
       <div th:if="${#lists.isEmpty(presets)}" class="empty-state">
         <p class="empty-state-title" th:text="#{grants.presets.emptyTitle}">No custom permission presets yet.</p>
@@ -857,8 +859,8 @@
             <p th:replace="~{fragments :: inputError('presetName', 'preset-editor-name-error')}">Not valid.</p>
           </div>
           <div class="form-field">
-            <label for="preset-editor-expiry" th:text="#{grants.presets.field.defaultExpiryDays}">Default expiry days (optional, 1–3650)</label>
-            <input id="preset-editor-expiry" name="defaultExpiryDays" type="number" inputmode="numeric" min="1" max="3650" step="1"
+            <label for="preset-editor-expiry" th:text="#{grants.presets.field.defaultExpiryDays}">Default expiry days (optional)</label>
+            <input id="preset-editor-expiry" name="defaultExpiryDays" type="number" inputmode="numeric" min="1" step="1"
                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetExpiryDays')} ? 'true'"
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetExpiryDays')} ? 'preset-editor-expiry-hint preset-editor-expiry-error' : 'preset-editor-expiry-hint'"
                    th:value="${presetForm != null ? presetForm.defaultExpiryDays() : ''}">
@@ -882,7 +884,10 @@
           </div>
         </div>
 
-        <fieldset class="scope-fieldset">
+        <fieldset class="scope-fieldset"
+                  th:tabindex="${fieldErrors != null and fieldErrors.containsKey('presetScopes')} ? '-1'"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('presetScopes')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('presetScopes')} ? 'preset-scopes-error'">
           <legend th:text="#{grants.presets.field.scopes}">Permissions</legend>
           <div th:replace="~{preset-fragments :: picker(null, false)}"></div>
           <div class="preset-row">
@@ -905,6 +910,7 @@
             <strong th:text="#{grants.warning.rulePropose.title}">Work-rule proposals (rule_propose)</strong>
             <p th:text="#{grants.warning.rulePropose.body}">Proposals enter review as untrusted agent-authored data and do not publish rules directly.</p>
           </div>
+          <p th:replace="~{fragments :: inputError('presetScopes', 'preset-scopes-error')}">Not valid.</p>
         </fieldset>
 
         <div class="modal-footer">

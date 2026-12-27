@@ -25,12 +25,6 @@ public sealed interface ToolCall {
                 .orElseGet(Outside::new);
     }
 
-    /** True when the call is for this tool (the tool an attestation was signed for). */
-    boolean isTool(String signedTool);
-
-    /** True when the call carries exactly this digest of arguments (the digest an attestation was signed for). */
-    boolean carries(String signedDigest);
-
     /** First bound claim field that disagrees with this call, delegated to {@link AttestationClaims#firstMismatch}. */
     Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, @Nullable String operationKey);
 
@@ -39,16 +33,6 @@ public sealed interface ToolCall {
      * attestation matches.
      */
     record Outside() implements ToolCall {
-
-        @Override
-        public boolean isTool(String signedTool) {
-            return false;
-        }
-
-        @Override
-        public boolean carries(String signedDigest) {
-            return false;
-        }
 
         @Override
         public Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, @Nullable String operationKey) {
@@ -64,16 +48,6 @@ public sealed interface ToolCall {
         }
 
         @Override
-        public boolean isTool(String signedTool) {
-            return Objects.equals(tool, signedTool);
-        }
-
-        @Override
-        public boolean carries(String signedDigest) {
-            return false;
-        }
-
-        @Override
         public Optional<AttestationClaims.Field> firstMismatch(AttestationClaims claims, @Nullable String operationKey) {
             return claims.firstMismatch(tool, operationKey, null);
         }
@@ -85,16 +59,6 @@ public sealed interface ToolCall {
         public Digested {
             Objects.requireNonNull(tool, "tool");
             Objects.requireNonNull(argumentsDigest, "argumentsDigest");
-        }
-
-        @Override
-        public boolean isTool(String signedTool) {
-            return Objects.equals(tool, signedTool);
-        }
-
-        @Override
-        public boolean carries(String signedDigest) {
-            return Objects.equals(argumentsDigest, signedDigest);
         }
 
         @Override

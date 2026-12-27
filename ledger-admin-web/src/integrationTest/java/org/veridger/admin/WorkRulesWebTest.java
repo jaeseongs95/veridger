@@ -340,7 +340,7 @@ class WorkRulesWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7938")
     @Test
-    @DisplayName("AC5, AC6, AC10: shared set lifecycle, linked projects read-only view, shared-set proposals, and passkey re-auth for global toggle/publish + RULES_LIMIT")
+    @DisplayName("AC5, AC6, AC10: shared set lifecycle, linked projects read-only view, shared-set proposals, and passkey re-auth for global toggle/publish")
     void ac5_6_10_sharedSetsAndGlobalPasskeyReauth() throws Exception {
         Seeded p1 = seeds.project();
         Seeded p2 = seeds.project();
@@ -419,14 +419,14 @@ class WorkRulesWebTest {
 
         // AC6: Enable all_projects WITHOUT passkey re-auth -> 403 REAUTH_REQUIRED
         owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
-                "allProjects", "true", "reason", "Promote shared security rules globally"), csrf))
+                "allProjects", "true", "version", shownVersion(code), "reason", "Promote shared security rules globally"), csrf))
                 .andExpect(status().isForbidden());
         assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
 
         // Perform real WebAuthn passkey re-auth with TestPasskeys.OWNER -> toggle succeeds!
         performPasskeyReauth(owner, csrf);
         FlashMap toggleFlash = owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
-                "allProjects", "true", "reason", "Promote shared security rules globally"), csrf))
+                "allProjects", "true", "version", shownVersion(code), "reason", "Promote shared security rules globally"), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code)).andReturn().getFlashMap();
         assertThat(toggleFlash.get("flashKey")).isEqualTo("rules.flash.allProjectsOn");
         assertThat(workRulesRead.findSet(code).allProjects()).isTrue();
@@ -454,7 +454,7 @@ class WorkRulesWebTest {
         // Clean up global set so it doesn't interfere with other tests in the shared schema: disable all_projects
         performPasskeyReauth(owner, csrf);
         owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
-                "allProjects", "false", "reason", "Turn off global scope after test completes"), csrf))
+                "allProjects", "false", "version", shownVersion(code), "reason", "Turn off global scope after test completes"), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code));
         assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
     }
@@ -816,5 +816,10 @@ class WorkRulesWebTest {
                 .isTrue();
         assertThat(parsed.get("pageErrors")).isEmpty();
         return parsed;
+    }
+
+    /** The version of the set as the open page holds it. */
+    private String shownVersion(String code) {
+        return Long.toString(workRulesRead.findSet(code).version());
     }
 }

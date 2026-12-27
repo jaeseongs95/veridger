@@ -27,18 +27,18 @@ export function expectName(id, expected) {
 }
 
 /** Connects a typed-name confirmation form (form[data-confirm-form]). */
-export function connectConfirmName(form) {
+export function connectConfirmName(form, signal) {
   const input = form.querySelector("[data-confirm-name]");
   const submit = form.querySelector("[data-confirm-submit]");
   if (!input || !submit) { return; }
-  const composing = onSettledInput(input, () => syncConfirmName(form));
+  const composing = onSettledInput(input, () => syncConfirmName(form), signal);
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (composing() || isComposingKey(event))) { event.preventDefault(); }
-  });
+  }, { signal });
   form.addEventListener("submit", (event) => {
     syncConfirmName(form);
     if (composing() || submit.disabled) { event.preventDefault(); }
-  });
+  }, { signal });
   syncConfirmName(form);
 }
 

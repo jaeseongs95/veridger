@@ -3,13 +3,15 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Tokens;
 
 /** DOM-025: the operations of a batch. */
@@ -25,7 +27,7 @@ class BatchOpKindTest {
                 "test_tag", "test_case_save");
         assertThat(BatchOpKind.TEST_CASE_SAVE.requiredKeys()).containsExactlyInAnyOrder("project_id", "reason");
         assertThat(BatchOpKind.TEST_CASE_SAVE.allowedKeys()).containsExactlyInAnyOrder("project_id", "reason", "id",
-                "expected_version", "kind", "title", "purpose", "preconditions", "inputs", "steps", "expected_result",
+                "expected_version", "kind", "title", "summary", "purpose", "preconditions", "inputs", "steps", "expected_result",
                 "postconditions", "environment", "priority", "tags", "state", "milestone_ids", "milestones", "spec_ids",
                 "op");
         assertThat(BatchOpKind.TEST_SCOPE.requiredKeys()).containsExactlyInAnyOrder("project_id", "entity", "id", "action",
@@ -78,14 +80,9 @@ class BatchOpKindTest {
         assertThat(BatchOpKind.SAVE.allowedKeys()).doesNotContain("attachment_id");
         assertThat(BatchOpKind.LINK.allowedKeys()).doesNotContain("attachment_id");
         // review is not a batch operation; nothing and null are not either
-        Expect.assertInvalid(() -> Tokens.parse("op", "review", BatchOpKind.values()));
-        Expect.assertInvalid(() -> Tokens.parse("op", null, BatchOpKind.values()));
-    }
-
-    @DisplayName("DOM-025: a batch holds at most two hundred operations")
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2099")
-    void dom025_aBatchHoldsAtMostTwoHundredOperations() {
-        assertThat(BatchOpKind.MAX_OPS_PER_BATCH).isEqualTo(200);
+        assertThatThrownBy(() -> Tokens.parse("op", "review", BatchOpKind.values()))
+                .satisfies(refusal("op", ValidationReason.UNKNOWN_VALUE, "review"));
+        assertThatThrownBy(() -> Tokens.parse("op", null, BatchOpKind.values()))
+                .satisfies(refusal("op", ValidationReason.UNKNOWN_VALUE, "null"));
     }
 }

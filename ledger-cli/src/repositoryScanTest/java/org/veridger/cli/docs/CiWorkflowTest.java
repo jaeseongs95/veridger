@@ -443,9 +443,26 @@ class CiWorkflowTest {
             });
         }
         assertThat(withPip).containsExactlyInAnyOrder("main-checks.yml:badges", "release-candidate-verification.yml:sonar",
+                "release-publish.yml:build",
                 "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(Repository.files(".github/scripts", "-requirements.txt")).hasSize(2).allSatisfy(file -> assertThat(
                 Repository.read(".github/scripts/" + file.getFileName())).contains("--hash=sha256:").doesNotContain("://", "index-url"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8299")
+    @Test
+    @DisplayName("the checks of both runners run the JavaScript reporters in real runs of Jest and Vitest, whose packages come from the mirror first and at the locked versions")
+    void theReportersRunInRealFrameworks() {
+        for (String runner : List.of("ubuntu-group", "windows-group")) {
+            List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, runner);
+            int mirror = only(steps, "run", "bash .github/scripts/configure-nexus-npm-mirror.sh");
+            int run = only(steps, "run", "node --test ledger-test-adapter/src/frameworks/test_frameworks.js");
+            assertThat(mirror).as(runner).isLessThan(run);
+            assertThat(steps.get(mirror).get("if")).isEqualTo(steps.get(run).get("if")).isEqualTo("matrix.group == 'core'");
+        }
+        List<String> locks = Repository.read("ledger-test-adapter/src/frameworks/test_frameworks.js").lines()
+                .filter(line -> line.contains("npm ci --ignore-scripts")).toList();
+        assertThat(locks).as("npm ci installs what the lock file names, and runs no script of a package").hasSize(1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7999")
@@ -595,7 +612,7 @@ class CiWorkflowTest {
         List<String> names = Repository.files(".github/workflows", ".yml").stream().map(p -> p.getFileName().toString())
                 .toList();
         assertThat(names).contains("repository-checks.yml", "release-candidate-verification.yml", "release-publish.yml",
-                "main-checks.yml", "docker-publish.yml");
+                "main-checks.yml", "docker-publish.yml", "sdk-publish.yml");
         return names;
     }
 

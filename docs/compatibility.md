@@ -21,6 +21,22 @@ and options of `ledger-cli` and `ledger-server-tool`, the [management API](admin
 schema that `migrate` leaves, the form of `_hostAttestation` and the transfer protocol of attachments. A breaking change is made only in a major version and is listed in the section "Upgrading & Breaking Changes" of its
 release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 
+One removal was made in a minor version, by a decision of the owner of the product: 18.2.0 removes the release criteria with their
+three tools, their two permissions, the entity `criterion` of the other tools and the command `criterion-version-links`. No release
+marked them as deprecated before. The milestone itself shows what is left before a release.
+
+18.2.0 also drops limits on how many entries a call may hold, by a decision of the owner. What was accepted before still is. With the
+limits of the work rules went the parts that told them: the fields `max_active_rules` and `max_canonical_bytes` of `ledger_rule_drafts`,
+the same fields and the ones about exceeded projects in the preview of the management API and of `rules-publish --dry-run`, and the
+error codes `RULES_LIMIT`, `GRANT_PRESET_LIMIT` and `TESTS_TOO_MANY_FILES`, which nothing answers any more. The problem
+`TOO_MANY_CASES` of a refused test file is gone with the limit it told of. An empty list where an entry is needed is refused with
+the reason that the argument is required, no longer with a range of counts. The numbers that are left bound a size or a form, or
+belong to what anybody can reach without signing in: the dynamic registration of OAuth clients.
+
+The test adapters of 18.2.0 write as many case numbers, parts and attempts as a test has. A server of 18.1.1 or earlier refuses a
+file with more than 100 case numbers on a test, more than 200 parts of a result or more than 100 attempts, so upgrade the server
+before the adapters.
+
 ## Upgrade path
 
 An installation upgrades to a new major version only from the **last release of the previous major version**. 18.x upgrades from
@@ -86,7 +102,7 @@ is refused with an error that names both versions and tells you what to update.
 
 | Client | How its version is checked | When it is of another major version |
 |---|---|---|
-| Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 49 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
+| Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 46 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
 | `ledger-cli attachments-upload` and `attachments-download` | sends its release in the header `X-Veridger-Client-Version` of each transfer request | the server answers `400` with `code` `CLIENT_VERSION_UNSUPPORTED` and `serverMajor`; `ledger-cli` stops with `CLIENT_VERSION_UNSUPPORTED`. A request without the header is refused the same way |
 | `ledger-cli mcp-check` | compares the version that the server announces (`serverInfo.version`) | stops with `CLIENT_VERSION_UNSUPPORTED` |
 | `ledger-server-tool` (`migrate`, `setup`, the owner commands) | they are part of the server installation and need the exact schema of their release | the start check refuses a schema of another release; run the `ledger-server-tool.jar` that was installed with the server |
@@ -101,7 +117,7 @@ does not lock them out. Direct static-token MCP clients require the client hook 
 Upgrade order for a new major version: upgrade the server first, then install the client hook and `ledger-cli` of the same major version
 on each PC and start a new session.
 
-Within `18.x`, client hook `18.0.0` or later signs all 49 attested read, write and attachment tools (23 write/session tools including `ledger_test_case_save`, 21 read tools, and 5 attachment tools); hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
+Within `18.x`, client hook `18.0.0` or later signs all 46 attested read, write and attachment tools (22 write/session tools including `ledger_test_case_save`, 19 read tools, and 5 attachment tools); hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
 
 ## Deprecation
 
@@ -134,7 +150,7 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Area | Supported | Notes |
 |---|---|---|
 | Java | Java 25 | The jars are compiled for Java 25 (Gradle toolchain); the build needs JDK 25, the server host and every client PC need a Java 25 runtime. |
-| Database | PostgreSQL 18 or later | No other product and no earlier version is accepted (`DATABASE_VERSION_TOO_OLD`). All CI suites, schema migrations (using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
+| Database | PostgreSQL 18 or later, so far | The product runs on PostgreSQL only as yet: other products are planned for 19.0.0, and until then another product is refused, as is a PostgreSQL before 18 (`DATABASE_VERSION_TOO_OLD`). All CI suites, schema migrations (using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
 | Server OS | Linux with systemd, Windows (services through WinSW) | The CI runs the tests on Ubuntu and Windows. macOS is not supported as a server. Linux needs glibc: on a musl distribution such as Alpine, Java does not offer the folder access that the product uses for its files. |
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). Linux needs glibc here too. |
 

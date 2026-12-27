@@ -12,7 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -39,23 +39,20 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.testformat.IngestFormatException;
-import org.veridger.testformat.IngestProblem;
-import org.veridger.testformat.ResultMessage;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
-import org.veridger.testformat.TestNames;
-import org.veridger.testformat.TestRecord;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
+import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.Channel;
@@ -72,6 +69,11 @@ import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
+import org.veridger.testformat.ResultMessage;
+import org.veridger.testformat.TestNames;
+import org.veridger.testformat.TestRecord;
 
 /**
  * TRR-01 to TRR-05: the results of a run become the same rows whichever way they are sent. The same results go through the inline
@@ -112,10 +114,14 @@ class TestResultRowsTest {
     private final TestStandings standings = mock(TestStandings.class);
     private final TestResultRows resultRows = new TestResultRows(cases);
 
-    private final TestResultsOperation inline = new TestResultsOperation(mock(WriteGate.class), mock(ReceiptService.class),
-            rows, ids, milestones, cases, runs, mock(TestMilestonePin.class), standings, mock(HistoryWriter.class), CLOCK,
-            mock(TestIngestRepository.class), noStore(), TestIngestProperties.defaults(), mock(TestIngestRoom.class),
-            mock(WorkRuleAckGate.class), resultRows);
+    private final WriteTools tools = new WriteTools(mock(WriteGate.class), mock(ReceiptService.class), rows,
+            mock(HistoryWriter.class), CLOCK);
+    private final TestResultsOperation inline = new TestResultsOperation(tools, milestones,
+            new CaseMilestones(cases, runs, mock(TestMilestonePin.class), mock(MilestoneRepository.class),
+                    mock(TestScopes.class), standings),
+            runs, new TestRuns(tools, ids, runs, standings),
+            new TestIngestRoom(mock(TestIngestRepository.class), noStore(), mock(UploadStagingRepository.class),
+                    TestIngestProperties.defaults()), mock(WorkRuleAckGate.class), resultRows);
 
     private final TestIngestSteps file = new TestIngestSteps(mock(WriteGate.class), mock(CiAuthService.class), rows,
             mock(TestIngestRepository.class), runs, resultRows, TestIngestProperties.defaults(), CLOCK);
@@ -336,16 +342,16 @@ class TestResultRowsTest {
         refusedInline(new ResultInput(B, "FAIL", true, null, null, null, null), at + ".flaky",
                 ValidationReason.EXISTS_ONLY_FOR, "PASS");
         refusedInline(new ResultInput(B, "PASS", true, 1, null, null, null), at + ".attempts",
-                ValidationReason.OUT_OF_RANGE, "2", Integer.toString(TestCaseResult.MAX_ATTEMPTS));
-        refusedInline(new ResultInput(B, "PASS", null, TestCaseResult.MAX_ATTEMPTS + 1, null, null, null), at + ".attempts",
-                ValidationReason.OUT_OF_RANGE, "1", Integer.toString(TestCaseResult.MAX_ATTEMPTS));
+                ValidationReason.OUT_OF_RANGE, "2", Integer.toString(Integer.MAX_VALUE));
+        refusedInline(new ResultInput(B, "PASS", null, 0, null, null, null), at + ".attempts",
+                ValidationReason.OUT_OF_RANGE, "1", Integer.toString(Integer.MAX_VALUE));
         refusedInline(new ResultInput(B, "PASS", null, null, -1L, null, null), at + ".duration_ms",
                 ValidationReason.OUT_OF_RANGE, "0", Long.toString(Long.MAX_VALUE));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7756")
     @Test
-    @DisplayName("the parts of an inline result are refused at their place: a wrong environment, a flaky failure, one given twice, one graver than the result, and more than a result may have")
+    @DisplayName("the parts of an inline result are refused at their place: a wrong environment, a flaky failure, one given twice, and one graver than the result")
     void wrongPartsOfAnInlineResultAreRefusedAtTheirPlace() {
         String at = "results[1].parts";
         PartInput one = new PartInput(null, "one", "PASS", null, null, null);
@@ -356,9 +362,6 @@ class TestResultRowsTest {
         refusedParts("PASS", List.of(one, one), at, ValidationReason.TEST_PARTS_DIFFER);
         refusedParts("PASS", List.of(new PartInput(null, "one", "FAIL", null, null, null)), at,
                 ValidationReason.TEST_PARTS_DIFFER);
-        refusedParts("PASS", IntStream.rangeClosed(0, TestCaseResult.MAX_PARTS)
-                .mapToObj(i -> new PartInput(null, "p" + i, "PASS", null, null, null)).toList(), at,
-                ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestCaseResult.MAX_PARTS));
     }
 
     private void refusedParts(String outcome, List<PartInput> parts, String path, ValidationReason reason, String... args) {

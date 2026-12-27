@@ -32,7 +32,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.jdbc.idle-timeout-ms` | all | how long an idle connection stays in the pool in milliseconds, default 600000 |
 | `ledger.jdbc.keepalive-time-ms` | all | how often idle pooled connections are validated in milliseconds (`0` disables, otherwise at least 30000), default 0 |
 | `ledger.jdbc.driver` | all | the registered driver, written by `driver-register` (jar, class, SHA-256), read at start |
-| `ledger.schema.name` | all | schema that holds the tables, default `ledger`; created by `migrate` when missing. An unquoted lower case name of at most 30 characters; `public` and names that start with `pg_` are refused |
+| `ledger.schema.name` | all | schema that holds the tables, default `ledger`; created by `migrate` when missing. An unquoted lower case name of at most 30 characters; `public`, `information_schema` and names that start with `pg_` are refused |
 | `ledger.schema.require-utc` | servers, CLI | refuse to start when the JVM or the database session is not UTC, default true |
 | `ledger.mcp.token` | MCP server, `mcp-check` | the bearer token of the agents, at least 16 characters (secret) |
 | `ledger.mcp.allowed-hosts` | MCP server | accepted `Host` values, default `127.0.0.1` and `localhost` |
@@ -259,7 +259,8 @@ The release files are run with the rights of the host (the installers as root or
   said is part of the message.
 - **The host updater.** The host updater (`veridger-updater.sh`, `veridger-updater.cmd`) verifies the signature and the release
   line of the `SHA256SUMS` that it fetches for the requested version. The admin web also verifies them before staging anything.
-  A host updater does not replace itself; the installer installs the updater of its own release. An update from the admin web
+  From 18.2.0 an update also replaces the updater script by the one of the release, after the same check with the signed list; an
+  older host updater leaves the script as it is, and the installer installs the updater of its own release. An update from the admin web
   is never a major upgrade (the admin web sends you to the installer for that). Every move to 11.0.0 therefore runs the
   installer. An installation made before 11.0.0 keeps its old updater, which does not verify signatures, until the installer of
   11.0.0 or later runs again on that host. Run it after upgrading, and do not rely on the Update button of an older
@@ -406,7 +407,7 @@ The JDBC driver is yours: no signature of Veridger covers it, and you are respon
 - **The service account is a built-in one.** `--service-account` takes `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService` or `LocalSystem` (which has every privilege on the computer). An ordinary account needs a password that the installer has no way to take. A virtual account (`NT SERVICE\<service>`) belongs to one service, while the two services share one account, and a managed service account of a domain is prepared by the administrator of the domain; the installer sets up neither.
 - **Some characters are refused in an argument.** `install.cmd`, `install-hook.cmd` and `veridger-updater.cmd` stop with `refused argument` when an argument is empty or too long, has one of `& | < > ^ % !`, has a quote inside, or ends with a backslash. When the JDBC URL needs such a character, leave out `--jdbc-url` and answer the question of the installer.
 
-For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It uses native Windows system tools only (`curl.exe`, `OpenSSH\ssh-keygen.exe` from the optional OpenSSH Client feature, `certutil.exe`, `icacls.exe`, `whoami.exe` and `net.exe`). The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
+For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It uses native Windows system tools only (`curl.exe`, `OpenSSH\ssh-keygen.exe` from the optional OpenSSH Client feature, `certutil.exe`, `icacls.exe` and `whoami.exe`). The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
 
 #### Paths that are refused
 

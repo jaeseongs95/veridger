@@ -16,8 +16,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -197,7 +197,7 @@ class ProjectAttributesBoundaryTest {
             DefinitionCommand add = new DefinitionCommand("test_cases", nameKo, null, null, null, null, null, null, null,
                     null, null, null, null, null);
             assertThatThrownBy(() -> service.define(add, OWNER)).as("an add named %s", nameKo)
-                    .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, "project attribute test_cases"));
+                    .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, "project_attribute", "test_cases"));
         }
         DefinitionCommand change = new DefinitionCommand("gone", "없음", null, null, null, null, null, null, null, null,
                 null, null, null, 0L);

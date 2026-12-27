@@ -21,7 +21,6 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
@@ -113,31 +112,6 @@ class CorrectCompositeKeyTest {
                     new CorrectCommand(Scenario.uuid(), trueLink, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10033")
-    @Test
-    @DisplayName("a criterion_link row whose ids hold | names the criterion of its owner_key, not an active link of another split")
-    void criterionLinkRowNamesTheEndsOfItsOwner(Scenario s) {
-        Actors a = actors(s);
-        String code = s.code();
-        SaveService save = s.bean(SaveService.class);
-        s.ensureMilestone("r1");
-        save.save(a.bothProjects(), s.create("criterion", code + "-C", s.criterionFields("r1", "decoy")));
-        saveTaskIn(s, a.bothProjects(), "X|" + code + "-T", s.projectId());
-        save.save(a.bothProjects(), s.create("criterion", code + "-C|X", s.criterionFields("r1", "true")));
-        saveTaskIn(s, a.bothProjects(), code + "-T", a.otherProject());
-
-        LinkService links = s.bean(LinkService.class);
-        long trueLink = links.link(a.bothProjects(), new LinkCommand(Scenario.uuid(), "criterion_task", code + "-C|X",
-                code + "-T", Scenario.REASON, null)).historyId();
-        links.link(a.bothProjects(), new LinkCommand(Scenario.uuid(), "criterion_task", code + "-C", "X|" + code + "-T",
-                Scenario.REASON, null));
-
-        assertThat(s.bean(CorrectOperation.class).referencedEndpoints(trueLink)).containsExactly(
-                new CorrectOperation.EndpointRef.CriterionRef(CriterionId.of(code + "-C|X"), Scope.CRITERION_UPDATE),
-                new CorrectOperation.EndpointRef.TaskRef(TaskId.of(code + "-T"), Scope.CRITERION_UPDATE));
-        assertOnlyTheOtherProjectGrantCorrects(s, a, trueLink);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10034")

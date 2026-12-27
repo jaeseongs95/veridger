@@ -126,13 +126,15 @@ docker run --rm --entrypoint sh veridger:18.1.1 -c 'id && ls -l /opt/veridger/li
 4. 셸 이력에 비밀이 남지 않도록 파일로 만들고, 독립 실행 Docker Compose에서 UID `10001`이 읽을 수 있도록 소유권과 권한을 지정합니다.
 
    ```sh
-   umask 077
-   openssl rand -base64 32 > secrets/postgres_password
-   openssl rand -base64 32 > secrets/db_owner_password
-   openssl rand -base64 32 > secrets/ledger.jdbc.password
-   openssl rand -base64 32 > secrets/ledger.mcp.token
-   openssl rand -base64 32 > secrets/ledger.admin.token
-   cp secrets/ledger.mcp.token secrets/ledger.admin.agent-token
+   (
+     umask 077
+     openssl rand -base64 32 > secrets/postgres_password
+     openssl rand -base64 32 > secrets/db_owner_password
+     openssl rand -base64 32 > secrets/ledger.jdbc.password
+     openssl rand -base64 32 > secrets/ledger.mcp.token
+     openssl rand -base64 32 > secrets/ledger.admin.token
+     cp secrets/ledger.mcp.token secrets/ledger.admin.agent-token
+   )
    sudo chown 10001:10001 \
      secrets/db_owner_password \
      secrets/ledger.jdbc.password \

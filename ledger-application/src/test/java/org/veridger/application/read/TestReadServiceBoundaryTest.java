@@ -8,14 +8,17 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -45,8 +48,10 @@ import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectId;
@@ -77,8 +82,9 @@ class TestReadServiceBoundaryTest {
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
-        TestReadService service = new TestReadService(projects, milestones, cases, linkedTests, specs, tags, runs,
-                standings, scopes, testGate, lookup, new Cursors());
+        TestReadService service = new TestReadService(projects, milestones, cases,
+                new CaseRows(cases, linkedTests, specs, tags), new ScopeReads(scopes, testGate, lookup), tags, runs, standings,
+                new Cursors());
         return new Harness(service, projects, milestones, cases, linkedTests, specs, tags, runs, standings, scopes,
                 testGate, lookup);
     }
@@ -320,7 +326,7 @@ class TestReadServiceBoundaryTest {
                 .thenReturn(List.of(new EntityLookupRepository.TypedFound(HistoryEntity.TASK, taskRow)));
         when(h.scopes.selectors(taskOwner)).thenReturn(List.of(
                 new TestScopeRepository.Selector("P1", "TASK", "ACME-T-0001", 1, "M1",
-                        org.veridger.domain.rule.TestSelectorMode.INCLUDE, org.veridger.domain.rule.TestPatternKind.KIND,
+                        TestSelectorMode.INCLUDE, TestPatternKind.KIND,
                         "UNIT", "a", NOW)));
         Map<String, TestStanding> unmet = Map.of("ACME-TC-UNIT-0001", TestStanding.FAIL, "ACME-TC-UNIT-0002", TestStanding.NOT_RUN);
         when(h.testGate.standingsOf(taskOwner, "P1", "M1")).thenReturn(unmet);
@@ -367,5 +373,36 @@ class TestReadServiceBoundaryTest {
                 .satisfies(refusal("kind", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
         assertThatThrownBy(() -> h.service.read(catalog("UNIT", "P2", "\t", null)))
                 .satisfies(refusal("spec_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8158")
+    @Test
+    @DisplayName("the pages of a test scope and of the gaps follow the numbers of the cases, also past 9999")
+    void scopeAndGapsFollowTheNumbers() {
+        Harness h = harness();
+        List<String> cases = List.of("ACME-TC-UNIT-2000", "ACME-TC-UNIT-9999", "ACME-TC-UNIT-10000", "ACME-TC-UNIT-10001");
+        Map<String, TestStanding> unmet = cases.stream().collect(Collectors.toMap(Function.identity(), _ -> TestStanding.FAIL));
+        TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
+        when(h.lookup.findAny(List.of("ACME-T-0001"))).thenReturn(List.of(new EntityLookupRepository.TypedFound(
+                HistoryEntity.TASK, new EntityLookupRepository.Found("ACME-T-0001", "P1", "ACTIVE", 0L, null))));
+        when(h.scopes.selectors(task)).thenReturn(List.of(new TestScopeRepository.Selector("P1", "TASK", "ACME-T-0001", 1, "M1",
+                TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", "a", NOW)));
+        when(h.testGate.standingsOf(task, "P1", "M1")).thenReturn(unmet);
+        when(h.standings.of("P1", "M1")).thenReturn(unmet);
+
+        assertThat(paged(h, "scope", "ACME-T-0001")).containsExactlyElementsOf(cases);
+        assertThat(paged(h, "gaps", null)).containsExactlyElementsOf(cases);
+    }
+
+    /** The cases of all pages of one row each of the milestone M1 or, for a scope, of its owner {@code id}. */
+    private static List<String> paged(Harness h, String view, @Nullable String id) {
+        List<String> out = new ArrayList<>();
+        String cursor = null;
+        do {
+            View page = h.service.read(new Query("P1", id == null ? "M1" : null, null, view, id, null, null, 1, cursor));
+            Objects.requireNonNull(page.gaps()).forEach(gap -> out.add(gap.caseId()));
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        return out;
     }
 }

@@ -22,6 +22,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.value.AdrId;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.ProjectId;
 
 /**
@@ -269,11 +270,11 @@ public class AdrRepository {
                 UNION ALL
                 SELECT 'TASK' AS kind, t.id, t.title, t.state AS state, t.project_id FROM adr_link l
                   JOIN task t ON t.id = l.task_id WHERE l.adr_id = :adr
-                ORDER BY kind, id
                 """).param("adr", adr.value())
                 .query((rs, _) -> new LinkedRecord(LinkKind.valueOf(rs.getString("kind")), rs.getString("id"),
                         rs.getString("title"), rs.getString("state"), rs.getString("project_id")))
-                .list();
+                .list().stream().sorted(Comparator.comparing((LinkedRecord record) -> record.kind().name())
+                        .thenComparing(LinkedRecord::id, IdOrder.BY_NUMBER)).toList();
     }
 
     private static Adr map(ResultSet rs) throws SQLException {

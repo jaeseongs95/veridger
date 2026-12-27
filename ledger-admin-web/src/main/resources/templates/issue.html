@@ -3,7 +3,7 @@
 <!--/*@thymesVar id="issue" type="org.veridger.application.read.DetailService.IssueDetail"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
-<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
+<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
 <!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
 <head th:replace="~{fragments :: head(${issue.id()})}"><title>Ledger admin</title></head>
 <body>
@@ -29,7 +29,7 @@
     </div>
   </div>
 
-  <div class="detail-layout">
+  <div class="detail-layout" data-parts>
     <aside class="detail-aside">
       <th:block th:if="${verification != null}">
         <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
@@ -61,7 +61,7 @@
       <th:block th:replace="~{fragments :: milestonePanel(${issue.id()}, ${issue.projectId()}, 'issue', '/issues/' + ${issue.id()} + '/milestones')}"></th:block>
     </aside>
 
-    <div class="detail-main">
+    <div class="detail-main" data-parts>
       <section class="card">
         <h2 th:text="#{issue.symptom}">Symptom</h2>
         <div th:if="${issue.symptom() != null and !#strings.isEmpty(issue.symptom())}" class="md-prose" th:utext="${markdown.render(issue.symptom())}">symptom</div>
@@ -96,7 +96,7 @@
         </ul>
       </section>
 
-      <details class="disclosure" open th:if="${!#lists.isEmpty(issue.tasks()) or !#lists.isEmpty(issue.specs()) or !#lists.isEmpty(issue.criteria()) or !#lists.isEmpty(issue.relations())}">
+      <details class="disclosure" open th:if="${!#lists.isEmpty(issue.tasks()) or !#lists.isEmpty(issue.specs()) or !#lists.isEmpty(issue.relations())}">
         <summary th:text="#{item.links}">Links</summary>
         <div class="disclosure-body">
           <ul class="link-list">
@@ -106,9 +106,6 @@
             </li>
             <li th:each="s : ${issue.specs()}">
               <a class="code" th:href="@{/specs/detail(id=${s})}" th:text="${s}">spec</a>
-            </li>
-            <li th:each="c : ${issue.criteria()}">
-              <a class="code" th:href="@{/criteria/detail(id=${c})}" th:text="${c}">criterion</a>
             </li>
             <li th:each="r : ${issue.relations()}">
               <span class="badge" th:attr="title=${r.kind()}" th:text="${@labels.codeName('RELATION_KIND', r.kind())}">kind</span>
@@ -122,6 +119,7 @@
       <section th:replace="~{fragments :: recentChanges(changes=${issue.recentChanges()}, historyHref=@{/history(project=${issue.projectId()}, entity='issue', entityId=${issue.id()})})}"></section>
     </div>
   </div>
+  <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

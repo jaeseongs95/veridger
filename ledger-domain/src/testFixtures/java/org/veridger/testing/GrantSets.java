@@ -24,7 +24,7 @@ public final class GrantSets {
         return switch (name) {
             case "issue" -> Stream.of("issue_create", "issue_update", "milestone_create", "milestone_update");
             case "spec" -> Stream.of("spec_create", "spec_update", "adr_create", "adr_update");
-            case "task" -> Stream.of("task_create", "task_update", "criterion_create", "criterion_update");
+            case "task" -> Stream.of("task_create", "task_update");
             case "deliverable" -> Stream.of("deliverable_create", "deliverable_update", "verification_record");
             default -> Stream.of(name);
         };

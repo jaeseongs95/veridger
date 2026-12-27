@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.veridger.application.attachment.AttachmentConsole;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.domain.value.OwnerIdentity;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,10 +19,11 @@ import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * The download of an attachment through the application (read only). It is a page of the console like the others: the security
- * chain lets only the signed-in owner reach it. The body is the decrypted file, always sent as {@code application/octet-stream}
- * with {@code Content-Disposition: attachment} and {@code nosniff}, so a browser saves it and never renders it. No path and no
- * storage key is in the URL, the headers or the log.
+ * The attachments of the console (read only): their details, the viewer of one file, and the download. They are pages of the
+ * console like the others: the security chain lets only the signed-in owner reach them. A download is the decrypted file, always sent
+ * as {@code application/octet-stream} with {@code Content-Disposition: attachment} and {@code nosniff}, so a browser saves it and never
+ * renders it. The viewer shows a text escaped and an image under one of the image types that it knows. No path and no storage key is
+ * in the URL, the headers or the log.
  */
 @Controller
 @RequiredArgsConstructor
@@ -96,6 +98,24 @@ public class AttachmentsController {
     void download(@PathVariable("id") String id,
             @RequestParam(name = "seq", required = false) Integer seq,
             HttpServletResponse response) throws IOException {
-        attachments.download(id, seq, new ResponseDelivery(response));
+        attachments.download(id, seq, ResponseDelivery.toSave(response));
+    }
+
+    @GetMapping(value = "/attachments/{id}/view", headers = "X-Veridger-Partial=1")
+    ModelAndView viewFragment(@PathVariable("id") String id, @RequestParam(name = "seq", defaultValue = "0") int seq) {
+        return pages.page("attachment-viewer", attachments.view(AttachmentRequests.attachmentId(id), seq));
+    }
+
+    @GetMapping("/attachments/{id}/view")
+    ModelAndView viewPage(@PathVariable("id") String id, @RequestParam(name = "seq", defaultValue = "0") int seq) {
+        return pages.page("attachment-viewer-page", attachments.view(AttachmentRequests.attachmentId(id), seq));
+    }
+
+    /** The pixels of an image of the viewer. */
+    @GetMapping("/attachments/{id}/image")
+    void image(@PathVariable("id") String id, @RequestParam(name = "seq", defaultValue = "0") int seq,
+            HttpServletResponse response) throws IOException {
+        attachments.image(AttachmentRequests.attachmentId(id), seq,
+                type -> ResponseDelivery.toShow(response, MediaType.parseMediaType(type)));
     }
 }

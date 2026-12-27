@@ -1,0 +1,11 @@
+{
+  "name": "veridger-vitest-3",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "vitest": "3.2.7"
+  },
+  "overrides": {
+    "tinypool": "2.1.2"
+  }
+}

@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Runs the reporters of adapters/js in real Jest and Vitest runs, one of every version that docs/test-adapters.md names. Each folder
+// here holds the lock file of one version. The run installs it below build/, with the registry that npm is configured for.
+'use strict';
+
+const assert = require('node:assert');
+const { execSync, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const { veridgerCase, veridgerKind } = require('../../../adapters/js/veridger-sdk.js');
+
+veridgerKind('INT');
+
+const REPOSITORY = path.resolve(__dirname, '../../..');
+const ADAPTER_FILES = ['package.json', 'veridger-sdk.js', 'veridger-manifest.js', 'veridger-js-discover.js', 'veridger-run-recorder.js',
+  'veridger-jest-reporter.js', 'veridger-vitest-reporter.js'];
+// the project has the adapter as npm installs it, so the names that docs/test-adapters.md gives are the ones that run
+const PACKAGE = JSON.parse(fs.readFileSync(path.join(REPOSITORY, 'adapters', 'js', 'package.json'), 'utf8')).name;
+
+const CART = `
+veridgerKind('UNIT');
+describe('Cart', () => {
+  test('adds an item', veridgerCase('SHOP-TC-UNIT-0001', () => {}));
+  test('loses an item', veridgerCase('SHOP-TC-UNIT-0002', () => { throw new Error('the item is gone'); }));
+  test.skip('waits for stock', veridgerCase('SHOP-TC-UNIT-0003', () => {}));
+  test.each([1, 2])('adds %d items', veridgerCase('SHOP-TC-UNIT-0004', (count) => { if (count === 2) { throw new Error('one too many'); } }));
+  test('names no test case', () => {});
+});
+`;
+const BROKEN = `
+veridgerKind('UNIT');
+beforeAll(() => { throw new Error('no database'); });
+test('reads the stock', veridgerCase('SHOP-TC-UNIT-0005', () => {}));
+`;
+const UNLOADED = `
+veridgerKind('UNIT');
+test('reads the prices', veridgerCase('SHOP-TC-UNIT-0006', () => {}));
+throw new Error('no price list');
+`;
+const LOCKED = `
+veridgerKind('UNIT');
+beforeEach(() => { throw new Error('the door is locked'); });
+test('opens the shop', veridgerCase('SHOP-TC-UNIT-0007', () => {}));
+`;
+// What the source switches off (SHOP-TC-UNIT-0003) has no result, and SHOP-TC-UNIT-0005 differs: see "beforeAll" below.
+const OUTCOMES = {
+  'SHOP-TC-UNIT-0001': 'PASS', 'SHOP-TC-UNIT-0002': 'FAIL', 'SHOP-TC-UNIT-0004': 'FAIL', 'SHOP-TC-UNIT-0006': 'ERROR',
+  'SHOP-TC-UNIT-0007': 'FAIL'
+};
+
+const CLOSED = `
+veridgerKind('UNIT');
+test('closes the shop', veridgerCase('SHOP-TC-UNIT-0008', () => {}));
+`;
+
+// The run of these two ends at the first failure. The frameworks run the longer file first when they know no times of the files.
+// Jest starts the second one while its output drains, so that test must not end by itself.
+const FIRST = `
+veridgerKind('UNIT');
+test('passes before', veridgerCase('SHOP-TC-UNIT-0009', () => {}));
+test('fails', veridgerCase('SHOP-TC-UNIT-0001', () => { throw new Error('stop'); }));
+${'// a longer file\n'.repeat(200)}`;
+const SECOND = `
+veridgerKind('UNIT');
+test('never ends', veridgerCase('SHOP-TC-UNIT-0002', () => new Promise(() => {})));
+`;
+
+const FRAMEWORKS = {
+  jest: {
+    header: `const { veridgerCase, veridgerKind } = require('${PACKAGE}/veridger-sdk.js');\n`,
+    config: (reporter) => `module.exports = { testEnvironment: 'node', cache: false, reporters: ['default', ${reporter}] };\n`,
+    configFile: 'jest.config.js',
+    command: ['node_modules/jest/bin/jest.js', '--ci', '--runInBand'],
+    // Jest hands the failure of the hook to each test, and nothing in it tells the two apart
+    beforeAll: 'FAIL',
+    // Jest reads --bail=1 as no limit at all
+    bail: '--bail',
+    // Jest names no test of a file that it never started
+    unstarted: {}
+  },
+  vitest: {
+    header: `import { beforeAll, beforeEach, describe, test } from 'vitest';\nimport { veridgerCase, veridgerKind } from '${PACKAGE}/veridger-sdk.js';\n`,
+    config: (reporter) => `export default { test: { fileParallelism: false, reporters: ['default', ${reporter}] } };\n`,
+    configFile: 'vitest.config.mjs',
+    command: ['node_modules/vitest/vitest.mjs', 'run'],
+    beforeAll: 'ERROR',
+    bail: '--bail=1',
+    unstarted: { 'SHOP-TC-UNIT-0002': 'ERROR' }
+  }
+};
+
+function versionsOf(framework) {
+  return fs.readdirSync(__dirname).filter((name) => name.startsWith(`${framework}-`)).sort((a, b) => a.localeCompare(b));
+}
+
+/** A project of its own with the locked packages of the version; packages that an earlier run installed from the same lock file stay. */
+function install(version) {
+  const project = path.join(REPOSITORY, 'ledger-test-adapter', 'build', 'frameworks', version);
+  const locked = fs.readFileSync(path.join(__dirname, version, 'package-lock.json'), 'utf8');
+  const installed = path.join(project, 'installed-lock.json');
+  fs.mkdirSync(project, { recursive: true });
+  if (!fs.existsSync(installed) || fs.readFileSync(installed, 'utf8') !== locked) {
+    for (const name of ['package.json', 'package-lock.json']) {
+      fs.copyFileSync(path.join(__dirname, version, name), path.join(project, name));
+    }
+    execSync('npm ci --ignore-scripts --no-audit --no-fund', { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
+    fs.writeFileSync(installed, locked);
+  }
+  const adapter = path.join(project, 'node_modules', PACKAGE);
+  fs.mkdirSync(adapter, { recursive: true });
+  for (const name of ADAPTER_FILES) {
+    fs.copyFileSync(path.join(REPOSITORY, 'adapters', 'js', name), path.join(adapter, name));
+  }
+  return project;
+}
+
+function linesOf(file) {
+  return fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+}
+
+/** The test cases and their outcomes that the reporter leaves of a run of the files, and what the manifest names. */
+function run(name, project, files, ...options) {
+  const framework = FRAMEWORKS[name];
+  for (const file of fs.readdirSync(project).filter((entry) => entry.endsWith('.test.js') || entry.endsWith('.ndjson'))) {
+    fs.unlinkSync(path.join(project, file));
+  }
+  for (const [file, source] of Object.entries(files)) {
+    fs.writeFileSync(path.join(project, file), framework.header + source);
+  }
+  fs.writeFileSync(path.join(project, framework.configFile), framework.config(JSON.stringify([
+    `${PACKAGE}/veridger-${name}-reporter.js`, { manifestOut: 'manifest.ndjson', resultsOut: 'results.ndjson', suite: 'shop', projectRoot: '.' }])));
+  const ran = spawnSync(process.execPath, [...framework.command, ...options], { cwd: project, encoding: 'utf8' });
+  const output = `${ran.stdout}\n${ran.stderr}`;
+  assert.strictEqual(ran.status, 1, output);
+  assert.ok(fs.existsSync(path.join(project, 'results.ndjson')), output);
+  const results = linesOf(path.join(project, 'results.ndjson')).filter((line) => line.kind === 'result');
+  const tests = linesOf(path.join(project, 'manifest.ndjson')).filter((line) => line.kind === 'test');
+  assert.ok(tests.every((entry) => entry.framework === name && entry.case_kind === 'UNIT'));
+  return { output, results, tests, outcomes: Object.fromEntries(results.map((line) => [line.case_id, line.outcome])) };
+}
+
+function checkVersion(name, version) {
+  const project = install(version);
+  const wanted = JSON.parse(fs.readFileSync(path.join(__dirname, version, 'package.json'), 'utf8')).devDependencies[name];
+  const real = JSON.parse(fs.readFileSync(path.join(project, 'node_modules', name, 'package.json'), 'utf8')).version;
+  assert.strictEqual(real, wanted);
+
+  const whole = run(name, project, { 'cart.test.js': CART, 'stock.test.js': BROKEN, 'prices.test.js': UNLOADED,
+    'door.test.js': LOCKED });
+  assert.deepStrictEqual(whole.outcomes, { ...OUTCOMES, 'SHOP-TC-UNIT-0005': FRAMEWORKS[name].beforeAll }, whole.output);
+  const each = whole.results.find((line) => line.case_id === 'SHOP-TC-UNIT-0004');
+  assert.deepStrictEqual(each.parts.map((part) => part.outcome).sort((a, b) => a.localeCompare(b)), ['FAIL', 'PASS']);
+  assert.match(whole.results.find((line) => line.case_id === 'SHOP-TC-UNIT-0002').message, /the item is gone/);
+  assert.ok(whole.tests.some((entry) => entry.name === 'cart.test.js > Cart > adds an item' && entry.path === 'cart.test.js'));
+
+  assert.strictEqual(whole.tests.find((entry) => entry.case_ids.includes('SHOP-TC-UNIT-0003')).disabled, true);
+
+  const chosen = run(name, project, { 'cart.test.js': CART, 'door.test.js': CLOSED }, '-t', 'Cart');
+  assert.deepStrictEqual(chosen.outcomes, { 'SHOP-TC-UNIT-0001': 'PASS', 'SHOP-TC-UNIT-0002': 'FAIL', 'SHOP-TC-UNIT-0004': 'FAIL',
+    'SHOP-TC-UNIT-0008': 'SKIP' }, chosen.output);
+
+  const stopped = run(name, project, { 'first.test.js': FIRST, 'second.test.js': SECOND }, FRAMEWORKS[name].bail);
+  assert.deepStrictEqual(stopped.outcomes, { 'SHOP-TC-UNIT-0001': 'FAIL', 'SHOP-TC-UNIT-0009': 'ERROR',
+    ...FRAMEWORKS[name].unstarted }, stopped.output);
+}
+
+async function checkVersions(t, name) {
+  const versions = versionsOf(name);
+  // the document names the versions that run here, and no other
+  const documented = fs.readFileSync(path.join(REPOSITORY, 'docs', 'test-adapters.md'), 'utf8')
+    .match(new RegExp(`real runs of .*?\\b${name} (\\d+(?:(?:, | and )\\d+)*)`, 'i'));
+  assert.deepStrictEqual(versions, documented[1].match(/\d+/g).map((major) => `${name}-${major}`));
+  for (const version of versions) {
+    await t.test(version, () => checkVersion(name, version));
+  }
+}
+
+test('the Jest reporter records what a real run of every supported version did', veridgerCase('PG_LEDGER_MCP-TC-INT-10347',
+  (t) => checkVersions(t, 'jest')));
+
+test('the Vitest reporter records what a real run of every supported version did', veridgerCase('PG_LEDGER_MCP-TC-INT-10348',
+  (t) => checkVersions(t, 'vitest')));

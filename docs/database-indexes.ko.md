@@ -12,18 +12,13 @@
 | `admin_session_token` | `ix_admin_sess_tok_fam` | 한 로그인의 토큰 | `AdminSessionRepository.findUnrotatedTokens`, `AdminSessionRepository.pruneExpiredAndRevoked` | `family_id` | - |
 | `adr` | `ix_adr_superseded` | 한 결정이 대체한 결정들 | `AdrRepository.supersededBy` | `superseded_by` | - |
 | `adr_link` | `ix_adr_link_adr` | 한 결정의 연결 | `AdrRepository.links` | `adr_id` | - |
-| `criterion_link` | `ix_criterion_link_crit` | 한 기준의 연결 | `LinkRepository.linksOf`, `LinkRepository.linksOfCriteria`, `CriterionQueryRepository.linkCounts` | `criterion_id` | - |
-| `criterion_link` | `ix_criterion_link_issue` | 한 이슈의 기준 | `LinkRepository.criteriaOfIssue` | `issue_id` | `criterion_id` (순서) |
-| `criterion_link` | `ix_criterion_link_spec` | 한 명세의 기준 | `LinkRepository.criteriaOfSpec` | `spec_id` | `criterion_id` (순서) |
-| `criterion_link` | `ix_criterion_link_task` | 한 작업의 기준 | `LinkRepository.criteriaOfTask` | `task_id` | `criterion_id` (순서) |
-| `criterion_version_link` | `ix_cvl_criterion` | 한 기준의 예전 마일스톤 이름 | `CriterionVersionArchiveRepository.archivedOf` | `criterion_id` | `version_name` (순서) |
 | `deliverable` | `ix_deliverable_target` | 한 항목의 산출물 | `DeliverableRepository.findByTargetEntityAndTargetIdOrderById`, `DeliverableQueryRepository.of`, `AttentionQueryRepository` | `target_entity`, `target_id` | `id` (순서) |
 | `history` | `ix_history_attachment` | 첨부를 가리키는 이력 | `HistoryQueryRepository.attachmentInProjects`, `AttachmentRepository.unreferencedIds` | `attachment_id` | - |
 | `history` | `ix_history_entity_id` | 한 항목의 이력 | `HistoryRepository.findByEntityAndEntityIdOrderById`, `HistoryQueryRepository.idsOfEntity`, `HistoryQueryRepository.latestTransition` | `entity_id` | - |
 | `history` | `ix_history_occurred` | 한 기간의 이력 | `HistoryQueryRepository.positions` | - | `occurred_at` (범위, 순서); `project_id` (거름) |
-| `history` | `ix_history_owner` | 한 항목의 연결과 산출물의 이력 | `HistoryQueryRepository.positions`, `HistoryQueryRepository.linkAuthorsOf` | `owner_key` | - |
+| `history` | `ix_history_owner` | 한 항목의 연결과 산출물의 이력 | `HistoryQueryRepository.positions` | `owner_key` | - |
 | `history_milestone` | `ix_hms_milestone` | 한 기간의 마일스톤 이력 | `HistoryQueryRepository.positions`, `HistoryQueryRepository.count` | `project_id`, `milestone_id` | `occurred_at` (범위, 순서) |
-| `issue` | `ix_issue_created` | 모든 프로젝트의 날짜별 이슈 등록 수: 테이블 대신 인덱스 전체를 읽는다 | `StatsQueryRepository.issuesCreatedPerDay` | - | - |
+| `issue` | `ix_issue_created` | 모든 프로젝트의 날짜별 이슈 등록 수: 테이블 대신 인덱스 전체를 읽는다. 프로젝트와 낱말이 없는 검색의 최신 행 | `StatsQueryRepository.issuesCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (순서) |
 | `issue` | `ix_issue_merged_into` | 한 이슈로 병합된 이슈 | `MergeChainRepository.childrenOf` | `merged_into` | - |
 | `issue` | `ix_issue_proj_sev_stat` | 심각도와 상태별 이슈 수 | `StatsQueryRepository.issueBreakdown` | `project_id` | `severity`, `status` (묶음) |
 | `issue` | `ix_issue_proj_stat_id` | 주의가 필요한 상태의 프로젝트 이슈 | `AttentionQueryRepository` | `project_id`, `status` | `id` (범위, 순서) |
@@ -36,9 +31,6 @@
 | `issue_spec` | `ix_issue_spec_spec` | 한 명세의 이슈 | `LinkRepository.issuesOfSpec` | `spec_id` | `issue_id` (순서) |
 | `issue_task` | `ix_issue_task_task` | 한 작업의 이슈 | `LinkRepository.issuesOfTask`, `IssueQueryRepository.page` | `task_id` | `issue_id` (순서) |
 | `ledger_session` | `ux_ledger_session_author_no` | 한 작성자의 세션, 최신 번호부터 | `LedgerSessionRepository.lockLatest`, `LedgerSessionRepository.findByAuthors` | `author_id` | `session_no` (순서) |
-| `milestone_criterion` | `ix_crit_proj_msid_id` | 한 마일스톤의 기준 | `MilestoneRepository.itemPage`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (범위, 순서) |
-| `milestone_criterion` | `ix_crit_proj_stat_id` | 주의가 필요한 상태의 프로젝트 기준 | `AttentionQueryRepository`, `StatsQueryRepository.criteriaByState` | `project_id`, `state` | `id` (범위, 순서) |
-| `milestone_criterion` | `ix_criterion_page` | ID 순서의 프로젝트 기준 | `CriterionQueryRepository.page` | `project_id` | `id` (범위, 순서) |
 | `milestone_item` | `ix_ms_item_by_item` | 한 항목의 마일스톤 | `MilestoneRepository.namesForItems`, `HistoryMilestoneRepository.linkedNow` | `project_id`, `item_kind`, `item_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_client` | 클라이언트에 남은 코드가 있는지 | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_code` | 클라이언트가 교환하는 코드 | `OAuthAuthCodeRepository.findByCodeHash` | `code_hash` | - |
@@ -48,19 +40,17 @@
 | `oauth_refresh_token` | `ix_oauth_rtok_family` | 한 로그인의 갱신 토큰 | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | 한 클라이언트의 로그인 | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | 클라이언트의 살아 있는 로그인과 정리할 종료된 로그인 | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
-| `owner_audit` | `ix_owner_audit_subject` | 한 대상의 감사 기록 | `OwnerAuditRepository.findBySubjectOrderById`, `CriterionVersionArchiveRepository.audited` | `subject` | `id` (순서) |
+| `owner_audit` | `ix_owner_audit_subject` | 한 대상의 감사 기록 | `OwnerAuditRepository.findBySubjectOrderById` | `subject` | `id` (순서) |
 | `session_grant` | `ix_session_grant_author` | 한 세션의 권한 | `GrantStateRepository.findLive`, `GrantStateRepository.liveReadProjectIds`, `LedgerSessionRepository.listedPage` | `author_id`, `project_id`, `grant_scope` | - |
 | `session_grant` | `ix_session_grant_live` | 프로젝트 또는 전체 세션의 살아 있는 권한 | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (거름) |
-| `session_key` | `ix_session_key_author` | 한 세션이 가졌던 키 | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (순서) |
-| `session_token` | `ix_session_token_author` | 한 세션의 토큰 | `SessionTokenStateRepository.findLiveByAuthor` | `author_id` | `id` (순서) |
-| `spec` | `ix_spec_created` | 모든 프로젝트의 날짜별 명세 등록 수: 테이블 대신 인덱스 전체를 읽는다 | `StatsQueryRepository.specsCreatedPerDay` | - | - |
+| `spec` | `ix_spec_created` | 모든 프로젝트의 날짜별 명세 등록 수: 테이블 대신 인덱스 전체를 읽는다. 프로젝트와 낱말이 없는 검색의 최신 행 | `StatsQueryRepository.specsCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (순서) |
 | `spec` | `ix_spec_parent` | 한 명세의 하위 명세 | `SpecRepository.findByParentId`, `SpecRepository.findByParentIdIn` | `parent_id` | - |
 | `spec` | `ix_spec_proj_stat_id` | 검수를 기다리는 프로젝트의 완료 명세 | `AttentionQueryRepository`, `StatsQueryRepository.specsByStatus` | `project_id`, `status` | `id` (범위, 순서) |
 | `spec` | `ix_spec_project` | 등록 순서의 프로젝트 명세 | `SpecQueryRepository.page` | `project_id` | `created_at`, `id` (범위, 순서) |
 | `spec` | `ix_spec_project_updated` | 변경 순서의 프로젝트 명세 | `SpecQueryRepository.page` | `project_id` | `updated_at`, `id` (범위, 순서) |
 | `spec` | `ix_spec_stat_id` | 검수를 기다리는 전체 완료 명세 | `AttentionQueryRepository` | `status` | `id` (범위, 순서) |
 | `spec_task` | `ix_spec_task_task` | 한 작업의 명세 | `LinkRepository.specsOfTask` | `task_id` | `spec_id` (순서) |
-| `task` | `ix_task_created` | 모든 프로젝트의 날짜별 작업 등록 수: 테이블 대신 인덱스 전체를 읽는다 | `StatsQueryRepository.tasksCreatedPerDay` | - | - |
+| `task` | `ix_task_created` | 모든 프로젝트의 날짜별 작업 등록 수: 테이블 대신 인덱스 전체를 읽는다. 프로젝트와 낱말이 없는 검색의 최신 행 | `StatsQueryRepository.tasksCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (순서) |
 | `task` | `ix_task_proj_stat_id` | 주의가 필요한 상태의 프로젝트 작업 | `AttentionQueryRepository`, `StatsQueryRepository.tasksByState` | `project_id`, `state` | `id` (범위, 순서) |
 | `task` | `ix_task_project` | 등록 순서의 프로젝트 작업 | `TaskQueryRepository.page` | `project_id` | `created_at`, `id` (범위, 순서) |
 | `task` | `ix_task_project_updated` | 변경 순서의 프로젝트 작업 | `TaskQueryRepository.page` | `project_id` | `updated_at`, `id` (범위, 순서) |
@@ -78,6 +68,7 @@
 | `test_completion_waiver` | `ix_tcwv_target` | 시험 없이 완료한 기록 | `TestCompletionWaiverRepository.ofTarget`, `AttentionQueryRepository` | `target_entity`, `target_id` | `history_id` (순서) |
 | `test_ingest` | `ix_ting_project` | 프로젝트에 올린 파일 | `TestIngestRepository.stagedInProject` | `project_id`, `state` | - |
 | `test_ingest` | `ix_ting_purge` | 보관 기간이 지난 파일과 그 크기 | `TestIngestRepository.due`, `TestIngestRepository.keptBytes` | `state` | `purge_after` (범위) |
+| `test_job` | `ix_tjob_state` | 접수했으나 아무도 실행하지 않는 호출과, 정리할 끝난 호출 | `TestJobRepository.left`, `TestJobRepository.deleteEnded` | `state` | `changed_at` (범위) |
 | `test_oidc_jti` | `ix_test_oidc_jti_exp` | 정리할 사용된 CI 신원 | `OidcJtiRepository.pruneExpired` | - | `expires_at` (범위, 순서) |
 | `test_oidc_trust` | `ix_test_oidc_trust_iss` | 한 발급자의 활성 신뢰 정책 | `OidcTrustRepository.hasActivePolicyForIssuer` | `issuer`, `state` | - |
 | `test_oidc_trust` | `ix_test_oidc_trust_proj` | 프로젝트의 신뢰 정책 | `OidcTrustRepository.listActiveByProjectAndIssuer`, `OidcTrustRepository.listByProject` | `project_id`, `state` | `id` (순서) |
@@ -87,7 +78,7 @@
 | `test_run` | `ix_trun_proj_ms_pub_nonci` | CI가 보고하지 않은 최신 공개 실행 | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (범위, 순서) |
 | `test_scope_drop` | `ix_tsd_milestone` | 한 마일스톤이나 그 안의 일에서 충족되지 않은 채 빠진 케이스 | `TestScopeDropRepository.casePage`, `TestScopeDropRepository.countOfMilestone`, `TestScopeDropRepository.ofMilestone`, `TestScopeDropRepository.deleteReturned` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_milestone` | 한 마일스톤의 시험 범위 구성원 | `TestScopeRepository.membersOfMilestone` | `milestone_id`, `case_id` | - |
-| `test_scope_member` | `ix_tsm_proj_case` | 한 케이스가 든 시험 범위 | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromProject` | `project_id`, `case_id` | - |
+| `test_scope_member` | `ix_tsm_proj_case` | 한 케이스가 든 시험 범위 | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromMilestone` | `project_id`, `case_id` | - |
 | `test_selector` | `ix_tsel_milestone` | 한 마일스톤의 시험 범위 규칙 | `TestScopeRepository.selectorsOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (순서) |
 | `upload_staging` | `ix_upload_staging_state_expiry` | 시간이 지난 업로드와 열린 업로드 | `UploadStagingRepository.expired`, `UploadStagingRepository.declaredOpenBytes` | `state` | `expires_at` (범위, 순서) |
 | `verification` | `ix_verification_proj` | 시간 순서의 프로젝트 검증 기록 | `VerificationQueryRepository.page` | `project_id` | `recorded_at`, `id` (범위, 순서) |

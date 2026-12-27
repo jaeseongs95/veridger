@@ -4,9 +4,11 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
@@ -68,8 +70,8 @@ class SearchQueryRepositoryJdbcTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0491")
     @Test
-    @DisplayName("split multi-kind pagination walks timestamped kinds before criteria and resumes criteria at Instant.EPOCH")
-    void splitMultiKindPaginationAcrossTimestampedAndCriteria() {
+    @DisplayName("a page that ends inside one kind goes on with the rest of it and the other kinds, in the order of their time")
+    void aPageGoesOnAcrossTheKinds() {
         jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('P1', 'P1', 'p', 1, 'user:owner')")
                 .update();
         jdbc.sql("INSERT INTO issue (id, project_id, title, category, severity, status, symptom, root_cause, version, "
@@ -83,38 +85,60 @@ class SearchQueryRepositoryJdbcTest {
         jdbc.sql("INSERT INTO task (id, id_key, project_id, title, state, version, created_at, updated_at, created_by) "
                 + "VALUES ('P1-T-1', 'P1-T-1', 'P1', 'alpha task', 'PLANNED', 1, TIMESTAMP '2026-11-05 08:00:00', TIMESTAMP '2026-11-05 08:00:00', 'user:owner')")
                 .update();
-        jdbc.sql("INSERT INTO milestone (id, project_id, name, status, sort_order) VALUES ('ms-m1', 'P1', 'm1', 'ACTIVE', 1)")
-                .update();
-        jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, criterion_text, state, version, created_by) VALUES "
-                + "('P1-C-1', 'P1-C-1', 'P1', 'ms-m1', 'C1', 'alpha c1', 'UNKNOWN', 1, 'user:owner'), "
-                + "('P1-C-2', 'P1-C-2', 'P1', 'ms-m1', 'C2', 'alpha c2', 'UNKNOWN', 1, 'user:owner')")
-                .update();
 
         Filter allKinds = new Filter(ProjectId.of("P1"), Set.of(Kind.values()), List.of("alpha"), KeywordMatch.ALL,
                 Set.of(), null, null);
-        // Page 1 (size 2): full from timestamped rows (P1-I-0002, P1-I-0001)
+        // Page 1 (size 2): the two issues (P1-I-0002, P1-I-0001)
         KeysetPage<Hit> p1 = search.page(allKinds, new MaxRows(2), null);
         assertThat(p1.truncated()).isTrue();
         assertThat(p1.rows()).extracting(Hit::id).containsExactly("P1-I-0002", "P1-I-0001");
 
-        // Page 2 (size 3): remaining 2 timestamped (P1-S-1, P1-T-1) + first criterion (P1-C-2)
-        Hit last1 = p1.rows().getLast();
-        KeysetPage<Hit> p2 = search.page(allKinds, new MaxRows(3),
-                new Position(Objects.requireNonNull(last1.createdAt(), "last1.createdAt"), last1.kind(), last1.id()));
-        assertThat(p2.truncated()).isTrue();
-        assertThat(p2.rows()).extracting(Hit::id).containsExactly("P1-S-1", "P1-T-1", "P1-C-2");
-        assertThat(p2.rows().getLast().createdAt()).isNull();
+        // Page 2 (size 2): the specification and the task, which are older
+        Hit last = p1.rows().getLast();
+        KeysetPage<Hit> p2 = search.page(allKinds, new MaxRows(2), new Position(last.createdAt(), last.kind(), last.id()));
+        assertThat(p2.truncated()).isFalse();
+        assertThat(p2.rows()).extracting(Hit::id).containsExactly("P1-S-1", "P1-T-1");
+    }
 
-        // Page 3 (size 3): cursor at Instant.EPOCH skips timestamped tables and seeks milestone_criterion
-        Hit last2 = p2.rows().getLast();
-        KeysetPage<Hit> p3 = search.page(allKinds, new MaxRows(3),
-                new Position(Instant.EPOCH, last2.kind(), last2.id()));
-        assertThat(p3.truncated()).isFalse();
-        assertThat(p3.rows()).extracting(Hit::id).containsExactly("P1-C-1");
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10352")
+    @Test
+    @DisplayName("a search without a keyword over all projects, read page by page, gives every record of every kind once, the newest first, also "
+            + "where many have the same time")
+    void aSearchWithoutAKeywordGivesEveryRecordOnce() {
+        for (String project : List.of("P1", "P2")) {
+            jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES (:id, :id, 'p', 1, 'user:owner')")
+                    .param("id", project).update();
+        }
+        for (int number = 1; number <= 5; number++) {
+            for (String project : List.of("P1", "P2")) {
+                Map<String, Object> row = Map.of("id", project + "-%s-" + number, "project", project,
+                        "at", LocalDateTime.of(2026, 11, 5 + number / 3, 10, 0));
+                insert("issue (id, project_id, title, category, severity, status, symptom, root_cause, version, created_at, "
+                        + "updated_at, created_by) VALUES (:id, :project, 't', 'c', 'P2', 'OPEN', 'b', 'r', 1, :at, :at, 'user:owner')",
+                        row, "I");
+                insert("spec (id, id_key, project_id, title, status, version, created_at, updated_at, created_by) "
+                        + "VALUES (:id, :id, :project, 't', 'DRAFT', 1, :at, :at, 'user:owner')", row, "S");
+                insert("task (id, id_key, project_id, title, state, version, created_at, updated_at, created_by) "
+                        + "VALUES (:id, :id, :project, 't', 'PLANNED', 1, :at, :at, 'user:owner')", row, "T");
+            }
+        }
+        Filter everything = new Filter(null, Set.of(Kind.values()), List.of(), KeywordMatch.ANY, Set.of(), null, null);
 
-        // Criterion-only with time bound returns empty
-        Filter critTimed = new Filter(ProjectId.of("P1"), Set.of(Kind.CRITERION), List.of("alpha"), KeywordMatch.ANY,
-                Set.of(), Instant.parse("2026-11-01T00:00:00Z"), null);
-        assertThat(search.page(critTimed, MaxRows.DEFAULT, null).rows()).isEmpty();
+        List<Hit> walked = new ArrayList<>();
+        Position after = null;
+        KeysetPage<Hit> page;
+        do {
+            page = search.page(everything, new MaxRows(4), after);
+            walked.addAll(page.rows());
+            after = new Position(walked.getLast().createdAt(), walked.getLast().kind(), walked.getLast().id());
+        } while (page.truncated());
+
+        assertThat(walked).hasSize(30).doesNotHaveDuplicates().isSortedAccordingTo(
+                Comparator.comparing(Hit::createdAt).thenComparing(Hit::id).reversed());
+        assertThat(search.page(everything, MaxRows.DEFAULT, null).rows()).isEqualTo(walked);
+    }
+
+    private void insert(String rest, Map<String, Object> row, String kind) {
+        jdbc.sql("INSERT INTO " + rest).params(row).param("id", String.valueOf(row.get("id")).formatted(kind)).update();
     }
 }

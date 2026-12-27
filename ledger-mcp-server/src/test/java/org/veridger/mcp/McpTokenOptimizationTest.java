@@ -198,7 +198,7 @@ class McpTokenOptimizationTest {
 
         JsonNode gotEmptyNotFound = MAPPER.valueToTree(new ReadOutputs.Got(
                 List.of(new ReadOutputs.GotItem("issue", "P-I-0001", "OPEN", 1L, "P", null)),
-                List.of(), null, null, null, null, null));
+                List.of(), null, null, null, null));
         assertThat(gotEmptyNotFound.has("not_found")).isFalse();
         assertThat(gotEmptyNotFound.path("items").get(0).has("merged_into")).isFalse();
         ReadOutputs.Got deserializedGot = MAPPER.readValue("{}", ReadOutputs.Got.class);
@@ -230,8 +230,8 @@ class McpTokenOptimizationTest {
 
         JsonNode distinctTitle = MAPPER.valueToTree(ReadOutputs.projectRow(
                 new CatalogService.ProjectView("P", "P", "Project description", "Sennard", 1L),
-                List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                        0, 0, 7L))));
+                List.of(new CatalogService.MilestoneView("m-1", "14.0.0", 1L, "desc", "ACTIVE", 0, 0, 0, 0, 0, 0, 0,
+                        7L))));
         assertThat(distinctTitle.path("display_name").asString()).isEqualTo("Sennard");
         assertThat(distinctTitle.path("title").asString()).isEqualTo("Project description");
         assertThat(distinctTitle.path("milestones").get(0).path("open_issues").asLong()).isZero();

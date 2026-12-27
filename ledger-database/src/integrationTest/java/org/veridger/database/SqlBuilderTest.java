@@ -170,23 +170,27 @@ class SqlBuilderTest {
         assertThatThrownBy(() -> builder.generateUpsert("test_ms_summary",
                 List.of("project_id", "milestone_id", "member_count", "version"),
                 List.of("project_id", "milestone_id"), List.of("member_count"), "member_count"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the bumped column must be a non-key column outside updated: member_count");
         assertThatThrownBy(() -> builder.generateUpsert("test_ms_summary",
                 List.of("project_id", "milestone_id", "member_count", "version"),
                 List.of("project_id", "milestone_id"), List.of("member_count"), "project_id"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the bumped column must be a non-key column outside updated: project_id");
         assertThatThrownBy(() -> builder.generateUpsert("test_ms_summary",
                 List.of("project_id", "milestone_id", "member_count", "version"),
                 List.of("project_id", "milestone_id"), List.of("member_count"), "other"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the bumped column must be a non-key column outside updated: other");
         assertThatThrownBy(() -> builder.generateUpsert("test_ms_summary",
                 List.of("project_id", "milestone_id", "member_count", "version"),
                 List.of("project_id", "milestone_id"), List.of("member_count"), "BadName"))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("bumpedColumn holds a name that is not a lowercase identifier: BadName");
     }
 
     /** Names a keyed write refuses: the upsert always, the insert unless the key is taken too where {@code skipRefused}. */
-    private record Refused(String why, String table, List<String> columns, List<String> key, List<String> updated,
+    private record Refused(String why, String message, String table, List<String> columns, List<String> key, List<String> updated,
             boolean skipRefused) {
         @Override
         public String toString() {
@@ -196,21 +200,32 @@ class SqlBuilderTest {
 
     static Stream<Refused> refusedNames() {
         return Stream.of(
-                new Refused("a statement in the table name", "test_case_seq; DROP TABLE x", COLUMNS, KEY, UPDATED, true),
-                new Refused("upper case", "Test_Case_Seq", COLUMNS, KEY, UPDATED, true),
-                new Refused("a space", "test_case_seq", List.of("project_id", "kind code", "next_no"), KEY, UPDATED, true),
-                new Refused("a parameter marker", "test_case_seq", List.of("project_id", "kind_code", ":next_no"), KEY, UPDATED,
-                        true),
-                new Refused("a quote", "test_case_seq", List.of("project_id", "kind_code", "next_no\""), KEY, UPDATED, true),
-                new Refused("a leading digit", "test_case_seq", List.of("project_id", "kind_code", "1next"), KEY, UPDATED, true),
-                new Refused("a column twice", "test_case_seq", List.of("project_id", "kind_code", "project_id"), KEY, UPDATED,
-                        true),
-                new Refused("no column", "test_case_seq", List.of(), List.of(), UPDATED, true),
-                new Refused("no key", "test_case_seq", COLUMNS, List.of(), UPDATED, true),
-                new Refused("a key outside the columns", "test_case_seq", COLUMNS, List.of("project_id", "other"), UPDATED, true),
-                new Refused("nothing to update", "test_case_seq", COLUMNS, KEY, List.of(), false),
-                new Refused("an update of the key", "test_case_seq", COLUMNS, KEY, List.of("kind_code"), false),
-                new Refused("an update outside the columns", "test_case_seq", COLUMNS, KEY, List.of("other"), false));
+                new Refused("a statement in the table name", "not a lowercase identifier: test_case_seq; DROP TABLE x",
+                        "test_case_seq; DROP TABLE x", COLUMNS, KEY, UPDATED, true),
+                new Refused("upper case", "not a lowercase identifier: Test_Case_Seq",
+                        "Test_Case_Seq", COLUMNS, KEY, UPDATED, true),
+                new Refused("a space", "not a lowercase identifier: kind code",
+                        "test_case_seq", List.of("project_id", "kind code", "next_no"), KEY, UPDATED, true),
+                new Refused("a parameter marker", "not a lowercase identifier: :next_no",
+                        "test_case_seq", List.of("project_id", "kind_code", ":next_no"), KEY, UPDATED, true),
+                new Refused("a quote", "not a lowercase identifier: next_no\"",
+                        "test_case_seq", List.of("project_id", "kind_code", "next_no\""), KEY, UPDATED, true),
+                new Refused("a leading digit", "not a lowercase identifier: 1next",
+                        "test_case_seq", List.of("project_id", "kind_code", "1next"), KEY, UPDATED, true),
+                new Refused("a column twice", "columns names a column twice",
+                        "test_case_seq", List.of("project_id", "kind_code", "project_id"), KEY, UPDATED, true),
+                new Refused("no column", "the key must be a non-empty part of the non-empty columns",
+                        "test_case_seq", List.of(), List.of(), UPDATED, true),
+                new Refused("no key", "the key must be a non-empty part of the non-empty columns",
+                        "test_case_seq", COLUMNS, List.of(), UPDATED, true),
+                new Refused("a key outside the columns", "the key must be a non-empty part of the non-empty columns",
+                        "test_case_seq", COLUMNS, List.of("project_id", "other"), UPDATED, true),
+                new Refused("nothing to update", "the updated columns must be columns outside the key",
+                        "test_case_seq", COLUMNS, KEY, List.of(), false),
+                new Refused("an update of the key", "the updated columns must be columns outside the key",
+                        "test_case_seq", COLUMNS, KEY, List.of("kind_code"), false),
+                new Refused("an update outside the columns", "the updated columns must be columns outside the key",
+                        "test_case_seq", COLUMNS, KEY, List.of("other"), false));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9823")
@@ -220,10 +235,10 @@ class SqlBuilderTest {
     void theNamesOfAKeyedWriteAreChecked(Refused refused) throws SQLException {
         SqlBuilder builder = postgres();
         assertThatThrownBy(() -> builder.generateUpsert(refused.table(), refused.columns(), refused.key(), refused.updated()))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(refused.message());
         if (refused.skipRefused()) {
             assertThatThrownBy(() -> builder.generateInsertUnlessKey(refused.table(), refused.columns(), refused.key()))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(refused.message());
         } else {
             assertThatCode(() -> builder.generateInsertUnlessKey(refused.table(), refused.columns(), refused.key()))
                     .as("the insert has no updated columns").doesNotThrowAnyException();

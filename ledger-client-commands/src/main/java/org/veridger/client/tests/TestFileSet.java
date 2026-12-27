@@ -35,13 +35,10 @@ import org.veridger.testformat.TestFileInput;
  * folder above a named file or the start of a glob is a plain folder ({@link PathGuards#requirePlainDirectories}), a named file
  * is a plain file, and the walk of a glob never enters a symbolic link or a reparse point (a Windows junction reads as a folder
  * and as a reparse point at once, so a walk that asks only whether it is a folder would enter it). The files come sorted, each
- * once, at most {@value #MAX_FILES}.
+ * once.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestFileSet {
-
-    /** The most files of one command. */
-    public static final int MAX_FILES = 10_000;
 
     /** Consumes an opened plain regular test file within the lifetime of its channel. */
     @FunctionalInterface
@@ -72,9 +69,6 @@ public final class TestFileSet {
                 throw new UsageException(ClientErrorCode.TESTS_NO_FILES, operand);
             }
             files.addAll(found);
-            if (files.size() > MAX_FILES) {
-                throw new UsageException(ClientErrorCode.TESTS_TOO_MANY_FILES, Integer.toString(MAX_FILES));
-            }
         }
         return List.copyOf(files);
     }
@@ -146,7 +140,7 @@ public final class TestFileSet {
                             && matcher.matches(root.relativize(file))) {
                         found.add(file);
                     }
-                    return found.size() > MAX_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+                    return FileVisitResult.CONTINUE;
                 }
             });
         } catch (IOException unreadable) {

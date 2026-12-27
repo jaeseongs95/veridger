@@ -90,7 +90,7 @@ class DroppedCasesTest {
         private static void edit(Scenario s, String caseId, @Nullable List<String> tags,
                 @Nullable String state) {
             s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                    caseId, 0L, null, null, null, null, null, null, null, null, null, null, tags, state, null, null, null, WHY));
+                    caseId, 0L, null, null, null, null, null, null, null, null, null, null, null, tags, state, null, null, null, WHY));
         }
     }
 

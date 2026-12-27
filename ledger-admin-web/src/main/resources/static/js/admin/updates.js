@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The system updates page: immediate feedback when an update is started (the dialog is locked until the write fails or the
-// dialog closes), and a light status poll while the update is staged or waits for the host updater; the page reloads when
-// the state changes. The poll ends with the page.
+// dialog closes), and a light status poll while the update is staged or waits for the host updater. When the state changes, the
+// browser loads the page anew: another version of the server brings its own scripts and styles. The poll ends with the page, and
+// the loading bar does not show for it, since nobody waits for one of its requests.
 
 import { UPDATE_STATE } from "./states.js";
 import { sendOnce } from "./modal.js";

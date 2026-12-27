@@ -39,7 +39,7 @@ public final class ClientCommand {
     static final long BEFORE_MAIN_CAP_MILLIS = 5_000;
 
     private static final int EXIT_FAILED = 2;
-    private static final byte[] OUTPUT_FAILED = "ledger: could not write the hook output\n".getBytes(StandardCharsets.UTF_8);
+    private static final String OUTPUT_FAILED = "ledger: could not write the hook output\n";
 
     private final HookClient hook;
     private final AgentProgram agentProgram;
@@ -70,7 +70,10 @@ public final class ClientCommand {
         return nowNanos - Math.clamp(nowMillis - startMillis, 0L, BEFORE_MAIN_CAP_MILLIS) * 1_000_000L;
     }
 
-    /** Runs the command and returns the exit code of the process. */
+    /**
+     * Runs the command and returns the exit code of the process. The two streams are in the encoding of their reader: UTF-8 for a
+     * host, that of the terminal for a person.
+     */
     public int run(String[] arguments, InputStream in, PrintStream out, PrintStream err) {
         // the budget of a host call begins before its input is read: the host counts its 10 seconds from the start
         long began = this.began.getAsLong();
@@ -94,13 +97,13 @@ public final class ClientCommand {
             if (answer.exit() == 0 && isConnect(arguments)) {
                 answer = commandOfTheAgents();
             }
-            out.write(answer.stdout(), 0, answer.stdout().length);
+            out.print(new String(answer.stdout(), StandardCharsets.UTF_8));
             out.flush();
-            err.write(answer.stderr(), 0, answer.stderr().length);
+            err.print(new String(answer.stderr(), StandardCharsets.UTF_8));
             err.flush();
             if (answer.exit() == 0 && out.checkError()) {
                 // output that could not be written (a closed pipe) turns a good answer into a failure, as it always did
-                err.write(OUTPUT_FAILED, 0, OUTPUT_FAILED.length);
+                err.print(OUTPUT_FAILED);
                 err.flush();
                 return EXIT_FAILED;
             }
@@ -129,7 +132,7 @@ public final class ClientCommand {
                 .getBytes(StandardCharsets.UTF_8), new byte[0]);
     }
 
-    private static boolean isOfAHost(String[] arguments) {
+    static boolean isOfAHost(String[] arguments) {
         return arguments.length == 1 && HookCall.HOST_WORDS.contains(arguments[0]);
     }
 
@@ -155,8 +158,7 @@ public final class ClientCommand {
     }
 
     private static void report(PrintStream err, String message) {
-        byte[] bytes = (message + "\n").getBytes(StandardCharsets.UTF_8);
-        err.write(bytes, 0, bytes.length);
+        err.print(message + "\n");
         err.flush();
     }
 }

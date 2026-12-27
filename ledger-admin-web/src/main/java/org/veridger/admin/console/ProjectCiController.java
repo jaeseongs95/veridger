@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.admin.reauth.StepUpReauthResolver;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
@@ -21,6 +22,8 @@ import org.veridger.application.ci.ProjectCiScreens;
 import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
 import org.veridger.application.ci.ProjectCiScreens.IssueTokenInput;
 import org.veridger.application.ci.ProjectCiScreens.TrustPolicyInput;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -36,7 +39,9 @@ public class ProjectCiController {
     static final Map<String, String> TOKEN_INPUTS = Map.of(
             "label", "tokenLabel",
             "ttl_days", "ttlDays",
-            "ttlDays", "ttlDays");
+            "ttlDays", "ttlDays",
+            AdminHttpExceptionAdvice.refused(LookupCode.NOT_FOUND, "milestone"), "tokenMilestone",
+            TransitionCode.MILESTONE_NOT_ACTIVE.token(), "tokenMilestone");
 
     static final Map<String, String> TRUST_INPUTS = Map.of(
             "label", "policyLabel",

@@ -21,6 +21,7 @@ import org.veridger.application.write.TestIngestSteps.ManifestStart;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
 
@@ -50,6 +51,13 @@ public class TestManifestService {
                 ingestId(command));
         TestSyncCommand.FileTests file = testsOf(start);
         return syncParsed(start, () -> publisher.sync(actor, command.withFile(file)));
+    }
+
+    /** As {@link #sync} for a call whose author was proven when it was accepted. */
+    TestSyncResult syncAccepted(AuthorId author, TestSyncCommand command) {
+        ManifestStart start = steps.startManifestAccepted(author, ProjectId.of(command.projectId()), ingestId(command));
+        TestSyncCommand.FileTests file = testsOf(start);
+        return syncParsed(start, () -> publisher.syncAccepted(author, command.withFile(file)));
     }
 
     /** CI-authenticated variant of {@link #sync}: requires {@code test_sync} on a live OIDC exchange credential. */

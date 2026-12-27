@@ -21,13 +21,15 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.TestScreens;
-import org.veridger.application.admin.TestScreens.CaseDetailResult;
+import org.veridger.application.admin.TestRunScreens;
+import org.veridger.application.admin.TestCaseScreens;
+import org.veridger.application.admin.TestCaseScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
-import org.veridger.application.admin.TestScreens.EditCaseForm;
-import org.veridger.application.admin.TestScreens.NewCaseForm;
+import org.veridger.application.admin.TestCaseScreens.EditCaseForm;
+import org.veridger.application.admin.TestCaseScreens.NewCaseForm;
 import org.veridger.application.admin.TestScreens.NewTagForm;
 import org.veridger.application.admin.TestScreens.RenameTagForm;
-import org.veridger.application.admin.TestScreens.RunDetailRequest;
+import org.veridger.application.admin.TestRunScreens.RunDetailRequest;
 import org.veridger.application.admin.TestScreens.TagStateForm;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.OwnerIdentity;
@@ -85,24 +87,24 @@ public class TestsController {
 
     /** Form binding for {@code POST /tests}. */
     public record NewCaseInput(@Nullable String project, @Nullable String kind, @Nullable String title,
-            @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String summary, @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<String> tags, @Nullable List<String> milestoneIds,
             @Nullable String operationKey) {
         NewCaseForm toForm() {
-            return new NewCaseForm(project, kind, title, purpose, preconditions, inputs, steps, expectedResult,
+            return new NewCaseForm(project, kind, title, summary, purpose, preconditions, inputs, steps, expectedResult,
                     postconditions, environment, priority, tags, milestoneIds, operationKey);
         }
     }
 
     /** Form binding for {@code POST /tests/{id}/edit}. */
     public record EditCaseInput(@Nullable String projectId, @Nullable Long expectedVersion, @Nullable String title,
-            @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String summary, @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<String> tags, @Nullable String state, @Nullable String reason,
             @Nullable String operationKey) {
         EditCaseForm toForm(String id) {
-            return new EditCaseForm(projectId, id, expectedVersion, title, purpose, preconditions, inputs, steps,
+            return new EditCaseForm(projectId, id, expectedVersion, title, summary, purpose, preconditions, inputs, steps,
                     expectedResult, postconditions, environment, priority, tags, state, reason, operationKey);
         }
     }
@@ -111,6 +113,7 @@ public class TestsController {
             Map.entry("project_id", "project"),
             Map.entry("kind", "kind"),
             Map.entry("title", "title"),
+            Map.entry("summary", "summary"),
             Map.entry("purpose", "purpose"),
             Map.entry("preconditions", "preconditions"),
             Map.entry("inputs", "inputs"),
@@ -129,6 +132,8 @@ public class TestsController {
     private static final Map<String, String> SPEC_INPUTS = Map.of("spec_id", "specId");
 
     private final TestScreens screens;
+    private final TestCaseScreens caseScreens;
+    private final TestRunScreens runScreens;
     private final TestPages testPages;
     private final Pages pages;
 
@@ -148,13 +153,13 @@ public class TestsController {
 
     @GetMapping("/tests/new")
     ModelAndView newCaseForm(@RequestParam(required = false) String project) {
-        return pages.page("tests-case-new", screens.newCaseForm(project));
+        return pages.page("tests-case-new", caseScreens.newCaseForm(project));
     }
 
     @PostMapping("/tests")
     String createCase(@ModelAttribute("caseForm") NewCaseInput input, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        String caseId = screens.createCase(owner, input.toForm(), pages.failure(request, "tests-case-new", CASE_INPUTS));
+        String caseId = caseScreens.createCase(owner, input.toForm(), pages.failure(request, "tests-case-new", CASE_INPUTS));
         flash.addAttribute("id", caseId);
         return FlashKeys.redirect(flash, "tests.cases.created", "/tests/{id}");
     }
@@ -163,14 +168,14 @@ public class TestsController {
     ModelAndView caseDetail(@PathVariable("id") String id, @RequestParam(required = false) Integer limit,
             @RequestParam(required = false) String cursor, @RequestParam(required = false) String back,
             @RequestParam(required = false) String from) {
-        CaseDetailResult resolved = screens.caseDetail(id, Paging.limitOf(limit), cursor);
+        CaseDetailResult resolved = caseScreens.caseDetail(id, Paging.limitOf(limit), cursor);
         return testPages.caseDetailView(id, resolved, limit, cursor, back, from, pages);
     }
 
     @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/edit")
     String editCase(@PathVariable("id") String id, @ModelAttribute("editForm") EditCaseInput input,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        String caseId = screens.editCase(owner, input.toForm(id),
+        String caseId = caseScreens.editCase(owner, input.toForm(id),
                 pages.failureFrom(request, "tests-case", CASE_INPUTS,
                         page -> testPages.caseDetail(id, page, null, null, null, null)));
         flash.addAttribute("id", caseId);
@@ -181,7 +186,7 @@ public class TestsController {
     String changeCaseMilestone(@PathVariable("id") String id, @RequestParam String milestoneId,
             @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        String caseId = screens.changeCaseMilestone(owner, id, milestoneId, remove, operationKey,
+        String caseId = caseScreens.changeCaseMilestone(owner, id, milestoneId, remove, operationKey,
                 pages.failureFrom(request, "tests-case",
                         page -> testPages.caseDetail(id, page, null, null, null, null)));
         flash.addAttribute("id", caseId);
@@ -192,7 +197,7 @@ public class TestsController {
     String changeCaseSpec(@PathVariable("id") String id, @RequestParam(required = false) String specId,
             @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        String caseId = screens.changeCaseSpec(owner, id, specId, remove, operationKey,
+        String caseId = caseScreens.changeCaseSpec(owner, id, specId, remove, operationKey,
                 pages.failureFrom(request, "tests-case", SPEC_INPUTS,
                         page -> testPages.refusedCaseSpec(id, page, specId, remove)));
         flash.addAttribute("id", caseId);
@@ -236,6 +241,6 @@ public class TestsController {
 
     @GetMapping("/tests/runs/{id}")
     ModelAndView runDetail(@PathVariable("id") String id, @ModelAttribute("filter") RunResultsFilter filter) {
-        return pages.page("tests-run", testPages.runDetail(id, filter, screens.runDetail(filter.request(id))));
+        return pages.page("tests-run", testPages.runDetail(id, filter, runScreens.runDetail(filter.request(id))));
     }
 }

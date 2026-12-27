@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 // The search box of a list that is filtered in the browser (projects), with its active-only switch; Korean IME-safe. The
-// SPA navigation replaces the filter controls with the rest of the page after a form is saved: the values are kept across
-// pages.
+// SPA navigation may replace the filter controls with a part of the page after a form is saved: the values are kept across pages.
 
 import { formatCount, onSettledInput } from "./dom.js";
 import { applyFilter, hasGrid, redrawTarget } from "./grid.js";
@@ -10,7 +9,7 @@ import { applyFilter, hasGrid, redrawTarget } from "./grid.js";
 const listFilterValues = new Map();
 
 /** Connects a search box ([data-table-search]) to the list it filters. */
-export function connectSearch(input) {
+export function connectSearch(input, signal) {
   const targetId = input.dataset.tableSearch;
   const gridded = Boolean(targetId && hasGrid(targetId));
   const tbody = targetId ? document.getElementById(targetId) : null;
@@ -61,9 +60,9 @@ export function connectSearch(input) {
     activeFilter.checked = listFilterValues.get(activeFilter.id) === "true";
   }
   applyTableSearch();
-  onSettledInput(input, applyTableSearch);
+  onSettledInput(input, applyTableSearch, signal);
   if (activeFilter) {
-    activeFilter.addEventListener("change", applyTableSearch);
+    activeFilter.addEventListener("change", applyTableSearch, { signal });
   }
   if (resetBtn) {
     resetBtn.addEventListener("click", () => {
@@ -71,6 +70,6 @@ export function connectSearch(input) {
       if (activeFilter) { activeFilter.checked = false; }
       applyTableSearch();
       input.focus();
-    });
+    }, { signal });
   }
 }

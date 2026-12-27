@@ -55,6 +55,7 @@ class SecretNameTest {
     @DisplayName("SEC-005 the length limit is 64 characters")
     void sec005_lengthBoundary() {
         assertThatCode(() -> new SecretName("a".repeat(64))).doesNotThrowAnyException();
-        assertThatThrownBy(() -> new SecretName("a".repeat(65))).isInstanceOf(FailureException.class);
+        assertThatThrownBy(() -> new SecretName("a".repeat(65)))
+                .isInstanceOfSatisfying(FailureException.class, e -> assertThat(e.code()).isEqualTo(ServerErrorCode.INVALID_SECRET_NAME));
     }
 }

@@ -273,7 +273,7 @@ class InstallWorkflowTest {
                 null, "jaeseongs95/veridger", null, null, null, root, false, true);
         InstallPlan plan = InstallOptions.buildPlan(options);
         releaseCli(plan.stagedCliJar(), "new", 1);
-        releaseCli(plan.installedCliJar(), "old", 1);
+        byte[] previousCli = Files.readAllBytes(releaseCli(plan.installedCliJar(), "old", 1));
 
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = workflow(platformWhoseMetadataFails(events), new RecordingSteps(events));
@@ -287,6 +287,7 @@ class InstallWorkflowTest {
                 });
 
         assertThat(events).contains("removeUpdaterRegistration", "restoreServices:[veridger]");
+        assertThat(plan.installedCliJar()).hasBinaryContent(previousCli);
     }
 
     private static RecordingPlatform platformWhoseMetadataFails(List<String> events) {
@@ -439,7 +440,7 @@ class InstallWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7522")
     @Test
-    @DisplayName("release JARs of another version than --version are refused before a file is replaced")
+    @DisplayName("release JARs of another version than --version are refused before a service is stopped")
     void refusesJarsOfAnotherVersion() throws IOException {
         InstallPlan plan = linuxPlan("v17.0.3");
         List<String> events = new ArrayList<>();
@@ -450,7 +451,7 @@ class InstallWorkflowTest {
         assertThatInstallFails(workflow, plan).isInstanceOfSatisfying(FailureException.class, refused ->
                 assertThat(refused.arguments()).containsExactly(
                         "the release JARs are of v17.0.2, not of the requested version v17.0.3"));
-        assertThat(events).doesNotContain("prepareHost");
+        assertThat(events).containsExactly("verifyToolsAvailable");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7523")

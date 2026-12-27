@@ -96,7 +96,7 @@ class TestCaseResultTest {
         TestCaseResult expected = a.mergedWith(b).mergedWith(c);
 
         assertThat(expected.partCount()).isEqualTo(3);
-        assertThat(expected.attempts()).as("counted to the limit").isEqualTo(TestCaseResult.MAX_ATTEMPTS);
+        assertThat(expected.attempts()).isEqualTo(121);
         assertThat(expected.durationMs()).as("summed to the limit").isEqualTo(Long.MAX_VALUE);
         assertThat(expected.message()).isEqualTo("y");
         assertThat(List.of(a.mergedWith(c).mergedWith(b), b.mergedWith(a).mergedWith(c), b.mergedWith(c).mergedWith(a),
@@ -106,27 +106,31 @@ class TestCaseResultTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7779")
     @Test
-    @DisplayName("at most 200 parts are kept, the failures before the passes, and the count is that of all parts")
+    @DisplayName("every part is kept, the failures before the passes, and the attempts are counted to the largest number")
     void theGravestPartsAreKept() {
         TestCaseResult passes = many("linux", "[a", 250, TestOutcome.PASS);
         TestCaseResult failures = many("windows", "[b", 150, TestOutcome.FAIL);
 
         TestCaseResult merged = passes.mergedWith(failures);
 
-        assertThat(passes.parts()).hasSize(TestCaseResult.MAX_PARTS);
+        assertThat(passes.parts()).hasSize(250);
         assertThat(passes.partCount()).isEqualTo(250);
         assertThat(merged).isEqualTo(failures.mergedWith(passes));
         assertThat(merged.partCount()).isEqualTo(400);
-        assertThat(merged.parts()).hasSize(TestCaseResult.MAX_PARTS);
+        assertThat(merged.parts()).hasSize(400);
         assertThat(merged.parts().subList(0, 150)).allMatch(part -> part.outcome() == TestOutcome.FAIL);
-        assertThat(merged.parts().subList(150, 200)).allMatch(part -> part.outcome() == TestOutcome.PASS);
+        assertThat(merged.parts().subList(150, 400)).allMatch(part -> part.outcome() == TestOutcome.PASS);
+        TestCaseResult often = new TestCaseResult(TestOutcome.PASS, false, Integer.MAX_VALUE, null, null, 1,
+                List.of(part(null, "[1]", TestOutcome.PASS)));
+        assertThat(often.mergedWith(passes).attempts()).isEqualTo(Integer.MAX_VALUE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7780")
     @Test
-    @DisplayName("a part in both files that is not kept counts twice, so the count of a cut result is the most there can be")
+    @DisplayName("a part in both files that is not listed counts twice, so the count of a cut result is the most there can be")
     void aPartThatIsNotKeptCountsTwice() {
-        TestCaseResult cut = many(null, "[a", 250, TestOutcome.PASS);
+        TestCaseResult cut = new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 250,
+                many(null, "[a", 200, TestOutcome.PASS).parts());
 
         assertThat(cut.mergedWith(cut).partCount()).as("200 are known to be the same, 50 are not").isEqualTo(300);
     }
@@ -162,8 +166,6 @@ class TestCaseResultTest {
                 .isThrownBy(() -> new TestResultPart(null, "[1]", TestOutcome.FAIL, true, null, null));
         assertThatIllegalArgumentException().as("no attempt")
                 .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 0, null, null, 1, passed));
-        assertThatIllegalArgumentException().as("too many attempts")
-                .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 101, null, null, 1, passed));
         assertThatIllegalArgumentException().as("no part")
                 .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 1, List.of()));
         assertThatIllegalArgumentException().as("fewer parts counted than given")

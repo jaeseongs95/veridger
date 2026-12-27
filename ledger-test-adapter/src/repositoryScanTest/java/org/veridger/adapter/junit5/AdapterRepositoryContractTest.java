@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +38,7 @@ import org.w3c.dom.Document;
 /**
  * Enforces the Veridger test client adapter invariants across Java, Maven, Gradle, Jest, Vitest, and pytest adapters:
  * zero network API usage, AGPL-3.0-or-later SPDX license headers on every adapter source file, and repository file-tree
- * constraints (no .mjs or .cjs, and no package.json but the one that keeps node reading adapters/js as CommonJS).
+ * constraints (no .mjs or .cjs, and no package.json but the one of the npm package in adapters/js, which node reads as CommonJS).
  */
 @VeridgerKind("UNIT")
 class AdapterRepositoryContractTest {
@@ -261,6 +262,36 @@ class AdapterRepositoryContractTest {
                 .contains("-Dversion=" + expected + " -Dpackaging=jar");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8313")
+    @Test
+    @DisplayName("SDK-02 the npm package of the test SDK has the version of the build and holds every script that the SDK loads, and none of the tests of the adapter")
+    void theNpmPackageHoldsTheWholeSdk() throws IOException {
+        Path folder = repoRoot().resolve("adapters/js");
+        Matcher version = ROOT_BUILD_VERSION.matcher(Files.readString(repoRoot().resolve("gradle.properties")));
+        assertThat(version.find()).as("version in gradle.properties").isTrue();
+        String description = Files.readString(folder.resolve("package.json"));
+        assertThat(description).contains("\"version\": \"" + version.group(1) + "\"", "\"type\": \"commonjs\"");
+        // the package names no main script: the discovery knows the SDK by the name of its file
+        assertThat(description).doesNotContain("\"main\"", "\"exports\"");
+
+        List<PathMatcher> packed = Pattern.compile("\"(veridger-[^\"]+)\"").matcher(description).results()
+                .map(pattern -> folder.getFileSystem().getPathMatcher("glob:" + pattern.group(1))).toList();
+        List<String> scripts;
+        try (Stream<Path> files = Files.list(folder)) {
+            scripts = files.map(Path::getFileName).filter(name -> packed.stream().anyMatch(pattern -> pattern.matches(name)))
+                    .map(Path::toString).sorted().toList();
+        }
+        assertThat(scripts).contains("veridger-sdk.js", "veridger-sdk.d.ts", "veridger-jest-reporter.js",
+                "veridger-vitest-reporter.js", "veridger-node-reporter.js", "veridger-jest-discover.js")
+                .allMatch(name -> name.startsWith("veridger-"));
+        for (String script : scripts) {
+            Matcher loaded = Pattern.compile("require\\('\\./([^']+)'\\)").matcher(Files.readString(folder.resolve(script)));
+            while (loaded.find()) {
+                assertThat(scripts).as("%s loads it", script).contains(loaded.group(1));
+            }
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7254")
     @Test
     @DisplayName("Each Maven profile defines every property of its own that it uses, none adds a JUnit launcher, and only a property of the command line sets a tag filter")
@@ -325,23 +356,33 @@ class AdapterRepositoryContractTest {
     @Execution(ExecutionMode.CONCURRENT)
     @DisplayName("pytest adapter regression suite (adapters/pytest/tests/test_veridger_pytest.py) executes under pytest and passes cleanly")
     void pytestAdapterRegressionSuitePasses() throws Exception {
+        assertThatPytestPasses("python", "adapters/pytest/tests/test_veridger_pytest.py");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8294")
+    @Test
+    @Execution(ExecutionMode.CONCURRENT)
+    @DisplayName("the tests of the Python scripts of the workflows (.github/scripts) all name a test case and pass")
+    void scriptTestsPassAndHaveCases() throws Exception {
+        assertThatPytestPasses("scripts", ".github/scripts");
+    }
+
+    /** Runs the tests of a path of the repository with the pytest adapter, which leaves the two files of the suite. */
+    private static void assertThatPytestPasses(String suite, String tests) throws Exception {
         Path root = repoRoot();
         Optional<Path> python = findPythonWithPytest(root);
-        assertThat(python)
-                .as("python3 or python with pytest not found on PATH; required to execute adapters/pytest/tests")
-                .isPresent();
-        Path suite = root.resolve("adapters/pytest/tests/test_veridger_pytest.py");
-        Path manifest = ledgerFile("python-manifest.ndjson");
-        Path results = ledgerFile("python-results.ndjson");
+        assertThat(python).as("python3 or python with pytest not found on PATH; required to execute %s", tests).isPresent();
+        Path manifest = ledgerFile(suite + "-manifest.ndjson");
+        Path results = ledgerFile(suite + "-results.ndjson");
         ProcessBuilder pb = new ProcessBuilder(
                 python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "veridger_pytest",
-                "--veridger-manifest=" + manifest, "--veridger-results=" + results, "--veridger-suite=python",
-                "--veridger-project-root=" + root, suite.toString())
+                "--veridger-manifest=" + manifest, "--veridger-results=" + results, "--veridger-suite=" + suite,
+                "--veridger-project-root=" + root, root.resolve(tests).toString())
                 .directory(root.toFile())
                 .redirectErrorStream(true);
         ChildEnvironment.put(pb.environment(), "PYTHONPATH", root.resolve("adapters/pytest").toString());
         ProcessResult result = runToEnd(pb);
-        assertThat(result.exitCode()).as("pytest adapters/pytest failed:\n%s", result.output()).isZero();
+        assertThat(result.exitCode()).as("pytest %s failed:\n%s", tests, result.output()).isZero();
         assertEveryTestPassed(manifest, results);
     }
 
@@ -356,8 +397,9 @@ class AdapterRepositoryContractTest {
         return file;
     }
 
-    /** The adapter wrote a passing result for every test case that the tests of its own suite name. */
+    /** The adapter wrote a passing result for every test case that the tests of its own suite name, and each of them names one. */
     private static void assertEveryTestPassed(Path manifest, Path results) throws IOException {
+        assertThat(Files.readAllLines(manifest)).as("every test names a test case").noneMatch(line -> line.contains("\"case_ids\":[]"));
         assertThat(caseIds(manifest)).isNotEmpty().containsExactlyInAnyOrderElementsOf(caseIds(results));
         assertThat(Files.readAllLines(results)).filteredOn(line -> line.contains("\"kind\":\"result\""))
                 .allMatch(line -> line.contains("\"outcome\":\"PASS\""));
@@ -385,27 +427,32 @@ class AdapterRepositoryContractTest {
 
     private static Optional<Path> findPythonWithPytest(Path workDir) throws InterruptedException {
         for (Path candidate : allOnPath(System.getenv("PATH"), "python3", "python")) {
-            if (hasPytest(candidate, workDir)) {
-                return Optional.of(candidate);
+            Optional<Path> python = interpreterWithPytest(candidate, workDir);
+            if (python.isPresent()) {
+                return python;
             }
         }
         return Optional.empty();
     }
 
-    private static boolean hasPytest(Path executable, Path workDir) throws InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder(executable.toString(), "-B", "-c", "import pytest")
+    /**
+     * The interpreter that {@code executable} runs, when it has pytest. The program on the PATH can be an alias of the Python install
+     * manager for Windows, which runs Python inside its own process: up to version 26.4 the standard input of that process is a closed
+     * handle once pytest captures the output, and a program that a test starts then fails with WinError 6.
+     */
+    private static Optional<Path> interpreterWithPytest(Path executable, Path workDir) throws InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder(executable.toString(), "-B", "-X", "utf8", "-c",
+                "import pytest, sys; print(sys.executable)")
                 .directory(workDir.toFile())
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
-        Process proc;
+        ProcessResult result;
         try {
-            proc = pb.start();
-            proc.getOutputStream().close();
+            result = runToEnd(pb);
         } catch (IOException unavailable) {
             // Capability probe across PATH candidates (skip broken alias stubs and continue scanning).
-            return false;
+            return Optional.empty();
         }
-        return proc.waitFor() == 0;
+        return result.exitCode() == 0 ? Optional.of(Path.of(result.output().strip())) : Optional.empty();
     }
 
     /** The programs of these names on the {@code path}, in the order of its folders and in each folder in the order of the names. */

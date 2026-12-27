@@ -72,7 +72,7 @@ class WorkflowActionPinsTest {
     void everyActionOfEveryWorkflowIsPinned() {
         List<Path> files = workflowFiles();
         assertThat(files).extracting(file -> file.getFileName().toString()).contains("repository-checks.yml",
-                "release-candidate-verification.yml", "release-publish.yml");
+                "release-candidate-verification.yml", "release-publish.yml", "sdk-publish.yml");
         for (Path file : files) {
             String text = Repository.read(file);
             // a workflow that only calls a local reusable workflow (main-checks.yml) has no external action of its own

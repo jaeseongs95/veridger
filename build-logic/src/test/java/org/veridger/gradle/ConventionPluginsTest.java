@@ -20,8 +20,11 @@ import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The convention plugins applied to a project of their own: what they add to it. No task runs and nothing is resolved. */
+@VeridgerKind("UNIT")
 class ConventionPluginsTest {
 
     @TempDir
@@ -47,6 +50,7 @@ class ConventionPluginsTest {
         return project.getTasks().named(name, Test.class).get();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8162")
     @org.junit.jupiter.api.Test
     @DisplayName("the root checks run with check, and the summary of the test times names the 15 slowest classes")
     void theRootChecksAreWired() {
@@ -60,6 +64,7 @@ class ConventionPluginsTest {
         assertThat(summary.getRepositoryDirectory().get().getAsFile()).isEqualTo(project.getProjectDir());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8163")
     @org.junit.jupiter.api.Test
     @DisplayName("the task veridgerSend takes the files of build/veridger, and reads the paths it is given from the folder of the project")
     void theTaskThatSendsTheFilesIsAdded() {
@@ -70,6 +75,7 @@ class ConventionPluginsTest {
         assertThat(send.getBaseDirectory().get().getAsFile()).isEqualTo(project.getProjectDir());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8164")
     @org.junit.jupiter.api.Test
     @DisplayName("the integration tests of a database module get the test database and several JVMs; the suites without a database get neither")
     void theIntegrationTestsGetTheTestDatabase() {
@@ -85,6 +91,7 @@ class ConventionPluginsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8165")
     @org.junit.jupiter.api.Test
     @DisplayName("the suites with a thread for each processor share one limit of tasks at the same time, and the other suites do not take part")
     void theSuitesThatFillTheProcessorsShareALimit() {
@@ -99,6 +106,7 @@ class ConventionPluginsTest {
         assertThat(processors().getMaxParallelUsages().get()).isEqualTo(JavaModulePlugin.PROCESSOR_TASKS);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8166")
     @org.junit.jupiter.api.Test
     @DisplayName("a module gives the script of the test adapter the adapter of this build and the suite, and offers the root project what its tests leave")
     void theTestAdapterAndTheFilesOfTheTestsAreConnected() {
@@ -125,6 +133,7 @@ class ConventionPluginsTest {
         return project.getGradle().getSharedServices().getRegistrations().getByName("ledgerTestProcessors");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8167")
     @org.junit.jupiter.api.Test
     @DisplayName("a module with mutation tests is a Java module, and PIT is not applied unless the build asks for it")
     void mutationTestingIsAppliedOnRequestOnly() {
@@ -134,6 +143,7 @@ class ConventionPluginsTest {
         assertThat(project.getPluginManager().hasPlugin("info.solidsoft.pitest")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8168")
     @org.junit.jupiter.api.Test
     @DisplayName("the process tests with a time limit are a task of their own, which runs after every other test task, and check runs both")
     void timedProcessTestsRunLast() {

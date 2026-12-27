@@ -96,7 +96,20 @@ final class AgentPipe {
             carry(message, share);
             startListening();
         } else {
+            carryBeside(message, share);
+        }
+    }
+
+    /** Carries the message on a thread of its own; when there is none to be had, the share of the message goes back. */
+    private void carryBeside(Message message, int share) {
+        boolean begun = false;
+        try {
             calls.execute(() -> carry(message, share));
+            begun = true;
+        } finally {
+            if (!begun) {
+                memory.leave(share);
+            }
         }
     }
 

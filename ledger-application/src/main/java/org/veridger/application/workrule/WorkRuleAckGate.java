@@ -80,7 +80,7 @@ public class WorkRuleAckGate {
         if (read.hasAck(snap.projectId(), author.value(), snap.revNo())) {
             return;
         }
-        // a revision above 0 always has its digest (the constraint of project_rules_head)
+        // a revision above 0 always has its digest: a publication writes both
         String sha256 = Objects.requireNonNull(snap.sha256(), "sha256");
         Map<String, List<String>> details = new LinkedHashMap<>();
         details.put("project_id", List.of(snap.projectId()));

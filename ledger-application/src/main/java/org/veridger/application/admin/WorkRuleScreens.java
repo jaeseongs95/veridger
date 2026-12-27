@@ -280,10 +280,10 @@ public class WorkRuleScreens {
         sets.retireSharedSet(setCode, actor);
     }
 
-    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, @Nullable String reason,
-            OwnerIdentity actor, FailurePage<PageModel> failure, Runnable reauthentication) {
+    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, long readVersion,
+            @Nullable String reason, OwnerIdentity actor, FailurePage<PageModel> failure, Runnable reauthentication) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, null));
-        return sets.setAllProjects(setCode, allProjects, reason, actor, reauthentication);
+        return sets.setAllProjects(setCode, allProjects, reason, readVersion, actor, reauthentication);
     }
 
     public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {

@@ -23,7 +23,12 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ProjectPinner {
 
-    private static final int MAX_PIN_ATTEMPTS = 16;
+    /**
+     * How often a row is read again and its pin tried before the call ends with CONCURRENT_MODIFICATION. An attempt fails only when
+     * another transaction committed a change of that row between the read and the update, so each lost attempt is the finished write
+     * of somebody else; the bound keeps a call from running on under a steady stream of them.
+     */
+    public static final int MAX_PIN_ATTEMPTS = 16;
 
     private final ProjectRepository projects;
 

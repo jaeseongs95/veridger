@@ -496,9 +496,12 @@ public final class TestDatabase {
         }
     }
 
-    /** Drops the schemas that are still there, then closes the pools: one hook, so the order is fixed. */
+    /** Drops the schemas that are still there, then closes the pools: one hook, so the order is fixed. Done once. */
     void shutDown() {
         synchronized (lock) {
+            if (closed) {
+                return;
+            }
             // closed in the reverse order: the pool of the owner first
             try (HikariDataSource _ = appPool; HikariDataSource owner = pool) {
                 for (String name : owner == null ? List.<String>of() : List.copyOf(schemas)) {

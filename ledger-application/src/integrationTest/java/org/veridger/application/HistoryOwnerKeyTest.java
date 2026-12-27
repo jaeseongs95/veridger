@@ -13,7 +13,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.HistoryService;
@@ -32,7 +31,6 @@ import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 
@@ -48,12 +46,6 @@ class HistoryOwnerKeyTest {
     private static String save(Scenario s, String entity, @Nullable String id, Map<String, String> fields,
             String project) {
         fields.put("project_id", project);
-        if ("criterion".equals(entity)) {
-            String ms = fields.get("milestone");
-            if (ms != null && s.bean(MilestoneRepository.class).find(project, ms).isEmpty()) {
-                s.bean(MilestoneService.class).add(project, ms, null);
-            }
-        }
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity, id, fields)).id();
     }
 
@@ -103,19 +95,12 @@ class HistoryOwnerKeyTest {
         String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
         String spec = save(s, "spec", s.code() + "-sp|1@x", s.specFields("s"), s.projectId());
         String task = save(s, "task", null, s.taskFields("t"), s.projectId());
-        String criterion = save(s, "criterion", s.code() + "-c|1", s.criterionFields("m", "c"), s.projectId());
         String second = save(s, "task", null, s.taskFields("t2"), s.projectId());
 
         assertThat(ownerOf(s, recordCase(s, issue))).as("a case: the issue").isEqualTo(issue);
         assertThat(ownerOf(s, link(s, "issue_task", issue, task))).as("issue_task: the issue").isEqualTo(issue);
         assertThat(ownerOf(s, link(s, "issue_spec", issue, spec))).as("issue_spec: the issue").isEqualTo(issue);
         assertThat(ownerOf(s, link(s, "spec_task", spec, task))).as("spec_task: the spec").isEqualTo(spec);
-        assertThat(ownerOf(s, link(s, "criterion_task", criterion, task))).as("criterion_task: the criterion")
-                .isEqualTo(criterion);
-        assertThat(ownerOf(s, link(s, "criterion_spec", criterion, spec))).as("criterion_spec: the criterion")
-                .isEqualTo(criterion);
-        assertThat(ownerOf(s, link(s, "criterion_issue", criterion, issue))).as("criterion_issue: the criterion")
-                .isEqualTo(criterion);
         assertThat(ownerOf(s, link(s, "spec_task", spec, second))).isEqualTo(spec);
         assertThat(ownerOf(s, unlinkSpecTask(s, spec, second))).as("the unlink row of a link").isEqualTo(spec);
         assertThat(ownerOf(s, deliver(s, "issue", issue, Scenario.ref('i')))).as("a deliverable of an issue")
@@ -131,7 +116,6 @@ class HistoryOwnerKeyTest {
         assertHasNoOwner(s, HistoryEntity.ISSUE, issue);
         assertHasNoOwner(s, HistoryEntity.SPEC, spec);
         assertHasNoOwner(s, HistoryEntity.TASK, task);
-        assertHasNoOwner(s, HistoryEntity.CRITERION, criterion);
     }
 
     private static void assertHasNoOwner(Scenario s, HistoryEntity entity, String id) {
@@ -220,8 +204,6 @@ class HistoryOwnerKeyTest {
         String specB = save(s, "spec", specA + "|x", s.specFields("b"), other);
         String taskA = save(s, "task", null, s.taskFields("a"), s.projectId());
         String taskB = save(s, "task", null, s.taskFields("b"), other);
-        String criterionA = save(s, "criterion", s.code() + "-ca", s.criterionFields(VERSION_OF_A, "a"), s.projectId());
-        String criterionB = save(s, "criterion", criterionA + "|x", s.criterionFields(VERSION_OF_B, "b"), other);
         String plainSpec = s.code() + "-dp";
         String longSpec = plainSpec + "@code_change:abc";
         save(s, "spec", plainSpec, s.specFields("plain"), s.projectId());
@@ -235,21 +217,19 @@ class HistoryOwnerKeyTest {
 
         BatchService batch = s.bean(BatchService.class);
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), VERSION_OF_A,
-                Scenario.REASON, false, null,
+                Scenario.REASON, true, null,
                 items(List.of(issueA), List.of(specA, plainSpec), List.of(taskA, plainTask)),
                 null)));
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, VERSION_OF_B, Scenario.REASON,
-                false, null,
+                true, null,
                 items(List.of(issueB), List.of(specB, longSpec), List.of(taskB, longTask)),
                 null)));
 
         List<Long> rowsA = new ArrayList<>(List.of(recordCase(s, issueA), link(s, "issue_task", issueA, taskA),
-                link(s, "spec_task", specA, taskA), link(s, "criterion_task", criterionA, taskA),
-                deliver(s, "issue", issueA, Scenario.ref('a')), deliver(s, "spec", plainSpec, "abc@def"),
+                link(s, "spec_task", specA, taskA), deliver(s, "issue", issueA, Scenario.ref('a')), deliver(s, "spec", plainSpec, "abc@def"),
                 deliver(s, "task", plainTask, "abc@def")));
         List<Long> rowsB = new ArrayList<>(List.of(recordCase(s, issueB), link(s, "issue_task", issueB, taskB),
-                link(s, "spec_task", specB, taskB), link(s, "criterion_task", criterionB, taskB),
-                deliver(s, "issue", issueB, Scenario.ref('b')), deliver(s, "spec", longSpec, "zzz"),
+                link(s, "spec_task", specB, taskB), deliver(s, "issue", issueB, Scenario.ref('b')), deliver(s, "spec", longSpec, "zzz"),
                 deliver(s, "task", longTask, "zzz")));
         rowsA.add(amend(s, "spec", plainSpec, "abc@def"));
         rowsB.add(amend(s, "task", longTask, "zzz"));
@@ -285,13 +265,12 @@ class HistoryOwnerKeyTest {
         String issue2 = save(s, "issue", null, s.issueFields("i2"), s.projectId());
         String spec = save(s, "spec", s.code() + "-pm-sp", s.specFields("sp"), s.projectId());
         String task = save(s, "task", null, s.taskFields("tk"), s.projectId());
-        String criterion = save(s, "criterion", s.code() + "-pm-cr", s.criterionFields("8.0.0", "cr"), s.projectId());
 
         String specOther = save(s, "spec", spec + "@code_change:prefix", s.specFields("sp2"), other);
         String longRef = "x".repeat(140);
 
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
-                new BatchOpInput.Milestone(s.projectId(), "8.0.0", Scenario.REASON, false, null,
+                new BatchOpInput.Milestone(s.projectId(), "8.0.0", Scenario.REASON, true, null,
                         items(List.of(issue1), List.of(spec), List.of(task)), null),
                 new BatchOpInput.Milestone(other, "9.0.0", Scenario.REASON, true, null,
                         items(null, List.of(specOther), null), null)));
@@ -303,13 +282,11 @@ class HistoryOwnerKeyTest {
         projectARows.add(Objects.requireNonNull(s.history(HistoryEntity.ISSUE, issue1).getLast().id()));
         projectARows.add(Objects.requireNonNull(s.history(HistoryEntity.SPEC, spec).getLast().id()));
         projectARows.add(Objects.requireNonNull(s.history(HistoryEntity.TASK, task).getLast().id()));
-        projectARows.add(Objects.requireNonNull(s.history(HistoryEntity.CRITERION, criterion).getFirst().id()));
         projectARows.add(recordCase(s, issue1));
         projectARows.add(link(s, "issue_task", issue1, task));
         projectARows.add(link(s, "issue_spec", issue1, spec));
         projectARows.add(link(s, "caused_by", issue1, issue2));
         projectARows.add(link(s, "spec_task", spec, task));
-        projectARows.add(link(s, "criterion_task", criterion, task));
         projectARows.add(deliver(s, "issue", issue1, "ref-issue"));
         projectARows.add(deliver(s, "spec", spec, longRef));
         projectARows.add(deliver(s, "task", task, longRef));
@@ -341,15 +318,14 @@ class HistoryOwnerKeyTest {
     @DisplayName("Writes populate history.project_id directly across moves, cross-project links, batches, and corrections")
     void everyWritePopulatesProjectId(Scenario s) {
         String other = otherProject(s);
-        String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update", "criterion_update",
-                "criterion_create", "verify");
-        s.grant(actor, other, "milestone_create", "issue_update", "spec_update", "task_update", "criterion_update",
-                "criterion_create", "verify");
+        String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update",
+                "verify");
+        s.grant(actor, other, "milestone_create", "issue_update", "spec_update", "task_update",
+                "verify");
 
         String issue = save(s, "issue", null, s.issueFields("i"), s.projectId());
         String spec = save(s, "spec", s.code() + "-h2-sp", s.specFields("s"), s.projectId());
         String task = save(s, "task", null, s.taskFields("t"), s.projectId());
-        String criterion = save(s, "criterion", s.code() + "-h2-cr", s.criterionFields("m", "h2"), s.projectId());
 
         // Move a free-text spec to other project via SaveService.EDIT
         var editedSpec = s.bean(SaveService.class).save(actor,
@@ -368,12 +344,9 @@ class HistoryOwnerKeyTest {
         long caseId = recordCase(s, issue);
         assertThat(s.historyRow(caseId).projectId()).isEqualTo(s.projectId());
 
-        // Cross-project link: spec_task -> spec's project (other); criterion_task -> criterion's project (s.projectId())
+        // Cross-project link: spec_task -> spec's project (other)
         long specTaskLink = link(s, "spec_task", spec, task);
         assertThat(s.historyRow(specTaskLink).projectId()).isEqualTo(other);
-        long critTaskLink = s.bean(LinkService.class).link(actor,
-                new LinkCommand(Scenario.uuid(), "criterion_task", criterion, task, Scenario.REASON, null)).historyId();
-        assertThat(s.historyRow(critTaskLink).projectId()).isEqualTo(s.projectId());
 
         // Canonical issue relation across projects: when second issue id < first issue id, owner is second (other)
         String otherIssue = save(s, "issue", null, s.issueFields("oi"), other);

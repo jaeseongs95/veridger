@@ -15,6 +15,8 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
+import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOptions;
 import org.veridger.commandline.CliOutput;
@@ -59,6 +61,8 @@ public class RuleSetCommand implements Command {
     }
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<WorkRuleReadService> workRuleRead;
+    private final ObjectProvider<WorkRuleSetService> workRuleSets;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -127,7 +131,7 @@ public class RuleSetCommand implements Command {
     }
 
     private void runList(CliLedger target) {
-        List<RuleSetView> sets = target.call(() -> target.workRuleRead().listSharedSets());
+        List<RuleSetView> sets = target.call(() -> DatabaseBeans.require(workRuleRead).listSharedSets());
         if (sets.isEmpty()) {
             output.info(messages.get("rule-set.list-empty"));
             return;
@@ -141,37 +145,37 @@ public class RuleSetCommand implements Command {
     }
 
     private void runAdd(CliLedger target, String code, String name) {
-        RuleSetView added = target.call(() -> target.workRuleSets().addSharedSet(code, name, target.actor()));
+        RuleSetView added = target.call(() -> DatabaseBeans.require(workRuleSets).addSharedSet(code, name, target.actor()));
         output.info(messages.get("rule-set.added", added.setCode(), added.name()));
     }
 
     private void runRename(CliLedger target, String code, String name) {
-        RuleSetView updated = target.call(() -> target.workRuleSets().renameSharedSet(code, name, target.actor()));
+        RuleSetView updated = target.call(() -> DatabaseBeans.require(workRuleSets).renameSharedSet(code, name, target.actor()));
         output.info(messages.get("rule-set.renamed", updated.setCode(), updated.name()));
     }
 
     private void runRetire(CliLedger target, String code) {
-        RuleSetView retired = target.call(() -> target.workRuleSets().retireSharedSet(code, target.actor()));
+        RuleSetView retired = target.call(() -> DatabaseBeans.require(workRuleSets).retireSharedSet(code, target.actor()));
         output.info(messages.get("rule-set.retired", retired.setCode()));
     }
 
     private void runLink(CliLedger target, String code, String projectId, @Nullable Integer order) {
         Optional<AffectedProjectRev> affected = target.call(
-                () -> target.workRuleSets().linkSharedSet(projectId, code, order, target.actor()));
+                () -> DatabaseBeans.require(workRuleSets).linkSharedSet(projectId, code, order, target.actor()));
         output.info(messages.get("rule-set.linked", code, projectId,
                 affected.map(a -> Long.toString(a.rulesRev())).orElse("-")));
     }
 
     private void runUnlink(CliLedger target, String code, String projectId) {
         Optional<AffectedProjectRev> affected = target.call(
-                () -> target.workRuleSets().unlinkSharedSet(projectId, code, target.actor()));
+                () -> DatabaseBeans.require(workRuleSets).unlinkSharedSet(projectId, code, target.actor()));
         output.info(messages.get("rule-set.unlinked", code, projectId,
                 affected.map(a -> Long.toString(a.rulesRev())).orElse("-")));
     }
 
     private void runAllProjects(CliLedger target, String code, boolean on, @Nullable String reason) {
         List<AffectedProjectRev> affected = target.call(
-                () -> target.workRuleSets().setAllProjects(code, on, reason, target.actor()));
+                () -> DatabaseBeans.require(workRuleSets).setAllProjects(code, on, reason, target.actor()));
         output.info(messages.get("rule-set.all-projects", code, on ? "ON" : "OFF",
                 Integer.toString(affected.size())));
     }

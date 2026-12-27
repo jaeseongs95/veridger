@@ -27,6 +27,7 @@ import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.testformat.TestRecord.TestLine;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
@@ -116,7 +117,7 @@ class LanguageDiscoveryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8057")
     @Test
-    @DisplayName("a runtime is the first file of its name on the PATH: a folder of that name is passed over, and the variables count however their names are written")
+    @DisplayName("a runtime is a file of its name on the PATH, the first folder first: a folder of that name is passed over, the python of a folder comes before the python3 of a later one, and the variables count however their names are written")
     void aRuntimeIsAFileAndTheNamesOfTheVariablesAreReadInAnyCase() throws Exception {
         Path first = Files.createDirectory(root.resolve("first"));
         Path second = Files.createDirectory(root.resolve("second"));
@@ -126,8 +127,16 @@ class LanguageDiscoveryTest {
         }
         String path = first + File.pathSeparator + second;
 
-        assertThat(LanguageDiscovery.found("node", Map.of("PATH", path))).contains(second.resolve("node"));
-        assertThat(LanguageDiscovery.found("node", Map.of("Path", path, "PathExt", ".COM;.EXE"))).contains(second.resolve("node.exe"));
+        List<List<String>> node = List.of(List.of("node", "-x"));
+        assertThat(LanguageDiscovery.onThePath(node, Map.of("PATH", path)))
+                .containsExactly(List.of(second.resolve("node").toString(), "-x"));
+        assertThat(LanguageDiscovery.onThePath(node, Map.of("Path", path, "PathExt", ".COM;.EXE")))
+                .containsExactly(List.of(second.resolve("node.exe").toString(), "-x"));
+
+        Path environment = Files.createFile(first.resolve("python"));
+        Path system = Files.createFile(second.resolve("python3"));
+        assertThat(LanguageDiscovery.onThePath(List.of(List.of("python3"), List.of("python")), Map.of("PATH", path)))
+                .containsExactly(List.of(environment.toString()), List.of(system.toString()));
     }
 
     /** The variables of a call whose {@code PATH} is this folder alone. */
@@ -189,13 +198,15 @@ class LanguageDiscoveryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7669")
     @Test
-    @DisplayName("a file of the work folder that cannot be deleted stays behind alone: the others are deleted all the same")
+    @DisplayName("a file of the work folder that cannot be deleted stays behind alone: the others are deleted all the same, a link to a folder outside without what is in it")
     void deletesTheRestOfTheWorkFolder() throws Exception {
         Path work = Files.createDirectories(root.resolve("work"));
         for (String name : List.of("a.txt", "held.txt", "z.txt")) {
             Files.writeString(work.resolve(name), "x", StandardCharsets.UTF_8);
         }
         Files.writeString(Files.createDirectory(work.resolve("js")).resolve("tool.js"), "x", StandardCharsets.UTF_8);
+        Path outside = Files.writeString(Files.createDirectory(root.resolve("outside")).resolve("kept.txt"), "x", StandardCharsets.UTF_8);
+        DirectoryLinks.createDirectoryLink(work.resolve("js").resolve("link"), outside.getParent());
         FaultFileSystem held = new FaultFileSystem(FileSystems.getDefault())
                 .failing(Operation.DELETE, path -> path.endsWith("held.txt"));
 
@@ -205,6 +216,7 @@ class LanguageDiscoveryTest {
         try (Stream<Path> left = Files.walk(work)) {
             assertThat(left).containsExactlyInAnyOrder(work, work.resolve("held.txt"));
         }
+        assertThat(outside).exists();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7670")

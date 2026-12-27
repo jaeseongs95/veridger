@@ -187,27 +187,21 @@ public final class WorkRuleModels {
         }
     }
 
-    public record ProjectLimitStatus(String projectId, int totalRules, int canonicalBytes, boolean exceeded) {
+    /** How many rules a project has with a change, and their size in the canonical form. */
+    public record ProjectRulesSize(String projectId, int totalRules, int canonicalBytes) {
     }
 
-    public record PublishPreview(String setCode, long draftRev, boolean noChange, int activeRuleCount,
-            int maxActiveRules, int maxCanonicalBytes, int maxObservedBytes, boolean limitExceeded, DraftDiff diff,
-            List<ProjectLimitStatus> affectedProjects, List<String> exceededProjects) {
+    public record PublishPreview(String setCode, long draftRev, boolean noChange, int activeRuleCount, DraftDiff diff,
+            List<ProjectRulesSize> affectedProjects) {
 
-        public PublishPreview(String setCode, long draftRev, boolean noChange, int activeRuleCount,
-                int maxActiveRules, int maxCanonicalBytes, int maxObservedBytes, boolean limitExceeded, DraftDiff diff,
-                @Nullable List<ProjectLimitStatus> affectedProjects, @Nullable List<String> exceededProjects) {
+        public PublishPreview(String setCode, long draftRev, boolean noChange, int activeRuleCount, DraftDiff diff,
+                @Nullable List<ProjectRulesSize> affectedProjects) {
             this.setCode = setCode;
             this.draftRev = draftRev;
             this.noChange = noChange;
             this.activeRuleCount = activeRuleCount;
-            this.maxActiveRules = maxActiveRules;
-            this.maxCanonicalBytes = maxCanonicalBytes;
-            this.maxObservedBytes = maxObservedBytes;
-            this.limitExceeded = limitExceeded;
             this.diff = diff;
             this.affectedProjects = listOf(affectedProjects);
-            this.exceededProjects = listOf(exceededProjects);
         }
     }
 
@@ -249,21 +243,19 @@ public final class WorkRuleModels {
     }
 
     public record RuleDraftsView(String projectId, String setCode, long draftRev, List<DraftItemView> items,
-            DraftDiff diff, int activeRuleCount, int maxActiveRules, int projectCanonicalBytes, int maxCanonicalBytes,
+            DraftDiff diff, int activeRuleCount, int projectCanonicalBytes,
             List<ProposalView> pendingProposals, boolean untrustedContent) {
 
         public RuleDraftsView(String projectId, String setCode, long draftRev, @Nullable List<DraftItemView> items,
-                DraftDiff diff, int activeRuleCount, int maxActiveRules, int projectCanonicalBytes,
-                int maxCanonicalBytes, @Nullable List<ProposalView> pendingProposals, boolean untrustedContent) {
+                DraftDiff diff, int activeRuleCount, int projectCanonicalBytes,
+                @Nullable List<ProposalView> pendingProposals, boolean untrustedContent) {
             this.projectId = projectId;
             this.setCode = setCode;
             this.draftRev = draftRev;
             this.items = listOf(items);
             this.diff = diff;
             this.activeRuleCount = activeRuleCount;
-            this.maxActiveRules = maxActiveRules;
             this.projectCanonicalBytes = projectCanonicalBytes;
-            this.maxCanonicalBytes = maxCanonicalBytes;
             this.pendingProposals = listOf(pendingProposals);
             this.untrustedContent = untrustedContent;
         }

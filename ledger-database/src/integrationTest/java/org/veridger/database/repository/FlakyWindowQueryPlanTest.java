@@ -23,6 +23,7 @@ import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Project;
@@ -78,7 +79,7 @@ class FlakyWindowQueryPlanTest {
                 if (no == 5 || no == 6) {
                     results.add(flaky(acrossTheLimit));
                 }
-                publishRun(runs, pid, msId, code, no, TestRunSource.LOCAL, results);
+                publishRun(ctx, runs, pid, msId, code, no, TestRunSource.LOCAL, results);
             }
         });
 
@@ -113,9 +114,9 @@ class FlakyWindowQueryPlanTest {
             ctx.bean(MilestoneRepository.class).insert(pid, earlier, "0.9", "the milestone before");
             runs.ensureSummary(pid, earlier);
             for (int no = 1; no <= many; no++) {
-                publishRun(runs, pid, earlier, code, no, TestRunSource.LOCAL, List.of(flaky(elsewhere)));
+                publishRun(ctx, runs, pid, earlier, code, no, TestRunSource.LOCAL, List.of(flaky(elsewhere)));
             }
-            publishRun(runs, pid, msId, code, many + 1, TestRunSource.LOCAL, List.of(flaky(elsewhere), flaky(mostlyCi)));
+            publishRun(ctx, runs, pid, msId, code, many + 1, TestRunSource.LOCAL, List.of(flaky(elsewhere), flaky(mostlyCi)));
         });
 
         ctx.spy().clear();
@@ -124,10 +125,10 @@ class FlakyWindowQueryPlanTest {
 
         ctx.txVoid(() -> {
             for (int no = many + 2; no <= 2 * many + 1; no++) {
-                publishRun(runs, pid, msId, code, no, TestRunSource.CI, List.of(flaky(mostlyCi)));
+                publishRun(ctx, runs, pid, msId, code, no, TestRunSource.CI, List.of(flaky(mostlyCi)));
             }
             for (int no = 2 * many + 2; no <= 3 * many + 1; no++) {
-                publishRun(runs, pid, msId, code, no, TestRunSource.LOCAL, List.of(pass(always)));
+                publishRun(ctx, runs, pid, msId, code, no, TestRunSource.LOCAL, List.of(pass(always)));
             }
         });
 
@@ -285,7 +286,7 @@ class FlakyWindowQueryPlanTest {
             String id = String.format(Locale.ROOT, "%s-TC-UNIT-%04d", project.code().value(), i);
             String ref = "pkg.FlakyWindow.t" + i + "()";
             String hash = Sha256.ofText(ref).hex();
-            added.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, "Purpose " + i, null, null, null,
+            added.add(new TestCaseRepository.Case(id, pid, "UNIT", i, i, "Case " + i, null, "Purpose " + i, null, null, null,
                     null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5", null, null, TestCaseState.ACTIVE, 0,
                     Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
             links.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, 0, Seed.ALICE.value(), T0));
@@ -325,7 +326,7 @@ class FlakyWindowQueryPlanTest {
                 String id = allIds.get(i);
                 String ref = "pkg.FlakyBound.t" + (i + 1) + "()";
                 String hash = Sha256.ofText(ref).hex();
-                batchCases.add(new TestCaseRepository.Case(id, pid, "UNIT", i + 1, i + 1, "Case " + (i + 1),
+                batchCases.add(new TestCaseRepository.Case(id, pid, "UNIT", i + 1, i + 1, "Case " + (i + 1), null,
                         "Purpose " + (i + 1), null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, "junit5",
                         null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
                 batchLinks.add(new TestCaseRepository.MilestoneLink(pid, id, msId, false, linkedSeq,
@@ -340,17 +341,17 @@ class FlakyWindowQueryPlanTest {
             // Seq 4: LOCAL flaky(c1, c2)
             // Seq 5: CI    non-flaky(c1), flaky(c2)
             // Open : LOCAL flaky(c1, c2) - must be ignored
-            seqs[1] = publishRun(runs, pid, msId, code, 1, TestRunSource.LOCAL, List.of(flaky(c1), flaky(c2)));
-            seqs[2] = publishRun(runs, pid, msId, code, 2, TestRunSource.LOCAL, List.of(pass(c1), flaky(c2)));
-            seqs[3] = publishRun(runs, pid, msId, code, 3, TestRunSource.CI, List.of(flaky(c1)));
-            seqs[4] = publishRun(runs, pid, msId, code, 4, TestRunSource.LOCAL, List.of(flaky(c1), flaky(c2)));
-            seqs[5] = publishRun(runs, pid, msId, code, 5, TestRunSource.CI, List.of(pass(c1), flaky(c2)));
+            seqs[1] = publishRun(ctx, runs, pid, msId, code, 1, TestRunSource.LOCAL, List.of(flaky(c1), flaky(c2)));
+            seqs[2] = publishRun(ctx, runs, pid, msId, code, 2, TestRunSource.LOCAL, List.of(pass(c1), flaky(c2)));
+            seqs[3] = publishRun(ctx, runs, pid, msId, code, 3, TestRunSource.CI, List.of(flaky(c1)));
+            seqs[4] = publishRun(ctx, runs, pid, msId, code, 4, TestRunSource.LOCAL, List.of(flaky(c1), flaky(c2)));
+            seqs[5] = publishRun(ctx, runs, pid, msId, code, 5, TestRunSource.CI, List.of(pass(c1), flaky(c2)));
 
             Run open = new Run(code + "-TR-0006", pid, msId, 6, "rk-bound-6", SHA, "linux", TestRunSource.LOCAL,
                     null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(),
                     T0.plusSeconds(6), null, 0);
             runs.insertRun(open);
-            runs.insertResults(open.id(), List.of(flaky(c1), flaky(c2)));
+            StoredResults.insert(ctx, open.id(), List.of(flaky(c1), flaky(c2)));
         });
 
         // Empty ids and non-positive windows return empty without database errors.
@@ -388,7 +389,7 @@ class FlakyWindowQueryPlanTest {
         assertThat(runs.flakyInWindow(pid, msId, List.of(c2), 5, false)).doesNotContainKey(c2);
     }
 
-    private static long publishRun(TestRunRepository runs, String pid, String msId, String code, int no,
+    private static long publishRun(LedgerTestContext ctx, TestRunRepository runs, String pid, String msId, String code, int no,
             TestRunSource source, List<Result> results) {
         String runId = String.format(Locale.ROOT, "%s-TR-%04d", code, no);
         Instant at = T0.plusSeconds(no);
@@ -398,7 +399,7 @@ class FlakyWindowQueryPlanTest {
                 source == TestRunSource.CI ? "abc" : null,
                 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), at, null, 0);
         runs.insertRun(run);
-        runs.insertResults(runId, results);
+        StoredResults.insert(ctx, runId, results);
         long seq = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
         runs.publish(run, seq, results.size(), 0, 0, 0, 0, at);
         return seq;

@@ -17,15 +17,13 @@ import org.veridger.domain.value.VisibleText;
  * case is not written here: it carries the number of the case, and the sync of its suite links it.
  */
 public record TestCaseSaveCommand(String operationKey, @Nullable String projectId, @Nullable String id,
-        @Nullable Long expectedVersion, @Nullable String kind, @Nullable String title, @Nullable String purpose,
-        @Nullable String preconditions, @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
+        @Nullable Long expectedVersion, @Nullable String kind, @Nullable String title, @Nullable String summary,
+        @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
         @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
         @Nullable List<@Nullable String> tags, @Nullable String state,
         @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones,
         @Nullable List<@Nullable String> specIds, @Nullable String reason)
         implements WriteCommand {
-
-    public static final int MAX_MILESTONES = 50;
 
     public TestCaseSaveCommand {
         // the lists come from the wire as sent: a null element reaches the validation, which List.copyOf would refuse

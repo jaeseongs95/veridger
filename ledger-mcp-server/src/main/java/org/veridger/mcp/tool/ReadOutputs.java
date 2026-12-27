@@ -59,20 +59,18 @@ public final class ReadOutputs {
             @JsonProperty("issue_details") @Nullable List<Issue> issueDetails,
             @JsonProperty("spec_details") @Nullable List<Spec> specDetails,
             @JsonProperty("task_details") @Nullable List<Task> taskDetails,
-            @JsonProperty("criterion_details") @Nullable List<Criterion> criterionDetails,
             @JsonProperty("adr_details") @JsonInclude(JsonInclude.Include.NON_EMPTY)
             @Nullable List<AdrOutputs.Adr> adrDetails) {
 
         public Got(@Nullable List<GotItem> items, @Nullable List<String> notFound,
                 @Nullable List<Issue> issueDetails, @Nullable List<Spec> specDetails,
-                @Nullable List<Task> taskDetails, @Nullable List<Criterion> criterionDetails,
+                @Nullable List<Task> taskDetails,
                 @Nullable List<AdrOutputs.Adr> adrDetails) {
             this.items = items == null ? List.of() : List.copyOf(items);
             this.notFound = notFound == null ? List.of() : List.copyOf(notFound);
             this.issueDetails = issueDetails;
             this.specDetails = specDetails;
             this.taskDetails = taskDetails;
-            this.criterionDetails = criterionDetails;
             this.adrDetails = adrDetails;
         }
     }
@@ -136,7 +134,7 @@ public final class ReadOutputs {
             @JsonProperty("resolved_at") @Nullable Instant resolvedAt,
             @JsonProperty("last_change") @Nullable LastChange lastChange,
             @JsonProperty("deliverables") List<Deliverable> deliverables, @JsonProperty("tasks") List<TaskRef> tasks,
-            @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
+            @JsonProperty("specs") List<String> specs,
             @JsonProperty("cases") List<Case> cases, @JsonProperty("relations") List<Relation> relations,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
@@ -157,7 +155,7 @@ public final class ReadOutputs {
             @JsonProperty("last_change") @Nullable LastChange lastChange,
             @JsonProperty("deliverables") List<Deliverable> deliverables,
             @JsonProperty("child_specs") List<String> childSpecs, @JsonProperty("tasks") List<String> tasks,
-            @JsonProperty("issues") List<String> issues, @JsonProperty("criteria") List<String> criteria,
+            @JsonProperty("issues") List<String> issues,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
             @JsonProperty("test_cases") List<SpecCase> testCases,
@@ -189,35 +187,10 @@ public final class ReadOutputs {
             @JsonProperty("updated_at") Instant updatedAt, @JsonProperty("created_by") String createdBy,
             @JsonProperty("completed_by") @Nullable String completedBy,
             @JsonProperty("deliverables") List<Deliverable> deliverables, @JsonProperty("issues") List<String> issues,
-            @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
+            @JsonProperty("specs") List<String> specs,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
             @JsonProperty("verification") VerificationOutputs.@Nullable State verification,
             @JsonProperty("dropped_cases") @Nullable List<DroppedCase> droppedCases) {
-    }
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Criterion(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone") @Nullable String milestone, @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("goal_label") @Nullable String goalLabel,
-            @JsonProperty("code") @Nullable String code, @JsonProperty("criterion_text") String criterionText,
-            @JsonProperty("state") String state, @JsonProperty("version") long version,
-            @JsonProperty("created_by") String createdBy, @JsonProperty("last_change") @Nullable LastChange lastChange,
-            @JsonProperty("issues") List<String> issues, @JsonProperty("specs") List<String> specs,
-            @JsonProperty("tasks") List<String> tasks,
-            @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
-            @JsonProperty("archived_version_links") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<ArchivedVersionLink> archivedVersionLinks) {
-    }
-
-    /**
-     * A 12.x link of the criterion to another version, kept read-only: the version name and id as the link had them, the
-     * milestone the version became, the source it was restored from ({@code BACKUP}, {@code HISTORY_KEEP} or {@code HISTORY}),
-     * and when. The criterion has no place in that milestone.
-     */
-    public record ArchivedVersionLink(@JsonProperty("version_name") String versionName,
-            @JsonProperty("version_id") @Nullable String versionId, @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("milestone") @Nullable String milestone, @JsonProperty("source") String source,
-            @JsonProperty("restored_at") Instant restoredAt) {
     }
 
     /**
@@ -275,14 +248,6 @@ public final class ReadOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record CriterionRow(@JsonProperty("id") String id, @JsonProperty("milestone") @Nullable String milestone,
-            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("goal_label") @Nullable String goalLabel,
-            @JsonProperty("code") @Nullable String code,
-            @JsonProperty("criterion_text") String criterionText, @JsonProperty("state") String state,
-            @JsonProperty("version") long version) {
-    }
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AttentionRow(@JsonProperty("kind") String kind, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
             @JsonProperty("title") @Nullable String title,
@@ -301,9 +266,7 @@ public final class ReadOutputs {
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
-            @JsonProperty("total_tasks") long totalTasks, @JsonProperty("criteria_total") long criteriaTotal,
-            @JsonProperty("criteria_met") long criteriaMet, @JsonProperty("criteria_not_met") long criteriaNotMet,
-            @JsonProperty("criteria_awaiting_verification") long criteriaAwaitingVerification,
+            @JsonProperty("total_tasks") long totalTasks,
             @JsonProperty("closed_without_verification") long closedWithoutVerification) {
     }
 
@@ -312,9 +275,8 @@ public final class ReadOutputs {
             @JsonProperty("issues_by_severity") Map<String, Long> issuesBySeverity,
             @JsonProperty("specs_by_status") Map<String, Long> specsByStatus,
             @JsonProperty("tasks_by_state") Map<String, Long> tasksByState,
-            @JsonProperty("criteria_by_state") Map<String, Long> criteriaByState,
             @JsonProperty("issues") long issues, @JsonProperty("specs") long specs,
-            @JsonProperty("tasks") long tasks, @JsonProperty("criteria") long criteria,
+            @JsonProperty("tasks") long tasks,
             @JsonProperty("created_per_day") List<DayCount> createdPerDay,
             @JsonProperty("readiness") @Nullable ReadinessSummary readiness,
             @JsonProperty("projects_by_kind") @Nullable Map<String, Long> projectsByKind) {
@@ -388,9 +350,7 @@ public final class ReadOutputs {
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
-            @JsonProperty("total_tasks") long totalTasks, @JsonProperty("criteria_total") long criteriaTotal,
-            @JsonProperty("criteria_met") long criteriaMet, @JsonProperty("criteria_not_met") long criteriaNotMet,
-            @JsonProperty("criteria_awaiting_verification") long criteriaAwaitingVerification,
+            @JsonProperty("total_tasks") long totalTasks,
             @JsonProperty("closed_without_verification") long closedWithoutVerification) {
     }
 
@@ -412,7 +372,7 @@ public final class ReadOutputs {
     public static Got got(GetWithDetailsService.Detailed detailed) {
         Got got = got(detailed.result(), detailed.details());
         return detailed.adrs() == null ? got : new Got(got.items(), got.notFound(), got.issueDetails(),
-                got.specDetails(), got.taskDetails(), got.criterionDetails(),
+                got.specDetails(), got.taskDetails(),
                 detailed.adrs().stream().map(AdrOutputs::adr).toList());
     }
 
@@ -421,9 +381,7 @@ public final class ReadOutputs {
                 i.projectId(), i.mergedInto())).toList(), result.notFound(),
                 details == null ? null : details.issues().stream().map(ReadOutputs::issue).toList(),
                 details == null ? null : details.specs().stream().map(ReadOutputs::spec).toList(),
-                details == null ? null : details.tasks().stream().map(ReadOutputs::task).toList(),
-                details == null ? null
-                        : details.criteria().stream().map(ReadOutputs::criterion).toList(), null);
+                details == null ? null : details.tasks().stream().map(ReadOutputs::task).toList(), null);
     }
 
     private static @Nullable LastChange lastChange(DetailService.@Nullable LastChange last) {
@@ -451,7 +409,7 @@ public final class ReadOutputs {
                 d.symptom(), d.rootCause(), d.ownerActorId(), d.version(), d.updatedAt(), d.createdBy(),
                 d.resolvedBy(), d.resolvedAt(), lastChange(d.lastChange()), deliverables(d.deliverables()),
                 d.tasks().stream().map(t -> new TaskRef(t.task(), t.state(), t.owner())).toList(),
-                d.specs(), d.criteria(),
+                d.specs(),
                 d.cases().stream().map(c -> new Case(c.source(), c.issue(), c.caseId(), c.observation(),
                         c.evidence(), c.sourceQuote(), c.observedAt(), c.by(), c.at(), c.attachmentId())).toList(),
                 d.relations().stream().map(r -> new Relation(r.kind(), r.other(), r.end().token())).toList(),
@@ -467,7 +425,7 @@ public final class ReadOutputs {
         return new Spec(s.id(), s.projectId(), s.parentId(), s.title(), s.summary(), s.acceptanceCriteria(),
                 s.priority(), s.status(), s.ownerActorId(), s.originRef(), s.originQuote(), s.version(),
                 s.createdAt(), s.updatedAt(), s.createdBy(), s.completedBy(), lastChange(s.lastChange()),
-                deliverables(s.deliverables()), s.childSpecs(), s.tasks(), s.issues(), s.criteria(),
+                deliverables(s.deliverables()), s.childSpecs(), s.tasks(), s.issues(),
                 changes(s.recentChanges()), milestoneRefs(s.milestones()),
                 s.testCases().stream().map(c -> new SpecCase(c.caseId(), c.kind(), c.title(), c.state(), c.withoutTest(),
                         c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
@@ -483,7 +441,7 @@ public final class ReadOutputs {
             @Nullable List<DroppedCase> droppedCases) {
         return new Task(t.id(), t.projectId(), t.title(), t.purpose(), t.successCondition(), t.originRef(),
                 t.originQuote(), t.state(), t.ownerActorId(), t.version(), t.createdAt(), t.updatedAt(),
-                t.createdBy(), t.completedBy(), deliverables(t.deliverables()), t.issues(), t.specs(), t.criteria(),
+                t.createdBy(), t.completedBy(), deliverables(t.deliverables()), t.issues(), t.specs(),
                 milestoneRefs(t.milestones()), verification, droppedCases);
     }
 
@@ -503,14 +461,6 @@ public final class ReadOutputs {
 
     public static Task task(VerifiedDetailService.Task v) {
         return task(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()));
-    }
-
-    public static Criterion criterion(DetailService.CriterionDetail c) {
-        return new Criterion(c.id(), c.projectId(), c.milestone(), c.milestoneId(), c.goalLabel(), c.code(), c.criterionText(),
-                c.state(), c.version(), c.createdBy(), lastChange(c.lastChange()),
-                c.issues(), c.specs(), c.tasks(), changes(c.recentChanges()),
-                c.archivedVersionLinks().stream().map(a -> new ArchivedVersionLink(a.versionName(), a.versionId(),
-                        a.milestoneId(), a.milestone(), a.source(), a.restoredAt())).toList());
     }
 
     /** @param includeBefore whether the caller asked for {@code before_data}: when not, the key is left out */
@@ -554,18 +504,13 @@ public final class ReadOutputs {
                 t.updatedAt(), t.milestones());
     }
 
-    public static CriterionRow criterionRow(ListService.CriterionItem c) {
-        return new CriterionRow(c.id(), c.milestone(), c.milestoneId(), c.goalLabel(), c.code(), c.criterionText(), c.state(),
-                c.version());
-    }
-
     public static AttentionRow attentionRow(AttentionService.HydratedItem i) {
         return new AttentionRow(i.kind(), i.entity(), i.id(), i.projectId(), i.title(), i.owner(), i.updatedAt());
     }
 
     public static Stats stats(StatsService.Stats s) {
         return new Stats(s.issuesByStatus(), s.issuesBySeverity(), s.specsByStatus(), s.tasksByState(),
-                s.criteriaByState(), s.issues(), s.specs(), s.tasks(), s.criteria(),
+                s.issues(), s.specs(), s.tasks(),
                 s.createdPerDay().stream().map(d -> new DayCount(d.day(), d.issues(), d.specs(), d.tasks())).toList(),
                 readiness(s.readiness()), s.projectsByKind());
     }
@@ -573,7 +518,6 @@ public final class ReadOutputs {
     private static @Nullable ReadinessSummary readiness(StatsService.@Nullable ReadinessSummary r) {
         return r == null ? null : new ReadinessSummary(r.milestoneId(), r.name(), r.description(), r.status(),
                 r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(),
-                r.criteriaTotal(), r.criteriaMet(), r.criteriaNotMet(), r.criteriaAwaitingVerification(),
                 r.closedUnverified());
     }
 
@@ -586,8 +530,7 @@ public final class ReadOutputs {
                 : milestones.stream().map(m -> new MilestoneSummary(m.milestoneId(), m.name(), m.version(), m.sortOrder(),
                         m.description(), m.status(),
                         m.openIssues(), m.totalIssues(), m.openSpecs(), m.totalSpecs(), m.openTasks(),
-                        m.totalTasks(), m.criteriaTotal(), m.criteriaMet(), m.criteriaNotMet(),
-                        m.criteriaAwaitingVerification(), m.closedUnverified())).toList());
+                        m.totalTasks(), m.closedUnverified())).toList());
     }
 
     public static ProjectRow projectRow(CatalogService.ProjectListing listing) {

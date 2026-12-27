@@ -53,9 +53,6 @@ public final class TestNdjsonReader {
     /** The one format version that is read. */
     public static final int FORMAT_VERSION = 3;
 
-    /** The most case numbers of one test. */
-    public static final int MAX_CASE_IDS = 100;
-
     /** The most code points of the name and of the version of the tool in the header. */
     static final int MAX_TOOL = 100;
 
@@ -117,9 +114,7 @@ public final class TestNdjsonReader {
                 if (header == null) {
                     throw new IngestFormatException(IngestProblem.NO_HEADER, line);
                 }
-                if (++records > IngestLimits.MAX_CASES) {
-                    throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, line);
-                }
+                records++;
                 record = kind == LineKind.TEST ? seen.add(test(fields)) : seen.add(result(fields, header.variant()));
             }
             sink.accept(record);
@@ -145,9 +140,6 @@ public final class TestNdjsonReader {
                 if (!linked.add(caseId)) {
                     throw new IngestFormatException(IngestProblem.KEY_TWICE, test.line(), CASE_IDS);
                 }
-            }
-            if (linked.size() > IngestLimits.MAX_CASES) {
-                throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, test.line());
             }
             return test;
         }
@@ -302,9 +294,6 @@ public final class TestNdjsonReader {
 
         List<String> caseIds() {
             List<?> items = items(CASE_IDS);
-            if (items.size() > MAX_CASE_IDS) {
-                throw bad(CASE_IDS);
-            }
             List<String> out = new ArrayList<>(items.size());
             for (Object item : items) {
                 if (!(item instanceof String caseId) || !TestCaseId.isValid(caseId)) {
@@ -354,7 +343,7 @@ public final class TestNdjsonReader {
             if (attempts == null) {
                 return least;
             }
-            if (attempts < least || attempts > TestCaseResult.MAX_ATTEMPTS) {
+            if (attempts < least || attempts > Integer.MAX_VALUE) {
                 throw bad(ATTEMPTS);
             }
             return attempts.intValue();
@@ -371,9 +360,6 @@ public final class TestNdjsonReader {
         /** The parts of a result, each in the environment it names, or else in that of the file. */
         List<TestResultPart> parts(@Nullable String variant) {
             List<?> items = items(PARTS);
-            if (items.size() > TestCaseResult.MAX_PARTS) {
-                throw bad(PARTS);
-            }
             List<TestResultPart> out = new ArrayList<>(items.size());
             for (Object item : items) {
                 if (!(item instanceof Fields part)) {

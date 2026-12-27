@@ -70,8 +70,7 @@ record ClientSetup(ClientEnvironment environment, StateFolder state, ResidentJar
 
     /** The launcher of {@link #launcher()}, whose waits run on this clock; the programs it starts are real processes too. */
     ResidentLauncher launcher(Ticker ticker) {
-        return new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile,
-                ResidentLauncher.GONE_WAIT_MILLIS, ticker, null);
+        return new ResidentLauncher(state, environment, jar, finder, client, new ResidentEnd(processes, ResidentLauncher.GONE_WAIT_MILLIS, ticker), addressFile, ticker, null);
     }
 
     HookClient hook() {

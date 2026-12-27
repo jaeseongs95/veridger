@@ -28,10 +28,6 @@ import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.database.repository.OidcTrustRepository.PolicyRow;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.repository.SessionKeyRepository;
-import org.veridger.database.repository.SessionKeyStateRepository;
-import org.veridger.database.repository.SessionTokenRepository;
-import org.veridger.database.repository.SessionTokenStateRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -41,8 +37,6 @@ import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.HostKey;
 import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.model.SessionPublicKey;
-import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.rule.AdminSessionRevocationReason;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
@@ -100,12 +94,6 @@ class EndTimeTest {
                 new Revocation("session_grant",
                         jdbc -> jdbc.sql("SELECT revoked_at FROM session_grant WHERE id = :key"), EndTimeTest::grant,
                         (ctx, key, at) -> ctx.bean(GrantStateRepository.class).revoke((Long) key, at)),
-                new Revocation("session_token",
-                        jdbc -> jdbc.sql("SELECT revoked_at FROM session_token WHERE id = :key"), EndTimeTest::sessionToken,
-                        (ctx, key, at) -> ctx.bean(SessionTokenStateRepository.class).revoke((Long) key, at)),
-                new Revocation("session_key",
-                        jdbc -> jdbc.sql("SELECT revoked_at FROM session_key WHERE id = :key"), EndTimeTest::sessionKey,
-                        (ctx, key, at) -> ctx.bean(SessionKeyStateRepository.class).close((Long) key, at)),
                 new Revocation("host_key",
                         jdbc -> jdbc.sql("SELECT revoked_at FROM host_key WHERE id = :key"), EndTimeTest::hostKey,
                         (ctx, key, at) -> ctx.bean(HostKeyStateRepository.class).close((Long) key, at)),
@@ -157,21 +145,6 @@ class EndTimeTest {
         long id = ctx.bean(IdAllocator.class).next(Counter.SESSION_GRANT);
         ctx.bean(SessionGrantRepository.class).insert(SessionGrant.issue(id, author(), new Seed(ctx).project().id(), Scope.READ,
                 AuthorId.OWNER, BEGAN, null, null));
-        return id;
-    }
-
-    private static long sessionToken(LedgerTestContext ctx) {
-        long id = ctx.bean(IdAllocator.class).next(Counter.SESSION_TOKEN);
-        ctx.bean(SessionTokenRepository.class).insert(SessionToken.issue(id, author(), Sha256.ofText(unique()).hex(), "vt_ended",
-                AuthorId.OWNER, BEGAN, null, null));
-        return id;
-    }
-
-    private static long sessionKey(LedgerTestContext ctx) {
-        long id = ctx.bean(IdAllocator.class).next(Counter.SESSION_KEY);
-        String fingerprint = Sha256.ofText(unique()).hex();
-        ctx.bean(SessionKeyRepository.class).insert(SessionPublicKey.register(id, author(), "MCow" + fingerprint.substring(0, 40),
-                fingerprint, AuthorId.OWNER, BEGAN, null));
         return id;
     }
 

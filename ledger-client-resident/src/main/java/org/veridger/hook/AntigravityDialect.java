@@ -6,9 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -39,10 +38,9 @@ import tools.jackson.databind.JsonNode;
  * it is one of the known ones ({@link WriteTool}), exactly.
  */
 @Component
+@Slf4j
 record AntigravityDialect(JsonCodec codec) implements HostDialect {
 
-    // SLF4J at DEBUG, like the rest of the hook: see HookCli for why.
-    private static final Logger LOG = LoggerFactory.getLogger(AntigravityDialect.class);
     private static final String WRAPPER_TOOL = "call_mcp_tool";
     private static final String DIRECT_PREFIX = "mcp:";
     /** Group 1 is the server, group 2 the canonical tool name; compiled once. */

@@ -905,8 +905,7 @@ class AdminPageScriptsTest {
             + "focus, forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
     void theBarOfTheChosenMilestonesHidesNoFocus() throws Exception {
         String body = """
-                <main id="main"><div class="milestone-page" data-milestone-list data-max-bulk="20" data-selected-pattern="{0} selected"
-                    data-limit-pattern="Only the first {0} milestones of this list were selected.">
+                <main id="main"><div class="milestone-page" data-milestone-list data-selected-pattern="{0} selected">
                 <div class="card milestone-selection" data-milestone-selection hidden>
                   <strong role="status" data-milestone-selected-count></strong>
                   <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED">Close</button>
@@ -914,7 +913,6 @@ class AdminPageScriptsTest {
                   <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ACTIVE">Activate again</button>
                   <button type="button" class="secondary btn-sm milestone-selection-clear" data-milestone-select="CLEAR">Clear
                     selection</button>
-                  <p class="hint" role="status" data-milestone-limit></p>
                 </div>
                 <section class="card">
                   <button type="button" id="all" data-milestone-select="ALL">All in this list</button>
@@ -1010,23 +1008,21 @@ class AdminPageScriptsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1550")
     @Test
-    @DisplayName("the current page of the sub-section tabs, of a view switch and of the version kinds looks the same")
+    @DisplayName("the current page of the sub-section tabs and of the version kinds looks the same")
     void theCurrentPageOfEveryRowOfPageLinksLooksTheSame() throws Exception {
         String body = """
                 <main id="main">
                 <nav class="tab-list"><a class="tab-btn" id="tab" aria-current="page" href="#">Current tab</a></nav>
-                <div class="view-switch"><a class="button secondary btn-sm" id="view" aria-current="page" href="#">Current view</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Current kind</a></nav>
                 </main>
                 """;
         String scenario = """
                 const look = (id) => { const s = getComputedStyle(document.getElementById(id));
                   return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow, s.fontWeight].join(" | "); };
-                window.t.done({ tab: look("tab"), view: look("view"), kind: look("kind") });
+                window.t.done({ tab: look("tab"), kind: look("kind") });
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
-        assertThat(result.get("view").asString()).isEqualTo(result.get("tab").asString());
         assertThat(result.get("kind").asString()).isEqualTo(result.get("tab").asString());
     }
 
@@ -1367,7 +1363,10 @@ class AdminPageScriptsTest {
                 column.show();
                 const cells = [...paged.querySelectorAll(".tabulator-cell")];
                 const roleless = cells.filter((cell) => !cell.hasAttribute("role")).length;
+                // the next page has no such list
                 document.dispatchEvent(new Event("veridger:before-page"));
+                document.querySelector("#paged .table-wrap").remove();
+                document.dispatchEvent(new Event("veridger:page"));
                 window.t.done({ notice, cells: cells.length, roleless,
                   left: paged.hasAttribute("aria-describedby"), notes: document.querySelectorAll("[data-vg-sort-note]").length });
                 """;
@@ -1554,7 +1553,6 @@ class AdminPageScriptsTest {
                 <style>* { transition: none !important; }</style>
                 <main id="main">
                 <a class="tab-btn" id="tab" aria-current="page" href="#">Tab</a>
-                <div class="view-switch"><a class="button secondary btn-sm" id="view" aria-current="page" href="#">View</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Kind</a></nav>
                 <a class="count-pill" id="pill" aria-current="true" href="#">Granted 3</a>
                 <a class="button secondary" id="other" href="#">Other</a>
@@ -1601,7 +1599,7 @@ class AdminPageScriptsTest {
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
 
-        for (String id : List.of("tab", "view", "kind", "pill", "row", "menu", "bottom", "primary", "secondary", "danger", "ghost",
+        for (String id : List.of("tab", "kind", "pill", "row", "menu", "bottom", "primary", "secondary", "danger", "ghost",
                 "outline", "toggle-disabled", "ghost-disabled", "link-disabled", "link-secondary-disabled", "link-ghost-disabled",
                 "link-danger-disabled")) {
             assertThat(result.at("/" + id + "/hovered").asString()).as(id)
@@ -1626,8 +1624,6 @@ class AdminPageScriptsTest {
                 <button type="button" class="filter-pill" id="filter" aria-pressed="false">All</button>
                 <button type="button" class="filter-pill" id="filter-marked" aria-pressed="true">All</button>
                 <a class="tab-btn" id="tab" href="#">Tab</a><a class="tab-btn" id="tab-marked" aria-current="page" href="#">Tab</a>
-                <div class="view-switch"><a class="button secondary btn-sm" id="view" href="#">View</a>
-                  <a class="button secondary btn-sm" id="view-marked" aria-current="page" href="#">View</a></div>
                 <nav class="version-kinds"><a class="button secondary" id="kind" href="#">Kind</a>
                   <a class="button secondary" id="kind-marked" aria-current="page" href="#">Kind</a></nav>
                 <nav class="tab-row"><a id="milestone-tab" href="#">Tasks</a>
@@ -1641,8 +1637,6 @@ class AdminPageScriptsTest {
                 <a class="count-pill count-pill-pass" id="dot" aria-current="true" href="#">Granted</a>
                 <label class="toggle-switch"><input class="toggle-input" id="switch" type="checkbox" role="switch" checked>
                   <span class="toggle-track is-on" id="switch-track"><span class="toggle-thumb"></span></span></label>
-                <div class="rollup-card" id="rollup"><a class="rollup-card-link" href="#">1.0</a></div>
-                <div class="rollup-card" id="rollup-marked"><a class="rollup-card-link" aria-current="page" href="#">1.0</a></div>
                 <span class="toggle-track" id="track"><span class="toggle-thumb" id="thumb"></span></span>
                 <span class="toggle-track is-on" id="track-marked"><span class="toggle-thumb" id="thumb-marked"></span></span>
                 <progress class="gate-progress" id="progress" max="4" value="2"></progress>
@@ -1709,7 +1703,7 @@ class AdminPageScriptsTest {
             assertThat(alike).as("items that look like the others at %s in %s", windowSize, themes).isEmpty();
             assertThat(List.of(looks.get("step-done"), looks.get("step-active"), looks.get("step-next")))
                     .doesNotHaveDuplicates();
-            assertThat(result.get("rings").size()).as("controls that take the focus").isGreaterThan(20);
+            assertThat(result.get("rings").size()).as("controls that take the focus").isGreaterThanOrEqualTo(20);
             result.get("rings").forEach(ring -> assertThat(ring.get(1).asDouble()).as("the focus ring of %s in %s", ring.get(0), themes)
                     .isGreaterThanOrEqualTo(3));
             assertThat(result.get("dot").asDouble()).as("the dot of a chosen pill in %s", themes).isGreaterThanOrEqualTo(3);
@@ -1893,8 +1887,8 @@ class AdminPageScriptsTest {
                 <p><a class="button" href="#">A</a> <a class="button secondary btn-sm" href="#">B</a> <a class="code" href="#">T1</a></p>
                 <details><summary class="button secondary">C</summary><p>More</p></details>
                 <table class="history-table"><tbody><tr><td class="cell-target"><a class="code" href="#">I1</a></td></tr></tbody></table>
-                <div class="table-wrap"><table class="criteria-table adaptive-table"><tbody><tr>
-                  <td class="cell-id"><a class="code criterion-id-link" href="#">1</a></td>
+                <div class="table-wrap"><table class="spec-table adaptive-table"><tbody><tr>
+                  <td class="cell-id"><a class="code" href="#">1</a></td>
                   <td><button type="button" class="ghost btn-sm">.</button></td>
                   <td><a class="button ghost btn-sm" href="#">,</a></td></tr></tbody></table></div>
                 <span class="oauth-id-row"><label class="check-target"><input type="checkbox" aria-label="Select"></label>
@@ -1951,8 +1945,6 @@ class AdminPageScriptsTest {
                   <p class="muted" id="muted">Muted text</p><p class="hint" id="hint">Hint text</p>
                   <nav class="tab-list"><a class="tab-btn" id="tab-current" aria-current="page" href="#">Current tab</a>
                     <a class="tab-btn" id="tab" href="#">Other tab</a></nav>
-                  <div class="view-switch"><a class="button secondary btn-sm" id="view-current" aria-current="page" href="#">Current view</a>
-                    <a class="button secondary btn-sm" id="view" href="#">Other view</a></div>
                   <nav class="version-kinds"><a class="button secondary" id="kind-current" aria-current="page" href="#">Current kind</a></nav>
                   <a class="count-pill" id="count-current" aria-current="true" href="#">Granted 3</a>
                   <span class="badge" data-state="OPEN" id="badge-open">OPEN</span><span class="badge badge-PASS" id="badge-pass">PASS</span>
@@ -2017,7 +2009,7 @@ class AdminPageScriptsTest {
                 low.add(entry.get("name").asString() + " = " + entry.get("ratio").asDouble());
             }
         });
-        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 50);
+        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 48);
         assertThat(low).isEmpty();
         assertThat(result.get("dots").size()).as("dots of the badges and pills in both themes").isGreaterThan(2 * 12);
         result.get("dots").forEach(dot -> assertThat(dot.get("ratio").asDouble()).as("the dot of %s", dot.get("name"))

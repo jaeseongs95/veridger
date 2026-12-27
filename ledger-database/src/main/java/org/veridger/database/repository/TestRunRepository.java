@@ -69,15 +69,9 @@ public class TestRunRepository {
         }
     }
 
-    /** One result of a run. */
-    public record Result(String caseId, @Positive int shardNo, TestOutcome outcome, boolean flaky,
-            @Positive int attempts, @PositiveOrZero @Nullable Long durationMs, @Nullable String message) implements SelfConsistent {
-
-        @Override
-        public List<ValidationIssue> inconsistencies() {
-            return new Inconsistencies()
-                    .when(flaky && outcome != TestOutcome.PASS, "flaky", ValidationReason.EXISTS_ONLY_FOR, "PASS").list();
-        }
+    /** One result of a run, as it is stored. */
+    public record Result(String caseId, int shardNo, TestOutcome outcome, boolean flaky, int attempts,
+            @Nullable Long durationMs, @Nullable String message) {
     }
 
     /** The result of one case in a file of a run, with the parts that its test method gave. */
@@ -275,21 +269,6 @@ public class TestRunRepository {
                 .param("row_count", rows).param("uploaded_by", uploadedBy).param("created_at", UtcTime.toDb(at)));
     }
 
-    /** Writes the results of a run, {@value #BATCH} rows per batch. */
-    public void insertResults(String runId, List<@Valid Result> results) {
-        batchJdbc.batchUpdate("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts, duration_ms, "
-                + "message) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", results, BATCH, (ps, r) -> {
-                    ps.setString(1, runId);
-                    ps.setString(2, r.caseId());
-                    ps.setInt(3, r.shardNo());
-                    ps.setString(4, r.outcome().name());
-                    ps.setInt(5, r.flaky() ? 1 : 0);
-                    ps.setInt(6, r.attempts());
-                    ps.setObject(7, r.durationMs(), Types.BIGINT);
-                    ps.setString(8, r.message());
-                });
-    }
-
     /**
      * Records a shard of an open run with its results, merged with the results of the same cases that the run holds already
      * ({@link TestCaseResult#mergedWith}). The run is held first, so two shards of one run are added one after the other and give
@@ -426,13 +405,13 @@ public class TestRunRepository {
                 .param("run", runId).query((rs, _) -> resultRow(rs)).list();
     }
 
-    /** The results of a run in case-id order after {@code afterCase}, at most {@code limit}. */
+    /** The results of a run in the order of the case numbers after {@code afterCase}, at most {@code limit}. */
     public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, int limit) {
         return resultPage(runId, afterCase, unmetOnly, null, null, limit);
     }
 
     /**
-     * Results of a run in case-id order after {@code afterCase}, optionally filtered to non-PASS ({@code unmetOnly}), a
+     * Results of a run in the order of the case numbers after {@code afterCase}, optionally filtered to non-PASS ({@code unmetOnly}), a
      * single {@code outcome}, or a substring ({@code containsText}) matching case id, title or purpose.
      */
     public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, @Nullable TestOutcome outcome,
@@ -440,24 +419,23 @@ public class TestRunRepository {
         StringBuilder sql = new StringBuilder(
                 "SELECT r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, r.duration_ms, r.message "
                         + "FROM test_result r");
-        if (containsText != null) {
-            sql.append(" JOIN test_case c ON c.id = r.case_id");
-        }
-        sql.append(" WHERE r.run_id = :run AND r.case_id > :after");
+        // the project of the run is read once and first, so the cases come in the order of their index
+        sql.append(" JOIN test_case c ON c.id = r.case_id AND c.project_id = (SELECT n.project_id FROM test_run n WHERE n.id = :run) "
+                + "WHERE r.run_id = :run AND ").append(CaseNumbers.AFTER);
         if (unmetOnly) {
-            sql.append(" AND r.outcome <> :passed");
+            sql.append("AND r.outcome <> :passed ");
         }
         if (outcome != null) {
-            sql.append(" AND r.outcome = :outcome");
+            sql.append("AND r.outcome = :outcome ");
         }
         if (containsText != null) {
-            sql.append(" AND (LOWER(c.id) LIKE LOWER(:contains) ESCAPE '\\'"
+            sql.append("AND (LOWER(c.id) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\'"
-                    + " OR LOWER(c.purpose) LIKE LOWER(:contains) ESCAPE '\\')");
+                    + " OR LOWER(c.purpose) LIKE LOWER(:contains) ESCAPE '\\') ");
         }
-        sql.append(" ORDER BY r.case_id");
+        sql.append(CaseNumbers.ORDER);
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("run", runId)
-                .param("after", afterCase).param("row_count", limit);
+                .params(CaseNumbers.startingAfter(afterCase)).param("row_count", limit);
         if (outcome != null) {
             spec = spec.param("outcome", outcome.name());
         }
@@ -483,79 +461,6 @@ public class TestRunRepository {
         if (updated != 1) {
             throw new IllegalStateException("the run changed under its project lock: " + read.id());
         }
-    }
-
-    /** Moves the state of each validated result of the run forward unless a later {@code publishSeq} already wrote it. */
-    public void applyResults(String project, String milestone, @Valid Run run, List<@Valid Result> results,
-            long publishSeq, Instant at) {
-        Map<String, Long> current = new HashMap<>();
-        for (List<String> chunk : InLists.chunks(results.stream().map(Result::caseId).toList())) {
-            jdbc.sql("SELECT case_id, publish_seq FROM test_case_state WHERE project_id = :project "
-                    + "AND milestone_id = :milestone AND case_id IN (:ids)")
-                    .param("project", project).param("milestone", milestone).param("ids", chunk)
-                    .query((rs, _) -> Map.entry(rs.getString(1), rs.getLong(2))).list()
-                    .forEach(e -> current.put(e.getKey(), e.getValue()));
-        }
-        List<Result> inserts = results.stream().filter(r -> !current.containsKey(r.caseId())).toList();
-        List<Result> updates = results.stream()
-                .filter(r -> current.containsKey(r.caseId()) && current.get(r.caseId()) < publishSeq).toList();
-        java.time.LocalDateTime when = Objects.requireNonNull(UtcTime.toDb(at));
-        boolean nonCi = run.source() != TestRunSource.CI;
-        if (nonCi) {
-            batchJdbc.batchUpdate("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, "
-                    + "flaky_flag, last_run_id, publish_seq, result_at, non_ci_outcome, non_ci_flaky_flag, "
-                    + "non_ci_run_id, non_ci_publish_seq, non_ci_result_at) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", inserts, BATCH, (ps, r) -> {
-                        ps.setString(1, project);
-                        ps.setString(2, milestone);
-                        ps.setString(3, r.caseId());
-                        bindOutcome(ps, 4, r, run.id(), publishSeq, when);
-                        bindOutcome(ps, 9, r, run.id(), publishSeq, when);
-                    });
-            batchJdbc.batchUpdate("UPDATE test_case_state SET outcome = ?, flaky_flag = ?, last_run_id = ?, "
-                    + "publish_seq = ?, result_at = ?, non_ci_outcome = ?, non_ci_flaky_flag = ?, "
-                    + "non_ci_run_id = ?, non_ci_publish_seq = ?, non_ci_result_at = ? "
-                    + "WHERE project_id = ? AND milestone_id = ? AND case_id = ? AND publish_seq < ?",
-                    updates, BATCH, (ps, r) -> {
-                        bindOutcome(ps, 1, r, run.id(), publishSeq, when);
-                        bindOutcome(ps, 6, r, run.id(), publishSeq, when);
-                        ps.setString(11, project);
-                        ps.setString(12, milestone);
-                        ps.setString(13, r.caseId());
-                        ps.setLong(14, publishSeq);
-                    });
-        } else {
-            batchJdbc.batchUpdate("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, "
-                    + "flaky_flag, last_run_id, publish_seq, result_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", inserts, BATCH,
-                    (ps, r) -> {
-                        ps.setString(1, project);
-                        ps.setString(2, milestone);
-                        ps.setString(3, r.caseId());
-                        bindOutcome(ps, 4, r, run.id(), publishSeq, when);
-                    });
-            batchJdbc.batchUpdate("UPDATE test_case_state SET outcome = ?, flaky_flag = ?, last_run_id = ?, "
-                    + "publish_seq = ?, result_at = ? WHERE project_id = ? AND milestone_id = ? AND case_id = ? "
-                    + "AND publish_seq < ?", updates, BATCH, (ps, r) -> {
-                        bindOutcome(ps, 1, r, run.id(), publishSeq, when);
-                        ps.setString(6, project);
-                        ps.setString(7, milestone);
-                        ps.setString(8, r.caseId());
-                        ps.setLong(9, publishSeq);
-                    });
-        }
-    }
-
-    /**
-     * Binds the five columns of one outcome of a case state from {@code first} on: the outcome, the flakiness, the run, the
-     * publish sequence and the time of the result (the columns of all runs and those of the runs CI did not report alike).
-     */
-    private static void bindOutcome(PreparedStatement ps, int first, Result r, String runId, long publishSeq,
-            java.time.LocalDateTime when) throws SQLException {
-        ps.setString(first, r.outcome().name());
-        ps.setInt(first + 1, r.flaky() ? 1 : 0);
-        ps.setString(first + 2, runId);
-        ps.setLong(first + 3, publishSeq);
-        ps.setObject(first + 4, when);
     }
 
     /**

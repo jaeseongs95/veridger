@@ -288,15 +288,4 @@ class CounterTest {
         assertThat(ctx.tx(() -> ids.next(Counter.OWNER_AUDIT))).isEqualTo(last + 6);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7417")
-    @DisplayName("raising a counter moves it up to the value asked for and never down")
-    @Test
-    void raisingACounterNeverLowersIt() {
-        long last = ctx.tx(() -> ids.next(Counter.HOST_KEY));
-
-        ctx.txVoid(() -> ids.raise(Counter.HOST_KEY, last + 10));
-        assertThat(ctx.tx(() -> ids.next(Counter.HOST_KEY))).isEqualTo(last + 11);
-        ctx.txVoid(() -> ids.raise(Counter.HOST_KEY, last));
-        assertThat(ctx.tx(() -> ids.next(Counter.HOST_KEY))).isEqualTo(last + 12);
-    }
 }

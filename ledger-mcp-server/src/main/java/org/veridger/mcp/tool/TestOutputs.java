@@ -33,8 +33,8 @@ public final class TestOutputs {
     /** A test case; {@code test} is the test that checks it, left out when no synced suite has one. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Case(@JsonProperty("id") String id, @JsonProperty("kind") String kind,
-            @JsonProperty("title") String title, @JsonProperty("purpose") String purpose,
-            @JsonProperty("preconditions") @Nullable String preconditions,
+            @JsonProperty("title") String title, @JsonProperty("summary") @Nullable String summary,
+            @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") @Nullable String preconditions,
             @JsonProperty("inputs") @Nullable String inputs, @JsonProperty("steps") @Nullable String steps,
             @JsonProperty("expected_result") @Nullable String expectedResult,
             @JsonProperty("postconditions") @Nullable String postconditions,
@@ -136,7 +136,7 @@ public final class TestOutputs {
 
     private static Case item(TestReadService.CaseRow c) {
         TestReadService.TestRow t = c.test();
-        return new Case(c.id(), c.kind(), c.title(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
+        return new Case(c.id(), c.kind(), c.title(), c.summary(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
                 c.expectedResult(), c.postconditions(), c.environment(), c.priority(), c.tags(), c.priorId(), c.state(),
                 c.version(), t == null ? null : new Test(t.name(), t.suite(), t.framework(), t.path(), t.disabled()),
                 c.milestoneIds(), c.specIds(), c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());

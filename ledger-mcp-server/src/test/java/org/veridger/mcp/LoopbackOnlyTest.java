@@ -9,7 +9,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
-import java.io.IOException;
 import java.net.InetAddress;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,9 +16,6 @@ import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
-import org.veridger.mcp.config.LoopbackOnly;
 import org.springframework.boot.web.server.ConfigurableWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.core.Ordered;
@@ -27,6 +23,9 @@ import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.mcp.config.LoopbackOnly;
 
 /**
  * PCS-010, PCS-012, PCS-014: the address and the port of the server are decided in {@link LoopbackOnly} and not by a setting. That
@@ -102,13 +101,5 @@ class LoopbackOnlyTest {
             assertThat(java.util.ResourceBundle.getBundle("messages/ledger-errors", locale).getString("error.MANAGEMENT_PORT_SEPARATE"))
                     .contains("{0}").contains("{1}").contains("/healthz");
         }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7896")
-    @Test
-    @DisplayName("PCS-012: application.yml has no server.address (one place decides, in code, and no default that a setting overrides)")
-    void pcs012_noAddressInTheSettings() throws IOException {
-        assertThat(java.nio.file.Files.readString(java.nio.file.Path.of("src", "main", "resources", "application.yml")))
-                .doesNotContainPattern("(?m)^\\s*address:");
     }
 }

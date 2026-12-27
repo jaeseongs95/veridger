@@ -47,7 +47,7 @@ class ToolInputsTest {
 
     private static SaveFields titledFields() {
         return new SaveFields(Patch.set("p1"), null, Patch.set("t"), null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6641")
@@ -59,7 +59,7 @@ class ToolInputsTest {
         List<@Nullable BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOp.Link("issue_task", "a", "b", "own reason", true), new BatchOp.Correct(9L, null, "att"),
                 new BatchOp.Save("TASK", null, null, null, null, null, null),
-                new BatchOp.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, null, null, null,
+                new BatchOp.TestCaseSave("p1", null, null, "UNIT", "Title", null, "Purpose", null, null, null, null, null, null,
                         "P1", List.of("fast"), null, List.of("ms-1"), null, List.of("P1-S-0001"), null));
 
         List<@Nullable BatchOpInput> inputs = BatchOp.inputs(ops, "default");
@@ -69,7 +69,7 @@ class ToolInputsTest {
                 new BatchOpInput.Link("issue_task", "a", "b", "own reason", true),
                 new BatchOpInput.Correct(9L, "default", "att"),
                 new BatchOpInput.Save("TASK", null, "default", null, null, null),
-                new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, null, null,
+                new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "Title", null, "Purpose", null, null, null, null, null,
                         null, "P1", List.of("fast"), null, List.of("ms-1"), null, List.of("P1-S-0001"), "default"));
         assertThat(Objects.requireNonNull(((BatchOpInput.Save) Objects.requireNonNull(inputs.getFirst())).fields())
                 .title()).isEqualTo(Patch.set("t"));
@@ -122,7 +122,7 @@ class ToolInputsTest {
     @Test
     @DisplayName("every field of a test_case_save operation of a batch reaches the application in its own place")
     void everyFieldOfABatchTestCaseSaveKeepsItsPlace() {
-        BatchOp.TestCaseSave op = new BatchOp.TestCaseSave("p1", "P1-TC-SEC-0001", 4L, "SEC", "the title",
+        BatchOp.TestCaseSave op = new BatchOp.TestCaseSave("p1", "P1-TC-SEC-0001", 4L, "SEC", "the title", null,
                 "the purpose", "the preconditions", "the inputs", "the steps", "the expected result",
                 "the postconditions", "the environment", "P3", List.of("t1"), "RETIRED", List.of("ms-1"), List.of("v1"),
                 List.of("P1-S-0001"), "own reason");
@@ -179,8 +179,8 @@ class ToolInputsTest {
                 "p1", "P1-TC-SEC-0002", "SEC", "stored title", "ACTIVE", 3L, List.of("ms-9"), 77L, "agent:a", "login-a"));
 
         WriteOutputs.TestCaseSaved saved = new LedgerTestCaseSaveTool(tests).saveTestCase("p1", "P1-TC-SEC-0002", 2L,
-                "SEC", "the title", "the purpose", "the preconditions", "the inputs", "the steps", "the expected result",
-                "the postconditions", "the environment", "P1", List.of("t1"), "ACTIVE", List.of("ms-1"), List.of("v1"),
+                "SEC", "the title", "the summary", "the purpose", "the preconditions", "the inputs", "the steps",
+                "the expected result", "the postconditions", "the environment", "P1", List.of("t1"), "ACTIVE", List.of("ms-1"), List.of("v1"),
                 List.of("P1-S-0001"),
                 "the reason", "op-key", "attested");
 
@@ -192,6 +192,7 @@ class ToolInputsTest {
         assertThat(sent.expectedVersion()).isEqualTo(2L);
         assertThat(sent.kind()).isEqualTo("SEC");
         assertThat(sent.title()).isEqualTo("the title");
+        assertThat(sent.summary()).isEqualTo("the summary");
         assertThat(sent.purpose()).isEqualTo("the purpose");
         assertThat(sent.preconditions()).isEqualTo("the preconditions");
         assertThat(sent.inputs()).isEqualTo("the inputs");

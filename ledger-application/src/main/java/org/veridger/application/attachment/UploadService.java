@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -19,18 +20,10 @@ import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.BegunFile;
 import org.veridger.application.attachment.UploadCommands.Finished;
-import org.veridger.application.attachment.UploadCommands.KeptFile;
 import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.gate.WriteGate;
-import org.veridger.application.history.Change;
-import org.veridger.application.history.ChangeSet;
-import org.veridger.application.history.Snapshot;
 import org.veridger.application.json.LedgerJson;
-import org.veridger.database.repository.AttachmentFileRepository;
-import org.veridger.database.repository.AttachmentRepository;
-import org.veridger.database.repository.AttachmentStorageRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.domain.error.ArtifactLimitKind;
@@ -49,7 +42,6 @@ import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.Channel;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
@@ -113,10 +105,8 @@ public class UploadService {
 
     private final WriteGate gate;
     private final UploadStagingRepository uploads;
-    private final AttachmentRepository attachments;
-    private final AttachmentFileRepository files;
-    private final AttachmentStorageRepository storages;
-    private final HistoryQueryRepository history;
+    private final KeptAttachments keptAttachments;
+    private final AttachmentReaders readers;
     private final LedgerJson json;
     private final AttachmentProperties properties;
     private final StorageKeys storageKeys;
@@ -418,7 +408,7 @@ public class UploadService {
         }
         List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
         if (rows.isEmpty()) {
-            Attachment kept = attachments.findById(attachmentId).orElseThrow(() -> notFound(attachmentId));
+            Attachment kept = keptAttachments.find(attachmentId).orElseThrow(() -> notFound(attachmentId));
             if (!Objects.equals(kept.createdBy(), caller)) {
                 throw notFound(attachmentId);
             }
@@ -445,7 +435,7 @@ public class UploadService {
         AuthorId caller = requireWriter(actor);
         List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
         if (rows.isEmpty()) {
-            return attachments.findById(attachmentId)
+            return keptAttachments.find(attachmentId)
                     .filter(kept -> Objects.equals(kept.createdBy(), caller))
                     .map(kept -> finishedOf(kept.id()))
                     .orElseThrow(() -> notFound(attachmentId));
@@ -467,20 +457,14 @@ public class UploadService {
                 // A finish that another request committed first is the attachment row that it inserted in the same transaction. The
                 // rows of this transaction (the ones completed above) are no evidence of it: a row that is gone ends this transaction
                 // with an error and rolls the completed rows back.
-                return attachments.findById(attachmentId)
+                return keptAttachments.find(attachmentId)
                         .filter(kept -> Objects.equals(kept.createdBy(), caller))
                         .map(kept -> finishedOf(kept.id()))
                         .orElseThrow(() -> notFound(attachmentId));
             }
         }
         AuthorId owner = rows.getFirst().owner();
-        attachments.insert(new Attachment(attachmentId, owner, now));
-        for (UploadStaging row : rows) {
-            files.insert(new AttachmentFile(attachmentId, row.seq(), row.fileName(), row.mediaType(),
-                    row.declaredSize(), row.declaredSha256()));
-            storages.insert(new AttachmentStorage(attachmentId, row.seq(), 0, row.storageKey(), row.keyId(), now,
-                    row.storageDirectory()));
-        }
+        keptAttachments.keep(attachmentId, owner, rows, now);
         // last statement: the gate row stays locked only until the commit that follows
         uploads.moveStagingToKept(rows.stream().mapToLong(UploadStaging::declaredSize).sum());
         return finishedOf(attachmentId);
@@ -535,18 +519,18 @@ public class UploadService {
                 null,
                 null,
                 null,
-                keptFiles(attachment.id()));
+                keptAttachments.files(attachment.id()));
     }
 
     @Transactional(readOnly = true)
     public FileView fileView(String actor, String attachmentId, int seq) {
-        return fileView(requireReader(actor, attachmentId), seq);
+        return keptAttachments.fileView(requireReader(actor, attachmentId), seq);
     }
 
     @Transactional(readOnly = true)
     public AuthorizedFile authorizeFile(String actor, String attachmentId, int seq) {
         AuthorId reader = requireReaderCaller(actor);
-        return new AuthorizedFile(reader, fileView(requireReader(reader, attachmentId), seq));
+        return new AuthorizedFile(reader, keptAttachments.fileView(readers.require(reader, attachmentId), seq));
     }
 
     public record AuthorizedFile(AuthorId reader, FileView view) {
@@ -556,76 +540,11 @@ public class UploadService {
     @Transactional(readOnly = true)
     public FileView downloadView(AuthorId reader, String attachmentId, int seq) {
         gate.requireAnyLiveGrant(reader);
-        return fileView(requireReader(reader, attachmentId), seq);
+        return keptAttachments.fileView(readers.require(reader, attachmentId), seq);
     }
 
     private Attachment requireReader(@Nullable String actor, String attachmentId) {
-        return requireReader(requireReaderCaller(actor), attachmentId);
-    }
-
-    private Attachment requireReader(AuthorId reader, String attachmentId) {
-        Attachment attachment = findAttachment(attachmentId);
-        if (history.attachmentIsLinked(attachmentId)) {
-            if (!linkedInProjects(attachmentId, gate.liveReadProjects(reader))) {
-                throw notFound(attachmentId);
-            }
-            return attachment;
-        }
-        if (!Objects.equals(reader, attachment.createdBy())) {
-            throw notFound(attachmentId);
-        }
-        return attachment;
-    }
-
-    private boolean linkedInProjects(String attachmentId, List<String> projects) {
-        if (projects.isEmpty()) {
-            return false;
-        }
-        if (history.attachmentInProjects(attachmentId, projects)) {
-            return true;
-        }
-        for (var origin : history.deliverableAttachmentOrigins(attachmentId)) {
-            if (origin.beforeData() != null) {
-                var snapshot = json.read(origin.beforeData(), Snapshot.DeliverableRow.class);
-                if (targetInProjects(snapshot.targetEntity(), snapshot.targetId(), projects)) {
-                    return true;
-                }
-            } else {
-                Map<String, Change> changes = json.read(origin.changes(), ChangeSet.class).entries();
-                Change entity = changes.get("target_entity");
-                Change id = changes.get("target_id");
-                if (entity != null && id != null && targetInProjects(entity.after(), id.after(), projects)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean targetInProjects(@Nullable String kind, @Nullable String id, List<String> projects) {
-        for (DeliverableTarget target : DeliverableTarget.values()) {
-            if (id != null && (Objects.equals(target.token(), kind) || Objects.equals(target.name(), kind))) {
-                return history.deliverableTargetInProjects(target, id, projects);
-            }
-        }
-        return false;
-    }
-
-    private Attachment findAttachment(String attachmentId) {
-        if (isNoUuid(attachmentId)) {
-            throw notFound(attachmentId);
-        }
-        return attachments.findById(attachmentId).orElseThrow(() -> notFound(attachmentId));
-    }
-
-    private FileView fileView(Attachment attachment, int seq) {
-        String attachmentId = attachment.id();
-        if (seq < 0) {
-            throw notFound(attachmentId);
-        }
-        AttachmentFile file = files.at(attachmentId, seq).orElseThrow(() -> notFound(attachmentId));
-        AttachmentStorage current = storages.current(attachmentId, seq).orElseThrow(() -> notFound(attachmentId));
-        return new FileView(attachment, file, current);
+        return readers.require(requireReaderCaller(actor), attachmentId);
     }
 
     private UploadStaging findOwnedUpload(@Nullable AuthorId caller, String uploadId) {
@@ -652,13 +571,7 @@ public class UploadService {
     }
 
     private Finished finishedOf(String attachmentId) {
-        return new Finished(attachmentId, keptFiles(attachmentId));
-    }
-
-    private List<KeptFile> keptFiles(String attachmentId) {
-        return files.ofAttachment(attachmentId).stream()
-                .map(f -> new KeptFile(f.seq(), f.fileName(), f.mediaType(), f.sizeBytes(), f.contentSha256().hex()))
-                .toList();
+        return new Finished(attachmentId, keptAttachments.files(attachmentId));
     }
 
     private String activeKeyId() {
@@ -724,9 +637,8 @@ public class UploadService {
         }
         if (file.fileName() == null || !VisibleText.hasVisibleGlyph(file.fileName())) {
             issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.REQUIRED, List.of()));
-        } else if (file.fileName().length() > MAX_FILE_NAME || hasControlOrBackslash(file.fileName())) {
-            issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    List.of(Integer.toString(MAX_FILE_NAME))));
+        } else {
+            requireFileName(prefix + ".fileName", file.fileName(), issues);
         }
         if (file.mediaType() == null || file.mediaType().length() > MAX_MEDIA_TYPE
                 || !MEDIA_TYPE.matcher(file.mediaType()).matches()) {
@@ -743,17 +655,21 @@ public class UploadService {
         }
     }
 
-    private static boolean hasControlOrBackslash(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c < 0x20 || c == 0x7F || c == '\\') {
-                return true;
-            }
+    /** Adds the one thing that is wrong with a file name: its length, a control character in it or a backslash. */
+    private static void requireFileName(String path, String name, List<ValidationIssue> issues) {
+        OptionalInt control = name.chars().filter(c -> c < 0x20 || c == 0x7F).findFirst();
+        if (name.length() > MAX_FILE_NAME) {
+            issues.add(new ValidationIssue(path, ValidationReason.MUST_BE_AT_MOST_CHARS,
+                    List.of(Integer.toString(MAX_FILE_NAME))));
+        } else if (control.isPresent()) {
+            issues.add(new ValidationIssue(path, ValidationReason.CONTAINS_CONTROL_CHAR,
+                    List.of(VisibleText.codePointName(control.getAsInt()))));
+        } else if (name.indexOf('\\') >= 0) {
+            issues.add(new ValidationIssue(path, ValidationReason.MUST_NOT_CONTAIN, List.of("\\")));
         }
-        return false;
     }
 
-    private static boolean isNoUuid(@Nullable String id) {
+    static boolean isNoUuid(@Nullable String id) {
         if (id == null) {
             return true;
         }
@@ -770,7 +686,7 @@ public class UploadService {
                 .withDetails(Map.of(ArtifactRetry.LIMIT_KEY, List.of(limitKind.wireValue())));
     }
 
-    private static LookupException notFound(@Nullable String id) {
+    static LookupException notFound(@Nullable String id) {
         return new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of(id == null ? "" : id));
     }
 

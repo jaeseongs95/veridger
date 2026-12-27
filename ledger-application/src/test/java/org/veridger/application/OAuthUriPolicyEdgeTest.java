@@ -4,12 +4,11 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
-import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -78,15 +77,16 @@ class OAuthUriPolicyEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1119")
     @Test
-    @DisplayName("OAP-14: a list of redirect URIs holds 1 to 10 valid URIs and is answered without duplicates")
+    @DisplayName("OAP-14: a list of redirect URIs holds at least one valid URI and is answered without duplicates")
     void redirectUriLists() {
         assertThat(OAuthUriPolicy.requireValidRedirectUris(List.of("https://client.example.test/cb",
                 "https://client.example.test/cb", "http://127.0.0.1/cb")))
                 .containsExactly("https://client.example.test/cb", "http://127.0.0.1/cb");
-        List<String> eleven = new ArrayList<>(Collections.nCopies(11, "https://client.example.test/cb"));
-        for (@Nullable List<String> wrongSize : Arrays.<@Nullable List<String>>asList(null, List.of(), eleven)) {
-            assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(wrongSize))
-                    .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
+        List<String> eleven = IntStream.rangeClosed(1, 11).mapToObj(i -> "https://client.example.test/cb/" + i).toList();
+        assertThat(OAuthUriPolicy.requireValidRedirectUris(eleven)).isEqualTo(eleven);
+        for (@Nullable List<String> missing : Arrays.<@Nullable List<String>>asList(null, List.of())) {
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(missing))
+                    .satisfies(refusal("redirect_uris", ValidationReason.REQUIRED));
         }
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(List.of("http://client.example.test/cb")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
@@ -169,12 +169,11 @@ class OAuthUriPolicyEdgeTest {
                 "https://client.example.test/cb")))
                 .containsExactly("https://oauth-redirect.googleusercontent.com/r/*", "https://client.example.test/cb");
 
-        List<String> tooMany = java.util.stream.IntStream.rangeClosed(1, 11)
-                .mapToObj(i -> "https://client.example.test/cb/" + i)
-                .toList();
-        for (@Nullable List<String> wrongSize : Arrays.<@Nullable List<String>>asList(null, List.of(), tooMany)) {
-            assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(wrongSize))
-                    .satisfies(refusal("redirect_uris", ValidationReason.MUST_HOLD_ITEMS, "1", "10"));
+        List<String> eleven = IntStream.rangeClosed(1, 11).mapToObj(i -> "https://client.example.test/cb/" + i).toList();
+        assertThat(OAuthUriPolicy.requireValidManualRedirectUris(eleven)).isEqualTo(eleven);
+        for (@Nullable List<String> missing : Arrays.<@Nullable List<String>>asList(null, List.of())) {
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(missing))
+                    .satisfies(refusal("redirect_uris", ValidationReason.REQUIRED));
         }
         assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of("https://example.com/*")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(

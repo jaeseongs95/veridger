@@ -29,7 +29,7 @@
 | `ledger.jdbc.idle-timeout-ms` | 전체 | 유휴 연결이 풀에 유지되는 최대 시간(밀리초), 기본 600000 |
 | `ledger.jdbc.keepalive-time-ms` | 전체 | 유휴 풀 연결을 점검하는 주기(밀리초, `0`이면 비활성, 그 외 30000 이상), 기본 0 |
 | `ledger.jdbc.driver` | 전체 | `driver-register`가 기록한 등록된 드라이버(jar, 클래스, SHA-256)이며 시작할 때 읽습니다 |
-| `ledger.schema.name` | 전체 | 표를 담는 스키마. 기본값은 `ledger`이고, 없으면 `migrate`가 만듭니다. 따옴표 없이 쓰는 30자 이하의 소문자 이름이어야 하며, `public`과 `pg_`로 시작하는 이름은 거부합니다 |
+| `ledger.schema.name` | 전체 | 표를 담는 스키마. 기본값은 `ledger`이고, 없으면 `migrate`가 만듭니다. 따옴표 없이 쓰는 30자 이하의 소문자 이름이어야 하며, `public`, `information_schema`와 `pg_`로 시작하는 이름은 거부합니다 |
 | `ledger.schema.require-utc` | 서버, CLI | JVM이나 데이터베이스 세션이 UTC가 아니면 시작을 거부합니다. 기본 true |
 | `ledger.mcp.token` | MCP 서버, `mcp-check` | 에이전트의 bearer 토큰, 16자 이상(비밀) |
 | `ledger.mcp.allowed-hosts` | MCP 서버 | 허용하는 `Host` 값, 기본 `127.0.0.1`과 `localhost` |
@@ -226,7 +226,8 @@ cp ledger-server-tool/build/libs/ledger-server-tool.jar ledger-cli/build/libs/le
   `PATH`로 고르지 않습니다), 없으면 OpenSSH
   클라이언트를 추가하라고 안내하고 중단합니다. ssh-keygen이 서명을 거부하면 그가 한 말의 첫 줄이 메시지에 들어갑니다.
 - **호스트 업데이터.** 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)는 요청한 버전의 `SHA256SUMS`를 받아 서명과 릴리스
-  줄을 검증하고, 관리 웹은 무엇이든 스테이징하기 전에 검증합니다. 호스트 업데이터는 자신을 교체하지 않습니다. 설치기가 설치하는
+  줄을 검증하고, 관리 웹은 무엇이든 스테이징하기 전에 검증합니다. 18.2.0부터는 업데이트가 업데이터 스크립트도 같은
+  서명된 목록으로 확인한 뒤 릴리스의 것으로 바꿉니다. 그보다 옛 호스트 업데이터는 스크립트를 그대로 둡니다. 설치기가 설치하는
   릴리스의 업데이터를 함께 설치하며, 관리 웹의 업데이트는 주 버전 업그레이드가 아니므로(주 버전은 설치기로 안내합니다) 11.0.0으로의
   이동은 언제나 설치기를 실행합니다. 11.0.0 이전에 설치한 호스트는 서명을 검증하지 않는 옛 업데이터를 그대로 갖고 있으므로, 11.0.0으로
   올린 기존 호스트는 install을 한 번 다시 실행해야 업데이터가 서명을 검증합니다. 업그레이드한 뒤 실행하고, 옛 설치의 업데이트
@@ -360,7 +361,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 - **서비스 계정은 내장 계정입니다.** `--service-account`는 `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem`(컴퓨터의 모든 권한을 가집니다)을 받습니다. 일반 계정은 비밀번호가 필요한데 설치기에는 받을 방법이 없습니다. 가상 계정(`NT SERVICE\<service>`)은 서비스 하나에 속하지만 두 서비스는 계정 하나를 함께 쓰고, 도메인의 관리형 서비스 계정은 도메인 관리자가 준비하는 계정입니다. 설치기는 둘 다 설정하지 않습니다.
 - **인자에 쓸 수 없는 문자가 있습니다.** `install.cmd`, `install-hook.cmd`, `veridger-updater.cmd`는 인자가 비어 있거나 너무 길 때, `& | < > ^ % !` 가운데 하나나 안쪽 따옴표가 있을 때, 백슬래시로 끝날 때 `refused argument`로 멈춥니다. JDBC URL에 그런 문자가 필요하면 `--jdbc-url`을 빼고 설치기의 질문에 답합니다.
 
-릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`, `net.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
+릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
 
 #### 거부되는 경로
 

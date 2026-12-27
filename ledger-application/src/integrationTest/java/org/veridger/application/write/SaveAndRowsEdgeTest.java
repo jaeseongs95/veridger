@@ -33,10 +33,8 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.SavedItems;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueRepository;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.context.ActorScope;
@@ -47,10 +45,8 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueFields;
 import org.veridger.domain.model.Spec;
@@ -60,7 +56,6 @@ import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
@@ -104,12 +99,11 @@ class SaveAndRowsEdgeTest {
     }
 
     private SaveOperation saveOperationWith(Scenario s, Rows customRows) {
-        return new SaveOperation(s.bean(WriteGate.class), s.bean(ReceiptService.class), s.bean(EntityEditors.class),
-                customRows, s.bean(CodeRules.class), s.bean(IssueRepository.class), s.bean(SpecRepository.class),
-                s.bean(TaskRepository.class), s.bean(CriterionRepository.class), s.bean(IdAllocator.class),
-                s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(MilestoneRepository.class),
-                s.bean(org.veridger.application.admin.MilestoneRefs.class), s.bean(TestCaseSpecs.class),
-                s.bean(TestScopeOperation.class));
+        WriteTools tools = new WriteTools(s.bean(WriteGate.class), s.bean(ReceiptService.class), customRows,
+                s.bean(HistoryWriter.class), s.ctx().clock());
+        return new SaveOperation(tools, s.bean(EntityEditors.class), s.bean(CodeRules.class), s.bean(IssueRepository.class),
+                s.bean(SpecRepository.class), s.bean(TaskRepository.class), s.bean(NewItemIds.class),
+                s.bean(ItemMilestones.class));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10036")
@@ -119,12 +113,10 @@ class SaveAndRowsEdgeTest {
         IssueRepository issues = mock(IssueRepository.class, delegatesTo(s.bean(IssueRepository.class)));
         SpecRepository specs = mock(SpecRepository.class, delegatesTo(s.bean(SpecRepository.class)));
         TaskRepository tasks = mock(TaskRepository.class, delegatesTo(s.bean(TaskRepository.class)));
-        SaveOperation operation = new SaveOperation(s.bean(WriteGate.class), s.bean(ReceiptService.class),
-                s.bean(EntityEditors.class), s.bean(Rows.class), s.bean(CodeRules.class), issues, specs, tasks,
-                s.bean(CriterionRepository.class), s.bean(IdAllocator.class), s.bean(HistoryWriter.class),
-                s.ctx().clock(), s.bean(MilestoneRepository.class),
-                s.bean(org.veridger.application.admin.MilestoneRefs.class), s.bean(TestCaseSpecs.class),
-                s.bean(TestScopeOperation.class));
+        SaveOperation operation = new SaveOperation(s.bean(WriteTools.class), s.bean(EntityEditors.class),
+                s.bean(CodeRules.class), issues, specs, tasks,
+                new NewItemIds(s.bean(WriteGate.class), s.bean(IdAllocator.class), issues, specs, tasks),
+                s.bean(ItemMilestones.class));
 
         SaveResult issue = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
                 s.create("issue", null, s.issueFields("issued"))));
@@ -192,7 +184,7 @@ class SaveAndRowsEdgeTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8911")
     @Test
-    @DisplayName("Save checks explicit spec ID canonical/ahead/duplicate rules, refuses an issued ID a planted row holds, issue code clearing, and criterion/task moves")
+    @DisplayName("Save checks explicit spec ID canonical/ahead/duplicate rules, refuses an issued ID a planted row holds, issue code clearing, and task moves")
     void saveExplicitSpecIdsIssueCodeClearingAndMoves(Scenario s) {
         SaveService saves = s.bean(SaveService.class);
         String other = s.otherProject();
@@ -251,7 +243,7 @@ class SaveAndRowsEdgeTest {
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1, Map.of("severity", ""))),
                 ValidationCode.CODE_REQUIRED);
 
-        // Moving free-text task and criterion across projects, plus criterion duplicate milestone/code on edit
+        // Moving a free-text task across projects
         SaveResult freeTask = saves.save(Scenario.AUTHOR,
                 s.create("task", s.code() + ":FREE-TASK", s.taskFields("movable-task")));
         SaveResult movedTask = saves.save(Scenario.AUTHOR,
@@ -260,26 +252,6 @@ class SaveAndRowsEdgeTest {
         assertThat(s.task(freeTask.id()).projectId().value()).isEqualTo(other);
         Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("task", freeTask.id(), 2, Map.of("title", "movable-task"))),
                 TransitionCode.NOTHING_CHANGES);
-
-        SaveResult c1 = s.newCriterion("mv-1", "M1", "CODE-A");
-        SaveResult c2 = s.newCriterion("mv-2", "M1", "CODE-B");
-        // Colliding edit on milestone_name/code -> DUPLICATE_KEY
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c2.id(), 1, Map.of("code", "CODE-A"))),
-                ConflictCode.DUPLICATE_KEY);
-        // Non-colliding code edit and cross-project move succeed
-        assertThat(saves.save(Scenario.AUTHOR, s.edit("criterion", c2.id(), 1, Map.of("code", "CODE-C"))).version())
-                .isEqualTo(2);
-        assertThat(saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 1, Map.of("project_id", other))).version())
-                .isEqualTo(2);
-        assertThat(s.criterion(c1.id()).projectId().value()).isEqualTo(other);
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", other))),
-                TransitionCode.NOTHING_CHANGES);
-        // Edit with an unknown destination project is refused as one without a grant
-        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", "nope"))),
-                TrustCode.SESSION_NOT_GRANTED);
-        // Criterion create with blank explicit id fails REQUIRED_FOR_CRITERION
-        Expect.refused(() -> saves.save(Scenario.AUTHOR, s.create("criterion", "   ", s.criterionFields("M2", "C9"))), "id",
-                ValidationReason.REQUIRED_FOR_CRITERION);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8912")
@@ -366,49 +338,40 @@ class SaveAndRowsEdgeTest {
         SavedItems items = SavedItems.create(s, "rows");
         SpecId specId = items.spec();
         TaskId taskId = items.task();
-        CriterionId critId = items.criterion();
         Rows rows = s.bean(Rows.class);
         ProjectId project = items.project();
 
-        // Target resolution: found vs not found for all 4 entities
+        // Target resolution: found vs not found for each kind
         assertThat(rows.issueTarget(items.issue(), Scope.ISSUE_UPDATE))
                 .isEqualTo(Resolution.found(project, "issue", items.issue().value(), Scope.ISSUE_UPDATE));
         assertThat(rows.specTarget(specId, Scope.SPEC_UPDATE))
                 .isEqualTo(Resolution.found(project, "spec", specId.value(), Scope.SPEC_UPDATE));
         assertThat(rows.taskTarget(taskId, Scope.TASK_UPDATE))
                 .isEqualTo(Resolution.found(project, "task", taskId.value(), Scope.TASK_UPDATE));
-        assertThat(rows.criterionTarget(critId, Scope.CRITERION_UPDATE))
-                .isEqualTo(Resolution.found(project, "criterion", critId.value(), Scope.CRITERION_UPDATE));
 
         assertMissing(rows.issueTarget(IssueId.of(s.issueId(99)), Scope.ISSUE_UPDATE));
         assertMissing(rows.specTarget(SpecId.of(s.specId(99)), Scope.SPEC_UPDATE));
         assertMissing(rows.taskTarget(TaskId.of(s.taskId(99)), Scope.TASK_UPDATE));
-        assertMissing(rows.criterionTarget(CriterionId.of(s.criterionId("99")), Scope.CRITERION_UPDATE));
 
         // Not-found lookups on *ForWrite and direct loaders
         Expect.fails(() -> rows.project(ProjectId.of("no-such-proj")), LookupCode.NOT_FOUND);
         Expect.fails(() -> rows.issueForWrite(IssueId.of(s.issueId(99)), 1L), LookupCode.NOT_FOUND);
         Expect.fails(() -> rows.specForWrite(SpecId.of(s.specId(99)), 1L), LookupCode.NOT_FOUND);
         Expect.fails(() -> rows.taskForWrite(TaskId.of(s.taskId(99)), 1L), LookupCode.NOT_FOUND);
-        Expect.fails(() -> rows.criterionForWrite(CriterionId.of(s.criterionId("99")), 1L), LookupCode.NOT_FOUND);
 
         // Version checks on *ForWrite (null expected passes, stale expected fails VERSION_CONFLICT)
         assertThat(rows.specForWrite(specId, null).version()).isEqualTo(1L);
         assertThat(rows.taskForWrite(taskId, null).version()).isEqualTo(1L);
-        assertThat(rows.criterionForWrite(critId, null).version()).isEqualTo(1L);
         Expect.fails(() -> rows.specForWrite(specId, 9L), ConflictCode.VERSION_CONFLICT);
         Expect.fails(() -> rows.taskForWrite(taskId, 9L), ConflictCode.VERSION_CONFLICT);
-        Expect.fails(() -> rows.criterionForWrite(critId, 9L), ConflictCode.VERSION_CONFLICT);
 
-        // Stale saveSpec, saveTask, saveCriterion translate OptimisticLockingFailureException to VERSION_CONFLICT
+        // Stale saveSpec, saveTask translate OptimisticLockingFailureException to VERSION_CONFLICT
         Spec staleSpec = s.spec(specId.value());
         Task staleTask = s.task(taskId.value());
-        Criterion staleCrit = s.criterion(critId.value());
 
         SaveService saves = s.bean(SaveService.class);
         saves.save(Scenario.AUTHOR, s.edit("spec", specId.value(), 1, Map.of("title", "bumped-spec")));
         saves.save(Scenario.AUTHOR, s.edit("task", taskId.value(), 1, Map.of("title", "bumped-task")));
-        saves.save(Scenario.AUTHOR, s.edit("criterion", critId.value(), 1, Map.of("criterion_text", "bumped-crit")));
 
         Instant later = Instant.parse("2026-11-16T00:00:00Z");
         LedgerException specConflict = Expect.failure(() -> s.ctx().tx(() -> ScopedValue
@@ -422,12 +385,6 @@ class SaveAndRowsEdgeTest {
                 .call(() -> rows.saveTask(staleTask.transitioned(org.veridger.domain.rule.TaskState.ACTIVE, later)))),
                 ConflictCode.VERSION_CONFLICT);
         assertThat(taskConflict.args()).containsExactly("task", taskId.value(), "1", "2");
-
-        LedgerException critConflict = Expect.failure(() -> s.ctx().tx(() -> ScopedValue
-                .where(ActorScope.CURRENT, AuthorId.OWNER)
-                .call(() -> rows.saveCriterion(staleCrit.transitioned(org.veridger.domain.rule.CriterionState.ACTIVE)))),
-                ConflictCode.VERSION_CONFLICT);
-        assertThat(critConflict.args()).containsExactly("criterion", critId.value(), "1", "2");
     }
 
     private static void assertMissing(Resolution resolution) {

@@ -5,13 +5,16 @@ package org.veridger.application.write;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.assertArg;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -37,14 +40,12 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.testformat.IngestLimits;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestResultsCommand.UploadInput;
-import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -57,6 +58,7 @@ import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
+import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -90,6 +92,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseId;
+import org.veridger.testformat.IngestLimits;
 
 @VeridgerKind("UNIT")
 class TestOperationsBoundaryTest {
@@ -147,12 +150,14 @@ class TestOperationsBoundaryTest {
                 return storeRef.get();
             }
         };
-        TestIngestRoom room = mock(TestIngestRoom.class);
+        TestIngestRoom room = new TestIngestRoom(ingests, store, mock(UploadStagingRepository.class),
+                TestIngestProperties.defaults());
         WorkRuleAckGate ackGate = mock(WorkRuleAckGate.class);
 
-        TestResultsOperation op = new TestResultsOperation(gate, receipts, rows, ids, milestones, cases, runs,
-                milestonePin, standings, history, CLOCK, ingests, store, TestIngestProperties.defaults(), room, ackGate,
-                new TestResultRows(cases));
+        WriteTools tools = new WriteTools(gate, receipts, rows, history, CLOCK);
+        TestResultsOperation op = new TestResultsOperation(tools, milestones,
+                new CaseMilestones(cases, runs, milestonePin, mock(MilestoneRepository.class), mock(TestScopes.class), standings),
+                runs, new TestRuns(tools, ids, runs, standings), room, ackGate, new TestResultRows(cases));
 
         // Static upload() validation bounds.
         assertValidation(() -> TestResultsOperation.upload(new UploadInput(null, SHA, "JUNIT_XML")),
@@ -167,16 +172,13 @@ class TestOperationsBoundaryTest {
                 "upload.sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64");
 
         // source() covers CI, OAUTH, and LOCAL.
-        assertThat(TestResultsOperation.source(AuthorId.of("ci:tok-1"))).isEqualTo(TestRunSource.CI);
-        assertThat(TestResultsOperation.source(AuthorId.of(AuthorId.OAUTH_PREFIX + "sub-1"))).isEqualTo(TestRunSource.OAUTH);
-        assertThat(TestResultsOperation.source(AUTHOR)).isEqualTo(TestRunSource.LOCAL);
+        assertThat(TestRuns.source(AuthorId.of("ci:tok-1"))).isEqualTo(TestRunSource.CI);
+        assertThat(TestRuns.source(AuthorId.of(AuthorId.OAUTH_PREFIX + "sub-1"))).isEqualTo(TestRunSource.OAUTH);
+        assertThat(TestRuns.source(AUTHOR)).isEqualTo(TestRunSource.LOCAL);
 
-        // prepare() entries validation: empty, > MAX_RESULTS, null item (the fields of a result: TestResultRowsTest).
+        // prepare() entries validation: empty, null item (the fields of a result: TestResultRowsTest).
         assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(), "r")),
-                "results", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(TestResultsOperation.MAX_RESULTS));
-        List<ResultInput> tooMany = Collections.nCopies(TestResultsOperation.MAX_RESULTS + 1, pass("ACME-TC-UNIT-0001"));
-        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, tooMany, "r")),
-                "results", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(TestResultsOperation.MAX_RESULTS));
+                "results", ValidationReason.REQUIRED);
         assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
                 Collections.singletonList(null), "r")),
                 "results[0]", ValidationReason.REQUIRED);
@@ -239,8 +241,6 @@ class TestOperationsBoundaryTest {
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(pubSame));
         when(ingests.ofRun("P1", "ACME-TR-0002")).thenReturn(Optional.of(purgedFile));
         when(standings.of("P1", "M1")).thenReturn(Map.of());
-        when(room.answer(purgedFile)).thenReturn(new WriteResult.TestResultsResult.Upload("ing-p", 20L, SHA,
-                "TEST_NDJSON", 20L, "PURGED", null));
         assertThat(prepBegin.execute().apply(ctx()).replayed()).isTrue();
 
         // OPEN run with PURGED ingest -> refused as TEST_RUN_KEY_REUSED!
@@ -288,26 +288,63 @@ class TestOperationsBoundaryTest {
                 .hasMessage("a sealed run lacks shards: ACME-TR-0002");
     }
 
+    /** The operation on test scopes with everything around it replaced; the issue ACME-I-0001 is one of the project P1. */
+    private static final class ScopeBench {
+
+        static final TestScopeRepository.Owner OWNER = new TestScopeRepository.Owner("ISSUE", "ACME-I-0001");
+
+        final WriteGate gate = mock(WriteGate.class);
+        final Rows rows = mock(Rows.class);
+        final TestMilestones milestones = mock(TestMilestones.class);
+        final MilestoneRepository milestoneRows = mock(MilestoneRepository.class);
+        final TestCaseRepository catalog = mock(TestCaseRepository.class);
+        final TestScopeRepository scopes = mock(TestScopeRepository.class);
+        final TestScopeOperation operation;
+
+        ScopeBench() {
+            TestScopes scoping = mock(TestScopes.class);
+            operation = new TestScopeOperation(new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class),
+                    CLOCK), milestones, milestoneRows, catalog, new TestTags(mock(TestTagRepository.class)), scopes, scoping,
+                    new CaseMilestones(catalog, mock(TestRunRepository.class), mock(TestMilestonePin.class), milestoneRows, scoping,
+                            mock(TestStandings.class)));
+            when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
+            when(scopes.selectors(OWNER)).thenReturn(List.of());
+            issueOf("P1");
+        }
+
+        void issueOf(String project) {
+            Issue issue = mock(Issue.class);
+            when(issue.projectId()).thenReturn(ProjectId.of(project));
+            when(rows.issue(IssueId.of("ACME-I-0001"))).thenReturn(issue);
+        }
+
+        void milestoneOfTheIssue(MilestoneStatus status) {
+            when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
+                    new MilestoneRepository.Stored("M1", "1.0", null, status, 1, 0L)));
+        }
+
+        void run(TestScopeCommand command) {
+            operation.prepare(command).execute().apply(ctx());
+        }
+
+        /** Adds the case ACME-TC-UNIT-0001 to the scope of the issue in the milestone M1. */
+        void addTheCase() {
+            run(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", "M1", null, "   ", "CASE",
+                    " ACME-TC-UNIT-0001 ", null, null));
+        }
+    }
+
+    /** A rule of the scope of the issue ACME-I-0001. */
+    private static TestScopeRepository.Selector rule(int number, String milestone, TestPatternKind kind, String pattern) {
+        return new TestScopeRepository.Selector("P1", "ISSUE", "ACME-I-0001", number, milestone, TestSelectorMode.INCLUDE, kind,
+                pattern, AUTHOR.value(), NOW);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7743")
     @Test
-    void testScopeOperationAndTestScopesCoverAllValidationMilestoneAndReductionBranches() {
-        WriteGate gate = mock(WriteGate.class);
-        ReceiptService receipts = mock(ReceiptService.class);
-        Rows rows = mock(Rows.class);
-        TestMilestones milestones = mock(TestMilestones.class);
-        MilestoneRepository milestoneRows = mock(MilestoneRepository.class);
-        TestCaseRepository catalog = mock(TestCaseRepository.class);
-        TestScopeRepository scopes = mock(TestScopeRepository.class);
-        TestScopes scoping = mock(TestScopes.class);
-        TestRunRepository runs = mock(TestRunRepository.class);
-        TestMilestonePin milestonePin = mock(TestMilestonePin.class);
-        TestStandings standings = mock(TestStandings.class);
-        TestGate testGate = mock(TestGate.class);
-        HistoryWriter history = mock(HistoryWriter.class);
-        TestScopeOperation op = new TestScopeOperation(gate, receipts, rows, milestones, milestoneRows, catalog,
-                new TestTags(mock(TestTagRepository.class)), scopes, scoping, runs, milestonePin, history, CLOCK);
-
-        // prepare() & owner() validation errors.
+    @DisplayName("a test scope command that lacks a value, holds a wrong one or one of the other action is refused with the name of the field")
+    void wrongScopeCommandsAreRefused() {
+        ScopeBench bench = new ScopeBench();
         record BadScope(TestScopeCommand cmd, String path, ValidationReason reason, String... args) {
         }
         List<BadScope> badScopeCmds = List.of(
@@ -344,180 +381,215 @@ class TestOperationsBoundaryTest {
                 new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, "INCLUDE", null, null, 1, null),
                         "mode", ValidationReason.EXISTS_ONLY_FOR, "add"));
         for (BadScope bad : badScopeCmds) {
-            assertValidation(() -> op.prepare(bad.cmd()), bad.path(), bad.reason(), bad.args());
+            assertValidation(() -> bench.operation.prepare(bad.cmd()), bad.path(), bad.reason(), bad.args());
         }
+    }
 
-        // Wrong project -> TARGET_IN_OTHER_PROJECT.
-        Issue otherProjIssue = mock(Issue.class);
-        when(otherProjIssue.projectId()).thenReturn(ProjectId.of("P2"));
-        when(gate.elsewhere(any(), any(), any())).thenAnswer(call -> call.getArgument(2));
-        when(rows.issue(IssueId.of("ACME-I-0001"))).thenReturn(otherProjIssue);
-        var addCmd = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", "M1", null,
-                "   ", "CASE", " ACME-TC-UNIT-0001 ", null, null));
-        assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
-                .satisfies(refusal("id", ValidationReason.TARGET_IN_OTHER_PROJECT, "P1"));
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8302")
+    @Test
+    @DisplayName("a rule is added only in the project of the issue and in the active milestone that the issue and its rules have")
+    void aRuleBelongsToTheProjectAndMilestoneOfItsIssue() {
+        ScopeBench bench = new ScopeBench();
+        when(bench.gate.elsewhere(any(), any(), any())).thenAnswer(call -> call.getArgument(2));
+        bench.issueOf("P2");
+        assertThatThrownBy(bench::addTheCase).satisfies(refusal("id", ValidationReason.TARGET_IN_OTHER_PROJECT, "P1"));
 
-        // Same project, milestone checks: named milestone not accepting work -> MILESTONE_NOT_ACTIVE;
-        // mismatched milestone with existing selector -> TEST_SCOPE_MILESTONE.
-        Issue sameProjIssue = mock(Issue.class);
-        when(sameProjIssue.projectId()).thenReturn(ProjectId.of("P1"));
-        when(rows.issue(IssueId.of("ACME-I-0001"))).thenReturn(sameProjIssue);
-        TestScopeRepository.Owner owner = new TestScopeRepository.Owner("ISSUE", "ACME-I-0001");
-        when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
-        when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
-                new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.CLOSED, 1, 0L)));
-        when(scopes.selectors(owner)).thenReturn(List.of());
-        assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
-                .satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, "1.0", "CLOSED"));
+        bench.issueOf("P1");
+        bench.milestoneOfTheIssue(MilestoneStatus.CLOSED);
+        assertThatThrownBy(bench::addTheCase).satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, "1.0", "CLOSED"));
 
-        // Existing selectors belong to M2 while command names M1 -> TEST_SCOPE_MILESTONE.
-        TestScopeRepository.Selector existingSel = new TestScopeRepository.Selector("P1", "ISSUE", "ACME-I-0001", 1,
-                "M2", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", AUTHOR.value(), NOW);
-        when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
-                new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1, 0L)));
-        when(scopes.selectors(owner)).thenReturn(List.of(existingSel));
-        assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
+        bench.milestoneOfTheIssue(MilestoneStatus.ACTIVE);
+        when(bench.scopes.selectors(ScopeBench.OWNER)).thenReturn(List.of(rule(1, "M2", TestPatternKind.KIND, "UNIT")));
+        assertThatThrownBy(bench::addTheCase)
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "1.0"));
 
-        // A rule names a case of this project; a scope may have any number of rules.
-        when(scopes.selectors(owner)).thenReturn(IntStream.rangeClosed(1, 500).mapToObj(no ->
-                new TestScopeRepository.Selector("P1", "ISSUE", "ACME-I-0001", no, "M1", TestSelectorMode.INCLUDE,
-                        TestPatternKind.CASE, "ACME-TC-UNIT-1%03d".formatted(no), AUTHOR.value(), NOW)).toList());
-        when(scopes.nextSelectorNo(owner)).thenReturn(501);
-        when(catalog.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> addCmd.execute().apply(ctx()))
-                .isInstanceOfSatisfying(LookupException.class,
-                        e -> assertThat(e.args()).containsExactly("test_case", "ACME-TC-UNIT-0001"));
-        when(catalog.findCase("P1", "ACME-TC-UNIT-0001"))
-                .thenReturn(Optional.of(TestCases.active("ACME-TC-UNIT-0001", "P1")));
-        addCmd.execute().apply(ctx());
-        verify(scopes).insertSelector(new TestScopeRepository.Selector("P1", "ISSUE", "ACME-I-0001", 501, "M1",
-                TestSelectorMode.INCLUDE, TestPatternKind.CASE, "ACME-TC-UNIT-0001", AUTHOR.value(), NOW));
+        when(bench.scopes.selectors(ScopeBench.OWNER)).thenReturn(List.of());
+        when(bench.milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of());
+        assertThatThrownBy(() -> bench.run(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
+                "KIND", "UNIT", null, null)))
+                .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "-"));
+        verify(bench.scopes, never()).insertSelector(any());
+    }
 
-        // REMOVE nonexistent selector -> NOT_FOUND.
-        when(scopes.selectors(owner)).thenReturn(List.of());
-        var rmMissing = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", "M1", null,
-                null, null, null, 99, null));
-        assertThatThrownBy(() -> rmMissing.execute().apply(ctx()))
-                .isInstanceOfSatisfying(LookupException.class, e -> {
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8303")
+    @Test
+    @DisplayName("a rule for a case needs that case to exist, and a scope of 500 rules takes one more")
+    void aRuleNamesACaseThatExists() {
+        ScopeBench bench = new ScopeBench();
+        bench.milestoneOfTheIssue(MilestoneStatus.ACTIVE);
+        when(bench.scopes.selectors(ScopeBench.OWNER)).thenReturn(IntStream.rangeClosed(1, 500)
+                .mapToObj(no -> rule(no, "M1", TestPatternKind.CASE, "ACME-TC-UNIT-1%03d".formatted(no))).toList());
+        when(bench.scopes.nextSelectorNo(ScopeBench.OWNER)).thenReturn(501);
+        when(bench.catalog.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.empty());
+        assertThatThrownBy(bench::addTheCase).isInstanceOfSatisfying(LookupException.class,
+                e -> assertThat(e.args()).containsExactly("test_case", "ACME-TC-UNIT-0001"));
+
+        when(bench.catalog.findCase("P1", "ACME-TC-UNIT-0001"))
+                .thenReturn(Optional.of(TestCases.active("ACME-TC-UNIT-0001", "P1")));
+        bench.addTheCase();
+        verify(bench.scopes).insertSelector(rule(501, "M1", TestPatternKind.CASE, "ACME-TC-UNIT-0001"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8304")
+    @Test
+    @DisplayName("removing a rule that the scope does not have is refused with the number of the rule")
+    void aRuleThatIsNotThereCannotBeRemoved() {
+        ScopeBench bench = new ScopeBench();
+        bench.milestoneOfTheIssue(MilestoneStatus.ACTIVE);
+
+        assertThatThrownBy(() -> bench.run(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", "M1", null, null,
+                null, null, 99, null))).isInstanceOfSatisfying(LookupException.class, e -> {
                     assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
                     assertThat(e.args()).containsExactly("test_selector", "ACME-I-0001#99");
                 });
+    }
 
-        // Neither the item nor the command names a milestone: TEST_SCOPE_MILESTONE with a dash in its place.
-        when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of());
-        var noMs = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null,
-                null, "KIND", "UNIT", null, null));
-        assertThatThrownBy(() -> noMs.execute().apply(ctx()))
-                .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "-"));
+    private static TestScopes scopesOn(TestScopeRepository rules) {
+        return new TestScopes(mock(TestCaseRepository.class), mock(TestTagRepository.class), rules,
+                mock(TestScopeDropRepository.class), mock(EntityLookupRepository.class), mock(TestGate.class),
+                mock(TestStandings.class));
+    }
 
-        // TestScopes unit coverage: select empty, matchesSingle, updateCaseInMilestone.
-        TestCaseRepository realCases = mock(TestCaseRepository.class);
-        TestScopeRepository realScopes = mock(TestScopeRepository.class);
-        TestScopes ts = new TestScopes(realCases, mock(TestTagRepository.class), realScopes,
-                mock(TestScopeDropRepository.class), mock(EntityLookupRepository.class), testGate, standings);
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8305")
+    @Test
+    @DisplayName("a rule chooses active cases only, and without a rule or a case nothing is chosen")
+    void aRuleChoosesActiveCasesOnly() {
+        TestScopes chosen = scopesOn(mock(TestScopeRepository.class));
+        TestCaseRepository.Case active = TestCases.active("ACME-TC-UNIT-0001", "P1");
+        TestCaseRepository.Case retired = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
+        List<TestSelector> unitCases = List.of(new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT"));
 
-        TestCaseRepository.Case activeC1 = TestCases.active("ACME-TC-UNIT-0001", "P1");
-        TestCaseRepository.Case retiredC2 = TestCases.of("ACME-TC-UNIT-0002", "P1", TestCaseState.RETIRED);
-        TestSelector unitRule = new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT");
-        assertThat(ts.select("P1", List.of(), TestCases.candidates(activeC1))).isEmpty();
-        assertThat(ts.select("P1", List.of(unitRule), List.of())).isEmpty();
-        assertThat(TestScopes.matchesSingle(List.of(unitRule), retiredC2, Set.of())).isFalse();
-        assertThat(TestScopes.matchesSingle(List.of(unitRule), activeC1, Set.of())).isTrue();
+        assertThat(chosen.select("P1", List.of(), TestCases.candidates(active))).isEmpty();
+        assertThat(chosen.select("P1", unitCases, List.of())).isEmpty();
+        assertThat(TestScopes.matchesSingle(unitCases, retired, Set.of())).isFalse();
+        assertThat(TestScopes.matchesSingle(unitCases, active, Set.of())).isTrue();
+    }
 
-        TestScopeRepository.Owner emptyBeforeOwner = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
-        // updateCaseInMilestone adds when active & enabled & matching, removes when disabled.
-        when(realScopes.selectorsOfMilestone("P1", "M1")).thenReturn(Map.of(emptyBeforeOwner, List.of(existingSel)));
-        ts.updateCaseInMilestone("P1", "M1", activeC1, Set.of(), true);
-        verify(realScopes).addMember(emptyBeforeOwner, "P1", "M1", "ACME-TC-UNIT-0001");
-        ts.updateCaseInMilestone("P1", "M1", activeC1, Set.of(), false);
-        verify(realScopes).removeMember(emptyBeforeOwner, "ACME-TC-UNIT-0001");
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8306")
+    @Test
+    @DisplayName("a case that is enabled in a milestone enters the scopes whose rules choose it, and leaves them when it is disabled")
+    void aCaseEntersAndLeavesTheScopesOfItsMilestone() {
+        TestScopeRepository rules = mock(TestScopeRepository.class);
+        TestScopes chosen = scopesOn(rules);
+        TestCaseRepository.Case active = TestCases.active("ACME-TC-UNIT-0001", "P1");
+        TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
+        when(rules.selectorsOfMilestone("P1", "M1"))
+                .thenReturn(Map.of(task, List.of(rule(1, "M1", TestPatternKind.KIND, "UNIT"))));
+
+        chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), true);
+        verify(rules).addMember(task, "P1", "M1", "ACME-TC-UNIT-0001");
+        chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), false);
+        verify(rules).removeMember(task, "ACME-TC-UNIT-0001");
+    }
+
+    private static ConsoleTestCaseOperation consoleOn(TestCaseSaveOperation saves) {
+        TestCaseRepository cases = mock(TestCaseRepository.class);
+        return new ConsoleTestCaseOperation(mock(Rows.class), saves, mock(LinkOperation.class), mock(TestMilestones.class), cases,
+                new CaseMilestones(cases, mock(TestRunRepository.class), mock(TestMilestonePin.class),
+                        mock(MilestoneRepository.class), mock(TestScopes.class), mock(TestStandings.class)),
+                mock(HistoryWriter.class), CLOCK);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7744")
     @Test
-    void consoleCasesMilestonesAndGateCoverTheirBranches() {
-        Rows rows = mock(Rows.class);
-        ProjectAttributeService attrSvc = mock(ProjectAttributeService.class);
-        TestMilestones milestones = mock(TestMilestones.class);
-        TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestRunRepository runs = mock(TestRunRepository.class);
-        TestMilestonePin milestonePin = mock(TestMilestonePin.class);
-        TestStandings standings = mock(TestStandings.class);
-        TestScopes scopes = mock(TestScopes.class);
-        HistoryWriter history = mock(HistoryWriter.class);
+    @DisplayName("cases are not carried over from a milestone to the same milestone")
+    void casesAreCarriedOverToAnotherMilestone() {
+        assertValidation(() -> consoleOn(mock(TestCaseSaveOperation.class)).carryOverCases(OwnerIdentity.of("admin"), "P1", "M1",
+                "M1", "op-carry-1"), "fromMilestoneId", ValidationReason.MUST_DIFFER_FROM, "toMilestoneId");
+    }
 
-        // 1. ConsoleTestCaseOperation, TestMilestones, TestGate boundaries.
-        TestCaseSaveOperation saveOp = mock(TestCaseSaveOperation.class);
-        LinkOperation linkOp = mock(LinkOperation.class);
-        MilestoneRepository msRepo = mock(MilestoneRepository.class);
-        ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, linkOp, milestones,
-                cases, runs, milestonePin, scopes, standings, history, CLOCK);
-        OwnerIdentity ownerId = OwnerIdentity.of("admin");
-        // ConsoleTestCaseOperation.create leaves blank tags out and carryOverCases rejects identical milestones.
-        TestCaseSaveResult createdRes = new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0001",
-                "MANUAL", "T1", "ACTIVE", 0L, List.of(), 1L, "owner", "owner");
-        when(saveOp.runAsConsole(any())).thenReturn(createdRes);
-        assertThat(consoleCases.create(ownerId, new CreateCaseCommand("P1", "MANUAL", "T1", "Purpose", null, null, null,
-                null, null, null, null, Arrays.asList(" ", null), List.of(), List.of(), "op-create-1")).id())
-                .isEqualTo("ACME-TC-MANUAL-0001");
-        assertValidation(() -> consoleCases.carryOverCases(ownerId, "P1", "M1", "M1", "op-carry-1"),
-                "fromMilestoneId", ValidationReason.MUST_DIFFER_FROM, "toMilestoneId");
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8307")
+    @Test
+    @DisplayName("the blank tags of a form do not reach the save of the case")
+    void blankTagsOfAFormAreLeftOut() {
+        TestCaseSaveOperation saves = mock(TestCaseSaveOperation.class);
 
-        // TestMilestones requires either id or name.
-        TestMilestones realMs = new TestMilestones(attrSvc, msRepo);
-        assertThatThrownBy(() -> realMs.milestone("P1", "   ", null))
+        consoleOn(saves).create(OwnerIdentity.of("admin"), new CreateCaseCommand("P1", "MANUAL", "T1", null, "Purpose", null,
+                null, null, null, null, null, null, Arrays.asList(" ", null, "SMOKE"), List.of(), List.of(), "op-create-1"));
+
+        verify(saves).runAsConsole(assertArg(saved -> assertThat(saved.tags()).containsExactly("SMOKE")));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8308")
+    @Test
+    @DisplayName("a milestone is named by its ID or its name, and blanks are neither")
+    void aMilestoneIsNamedByIdOrName() {
+        TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
+
+        assertThatThrownBy(() -> milestones.milestone("P1", "   ", null))
                 .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> realMs.milestone("P1", null, "   "))
+        assertThatThrownBy(() -> milestones.milestone("P1", null, "   "))
                 .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
+    }
 
-        // TestGate: non-issue/task entity -> NOT_REQUIRED; empty members -> TESTS_INCOMPLETE + milestonePin.pin.
-        TestScopeRepository gateScopes = mock(TestScopeRepository.class);
-        TestMilestonePin gatePin = mock(TestMilestonePin.class);
-        TestGate testGate = new TestGate(attrSvc, gateScopes, standings, gatePin, mock(ReviewReversals.class),
-                mock(TestCompletionWaiverRepository.class), CLOCK);
-        assertThat(testGate.status(HistoryEntity.SPEC, "ACME-S-0001", ProjectId.of("P1")).required()).isFalse();
+    /** The gate of a project that needs tests, with the issue ACME-I-0001, whose only rule chooses no case, in the milestone M1. */
+    private static final class GateBench {
 
-        ProjectAttrDef tcDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CASES, "t", "t", AttributeFormat.FLAG, null,
-                false, false, false, true, 1, "Y", null, 1, CodeState.ACTIVE, 1L, AuthorId.OWNER, NOW);
-        ProjectAttrDef tgDef = ProjectAttrDef.of(ProjectAttrDef.TEST_GATE, "g", "g", AttributeFormat.FLAG, null,
-                false, false, false, true, 1, "Y", null, 2, CodeState.ACTIVE, 1L, AuthorId.OWNER, NOW);
-        when(attrSvc.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(tcDef, tgDef), List.of(
-                ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"),
-                ProjectAttrValue.ofText(ProjectAttrDef.TEST_GATE, "Y"))));
-        TestScopeRepository.Owner gateOwner = new TestScopeRepository.Owner("ISSUE", "ACME-I-0001");
-        when(gateScopes.selectors(gateOwner)).thenReturn(List.of(new TestScopeRepository.Selector("P1", "ISSUE",
-                "ACME-I-0001", 1, "M1", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", AUTHOR.value(), NOW)));
-        when(gateScopes.members(gateOwner)).thenReturn(Set.of());
-        WriteContext agent = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR), new Reason("the work is done"),
-                new OperationKey("op-gate"));
-        assertThatThrownBy(() -> testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
-                IssueStatus.RESOLVED, null))
+        final TestMilestonePin pin = mock(TestMilestonePin.class);
+        final TestGate gate;
+
+        GateBench() {
+            ProjectAttributeService attributes = mock(ProjectAttributeService.class);
+            when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1",
+                    List.of(flag(ProjectAttrDef.TEST_CASES, 1), flag(ProjectAttrDef.TEST_GATE, 2)),
+                    List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"),
+                            ProjectAttrValue.ofText(ProjectAttrDef.TEST_GATE, "Y"))));
+            TestScopeRepository scopes = mock(TestScopeRepository.class);
+            when(scopes.selectors(ScopeBench.OWNER)).thenReturn(List.of(rule(1, "M1", TestPatternKind.KIND, "UNIT")));
+            when(scopes.members(ScopeBench.OWNER)).thenReturn(Set.of());
+            gate = new TestGate(attributes, scopes, mock(TestStandings.class), pin, mock(ReviewReversals.class),
+                    mock(TestCompletionWaiverRepository.class), CLOCK);
+        }
+
+        private static ProjectAttrDef flag(String code, int position) {
+            return ProjectAttrDef.of(code, "t", "t", AttributeFormat.FLAG, null, false, false, false, true, 1, "Y", null, position,
+                    CodeState.ACTIVE, 1L, AuthorId.OWNER, NOW);
+        }
+
+        TestGate.@Nullable Status resolve(String issue, @Nullable String waivedBecause) {
+            return gate.waiverOf(ctx(), HistoryEntity.ISSUE, issue, ProjectId.of("P1"), IssueStatus.RESOLVED, waivedBecause);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8309")
+    @Test
+    @DisplayName("the test gate asks nothing of a specification, and blocks an issue whose scope holds no case after it locked the milestone")
+    void aScopeWithoutCasesBlocks() {
+        GateBench bench = new GateBench();
+
+        assertThat(bench.gate.status(HistoryEntity.SPEC, "ACME-S-0001", ProjectId.of("P1")).required()).isFalse();
+        assertThat(bench.gate.status(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1")).blocks()).isTrue();
+        assertThatThrownBy(() -> bench.resolve("ACME-I-0001", null))
                 .satisfies(failedWith(TransitionCode.TESTS_INCOMPLETE, "issue", "ACME-I-0001", "members=0", "M1"));
-        verify(gatePin).pin("P1", "M1");
+        verify(bench.pin).pin("P1", "M1");
+    }
 
-        // Work without a scope blocks too: it names no milestone, so none is locked, and a waiver records none.
-        assertThatThrownBy(() -> testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0002", ProjectId.of("P1"),
-                IssueStatus.RESOLVED, null))
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8310")
+    @Test
+    @DisplayName("an issue without a test scope is blocked, and a waiver of it names no milestone")
+    void workWithoutAScopeBlocks() {
+        GateBench bench = new GateBench();
+
+        assertThatThrownBy(() -> bench.resolve("ACME-I-0002", null))
                 .isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE);
                     assertThat(e.args()).containsExactly("issue", "ACME-I-0002", "members=0", "-");
                     assertThat(e.details()).doesNotContainKey("milestone_id");
                 });
-        TestGate.Status waived = Objects.requireNonNull(testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0002",
-                ProjectId.of("P1"), IssueStatus.RESOLVED, "no test covers a text change"));
+        TestGate.Status waived = Objects.requireNonNull(bench.resolve("ACME-I-0002", "no test covers a text change"));
         assertThat(waived.milestoneId()).isNull();
-        verifyNoMoreInteractions(gatePin);
+        verifyNoInteractions(bench.pin);
+    }
 
-        // A milestone that is gone (the pin finds nothing to lock) fails loudly instead of silently skipping the lock.
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8311")
+    @Test
+    @DisplayName("a milestone that is gone when it is to be locked ends the completion with that error")
+    void aMissingMilestoneEndsTheCompletion() {
+        GateBench bench = new GateBench();
         LookupException gone = new LookupException(LookupCode.NOT_FOUND, List.of("milestone", "M1"));
-        org.mockito.Mockito.doThrow(gone).when(gatePin).pin("P1", "M1");
-        assertThatThrownBy(() -> testGate.waiverOf(agent, HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
-                IssueStatus.RESOLVED, null))
-                .isSameAs(gone);
-        org.mockito.Mockito.doNothing().when(gatePin).pin("P1", "M1");
+        doThrow(gone).when(bench.pin).pin("P1", "M1");
 
-        assertThat(testGate.status(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1")).blocks()).isTrue();
+        assertThatThrownBy(() -> bench.resolve("ACME-I-0001", null)).isSameAs(gone);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7745")
@@ -526,11 +598,10 @@ class TestOperationsBoundaryTest {
     void aControlCharacterIsNoMissingValue() {
         TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestRunRepository runs = mock(TestRunRepository.class);
-        TestScopeOperation scope = new TestScopeOperation(mock(WriteGate.class), mock(ReceiptService.class),
-                mock(Rows.class), milestones, mock(MilestoneRepository.class), cases,
-                new TestTags(mock(TestTagRepository.class)), mock(TestScopeRepository.class), mock(TestScopes.class), runs,
-                mock(TestMilestonePin.class), mock(HistoryWriter.class), CLOCK);
+        TestScopeOperation scope = new TestScopeOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
+                mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(MilestoneRepository.class), cases,
+                new TestTags(mock(TestTagRepository.class)), mock(TestScopeRepository.class), mock(TestScopes.class),
+                mock(CaseMilestones.class));
 
         refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
                 "KIND", "UNIT", null, null)), "entity");

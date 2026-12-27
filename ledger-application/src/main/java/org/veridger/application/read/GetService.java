@@ -22,15 +22,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Fetches issues, specifications, tasks, milestone criteria and architecture decision records by exact IDs in caller-requested order without
+ * Fetches issues, specifications, tasks and architecture decision records by exact IDs in caller-requested order without
  * erroring on unknown IDs.
  */
 @Service
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class GetService {
-
-    public static final int MAX_IDS = 200;
 
     public record Item(String entity, String id, String projectId, String state, long version,
             @Nullable String mergedInto) {
@@ -46,9 +44,8 @@ public class GetService {
     }
 
     public Result get(@Nullable List<@Nullable String> ids, @Nullable Set<ProjectId> allowedProjects) {
-        if (ids == null || ids.isEmpty() || ids.size() > MAX_IDS) {
-            throw ValidationException.invalid("ids", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_IDS));
+        if (ids == null || ids.isEmpty()) {
+            throw ValidationException.invalid("ids", ValidationReason.REQUIRED);
         }
         Set<String> distinct = new LinkedHashSet<>();
         for (String raw : ids) {
@@ -61,7 +58,6 @@ public class GetService {
         Map<String, Found> issues = new LinkedHashMap<>();
         Map<String, Found> specs = new LinkedHashMap<>();
         Map<String, Found> tasks = new LinkedHashMap<>();
-        Map<String, Found> criteria = new LinkedHashMap<>();
         Map<String, Found> adrs = new LinkedHashMap<>();
         for (EntityLookupRepository.TypedFound tf : lookup.findAny(keys)) {
             if (allowedProjects != null && (tf.row().projectId() == null || !allowedProjects.contains(ProjectId.of(tf.row().projectId())))) {
@@ -71,9 +67,8 @@ public class GetService {
                 case ISSUE -> issues.put(tf.row().id(), tf.row());
                 case SPEC -> specs.put(tf.row().id(), tf.row());
                 case TASK -> tasks.put(tf.row().id(), tf.row());
-                case CRITERION -> criteria.put(tf.row().id(), tf.row());
                 case ADR -> adrs.put(tf.row().id(), tf.row());
-                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                         ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                         RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                 }
@@ -99,11 +94,6 @@ public class GetService {
             Found task = tasks.get(id);
             if (task != null) {
                 items.add(toItem(HistoryEntity.TASK, task, null));
-                found = true;
-            }
-            Found crit = criteria.get(id);
-            if (crit != null) {
-                items.add(toItem(HistoryEntity.CRITERION, crit, null));
                 found = true;
             }
             Found adr = adrs.get(id);

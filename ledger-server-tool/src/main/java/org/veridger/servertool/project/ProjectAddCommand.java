@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
+import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CliOutput;
@@ -31,6 +32,7 @@ import org.veridger.servertool.database.DatabaseBeans;
 public class ProjectAddCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
+    private final ObjectProvider<ProjectService> projects;
     private final CliOutput output;
     private final CliMessages messages;
 
@@ -55,7 +57,7 @@ public class ProjectAddCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         CliLedger target = DatabaseBeans.require(ledger);
-        Project added = target.call(() -> target.projects()
+        Project added = target.call(() -> DatabaseBeans.require(projects)
                 .add(new ProjectCommand(operands.getFirst(), operands.get(1), operands.get(2), null,
                         AttributeArguments.parse(arguments.getOptionValues(ATTR))), target.actor()));
         output.info(messages.get("project-add.added", added.id().value(), added.code().value(), added.title()));

@@ -95,8 +95,8 @@ public final class Wire {
         }
         List<String> arguments = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            arguments.add(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(readBytes(in, "a word of the call", MAX_ARGUMENT_BYTES)))
-                    .toString());
+            arguments.add(StandardCharsets.UTF_8.newDecoder()
+                    .decode(ByteBuffer.wrap(readBytes(in, "a word of the call", MAX_ARGUMENT_BYTES))).toString());
         }
         byte[] stdin = readBytes(in, "the standard input of the call", MAX_STDIN_BYTES);
         if (in.read() != -1) {

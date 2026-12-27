@@ -9,7 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -33,7 +33,6 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService;
-import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
@@ -44,14 +43,9 @@ import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
-import org.veridger.database.repository.LinkRepository;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
-import org.veridger.database.repository.TestMilestonePin;
-import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ValidationException;
@@ -98,7 +92,7 @@ class WriteOpsBoundaryTest {
     @Test
     @DisplayName("BatchBuffer tracks recorded verification items and flushes non-deferred test and work-rule WriteResult variants")
     void batchBufferRecordsItemsAndFlushesAllResultVariants() {
-        BatchBuffer buffer = new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
+        BatchBuffer buffer = new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
         buffer.recordVerification("V-1", VerificationVerdict.PASS, 1L,
                 List.of(new VerificationRepository.Target(DeliverableTarget.ISSUE, "P1-I-1")), null);
         VerificationRepository.Item item = new VerificationRepository.Item(
@@ -214,8 +208,7 @@ class WriteOpsBoundaryTest {
         when(gate.authorizeAvailable(eq(AUTHOR), any())).thenReturn(Set.of());
 
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mockCorrect, gate, codes, lookup,
-                mock(TestCaseRepository.class), mock(TestScopeRepository.class), mock(MilestoneRepository.class),
-                mock(TestMilestonePin.class));
+                mock(TestCaseRepository.class), mock(BatchMilestonePins.class));
         BatchOpInput.Link issueRuleLink = new BatchOpInput.Link("issue_rule", issueId.value(), "CORE-R-0001",
                 "link work rule to issue", false);
         BatchBuffer acquired = planner.acquireLocks(AUTHOR, List.of(issueRuleLink));
@@ -223,15 +216,15 @@ class WriteOpsBoundaryTest {
         verify(gate).authorizeAvailable(eq(AUTHOR), eq(Set.of(new Target(P1, Scope.ISSUE_UPDATE))));
 
         // CorrectOperation refuses correcting work-rule history entities (RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK)
+        WriteTools tools = new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class), FIXED_CLOCK);
         HistoryRepository historyRows = mock(HistoryRepository.class);
         HistoryEntry ruleHistory = new HistoryEntry(99L, T0, AUTHOR, Channel.AUTHOR.login(), ActorAssurance.DECLARED,
                 HistoryEntity.RULE, "CORE-R-0001", HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null,
                 "initial work rule creation reason", null, null, null, new OperationKey("ok-99"), null, null, null,
                 P1.value());
         when(historyRows.findById(99L)).thenReturn(Optional.of(ruleHistory));
-        CorrectOperation correctOp = new CorrectOperation(gate, mock(ReceiptService.class), rows, historyRows,
-                mock(HistoryWriter.class), mock(AttachmentLinks.class),
-                mock(LedgerJson.class), mock(VerificationRepository.class), mock(AdrRepository.class), FIXED_CLOCK);
+        CorrectOperation correctOp = new CorrectOperation(tools, historyRows, mock(AttachmentLinks.class),
+                mock(LedgerJson.class), mock(VerificationRepository.class), mock(AdrRepository.class));
         var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason"));
         assertThat(resolution.failure()).satisfies(refusal("history_id", ValidationReason.CANNOT_BE_SAVED, HistoryEntity.RULE.token()));
         assertThat(resolution.found()).containsExactly(new Resolution.Found(P1, "history", "99"));
@@ -241,15 +234,11 @@ class WriteOpsBoundaryTest {
         WorkRuleAckGate ackGate = mock(WorkRuleAckGate.class);
         when(rows.issue(issueId)).thenReturn(issue);
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 0L, null, RulesEnforce.NONE, 0));
-        LinkOperation linkOp = new LinkOperation(gate, mock(ReceiptService.class), rows, codes,
-                mock(LinkRepository.class), mock(MilestoneRepository.class), workRules, ackGate, historyRows,
-                mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestCaseSpecs.class),
-                mock(TestRunRepository.class),  mock(TestMilestonePin.class), mock(TestMilestones.class),
-                mock(TestScopes.class), mock(TestTags.class), mock(TestStandings.class),
-                FIXED_CLOCK);
+        LinkOperation linkOp = new LinkOperation(tools, codes, workRules, ackGate, mock(TestCaseRepository.class),
+                mock(ItemLinks.class), mock(TestCaseLinks.class));
         WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
                 new Reason("linking issue to work rule"), new OperationKey("op-l"),
-                new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(), Set.of(),
+                new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(),
                         Set.of(new Target(P1, Scope.ISSUE_UPDATE)), Map.of()));
         LinkCommand linkCmd = new LinkCommand("op-l", "issue_rule", issueId.value(), "CORE-R-0001",
                 "linking issue to work rule", false);
@@ -272,8 +261,8 @@ class WriteOpsBoundaryTest {
         AttachmentLinks attachments = mock(AttachmentLinks.class);
 
         RecordVerificationOperation op = new RecordVerificationOperation(
-                gate, mock(ReceiptService.class), rows, ids, verifications, workRules, ackGate, history, attachments,
-                FIXED_CLOCK);
+                new WriteTools(gate, mock(ReceiptService.class), rows, history, FIXED_CLOCK), ids, verifications, workRules,
+                ackGate, attachments);
 
         IssueId issueId = IssueId.of("P1-I-0001");
         Project project = new Project(P1, ProjectCode.of("P1"), "P1", "P1", 0, 0, 0, 1, 1L, AUTHOR);

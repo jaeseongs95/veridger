@@ -20,7 +20,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.CaseView;
-import org.veridger.application.read.DetailService.CriterionDetail;
 import org.veridger.application.read.DetailService.Details;
 import org.veridger.application.read.DetailService.IssueDetail;
 import org.veridger.application.read.DetailService.MilestoneRef;
@@ -96,7 +95,7 @@ class DetailBatchTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8215")
     @Test
-    @DisplayName("the details of three issues, two specs, two tasks and two criteria in one call give each id its own links, relations, deliverables, cases, versions and children, as the detail of the id alone does")
+    @DisplayName("the details of three issues, two specs and two tasks in one call give each id its own links, relations, deliverables, cases, versions and children, as the detail of the id alone does")
     void everyIdGetsItsOwnRows(Scenario s) {
         SaveResult i1 = s.newIssue("one");
         SaveResult i2 = s.newIssue("two");
@@ -105,8 +104,6 @@ class DetailBatchTest {
         SaveResult t2 = s.newTask("t2");
         SaveResult sp1 = s.newSpec("sp1");
         SaveResult sp2 = childSpec(s, sp1.id());
-        SaveResult c1 = s.newCriterion("1", "m", "c1");
-        SaveResult c2 = s.newCriterion("2", "m", "c2");
         link(s, "issue_task", i1.id(), t1.id());
         link(s, "issue_task", i1.id(), t2.id());
         link(s, "issue_task", i2.id(), t1.id());
@@ -115,11 +112,6 @@ class DetailBatchTest {
         link(s, "issue_spec", i2.id(), sp2.id());
         link(s, "spec_task", sp1.id(), t1.id());
         link(s, "spec_task", sp2.id(), t2.id());
-        link(s, "criterion_issue", c1.id(), i1.id());
-        link(s, "criterion_issue", c1.id(), i2.id());
-        link(s, "criterion_issue", c2.id(), i2.id());
-        link(s, "criterion_spec", c1.id(), sp1.id());
-        link(s, "criterion_task", c2.id(), t1.id());
         link(s, "blocks", i1.id(), i2.id());
         link(s, "blocks", i2.id(), i3.id());
         observe(s, i1.id(), "on one", "2026-11-05T09:00:00Z");
@@ -135,8 +127,8 @@ class DetailBatchTest {
                 s.move("task", t2.id(), 1, "COMPLETED", Scenario.EVIDENCE)));
 
         DetailService service = s.bean(DetailService.class);
-        Details details = service.details(items(s, i2.id(), sp2.id(), t1.id(), c1.id(), i1.id(), sp1.id(), i3.id(),
-                t2.id(), c2.id()));
+        Details details = service.details(items(s, i2.id(), sp2.id(), t1.id(), i1.id(), sp1.id(), i3.id(),
+                t2.id()));
 
         assertThat(details.issues()).extracting(IssueDetail::id).containsExactly(i2.id(), i1.id(), i3.id());
         IssueDetail d2 = details.issues().get(0);
@@ -148,9 +140,6 @@ class DetailBatchTest {
         assertThat(d1.specs()).containsExactly(sp1.id());
         assertThat(d2.specs()).containsExactly(sp2.id());
         assertThat(d3.specs()).containsExactly(sp1.id());
-        assertThat(d1.criteria()).containsExactly(c1.id());
-        assertThat(d2.criteria()).containsExactly(c1.id(), c2.id());
-        assertThat(d3.criteria()).isEmpty();
         assertThat(d1.relations()).extracting(RelationView::other, RelationView::end)
                 .containsExactly(tuple(i2.id(), RelationEnd.A));
         assertThat(d2.relations()).extracting(RelationView::other, RelationView::end).containsExactly(
@@ -182,8 +171,6 @@ class DetailBatchTest {
         assertThat(e2.tasks()).containsExactly(t2.id());
         assertThat(e1.issues()).containsExactly(i1.id(), i3.id());
         assertThat(e2.issues()).containsExactly(i2.id());
-        assertThat(e1.criteria()).containsExactly(c1.id());
-        assertThat(e2.criteria()).isEmpty();
         assertThat(e1.deliverables()).hasSize(1);
         assertThat(e2.deliverables()).isEmpty();
         assertThat(e1.completedBy()).isEqualTo(Scenario.AUTHOR);
@@ -198,26 +185,10 @@ class DetailBatchTest {
         assertThat(u2.issues()).containsExactly(i1.id());
         assertThat(u1.specs()).containsExactly(sp1.id());
         assertThat(u2.specs()).containsExactly(sp2.id());
-        assertThat(u1.criteria()).containsExactly(c2.id());
-        assertThat(u2.criteria()).isEmpty();
         assertThat(u1.completedBy()).isNull();
         assertThat(u2.completedBy()).isEqualTo(Scenario.AUTHOR);
         assertThat(u1.milestones()).extracting(MilestoneRef::name).containsExactly("1.0.0");
         assertThat(u2.milestones()).extracting(MilestoneRef::name).containsExactly("2.0.0");
-
-        assertThat(details.criteria()).extracting(CriterionDetail::id).containsExactly(c1.id(), c2.id());
-        CriterionDetail k1 = details.criteria().get(0);
-        CriterionDetail k2 = details.criteria().get(1);
-        assertThat(k1.issues()).containsExactly(i1.id(), i2.id());
-        assertThat(k2.issues()).containsExactly(i2.id());
-        assertThat(k1.specs()).containsExactly(sp1.id());
-        assertThat(k2.specs()).isEmpty();
-        assertThat(k1.tasks()).isEmpty();
-        assertThat(k2.tasks()).containsExactly(t1.id());
-        assertThat(k1.milestone()).isEqualTo("m");
-        assertThat(k2.milestone()).isEqualTo("m");
-        assertThat(k1.recentChanges()).isNotEmpty();
-        assertThat(k1.createdAt()).isNotNull();
 
         assertThat(d1).isEqualTo(service.issue(i1.id()));
         assertThat(d2).isEqualTo(service.issue(i2.id()));
@@ -226,8 +197,6 @@ class DetailBatchTest {
         assertThat(e2).isEqualTo(service.spec(sp2.id()));
         assertThat(u1).isEqualTo(service.task(t1.id()));
         assertThat(u2).isEqualTo(service.task(t2.id()));
-        assertThat(k1).isEqualTo(service.criterion(c1.id()));
-        assertThat(k2).isEqualTo(service.criterion(c2.id()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8216")
@@ -249,8 +218,7 @@ class DetailBatchTest {
         assertThat(details.issues().get(0)).isEqualTo(details.issues().get(2));
         assertThat(details.tasks()).extracting(TaskDetail::id).containsExactly(t1.id());
         assertThat(details.specs()).isEmpty();
-        assertThat(details.criteria()).isEmpty();
-        assertThat(service.details(List.of())).isEqualTo(new Details(List.of(), List.of(), List.of(), List.of()));
+        assertThat(service.details(List.of())).isEqualTo(new Details(List.of(), List.of(), List.of()));
 
         GetService.Item ghost = new GetService.Item("issue", s.issueId(98), s.projectId(), "OPEN", 1, null);
         GetService.Item ghostToo = new GetService.Item("issue", s.issueId(99), s.projectId(), "OPEN", 1, null);
@@ -264,10 +232,6 @@ class DetailBatchTest {
         GetService.Item ghostSpec = new GetService.Item("spec", s.specId(98), s.projectId(), "PLANNED", 1, null);
         assertThat(Expect.failure(() -> service.details(List.of(ghostSpec)), LookupCode.NOT_FOUND).args())
                 .containsExactly("spec", s.specId(98));
-        GetService.Item ghostCriterion = new GetService.Item("criterion", s.criterionId("98"), s.projectId(),
-                "UNKNOWN", 1, null);
-        assertThat(Expect.failure(() -> service.details(List.of(ghostCriterion)), LookupCode.NOT_FOUND).args())
-                .containsExactly("criterion", s.criterionId("98"));
         Expect.fails(() -> service.issue(s.issueId(97)), LookupCode.NOT_FOUND);
     }
 
@@ -325,34 +289,28 @@ class DetailBatchTest {
         });
     }
 
-    /** An issue, a spec, a task and a criterion, linked to each other, with a case on the issue. */
+    /** An issue, a spec and a task, linked to each other, with a case on the issue. */
     private static List<String> featured(Scenario s, int n) {
         SaveResult issue = s.newIssue("issue " + n);
         SaveResult spec = s.newSpec("spec " + n);
         SaveResult task = s.newTask("task " + n);
-        SaveResult criterion = s.newCriterion("f" + n, "m", "f" + n);
         link(s, "issue_task", issue.id(), task.id());
         link(s, "issue_spec", issue.id(), spec.id());
         link(s, "spec_task", spec.id(), task.id());
-        link(s, "criterion_issue", criterion.id(), issue.id());
-        link(s, "criterion_spec", criterion.id(), spec.id());
-        link(s, "criterion_task", criterion.id(), task.id());
         observe(s, issue.id(), "case " + n, null);
-        return List.of(issue.id(), spec.id(), task.id(), criterion.id());
+        return List.of(issue.id(), spec.id(), task.id());
     }
 
     private static int statementsOfDetails(Scenario s, List<String> ids) {
         List<GetService.Item> items = s.bean(GetService.class).get(ids).items();
         s.ctx().spy().clear();
-        Details details = s.bean(DetailService.class).details(items);
-        assertThat(details.issues().size() + details.specs().size() + details.tasks().size()
-                + details.criteria().size()).isEqualTo(ids.size());
+        s.bean(DetailService.class).details(items);
         return s.ctx().spy().statements().size();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8218")
     @Test
-    @DisplayName("the statements of the details are one set for each kind plus one history digest for each issue, spec and criterion (4 ids, or 20 ids)")
+    @DisplayName("the statements of the details are one set for each kind plus one history digest for each issue and spec (3 ids, or 15 ids)")
     void statementsDoNotFollowTheIds(Scenario s) {
         List<List<String>> sets = Stream.of(1, 2, 3, 4, 5).map(n -> featured(s, n)).toList();
         List<String> one = sets.getFirst();
@@ -362,16 +320,14 @@ class DetailBatchTest {
         int forTwenty = statementsOfDetails(s, all);
 
         // What is counted (no merge, no import, one project, every kind present, linked as featured() does):
-        //   issues    11: rows, deliverables, tasks, relations, specs, criteria, task summaries, merge chain (1 level),
+        //   issues    10: rows, deliverables, tasks, relations, specs, task summaries, merge chain (1 level),
         //                 cases, attachments of the cases, milestones
-        //   specs      9: rows, deliverables, transitions, children, tasks, issues, criteria, milestones, test cases
-        //   tasks      7: rows, deliverables, transitions, issues, specs, criteria, milestones
-        //   criteria   5: rows, links, first creation, the archived 12.x links to other versions, the current names of
-        //                 their milestones and of the milestones of those links (a criterion keeps only the milestone id)
-        // plus one read of the newest five history rows for each issue, spec and criterion (a task has no digest; the
+        //   specs      8: rows, deliverables, transitions, children, tasks, issues, milestones, test cases
+        //   tasks      6: rows, deliverables, transitions, issues, specs, milestones
+        // plus one read of the newest five history rows for each issue and spec (a task has no digest; the
         // read is by id because one read for all the ids reads their whole history).
-        int perKind = 11 + 9 + 7 + 5;
-        int digestsPerSet = 3;
+        int perKind = 10 + 8 + 6;
+        int digestsPerSet = 2;
         assertThat(forFour).as("statements for 4 ids").isEqualTo(perKind + digestsPerSet);
         assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);
     }

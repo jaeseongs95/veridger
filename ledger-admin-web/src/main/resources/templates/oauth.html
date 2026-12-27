@@ -1,14 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="rotateKeyForm" type="org.veridger.admin.console.OAuthClientsController.RotateKeyForm"*/-->
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
 <!--/*@thymesVar id="auditActorMethods" type="java.util.Map<java.lang.Long,java.lang.String>"*/-->
 <!--/*@thymesVar id="auditEntries" type="java.util.List<org.veridger.domain.model.OwnerAuditEntry>"*/-->
 <!--/*@thymesVar id="auditNextHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="authMethods" type="java.util.List<org.veridger.domain.rule.OAuthClientAuthMethod>"*/-->
 <!--/*@thymesVar id="ceilingPruneRetentionText" type="java.lang.String"*/-->
-<!--/*@thymesVar id="ciListLimit" type="java.lang.Integer"*/-->
-<!--/*@thymesVar id="ciTokensCut" type="java.lang.Boolean"*/-->
-<!--/*@thymesVar id="ciTrustPoliciesCut" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="ciTokens" type="java.util.List<org.veridger.domain.model.CiToken>"*/-->
 <!--/*@thymesVar id="ciTrustPolicies" type="java.util.List<org.veridger.domain.model.OidcTrustPolicy>"*/-->
 <!--/*@thymesVar id="clientNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
@@ -517,7 +515,11 @@
       <input type="hidden" name="returnTo" th:value="${returnTo}">
       <div class="filter-field">
         <label for="oauth-key-rotate-note" th:text="#{oauth.keys.rotateNote}">Rotation note (optional)</label>
-        <input id="oauth-key-rotate-note" name="note" type="text" maxlength="400" autocomplete="off">
+        <input id="oauth-key-rotate-note" name="note" type="text" maxlength="400" autocomplete="off"
+               th:value="${rotateKeyForm?.note()}"
+               th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('rotateNote')} ? 'true'"
+               th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('rotateNote')} ? 'oauth-key-rotate-note-error'">
+        <p th:replace="~{fragments :: inputError('rotateNote', 'oauth-key-rotate-note-error')}">Not valid.</p>
       </div>
       <div class="filter-actions">
         <button type="submit" class="btn-sm" th:text="#{oauth.keys.rotateSubmit}">Request key rotation</button>
@@ -531,16 +533,17 @@
           <caption class="sr-only" th:text="#{oauth.keys.requestsTitle}">Rotation requests</caption>
           <thead role="rowgroup">
             <tr role="row">
+              <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
               <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.keys.requestStatus}">Status</th>
               <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.keys.requestedAt}">Requested at</th>
               <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.keys.requestedBy}">Requested by</th>
               <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.keys.rotateNote}">Note</th>
               <th scope="col" role="columnheader" class="col-p3" th:text="#{oauth.keys.newKeyId}">New key</th>
-              <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
             </tr>
           </thead>
           <tbody role="rowgroup">
             <tr th:each="r : ${recentKeyRequests}" role="row">
+              <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><code th:text="${r.id()}">rot-1</code></td>
               <td class="col-p1" role="cell">
                 <span class="cell-label" th:text="#{oauth.keys.requestStatus}">Status</span>
                 <span th:if="${r.isPending()}" class="badge badge-ACTIVE" th:text="#{oauth.keys.requestPending}">Pending MCP restart</span>
@@ -554,7 +557,6 @@
                 <code th:if="${r.newKeyId() != null}" th:text="${r.newKeyId()}">k2</code>
                 <span th:if="${r.newKeyId() == null}" class="muted" th:text="#{common.noneValue}">—</span>
               </td>
-              <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><code th:text="${r.id()}">rot-1</code></td>
             </tr>
           </tbody>
         </table>
@@ -576,6 +578,7 @@
     <p class="hint" th:text="#{oauth.settings.intro}">
       Database settings can only narrow the server's local.yaml ceiling and take effect on the MCP server within 5 seconds without a restart. Changing DCR settings requires fresh step-up verification.
     </p>
+    <div th:replace="~{fragments :: refusalOf('/oauth/settings', ${latestHref})}"></div>
     <form method="post" th:action="@{/oauth/settings}" class="form-wide">
       <input type="hidden" name="shown" th:value="${settingForm.shown()}">
       <input type="hidden" name="returnTo" th:value="${returnTo}">
@@ -653,6 +656,8 @@
       <span th:text="#{oauth.tokenPolicy.updatedBy(${tokenPolicy.updatedBy()})}">Last updated by owner</span>
       (<th:block th:replace="~{fragments :: time(${tokenPolicy.updatedAt()})}"></th:block>)
     </p>
+    <div th:replace="~{fragments :: refusalOf('/oauth/token-policy', ${latestHref})}"></div>
+    <div th:replace="~{fragments :: refusalOf('/oauth/token-policy/reset', ${latestHref})}"></div>
     <form method="post" th:action="@{/oauth/token-policy}" class="oauth-token-policy-form">
       <input type="hidden" name="shown" th:value="${tokenPolicyForm.shown()}">
       <input type="hidden" name="returnTo" th:value="${returnTo}">
@@ -703,7 +708,6 @@
     <div th:if="${#lists.isEmpty(ciTokens)}" class="empty-state">
       <p class="empty-state-title" th:text="#{ci.tokens.none}">No CI upload tokens have been issued yet.</p>
     </div>
-    <p th:if="${ciTokensCut}" class="hint" th:text="#{oauth.ci.cut(${ciListLimit})}">Only the newest 200 are shown.</p>
     <div th:if="${!#lists.isEmpty(ciTokens)}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{ci.tokens.title}">
       <table class="adaptive-table" role="table">
         <caption class="sr-only" th:text="#{ci.tokens.title}">Upload tokens</caption>
@@ -761,7 +765,6 @@
     <div th:if="${#lists.isEmpty(ciTrustPolicies)}" class="empty-state">
       <p class="empty-state-title" th:text="#{ci.oidc.none}">No OIDC trust policies have been registered yet.</p>
     </div>
-    <p th:if="${ciTrustPoliciesCut}" class="hint" th:text="#{oauth.ci.cut(${ciListLimit})}">Only the newest 200 are shown.</p>
     <div th:if="${!#lists.isEmpty(ciTrustPolicies)}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{ci.oidc.title}">
       <table class="adaptive-table" role="table">
         <caption class="sr-only" th:text="#{ci.oidc.title}">OIDC trust policies</caption>

@@ -1,5 +1,5 @@
--- Least-privilege grants for the application account shared by the MCP server, the admin web, and ledger-cli owner commands.
--- Operators apply this template with `ledger-cli migrate --app-account=<account>` through the DDL account after creating
+-- Least-privilege grants for the application account shared by the MCP server, the admin web, and ledger-server-tool owner commands.
+-- Operators apply this template with `ledger-server-tool migrate --app-account=<account>` through the DDL account after creating
 -- the schema and after every upgrade.
 -- ${dml_account} is replaced by the account name. Only GRANT statements are used.
 -- The account gets no DDL rights.
@@ -9,7 +9,6 @@
 -- It gets DELETE only on link tables, project_attr (attribute values are replaced), test_case_milestone, test_case_state,
 -- the tests of a case, the parts of a test result, test case selectors and scope members, stored test upload chunks,
 -- upload_staging, retention-pruned session and OAuth tables, and owner-managed grant preset tables.
--- It gets SELECT only on criterion_version_link (the 12.x criterion-link archive written by the owner account).
 -- It gets MAINTAIN, a right of PostgreSQL and the one here that ANSI does not name, only on test_case, test_case_milestone and
 -- test_case_state: a large sync refreshes the planner statistics of these tables (ANALYZE) in its own transaction, and
 -- PostgreSQL skips the ANALYZE of an account without this right.
@@ -29,9 +28,6 @@ GRANT SELECT, INSERT, DELETE ON issue_task TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON issue_spec TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON spec_task TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON issue_relation TO ${dml_account};
-GRANT SELECT, INSERT, UPDATE ON milestone_criterion TO ${dml_account};
-GRANT SELECT, INSERT, DELETE ON criterion_link TO ${dml_account};
-GRANT SELECT ON criterion_version_link TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON adr TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON adr_link TO ${dml_account};
 GRANT SELECT, INSERT ON verification TO ${dml_account};
@@ -101,6 +97,7 @@ GRANT SELECT, INSERT, UPDATE ON test_ms_summary TO ${dml_account};
 GRANT SELECT, INSERT ON test_completion_waiver TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_ingest TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_ingest_file TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, DELETE ON test_job TO ${dml_account};
 GRANT SELECT, UPDATE ON work_rule_lock TO ${dml_account};
 GRANT SELECT, INSERT ON code_namespace TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON work_rule_set TO ${dml_account};

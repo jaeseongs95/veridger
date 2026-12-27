@@ -38,11 +38,6 @@ public class McpDetailReadService {
         return verifiedDetails.task(id, session.allowedProjects());
     }
 
-    public DetailService.CriterionDetail criterion(String actor, String id) {
-        ReadGate.ReadSession session = readGate.openAnyRead(actor);
-        return details.criterion(id, session.allowedProjects());
-    }
-
     public GetWithDetailsService.Detailed get(String actor, List<String> ids, Boolean includeDetails) {
         ReadGate.ReadSession session = readGate.openAnyRead(actor);
         return get.get(ids, includeDetails, session.allowedProjects());

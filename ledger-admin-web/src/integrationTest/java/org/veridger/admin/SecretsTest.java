@@ -59,7 +59,7 @@ class SecretsTest {
         List<MvcResult> results = new ArrayList<>();
         Browser owner = Browser.signedIn(mvc);
         results.add(owner.perform(owner.get("/login")).andReturn());
-        for (String page : List.of("/", "/projects", "/issues", "/specs", "/tasks", "/criteria", "/history", "/grants",
+        for (String page : List.of("/", "/projects", "/issues", "/specs", "/tasks", "/history", "/grants",
                 "/codes", "/driver", "/issues/NOP-I-0001")) {
             results.add(owner.perform(owner.get(page)).andReturn());
         }

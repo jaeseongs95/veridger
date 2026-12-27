@@ -62,6 +62,11 @@ class HistoryPeriodTest {
                 atFrom, atTo, null, limit, cursor), DateRange.NONE, true, null);
     }
 
+    private static HistoryPage readNewestFirst(Scenario s, int limit, @Nullable String cursor) {
+        return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null,
+                null, null, null, limit, cursor), new DateRange(null, null, null, DateRange.Column.OCCURRED, false), true, null);
+    }
+
     private static List<Long> ids(HistoryPage page) {
         return page.items().stream().map(HistoryView::id).toList();
     }
@@ -107,15 +112,25 @@ class HistoryPeriodTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9873")
     @Test
-    @DisplayName("a row that leaves the last seven days while the pages are read is still shown when no page showed it")
+    @DisplayName("a row that leaves the last seven days while the pages are read is still shown, from the oldest row and from the newest, and the count stays")
     void noRowIsLostBetweenThePages(Scenario s) {
         List<Long> rows = rowsOfDaysAgo(s, 6.9, 6.8, 6.7, 1).ids();
 
-        HistoryPage first = read(s, null, null, null, null, null, 1, null);
-        s.ctx().clock().advance(hours(1));
-        HistoryPage second = read(s, null, null, null, null, null, 100, first.nextCursor());
+        HistoryPage oldest = read(s, null, null, null, null, null, 1, null);
+        HistoryPage newest = readNewestFirst(s, 1, null);
+        s.ctx().clock().advance(Duration.ofHours(12));
+        HistoryPage afterOldest = read(s, null, null, null, null, null, 100, oldest.nextCursor());
+        HistoryPage afterNewest = readNewestFirst(s, 100, newest.nextCursor());
 
-        assertThat(ids(first)).containsExactly(rows.getFirst());
-        assertThat(ids(second)).containsExactlyElementsOf(rows.subList(1, 4));
+        assertThat(ids(read(s, null, null, null, null, null, 100, null))).as("a new list has lost the three rows")
+                .containsExactly(rows.getLast());
+        assertThat(ids(oldest)).containsExactly(rows.getFirst());
+        assertThat(ids(afterOldest)).containsExactlyElementsOf(rows.subList(1, 4));
+        assertThat(ids(newest)).containsExactly(rows.getLast());
+        assertThat(ids(afterNewest)).containsExactlyElementsOf(rows.subList(0, 3).reversed());
+        assertThat(List.of(afterOldest, afterNewest)).allSatisfy(page -> {
+            assertThat(page.matchingCount()).isEqualTo(4L);
+            assertThat(page.period()).isEqualTo(oldest.period());
+        });
     }
 }

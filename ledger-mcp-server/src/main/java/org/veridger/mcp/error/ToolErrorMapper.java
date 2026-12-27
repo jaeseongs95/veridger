@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.veridger.application.ErrorSubjects;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ArtifactRetry;
 import org.veridger.domain.error.ConflictCode;
@@ -91,7 +92,8 @@ public class ToolErrorMapper {
 
     private ToolError plain(LedgerException failure, List<String> args, List<ToolError.Issue> issues) {
         MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
-                new String[] {failure.code().messageKey()}, args.toArray(), failure.code().token());
+                new String[] {failure.code().messageKey()}, ErrorSubjects.arguments(failure.code(), args),
+                failure.code().token());
         // the upload tools tell the caller whether the same request sent later can succeed (details.retryable)
         Map<String, List<String>> details = ArtifactRetry.retryable(failure.code(), failure.details())
                 .map(retry -> withRetryable(failure.details(), retry)).orElse(failure.details());

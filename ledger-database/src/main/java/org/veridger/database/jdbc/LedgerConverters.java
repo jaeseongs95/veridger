@@ -16,7 +16,6 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.ProjectCode;
@@ -46,7 +45,6 @@ final class LedgerConverters {
         pair(converters, IssueId.class, IssueId::new, IssueId::value);
         pair(converters, SpecId.class, SpecId::new, SpecId::value);
         pair(converters, TaskId.class, TaskId::new, TaskId::value);
-        pair(converters, CriterionId.class, CriterionId::new, CriterionId::value);
         pair(converters, CodeValue.class, CodeValue::new, CodeValue::value);
         pair(converters, Sha256.class, Sha256::new, Sha256::hex);
         // the constructor, not parse: a stored key may be older than the rule on its characters

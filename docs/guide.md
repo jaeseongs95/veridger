@@ -3,7 +3,7 @@
 [한국어](guide.ko.md) · [Project overview](../README.md)
 
 A universal ledger for work done by AI agents across software, film production, writing, research and operations, served as one MCP
-endpoint. It records issues, specifications, tasks, milestone criteria, deliverables and their independent verification, together with
+endpoint. It records issues, specifications, tasks, deliverables and their independent verification, together with
 who did each one and why. Agents read and write through standard MCP tools; they never get a database login of their own.
 
 This is the **personal edition**: one person installs it and runs it on their own computer or on a server of their own, and trusts the
@@ -21,7 +21,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 | Document | Use it to |
 |---|---|
 | [README](../README.md) | Get an overview, see the admin console and quality badges, and get started. |
-| [User guide](user-guide.md) | Navigate projects, milestones, specifications, issues, tasks, release criteria, and history. |
+| [User guide](user-guide.md) | Navigate projects, milestones, specifications, issues, tasks, and history. |
 | [Administrator guide](administration.md) | Manage owner authentication, session permissions, attachments, and update settings. |
 | [Management API](admin-api.md) | Script the work of the owner over HTTP: codes, projects, session grants, host keys, OAuth, and work rules. |
 | [Test client adapters](test-adapters.md) | Emit Veridger test manifest v3 and result files from JUnit 5, Maven, Gradle, Jest, Vitest, and pytest. |

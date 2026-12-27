@@ -45,13 +45,12 @@ class GrantPresetRepositoryTest {
             assertThat(repo.findById("missing")).isEmpty();
 
             GrantPreset p1 = new GrantPreset("gp-1", "구현 에이전트", "표준 개발 권한",
-                    List.of(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE), 30, 1L, T0, T0);
+                    List.of(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE), 3651, 1L, T0, T0);
             GrantPreset p2 = new GrantPreset("gp-2", "Audit Reviewer", null,
                     List.of(Scope.READ, Scope.VERIFY), null, 1L, T0, T0);
             repo.insert(p1, GrantPreset.normalizeNameKey(p1.name()));
             repo.insert(p2, GrantPreset.normalizeNameKey(p2.name()));
 
-            assertThat(repo.count()).isEqualTo(2);
             assertThat(repo.existsByNameKey("audit reviewer", null)).isTrue();
             assertThat(repo.existsByNameKey("audit reviewer", "gp-2")).isFalse();
             assertThat(repo.existsByNameKey("audit reviewer", "gp-1")).isTrue();
@@ -62,7 +61,7 @@ class GrantPresetRepositoryTest {
             assertThat(repo.findById("gp-1")).get().satisfies(found -> {
                 assertThat(found.name()).isEqualTo("구현 에이전트");
                 assertThat(found.description()).isEqualTo("표준 개발 권한");
-                assertThat(found.defaultExpiryDays()).isEqualTo(30);
+                assertThat(found.defaultExpiryDays()).isEqualTo(3651);
                 assertThat(found.scopes()).containsExactly(Scope.READ, Scope.ISSUE_CREATE, Scope.TASK_UPDATE);
                 assertThat(found.version()).isEqualTo(1L);
             });

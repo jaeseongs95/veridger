@@ -11,12 +11,14 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.WhoamiService;
+import org.veridger.application.write.TestJobProgress;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
 
@@ -103,6 +105,7 @@ public final class WriteOutputs {
             @JsonProperty("history_id") @Nullable Long historyId,
             @JsonProperty("author") @Nullable String author, @JsonProperty("login") @Nullable String login,
             @JsonProperty("upload") @Nullable TestUpload upload,
+            @JsonProperty("background") @Nullable Background background,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
             @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestSynced> {
@@ -117,7 +120,7 @@ public final class WriteOutputs {
         public TestSynced withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
             return new TestSynced(status, projectId, suite, milestoneIds, tests, linkedCases, unnumbered, unnumberedTests,
                     unlinkedCases, casesWithoutTest, milestoneLinked, milestoneDisabled, historyId, author, login, upload,
-                    notices);
+                    background, notices);
         }
     }
 
@@ -138,6 +141,19 @@ public final class WriteOutputs {
     }
 
     /**
+     * Work that the server carries out by itself after the call: {@code WAITING} for its turn or {@code RUNNING}. The same call
+     * sent again gets the next state, and the answer or the refusal once the work is over.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Background(@JsonProperty("state") String state, @JsonProperty("accepted_at") Instant acceptedAt,
+            @JsonProperty("started_at") @Nullable Instant startedAt) {
+
+        static Background of(TestJobProgress p) {
+            return new Background(p.state().token(), p.acceptedAt(), p.startedAt());
+        }
+    }
+
+    /**
      * A run of test cases recorded and published (or the same run answered again, {@code replayed}): its counts and where
      * the milestone stands after it ({@code met} of {@code members} enabled linked cases count).
      */
@@ -151,6 +167,7 @@ public final class WriteOutputs {
             @JsonProperty("history_id") @Nullable Long historyId, @JsonProperty("author") @Nullable String author,
             @JsonProperty("login") @Nullable String login, @JsonProperty("state") String state,
             @JsonProperty("upload") @Nullable TestUpload upload,
+            @JsonProperty("background") @Nullable Background background,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
             @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestResultsRecorded> {
@@ -158,7 +175,7 @@ public final class WriteOutputs {
         @Override
         public TestResultsRecorded withRulesNotice(List<WorkRuleOutputs.RuleNotice> notices) {
             return new TestResultsRecorded(status, projectId, milestoneId, runId, runKey, replayed, pass, fail, error,
-                    skip, flaky, members, met, unmet, historyId, author, login, state, upload, notices);
+                    skip, flaky, members, met, unmet, historyId, author, login, state, upload, background, notices);
         }
     }
 
@@ -397,10 +414,6 @@ public final class WriteOutputs {
                 r.milestoneIds(), r.historyId(), r.author(), r.login(), null);
     }
 
-    public static TestSynced testSynced(WriteResult.TestSyncResult r) {
-        return testSynced(r, null);
-    }
-
     /** The answer with the file of the manifest as {@code upload} gives it (its ticket while it is staged), or none. */
     public static TestSynced testSynced(WriteResult.TestSyncResult r, @Nullable TestUpload upload) {
         return testSynced(r, r.status(), new Attribution(r.author(), r.login()), upload);
@@ -412,11 +425,20 @@ public final class WriteOutputs {
         return new TestSynced(status, r.projectId(), r.suite(), r.milestoneIds(), r.tests(), r.linkedCases(),
                 r.unnumbered(), UnnumberedTest.of(r), r.unlinkedCases(), CaseWithoutTest.of(r), r.milestoneLinked(),
                 r.milestoneDisabled(), r.historyId(), by == null ? null : by.author(), by == null ? null : by.login(),
-                upload, null);
+                upload, null, null);
     }
 
-    public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r) {
-        return testResultsRecorded(r, null);
+    /** The sync of a manifest that the server carries out by itself: every count is 0 until it is over. */
+    public static TestSynced testSyncing(TestJobProgress p) {
+        return new TestSynced(null, p.projectId(), null, List.of(), 0, 0, 0, List.of(), 0, List.of(), 0, 0, null, p.author(),
+                p.login(), null, Background.of(p), null);
+    }
+
+    /** The publication of results that the server carries out by itself: every count is 0 until it is over. */
+    public static TestResultsRecorded testResultsWaiting(TestJobProgress p) {
+        TestJobProgress.Run run = Objects.requireNonNull(p.run());
+        return new TestResultsRecorded(null, p.projectId(), run.milestoneId(), run.id(), run.key(), false, 0, 0, 0, 0, 0, 0, 0,
+                0, null, p.author(), p.login(), run.state(), null, Background.of(p), null);
     }
 
     /** The answer with the file of the run as {@code upload} gives it (its ticket while it is staged), or none. */
@@ -424,7 +446,7 @@ public final class WriteOutputs {
             @Nullable TestUpload upload) {
         return new TestResultsRecorded(r.status(), r.projectId(), r.milestoneId(), r.runId(), r.runKey(),
                 r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.members(), r.met(), r.unmet(),
-                r.historyId(), r.author(), r.login(), r.state(), upload, null);
+                r.historyId(), r.author(), r.login(), r.state(), upload, null, null);
     }
 
     public static Corrected corrected(WriteResult.CorrectResult r) {
@@ -457,7 +479,7 @@ public final class WriteOutputs {
             case WriteResult.TestSyncResult r -> testSynced(r, null, null, null);
             case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(),
                     r.runId(), r.runKey(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
-                    r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null);
+                    r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null, null);
             case WriteResult.TestScopeResult r -> new TestScopeChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
                     r.action(), r.selectorNo(), r.members(), r.left(), r.historyId());
             case WriteResult.TestTagResult r -> new TestTagChanged(r.projectId(), r.code(), r.name(), r.state(),

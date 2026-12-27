@@ -3,7 +3,7 @@ spring:
     name: ledger-admin-web
   messages:
     # the bundles of the domain (error codes, validation reasons) and of this application (the pages)
-    basename: messages/ledger-errors,messages/ledger-reasons,messages/admin
+    basename: messages/ledger-errors,messages/ledger-subjects,messages/ledger-reasons,messages/admin
     fallback-to-system-locale: false
     encoding: UTF-8
   web:

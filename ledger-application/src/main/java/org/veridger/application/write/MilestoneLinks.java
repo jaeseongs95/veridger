@@ -19,11 +19,9 @@ import org.veridger.domain.value.ProjectId;
 
 record MilestoneLinks(Set<ItemRef> linked, Set<ItemRef> unlinked) {
 
-    private static final int MAX_ITEMS = 200;
-
     static MilestoneLinks from(BatchOpInput.Milestone input) {
-        Set<ItemRef> linked = selection("link_items", input.linkItems());
-        Set<ItemRef> unlinked = selection("unlink_items", input.unlinkItems());
+        Set<ItemRef> linked = selection(input.linkItems());
+        Set<ItemRef> unlinked = selection(input.unlinkItems());
         if (linked.stream().anyMatch(unlinked::contains)) {
             throw ValidationException.invalid("unlink_items", ValidationReason.MUST_DIFFER_FROM, "link_items");
         }
@@ -47,20 +45,13 @@ record MilestoneLinks(Set<ItemRef> linked, Set<ItemRef> unlinked) {
         return scopes.stream().map(scope -> new Target(project, scope)).toList();
     }
 
-    private static Set<ItemRef> selection(String path, BatchOpInput.@Nullable MilestoneItems groups) {
+    private static Set<ItemRef> selection(BatchOpInput.@Nullable MilestoneItems groups) {
         Set<ItemRef> items = new LinkedHashSet<>();
         if (groups == null) {
             return items;
         }
-        int count = 0;
         for (var group : groups.byEntity().entrySet()) {
-            List<@Nullable String> ids = group.getValue();
-            count += ids.size();
-            if (count > MAX_ITEMS) {
-                throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0",
-                        Integer.toString(MAX_ITEMS));
-            }
-            for (String id : ids) {
+            for (String id : group.getValue()) {
                 String validated = group.getKey() == HistoryEntity.ISSUE ? IssueId.of(id).value()
                         : EntityId.of(id).value();
                 items.add(new ItemRef(group.getKey(), validated));

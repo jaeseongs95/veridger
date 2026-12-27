@@ -291,7 +291,6 @@ final class JavaTestFinder {
      * Adds every test that a class runs to {@code collection}, with every problem of what the sources declare.
      *
      * @param framework the framework of all tests, or null to tell it from their annotations
-     * @throws IllegalStateException when the collection holds the most tests already
      */
     void addTo(TestCollection collection, @Nullable String framework) {
         for (JavaSourceFile file : files) {

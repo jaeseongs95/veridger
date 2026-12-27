@@ -6,6 +6,9 @@
 // application (appUrl). Every byte string travels as base64url.
 
 import { appBase, appUrl, internalPath } from "./dom.js";
+import { visit } from "./navigation.js";
+import { partChanged } from "./parts.js";
+import { whileWaiting } from "./progress.js";
 
 const b64 = {
   encode(buffer) {
@@ -64,18 +67,20 @@ async function post(path, body) {
   const headers = { "Content-Type": "application/json", "Accept": "application/json" };
   const csrfHeader = meta("_csrf_header");
   if (csrfHeader && meta("_csrf")) { headers[csrfHeader] = meta("_csrf"); }
-  const response = await fetch(appUrl(path), {
-    method: "POST",
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: "same-origin"
+  return whileWaiting(async () => {
+    const response = await fetch(appUrl(path), {
+      method: "POST",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin"
+    });
+    if (!response.ok) {
+      const err = new Error("Passkey request failed");
+      err.httpStatus = response.status;
+      throw err;
+    }
+    return response.json();
   });
-  if (!response.ok) {
-    const err = new Error("Passkey request failed");
-    err.httpStatus = response.status;
-    throw err;
-  }
-  return response.json();
 }
 
 const descriptors = (list) => (list || []).map((entry) => ({ ...entry, id: b64.decode(entry.id) }));
@@ -135,7 +140,13 @@ async function signIn() {
   window.location.assign(internalPath(result.redirectUrl) ?? appBase());
 }
 
-async function register(label) {
+// Brings {@code url} after a ceremony. The button stays busy until its part of the page comes anew.
+function showResult(url, button) {
+  partChanged(button);
+  return visit(url, button) ? null : "reset";
+}
+
+async function register(label, button) {
   const credential = await navigator.credentials.create({
     publicKey: creationOptions(await post("webauthn/register/options"))
   });
@@ -158,7 +169,7 @@ async function register(label) {
     }
   });
   if (!(result && result.success)) { throw new Error("Passkey registration was not accepted"); }
-  window.location.href = appUrl("passkeys?success").href;
+  return showResult(appUrl("passkeys?success"), button);
 }
 
 async function reauthPasskey(button) {
@@ -171,8 +182,7 @@ async function reauthPasskey(button) {
     target.textContent = target.dataset.confirmedText || "Confirmed";
     return "reset";
   }
-  window.location.reload();
-  return null;
+  return showResult(new URL(window.location.href), button);
 }
 
 function resetButton(button, originalText) {
@@ -203,7 +213,7 @@ async function withBusy(button, task, busyLabel) {
 }
 
 /** Binds the sign-in, registration and re-authentication buttons of the page; without WebAuthn they are disabled. */
-export function connectPasskeys() {
+export function connectPasskeys(signal) {
   const status = passkeyStatus();
   const signInButton = document.getElementById("passkey-signin");
   const registerButton = document.getElementById("passkey-register");
@@ -223,17 +233,15 @@ export function connectPasskeys() {
   const busyText = status ? status.dataset.busy : null;
 
   if (signInButton) {
-    signInButton.addEventListener("click", () => withBusy(signInButton, signIn, busyText));
+    signInButton.addEventListener("click", () => withBusy(signInButton, signIn, busyText), { signal });
   }
   if (registerButton) {
     registerButton.addEventListener("click", () => withBusy(registerButton, () => {
       const labelInput = document.getElementById("passkey-label");
-      return register(labelInput ? labelInput.value : "");
-    }, busyText));
+      return register(labelInput ? labelInput.value : "", registerButton);
+    }, busyText), { signal });
   }
   reauthButtons.forEach((button) => {
-    if (button.dataset.reauthBound === "true") { return; }
-    button.dataset.reauthBound = "true";
-    button.addEventListener("click", () => withBusy(button, () => reauthPasskey(button), busyText));
+    button.addEventListener("click", () => withBusy(button, () => reauthPasskey(button), busyText), { signal });
   });
 }

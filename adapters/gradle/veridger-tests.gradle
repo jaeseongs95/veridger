@@ -13,8 +13,10 @@
 // suite (or -Pveridger.suite) names the suite of the files, which is the framework, junit5, when it is not given: two manifests
 // of one project, such as the one of the back end and the one of the browser tests, need different suites. variant (or
 // -Pveridger.variant) names the environment of a run when the same tests run in several ones, such as ubuntu and windows.
-// The source roots are those of the project's source sets unless sourceRoots names them (comma-separated, relative to the root
-// project).
+// projectRoot is the folder that the paths of the files are relative to: the one of the root project, unless an included build names
+// the folder of its repository.
+// The source roots are those of the project's source sets unless sourceRoots names them (comma-separated, relative to that
+// folder).
 //
 // Every test task carries the adapter on its class path and writes files of its own: the task test writes manifestFile and
 // resultsFile, every other task <task>-<file> next to them, where any character of a task name other than ASCII letters,
@@ -42,6 +44,7 @@ class VeridgerTestsExtension {
     String framework = 'junit5'
     String suite = null
     String variant = null
+    File projectRoot = null
     String sourceRoots = null
     String includeTags = null
     String excludeTags = null
@@ -124,7 +127,8 @@ def connect = {
     def manifestTarget = new File(baseOut, veridgerExt.manifestFile)
     def resultsTarget = new File(baseOut, veridgerExt.resultsFile)
     def framework = veridgerExt.framework
-    def rootPath = proj.rootDir.absolutePath
+    def rootDir = veridgerExt.projectRoot ?: proj.rootDir
+    def rootPath = rootDir.absolutePath
     def suite = veridgerExt.suite ?: setting('veridger.suite')
     def variant = veridgerExt.variant ?: setting('veridger.variant')
     def incProp = veridgerExt.includeTags ?: setting('veridger.include.tags')
@@ -132,7 +136,7 @@ def connect = {
     def sourceSets = proj.extensions.getByType(SourceSetContainer)
     def sourceRoots = veridgerExt.sourceRoots
     if (!sourceRoots) {
-        def rootDirPath = proj.rootDir.toPath().toAbsolutePath().normalize()
+        def rootDirPath = rootDir.toPath().toAbsolutePath().normalize()
         def roots = new LinkedHashSet<String>()
         sourceSets.each { SourceSet sourceSet ->
             sourceSet.allJava.srcDirs.each { File dir ->

@@ -2516,8 +2516,14 @@ function runCli(argv, defaultFramework) {
   // after a `--` everything is a file, whatever its name starts with
   const endOfOptions = argv.includes('--') ? argv.indexOf('--') : argv.length;
   const inputs = [];
+  const given = new Set();
 
   for (const arg of argv.slice(0, endOfOptions)) {
+    const name = /^--[^=]+=/.exec(arg)?.[0];
+    if (name !== undefined && given.has(name)) {
+      throw new Error(`an option given twice: ${JSON.stringify(arg)}`);
+    }
+    given.add(name);
     if (arg.startsWith('--out=')) {
       out = arg.slice('--out='.length);
     } else if (arg.startsWith('--root=')) {

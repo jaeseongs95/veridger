@@ -6,6 +6,7 @@
 
 import { message, syncScrollLock, isComposingKey } from "./dom.js";
 import { menuButtonOf } from "./menu.js";
+import { wasKept } from "./parts.js";
 
 // The element that opened each dialog: the focus goes back to it when the dialog closes.
 const dialogTriggers = new WeakMap();
@@ -13,6 +14,18 @@ const dialogTriggers = new WeakMap();
 const openers = new Map();
 // The element a Korean (or other) IME composition was started in, until it ends or loses the focus.
 let composingIn = null;
+
+// The dialog whose form was sent last and the name of the button that had opened it: when the form is refused, the page is
+// drawn anew with the dialog open, and the focus goes back to that button of the new page.
+let sentFrom = null;
+
+const nameOf = (button) => button.getAttribute("aria-label") || button.textContent.trim();
+
+function openerOfRefused(dialog) {
+  if (sentFrom?.dialog !== dialog.id) { return null; }
+  const named = Array.from(document.querySelectorAll("#main button")).filter((button) => nameOf(button) === sentFrom.opener);
+  return named.length === 1 ? named[0] : null;
+}
 
 /**
  * Whether an IME composition is open on the page. An input that is removed during its composition sends no event of the end, so
@@ -205,7 +218,8 @@ export function sendOnce(form, signal, onLock = () => {}) {
   }, { signal });
 }
 
-function isFocusableElement(el) {
+/** Whether {@code el} is on the page and can take the focus now. */
+export function isFocusableElement(el) {
   if (!el || typeof el.focus !== "function" || !document.contains(el)) { return false; }
   if (el.disabled || el.hidden || el.getAttribute("aria-hidden") === "true") { return false; }
   if (el.closest("[hidden]")) { return false; }
@@ -289,6 +303,8 @@ export function bindDialogBehavior(dialog) {
     if (event.defaultPrevented) { return; }
     sentEdits = dialog.dataset.dirty === "true";
     delete dialog.dataset.dirty;
+    const opener = dialogTriggers.get(dialog);
+    sentFrom = opener ? { dialog: dialog.id, opener: nameOf(opener) } : null;
   });
   dialog.addEventListener("veridger:write-failed", () => {
     if (sentEdits) { dialog.dataset.dirty = "true"; }
@@ -458,14 +474,16 @@ export function connectModals(signal) {
  * input of the page that the server marked as wrong.
  */
 export function connectAutoOpen() {
-  const autoOpenModals = document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]');
+  const autoOpenModals = [...document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]')]
+    .filter((dialog) => !wasKept(dialog));
   autoOpenModals.forEach((dialog) => {
-    openModal(dialog, null);
+    openModal(dialog, openerOfRefused(dialog));
     if (dialog.querySelector('[data-refusal], [aria-invalid="true"]')) { dialog.dataset.dirty = "true"; }
   });
+  sentFrom = null;
   if (autoOpenModals.length === 0) {
     const firstInvalid = document.querySelector('main [aria-invalid="true"]');
-    if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog")) {
+    if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog") && !wasKept(firstInvalid)) {
       firstInvalid.focus({ preventScroll: false });
     }
   }

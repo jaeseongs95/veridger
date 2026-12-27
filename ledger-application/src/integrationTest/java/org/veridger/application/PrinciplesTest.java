@@ -40,7 +40,6 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -51,7 +50,6 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Spec;
@@ -61,7 +59,6 @@ import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.ImportedActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
@@ -153,22 +150,18 @@ class PrinciplesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8497")
     @Test
-    @DisplayName("SVC-PRN-06: the stale save of an issue, a spec, a task and a criterion is a VERSION_CONFLICT with the version the row was read at and the version in the database now")
+    @DisplayName("SVC-PRN-06: the stale save of an issue, a spec and a task is a VERSION_CONFLICT with the version the row was read at and the version in the database now")
     void prn06_staleSaves(Scenario s) {
         SaveResult issue = s.newIssue("i");
         SaveResult spec = s.newSpec("sp");
         SaveResult task = s.newTask("t");
-        SaveResult criterion = s.newCriterion("1", "r", "c");
         Issue staleIssue = s.issue(issue.id());
         Spec staleSpec = s.spec(spec.id());
         Task staleTask = s.task(task.id());
-        Criterion staleCriterion = s.bean(CriterionRepository.class).findById(CriterionId.of(criterion.id()))
-                .orElseThrow();
         SaveService save = s.bean(SaveService.class);
         save.save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1, Map.of("title", "i2")));
         save.save(Scenario.AUTHOR, s.edit("spec", spec.id(), 1, Map.of("title", "sp2")));
         save.save(Scenario.AUTHOR, s.edit("task", task.id(), 1, Map.of("title", "t2")));
-        save.save(Scenario.AUTHOR, s.edit("criterion", criterion.id(), 1, Map.of("criterion_text", "changed")));
         Rows rows = s.bean(Rows.class);
 
         assertThat(Expect.failure(() -> ScopedValue.where(ActorScope.CURRENT, AuthorId.of(Scenario.AUTHOR))
@@ -180,9 +173,6 @@ class PrinciplesTest {
         assertThat(Expect.failure(() -> ScopedValue.where(ActorScope.CURRENT, AuthorId.of(Scenario.AUTHOR))
                 .call(() -> rows.saveTask(staleTask)), ConflictCode.VERSION_CONFLICT).args())
                 .containsExactly("task", task.id(), "1", "2");
-        assertThat(Expect.failure(() -> ScopedValue.where(ActorScope.CURRENT, AuthorId.of(Scenario.AUTHOR))
-                .call(() -> rows.saveCriterion(staleCriterion)), ConflictCode.VERSION_CONFLICT).args())
-                .containsExactly("criterion", criterion.id(), "1", "2");
         assertThat(s.issue(issue.id()).title()).isEqualTo("i2");
     }
 
@@ -193,7 +183,7 @@ class PrinciplesTest {
         try (Stream<Path> files = Files.walk(Path.of("src", "main", "java"))) {
             List<String> makers = files.filter(file -> file.toString().endsWith(".java")).filter(file -> {
                 try {
-                    return Files.readString(file).contains("ConflictCode.VERSION_CONFLICT");
+                    return Files.readString(file).contains("ConflictException(ConflictCode.VERSION_CONFLICT");
                 } catch (java.io.IOException failure) {
                     throw new java.io.UncheckedIOException(failure);
                 }

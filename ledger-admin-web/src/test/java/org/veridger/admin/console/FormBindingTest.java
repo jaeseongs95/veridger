@@ -51,8 +51,6 @@ class FormBindingTest {
                         new SpecsController.SpecFilter("p", "s", "pr", "o", "at", "m", 25, "c", "b")),
                 new Sent("project=p&state=s&owner=o&attention=at&milestone=m&limit=25&cursor=c&back=b",
                         new TasksController.TaskFilter("p", "s", "o", "at", "m", 25, "c", "b")),
-                new Sent("project=p&state=s&milestone=m&limit=25&cursor=c&back=b&archived=true",
-                        new TasksController.CriterionFilter("p", "s", "m", 25, "c", "b", true)),
                 new Sent("project=p&milestoneId=m&kind=k&state=s&priority=pr&tag=t&withoutTest=true&q=text&limit=25&cursor=c&back=b&manageTags=true",
                         new TestsController.CasesFilter("p", "m", "k", "s", "pr", "t", true, "text", 25, "c", "b", true)),
                 new Sent("project=p&milestoneId=m&kind=k&view=v&q=text&runState=s&runSource=so&cursor=c&back=b",
@@ -116,11 +114,11 @@ class FormBindingTest {
                                 "dv", "sw", 7, "s", 2L)),
                 new Sent("project=p&kind=k&title=t&purpose=pu&preconditions=pc&inputs=in&steps=st&expectedResult=er"
                         + "&postconditions=po&environment=en&priority=pr&tags=T1&tags=T2&milestoneIds=m1&milestoneIds=m2&operationKey=ok",
-                        new TestsController.NewCaseInput("p", "k", "t", "pu", "pc", "in", "st", "er", "po", "en", "pr",
+                        new TestsController.NewCaseInput("p", "k", "t", null, "pu", "pc", "in", "st", "er", "po", "en", "pr",
                                 List.of("T1", "T2"), List.of("m1", "m2"), "ok")),
                 new Sent("projectId=p&expectedVersion=2&title=t&purpose=pu&preconditions=pc&inputs=in&steps=st&expectedResult=er"
                         + "&postconditions=po&environment=en&priority=pr&tags=T1&tags=T2&state=s&reason=re&operationKey=ok",
-                        new TestsController.EditCaseInput("p", 2L, "t", "pu", "pc", "in", "st", "er", "po", "en", "pr",
+                        new TestsController.EditCaseInput("p", 2L, "t", null, "pu", "pc", "in", "st", "er", "po", "en", "pr",
                                 List.of("T1", "T2"), "s", "re", "ok")),
                 new Sent("project=p&code=c&name=n&state=s&expectedVersion=2&operationKey=ok&returnTo=r",
                         new TestsController.TagInput("p", "c", "n", "s", 2L, "ok", "r")),

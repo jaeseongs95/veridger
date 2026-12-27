@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.StreamSupport;
-import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
@@ -35,13 +34,11 @@ import tools.jackson.databind.PropertyNamingStrategies;
  * wire name of the property as the path). It is the one place that does; the method validation of the services and
  * the batch both use it. The one of a whole request is a bean of {@link LedgerValidationConfiguration}.
  */
-@RequiredArgsConstructor
 public final class ViolationTranslator {
 
     /** The constraint attributes that the arguments of a reason are made of, in the order of its placeholders. */
     private static final Map<ValidationReason, List<String>> REASON_ATTRIBUTES = Map.of(
             ValidationReason.MUST_BE_AT_MOST_CHARS, List.of("max"),
-            ValidationReason.MUST_HOLD_ITEMS, List.of("min", "max"),
             ValidationReason.MUST_BE_CHARS_RANGE, List.of("min", "max"),
             ValidationReason.OUT_OF_RANGE, List.of("min", "max"),
             ValidationReason.MUST_MATCH, List.of("regexp"));
@@ -66,12 +63,6 @@ public final class ViolationTranslator {
     }
 
     private static final WireNames WIRE = new WireNames();
-
-    /**
-     * What every path begins with, for a value that is one element of a request (the operation {@code ops[2]} of a batch has the
-     * paths {@code ops[2].reason}); empty for a whole request, whose paths are as the properties are named.
-     */
-    private final String pathPrefix;
 
     /**
      * The wire name of a property ({@code maxRows} is {@code max_rows}), for a failure that does not come from a
@@ -104,20 +95,13 @@ public final class ViolationTranslator {
     }
 
     /** The issues of a violation: those that a {@link SelfConsistent} record names, or the one of a constraint of a single value. */
-    private List<ValidationIssue> issues(ConstraintViolation<?> violation) {
+    private static List<ValidationIssue> issues(ConstraintViolation<?> violation) {
         if (violation.getConstraintDescriptor().getAnnotation() instanceof Consistent
                 && violation.getLeafBean() instanceof SelfConsistent bean) {
-            return bean.inconsistencies().stream().map(issue -> pathPrefix.isEmpty() ? issue
-                    : new ValidationIssue(prefixed(issue.path()), issue.reason(), issue.reasonArgs(), issue.allowed()))
-                    .toList();
+            return bean.inconsistencies();
         }
         ValidationReason reason = reason(violation);
         return List.of(new ValidationIssue(path(violation), reason, reasonArgs(reason, violation)));
-    }
-
-    /** A path that a constraint or a record names, behind the prefix. */
-    private String prefixed(String path) {
-        return pathPrefix.isEmpty() ? path : pathPrefix + '.' + path;
     }
 
     private static ValidationReason reason(ConstraintViolation<?> violation) {
@@ -145,14 +129,14 @@ public final class ViolationTranslator {
      * ({@code maxRows} is max_rows). The constraint of a parameter that is a single value has no property, so its path is the name
      * of the parameter.
      */
-    private String path(ConstraintViolation<?> violation) {
+    private static String path(ConstraintViolation<?> violation) {
         if (violation.getConstraintDescriptor().getAnnotation() instanceof Between range && !range.path().isEmpty()) {
-            return prefixed(range.path());
+            return range.path();
         }
         List<Path.Node> nodes = StreamSupport.stream(violation.getPropertyPath().spliterator(), false).toList();
         ElementKind named = nodes.stream().anyMatch(node -> node.getKind() == ElementKind.PROPERTY) ? ElementKind.PROPERTY
                 : ElementKind.PARAMETER;
-        StringBuilder wire = new StringBuilder(pathPrefix);
+        StringBuilder wire = new StringBuilder();
         for (Path.Node node : nodes) {
             if (node.getKind() == named && node.getName() != null) {
                 if (!wire.isEmpty()) {
