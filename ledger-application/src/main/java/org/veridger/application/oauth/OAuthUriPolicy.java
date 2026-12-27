@@ -45,11 +45,9 @@ public final class OAuthUriPolicy {
      * issuer. Returns empty when malformed or when a non-loopback host is not {@code https}.
      */
     public static Optional<String> canonicalHttpUri(@Nullable String raw) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
-            return Optional.empty();
-        }
         URI parsed;
         try {
+            // a blank or refused address is the empty text, which parses as a URI without a scheme
             parsed = new URI(oneLine(raw));
         } catch (URISyntaxException invalid) {
             return Optional.empty();
@@ -319,9 +317,6 @@ public final class OAuthUriPolicy {
      * whitespace) and returns its canonical lowercase form.
      */
     public static Optional<String> validateRedirectHost(@Nullable String raw) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
-            return Optional.empty();
-        }
         String trimmed = oneLine(raw).toLowerCase(Locale.ROOT);
         if (!isValidRedirectHost(trimmed)) {
             return Optional.empty();
@@ -369,7 +364,7 @@ public final class OAuthUriPolicy {
         }
         Set<String> normalized = new LinkedHashSet<>();
         for (String raw : hosts) {
-            if (!VisibleText.hasVisibleGlyph(raw)) {
+            if (VisibleText.token(raw).isEmpty()) {
                 continue;
             }
             String valid = validateRedirectHost(raw)
@@ -405,15 +400,20 @@ public final class OAuthUriPolicy {
 
     /**
      * Validates and canonicalizes a space-delimited OAuth {@code scope} parameter. Blank or omitted scope defaults to
-     * {@code "mcp:tools offline_access"}. Any unsupported scope token returns empty.
+     * {@code "mcp:tools offline_access"}. An unsupported scope token, or a character that a text of one line may not hold,
+     * returns empty.
      */
     public static Optional<String> normalizeScopes(@Nullable String rawScope) {
-        if (!VisibleText.hasVisibleGlyph(rawScope)) {
+        String scope = VisibleText.token(rawScope);
+        if (scope.isEmpty()) {
             return Optional.of(SCOPE_MCP_TOOLS + " " + SCOPE_OFFLINE_ACCESS);
+        }
+        if (VisibleText.firstDisallowed(scope, false) >= 0) {
+            return Optional.empty();
         }
         Set<String> tokens = new LinkedHashSet<>();
         tokens.add(SCOPE_MCP_TOOLS);
-        for (String part : WHITESPACE.split(VisibleText.stripEdges(rawScope))) {
+        for (String part : WHITESPACE.split(scope)) {
             if (!part.isEmpty()) {
                 if (!ALLOWED_SCOPE_SET.contains(part)) {
                     return Optional.empty();
@@ -434,12 +434,16 @@ public final class OAuthUriPolicy {
      * Checks that {@code narrowedScope} is a valid subset of {@code grantedScopes} during refresh-token exchange.
      */
     public static Optional<String> narrowScopes(@Nullable String narrowedScope, String grantedScopes) {
-        if (!VisibleText.hasVisibleGlyph(narrowedScope)) {
+        String narrowed = VisibleText.token(narrowedScope);
+        if (narrowed.isEmpty()) {
             return Optional.of(grantedScopes);
+        }
+        if (VisibleText.firstDisallowed(narrowed, false) >= 0) {
+            return Optional.empty();
         }
         Set<String> grantedSet = Set.of(WHITESPACE.split(VisibleText.stripEdges(grantedScopes)));
         Set<String> requested = new LinkedHashSet<>();
-        for (String part : WHITESPACE.split(VisibleText.stripEdges(narrowedScope))) {
+        for (String part : WHITESPACE.split(narrowed)) {
             if (!part.isEmpty()) {
                 if (!grantedSet.contains(part)) {
                     return Optional.empty();
@@ -498,9 +502,12 @@ public final class OAuthUriPolicy {
         return "/".equals(trimmed) ? "" : trimmed;
     }
 
-    /** The address without its invisible edges; empty when nothing is left or a character inside it is one that nobody sees. */
-    private static String oneLine(String raw) {
-        String value = VisibleText.stripEdges(raw);
+    /**
+     * The address without its invisible edges; empty when it is blank or holds a character that a text of one line may not hold,
+     * which is refused at an edge too and never trimmed away.
+     */
+    private static String oneLine(@Nullable String raw) {
+        String value = VisibleText.token(raw);
         return VisibleText.firstDisallowed(value, false) < 0 ? value : "";
     }
 }

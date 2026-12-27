@@ -51,7 +51,8 @@ public final class Main {
         try {
             ClientEnvironment environment = environment();
             if (arguments.length == 1 && HookCall.MCP.equals(arguments[0])) {
-                return new AgentPipe(SharedResident.of(environment), System.out, errors(), CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT))
+                CallMemory memory = CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT);
+                return new AgentPipe(SharedResident.of(environment), System.out, errors(), memory, Wire.REQUESTS_AT_ONCE)
                         .run(System.in);
             }
             // a host reads UTF-8, a person what the terminal shows

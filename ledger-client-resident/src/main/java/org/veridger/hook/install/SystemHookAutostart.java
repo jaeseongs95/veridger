@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
@@ -237,7 +238,7 @@ public final class SystemHookAutostart implements HookAutostart {
             throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(timeout, "timeout");
-        return ProcessCommandRunner.run(command, timeout, stdinText);
+        return ProcessCommandRunner.run(command, timeout, stdinText, RunResources.OF_THE_PROGRAM);
     }
 
     /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
@@ -246,25 +247,43 @@ public final class SystemHookAutostart implements HookAutostart {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(eventJson, "eventJson");
         Objects.requireNonNull(timeout, "timeout");
-        return ProcessCommandRunner.runSeparate(command, eventJson, timeout);
+        return runSmokeCommand(command, eventJson, timeout, RunResources.OF_THE_PROGRAM);
+    }
+
+    static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson, Duration timeout,
+            RunResources resources) throws IOException, InterruptedException {
+        return ProcessCommandRunner.runSeparate(command, eventJson, timeout, resources);
+    }
+
+    /** What a run of a command takes of this program: the folder that holds its input, and the threads that read its outputs. */
+    record RunResources(InputFolder inputFolder, ThreadFactory readers) {
+
+        static final RunResources OF_THE_PROGRAM = new RunResources(() -> PrivateTemp.directory("veridger-hook-"),
+                Thread.ofPlatform().daemon().factory());
+    }
+
+    /** Makes the private folder of one input. */
+    @FunctionalInterface
+    interface InputFolder {
+        Path create() throws IOException;
     }
 
     private static final class ProcessCommandRunner implements CommandRunner {
 
         @Override
         public CommandOutput run(List<String> command, Duration timeout) throws IOException, InterruptedException {
-            return run(command, timeout, null);
+            return run(command, timeout, null, RunResources.OF_THE_PROGRAM);
         }
 
-        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText)
+        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText, RunResources resources)
                 throws IOException, InterruptedException {
-            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText);
+            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText, resources);
             return new CommandOutput(captured.exitCode(), captured.stdout(), captured.timedOut());
         }
 
-        static HookInstallEnvironment.SmokeResult runSeparate(List<String> command, String stdinText, Duration timeout)
-                throws IOException, InterruptedException {
-            Captured captured = capture(new ProcessBuilder(command), timeout, stdinText);
+        static HookInstallEnvironment.SmokeResult runSeparate(List<String> command, String stdinText, Duration timeout,
+                RunResources resources) throws IOException, InterruptedException {
+            Captured captured = capture(new ProcessBuilder(command), timeout, stdinText, resources);
             String errText = captured.timedOut() ? "smoke command timed out" : captured.stderr();
             return new HookInstallEnvironment.SmokeResult(captured.exitCode(), captured.stdout(), errText);
         }
@@ -276,16 +295,16 @@ public final class SystemHookAutostart implements HookAutostart {
          * Runs one process with its input from a file. A pipe would need a thread that fills it, and nothing can end that thread
          * while a process that outlives the command keeps the pipe open without reading it.
          */
-        private static Captured capture(ProcessBuilder builder, Duration timeout, @Nullable String stdinText)
-                throws IOException, InterruptedException {
+        private static Captured capture(ProcessBuilder builder, Duration timeout, @Nullable String stdinText,
+                RunResources resources) throws IOException, InterruptedException {
             if (stdinText == null) {
-                return capture(builder, timeout);
+                return capture(builder, timeout, resources.readers());
             }
-            Path folder = PrivateTemp.directory("veridger-hook-");
+            Path folder = resources.inputFolder().create();
             Path input = folder.resolve("stdin");
             try {
                 Files.writeString(input, stdinText, StandardOpenOption.CREATE_NEW);
-                return capture(builder.redirectInput(input.toFile()), timeout);
+                return capture(builder.redirectInput(input.toFile()), timeout, resources.readers());
             } finally {
                 delete(input, folder);
             }
@@ -303,12 +322,16 @@ public final class SystemHookAutostart implements HookAutostart {
         }
 
         /** Runs one process to its end or to the time limit; nothing of it, and no reader of its output, is left behind. */
-        private static Captured capture(ProcessBuilder builder, Duration timeout) throws IOException, InterruptedException {
+        private static Captured capture(ProcessBuilder builder, Duration timeout, ThreadFactory readers)
+                throws IOException, InterruptedException {
             Process process = builder.start();
-            BoundedCollector stdout = BoundedCollector.start("hook-command-stdout", process.getInputStream());
-            BoundedCollector stderr = BoundedCollector.start("hook-command-stderr", process.getErrorStream());
+            BoundedCollector stdout = new BoundedCollector("hook-command-stdout", process.getInputStream(), readers);
+            BoundedCollector stderr = new BoundedCollector("hook-command-stderr", process.getErrorStream(), readers);
             boolean exited = false;
             try {
+                // a thread that the machine cannot give ends the command like every other failure
+                stdout.start();
+                stderr.start();
                 process.getOutputStream().close();
                 exited = process.waitFor(timeout);
             } finally {
@@ -375,15 +398,14 @@ public final class SystemHookAutostart implements HookAutostart {
         private final CountDownLatch commandEnded = new CountDownLatch(1);
         private @Nullable IOException failure;
 
-        private BoundedCollector(String name, InputStream source) {
+        private BoundedCollector(String name, InputStream source, ThreadFactory readers) {
             this.source = source;
-            this.reader = Thread.ofPlatform().daemon().name(name).unstarted(this);
+            this.reader = readers.newThread(this);
+            reader.setName(name);
         }
 
-        static BoundedCollector start(String name, InputStream source) {
-            BoundedCollector collector = new BoundedCollector(name, source);
-            collector.reader.start();
-            return collector;
+        void start() {
+            reader.start();
         }
 
         @Override
@@ -423,8 +445,15 @@ public final class SystemHookAutostart implements HookAutostart {
             return total > 0;
         }
 
-        /** Tells the reader that the command ended and waits for the rest of its output; an interrupt ends the wait and stays set. */
+        /**
+         * Tells the reader that the command ended and waits for the rest of its output; an interrupt ends the wait and stays set.
+         * The output of a reader that was never started is closed here.
+         */
         void finish() {
+            if (reader.getState() == Thread.State.NEW) {
+                close();
+                return;
+            }
             commandEnded.countDown();
             try {
                 if (!reader.join(GRACE)) {
@@ -432,6 +461,14 @@ public final class SystemHookAutostart implements HookAutostart {
                 }
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
+            }
+        }
+
+        private void close() {
+            try {
+                source.close();
+            } catch (IOException notClosed) {
+                LOG.warn("an output of an ended command could not be closed: {}", reader.getName(), notClosed);
             }
         }
 

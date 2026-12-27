@@ -24,6 +24,12 @@ import java.util.List;
  */
 public final class Wire {
 
+    /**
+     * The most requests that the resident program answers at once ({@code server.tomcat.threads.max} of its settings). A program
+     * that sends to it needs no more threads for its calls: a further request would only wait there.
+     */
+    public static final int REQUESTS_AT_ONCE = 200;
+
     /** The most words of a command line the resident program accepts (the hook takes one to three). */
     static final int MAX_ARGUMENTS = 16;
 

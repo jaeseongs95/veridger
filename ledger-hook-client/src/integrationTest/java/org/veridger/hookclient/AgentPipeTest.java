@@ -26,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -126,7 +127,12 @@ class AgentPipeTest {
     }
 
     private AgentPipe pipe(OutputStream out, PrintStream err, CallMemory memory) throws IOException {
-        return new AgentPipe(SharedResident.of(setup.environment()), new PrintStream(out, true, StandardCharsets.UTF_8), err, memory);
+        return pipe(out, err, memory, Wire.REQUESTS_AT_ONCE);
+    }
+
+    private AgentPipe pipe(OutputStream out, PrintStream err, CallMemory memory, int callThreads) throws IOException {
+        return new AgentPipe(SharedResident.of(setup.environment()), new PrintStream(out, true, StandardCharsets.UTF_8), err,
+                memory, callThreads);
     }
 
     private static InputStream input(String... lines) {
@@ -422,6 +428,38 @@ class AgentPipeTest {
         List<String> answers = out.toString(StandardCharsets.UTF_8).lines().toList();
         assertThat(answers).hasSize(2);
         assertThat(answers.getLast()).startsWith("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{").contains("SERVER_ANSWER_TOO_LARGE: ");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d6-1")
+    @Test
+    @DisplayName("a message beyond the threads of the calls waits for one of them: no further thread is started, and it is "
+            + "answered all the same")
+    void theThreadsOfTheCallsHaveABound() throws Exception {
+        CountDownLatch allTaken = new CountDownLatch(1);
+        calls = (exchange, request) -> {
+            await(allTaken);
+            send(exchange, 200, "application/json", request.body().contains("\"id\":7") ? RESULT
+                    : request.body().contains("\"id\":8") ? RESULT.replace("7", "8") : RESULT.replace("7", "9"));
+        };
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        AgentPipe pipe = pipe(out, System.err, CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT), 2);
+        AtomicInteger threads = new AtomicInteger();
+        // the end of the input is read when every message before it has been taken
+        InputStream in = new SequenceInputStream(input(INITIALIZE, INITIALIZED, CALL, CALL.replace("7", "8"),
+                CALL.replace("7", "9")), new InputStream() {
+                    @Override
+                    public int read() {
+                        threads.set(pipe.calls().getPoolSize());
+                        allTaken.countDown();
+                        return -1;
+                    }
+                });
+
+        assertThat(pipe.run(in)).isZero();
+
+        assertThat(threads).hasValue(2);
+        assertThat(out.toString(StandardCharsets.UTF_8).lines())
+                .containsExactlyInAnyOrder(BEGUN, RESULT, RESULT.replace("7", "8"), RESULT.replace("7", "9"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10311")

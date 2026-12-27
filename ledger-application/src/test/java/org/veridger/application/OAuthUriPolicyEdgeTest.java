@@ -116,6 +116,26 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.containsScope(" ", "mcp:tools")).isFalse();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d6-1")
+    @ParameterizedTest(name = "[{index}]")
+    @ValueSource(strings = {"\t", "\u000B", "\u2028", "\r\n"})
+    @DisplayName("OAP-14: a control character at an edge of an address, a redirect host or a scope is refused, not trimmed away, "
+            + "and a value of nothing else is not taken for one left out")
+    void controlCharactersAreRefused(String control) {
+        for (String raw : List.of(control, control + "https://mcp.example.test/mcp", "https://mcp.example.test/mcp" + control)) {
+            assertThat(OAuthUriPolicy.canonicalHttpUri(raw)).isEmpty();
+        }
+        for (String raw : List.of(control, control + "app.example.com", "app.example.com" + control)) {
+            assertThat(OAuthUriPolicy.validateRedirectHost(raw)).isEmpty();
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidDcrRedirectHosts(List.of(raw)))
+                    .satisfies(refusal("dcr_redirect_hosts", ValidationReason.OAUTH_REDIRECT_HOST_INVALID));
+        }
+        for (String raw : List.of(control, control + "mcp:tools", "mcp:tools" + control)) {
+            assertThat(OAuthUriPolicy.normalizeScopes(raw)).isEmpty();
+            assertThat(OAuthUriPolicy.narrowScopes(raw, "mcp:tools offline_access")).isEmpty();
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1121")
     @Test
     @DisplayName("manual redirect URI policy accepts bounded trailing single-segment HTTPS path wildcards and rejects broader or malformed wildcards")
