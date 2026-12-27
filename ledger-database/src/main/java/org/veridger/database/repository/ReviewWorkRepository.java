@@ -32,16 +32,16 @@ public class ReviewWorkRepository {
 
     /** One kind of work: its table, the column of its state, and its states. */
     private record Kind(HistoryEntity entity, String table, String state, Enum<?> reported, Enum<?> verified, Enum<?> working,
-            String unfinished) {
+            List<Enum<?>> unfinished) {
     }
 
     private static final List<Kind> KINDS = List.of(
             new Kind(HistoryEntity.ISSUE, "issue", "status", IssueStatus.RESOLVED, IssueStatus.VERIFIED,
-                    IssueStatus.OPEN, StateParameters.of(IssueStatus.OPEN)),
+                    IssueStatus.OPEN, List.of(IssueStatus.OPEN)),
             new Kind(HistoryEntity.SPEC, "spec", "status", SpecStatus.COMPLETED, SpecStatus.VERIFIED,
-                    SpecStatus.ACTIVE, StateParameters.of(SpecStatus.PLANNED, SpecStatus.ACTIVE, SpecStatus.BLOCKED)),
+                    SpecStatus.ACTIVE, List.of(SpecStatus.PLANNED, SpecStatus.ACTIVE, SpecStatus.BLOCKED)),
             new Kind(HistoryEntity.TASK, "task", "state", TaskState.COMPLETED, TaskState.VERIFIED,
-                    TaskState.ACTIVE, StateParameters.of(TaskState.PLANNED, TaskState.ACTIVE, TaskState.BLOCKED)));
+                    TaskState.ACTIVE, List.of(TaskState.PLANNED, TaskState.ACTIVE, TaskState.BLOCKED)));
 
     private static final Map<ReviewWork, String> ITEMS = new EnumMap<>(Map.of(
             ReviewWork.WAITING, KINDS.stream().map(ReviewWorkRepository::waiting).collect(Collectors.joining(" UNION ALL ")),
@@ -67,12 +67,11 @@ public class ReviewWorkRepository {
      * reviewer. A return that was undone or answered with a new report is followed by such a report, so it is not the newest one.
      */
     private static String returned(Kind kind) {
-        String reported = StateParameters.of(kind.reported());
-        String judged = StateParameters.of(kind.reported(), kind.verified());
         return select(kind) + " JOIN history h ON h.id = (SELECT MAX(x.id) FROM history x WHERE x.entity = "
-                + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND (x.to_state = " + reported
-                + " OR x.from_state IN (" + judged + "))) WHERE w." + kind.state() + " IN (" + kind.unfinished()
-                + ") AND h.from_state IN (" + judged + ") AND h.to_state = " + StateParameters.of(kind.working())
+                + StateParameters.of(kind.entity()) + " AND x.entity_id = w.id AND (x.to_state = " + StateParameters.of(kind.reported())
+                + " OR x.from_state IN (" + StateParameters.of(kind.reported(), kind.verified()) + "))) WHERE w." + kind.state()
+                + " IN (" + StateParameters.of(kind.unfinished().toArray(Enum<?>[]::new)) + ") AND h.from_state IN ("
+                + StateParameters.of(kind.reported(), kind.verified()) + ") AND h.to_state = " + StateParameters.of(kind.working())
                 + " AND h.login = :reviewer" + inProject();
     }
 

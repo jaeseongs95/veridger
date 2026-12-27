@@ -16,6 +16,7 @@ import org.veridger.domain.value.OwnerIdentity;
  * purpose. Each is one history row of the purpose and one row of the owner's audit trail.
  */
 @Service
+@Transactional
 @RequiredArgsConstructor
 public class ConsolePurposeService {
 
@@ -25,7 +26,6 @@ public class ConsolePurposeService {
     private final OwnerAuditWriter audit;
 
     /** Takes {@code action} on the purpose of version {@code expectedVersion}. */
-    @Transactional
     public WriteResult.PurposeResult decide(OwnerIdentity owner, @Nullable String projectId, @Nullable String id,
             PurposeAction action, @Nullable Long expectedVersion, String operationKey) {
         WriteOperation.Answer<WriteResult.PurposeResult> answer = purposes.answerAsConsole(

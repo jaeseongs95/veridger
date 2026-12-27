@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.LongConsumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -22,13 +23,13 @@ import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.PurposeRepository;
+import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
+import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -217,7 +218,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
                     OwnerKind.SPEC.token() + ", " + OwnerKind.TASK.token());
         }
         Subject subject = subject(ctx, project, owner, kind);
-        List<TestScopeRepository.Link> current = scopes.links(owner);
+        List<TestScopeRepository.Link> current = scopes.links(project.value(), owner);
         if (change.action() == TestLinkAction.CARRY) {
             return carry(ctx, subject, current, change, reason);
         }
@@ -256,7 +257,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         if (change.adds()) {
             scopes.insertLink(touched);
         } else {
-            scopes.deleteLink(owner, touched.linkNo());
+            scopes.deleteLink(project, owner, touched.linkNo());
         }
         scoping.changeMembers(owner, project, milestone.id(), gained, lost);
         ChangeSet changes = ChangeSet.empty()
@@ -281,7 +282,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
             scopes.insertLink(touched);
         } else {
             touched = numbered(owner, current, Objects.requireNonNull(change.linkNo()));
-            scopes.deleteLink(owner, touched.linkNo());
+            scopes.deleteLink(subject.project().value(), owner, touched.linkNo());
         }
         ChangeSet changes = ChangeSet.empty()
                 .with("link", change.adds() ? null : describe(touched), change.adds() ? describe(touched) : null)
@@ -291,7 +292,10 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         return result(ctx, subject, null, change, touched.linkNo(), 0, 0, historyId);
     }
 
-    /** Points a link of a specification or a task at another of its items: the one that its case checks now. */
+    /**
+     * Points a link of a specification or a task at another of its items: the one that its case checks now. The item it checked
+     * before counts as reworded into it, so a record of that item as taken out of the text is forgotten.
+     */
     private TestLinkResult carry(WriteContext ctx, Subject subject, List<TestScopeRepository.Link> current, Change change,
             @Nullable String reason) {
         TestScopeRepository.Owner owner = subject.owner();
@@ -300,7 +304,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         if (Objects.equals(link.itemKey(), item.key())) {
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
         }
-        scopes.carry(owner, link.linkNo(), item.key(), item.text(), link.itemKey());
+        scopes.carry(subject.project().value(), owner, link.linkNo(), item.key(), item.text(), link.itemKey());
         ChangeSet changes = ChangeSet.empty()
                 .with("link", null, describe(link))
                 .with("item", link.itemText(), item.text())
@@ -309,11 +313,22 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
                 : HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(), HistoryOp.EDIT, changes).withOwner(owner.id())
                         .withProject(subject.project().value()).ofMilestone(link.milestoneId());
         long historyId = append(ctx, entry);
+        String replaced = link.itemKey();
+        if (replaced != null) {
+            // the item that the link checked was reworded into the one it checks now: it is replaced, not taken out of the text
+            LongConsumer forget = ignored -> items.undrop(owner, List.of(replaced));
+            BatchBuffer batch = ctx.batch();
+            if (batch == null) {
+                forget.accept(historyId);
+            } else {
+                batch.afterHistory(historyId, forget);
+            }
+        }
         int members = link.milestoneId() == null ? 0 : scopes.memberCount(owner);
         return result(ctx, subject, link.milestoneId(), change, link.linkNo(), members, 0, historyId);
     }
 
-    /** The link that an added change makes; an equal link that the record has already changes nothing. */
+    /** The link that an added change makes; for a record without a test scope, an equal link that it has changes nothing. */
     private TestScopeRepository.Link added(WriteContext ctx, Subject subject, List<TestScopeRepository.Link> current,
             Change change, @Nullable String milestoneId) {
         String project = subject.project().value();
@@ -328,12 +343,14 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         }
         RecordItems.Item item = change.item() == null ? null : item(subject, change.item());
         String itemKey = item == null ? null : item.key();
-        if (current.stream().anyMatch(l -> l.mode() == mode && l.kind() == kind && Objects.equals(l.pattern(), pattern)
-                && Objects.equals(l.itemKey(), itemKey))) {
+        // a rule of a test scope may be given twice, and a case stays in the scope until every rule that holds it is gone; a link
+        // of another record names one case, which it names once
+        if (!subject.kind().judged() && current.stream().anyMatch(l -> l.mode() == mode && l.kind() == kind
+                && Objects.equals(l.pattern(), pattern) && Objects.equals(l.itemKey(), itemKey))) {
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
         }
         TestScopeRepository.Owner owner = subject.owner();
-        return new TestScopeRepository.Link(project, owner.entity(), owner.id(), scopes.nextLinkNo(owner), milestoneId, mode,
+        return new TestScopeRepository.Link(project, owner.entity(), owner.id(), scopes.nextLinkNo(project, owner), milestoneId, mode,
                 kind, pattern, itemKey, item == null ? null : item.text(), null, subject.ruleVerNo(), ctx.author().value(),
                 now());
     }
@@ -382,7 +399,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
      * are forgotten with its links. Each link is one history row in the project it leaves. The caller holds the rows of both
      * projects.
      */
-    void endMoved(WriteContext ctx, HistoryEntity entity, String id) {
+    void endMoved(WriteContext ctx, ProjectId left, HistoryEntity entity, String id) {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         List<String> itemsAsked = items.demandsOf(owner).stream().map(TestItemRepository.Change::text).toList();
         if (!itemsAsked.isEmpty()) {
@@ -398,11 +415,11 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
                 demands.delete(owner, asked);
             }
         }
-        List<TestScopeRepository.Link> links = scopes.links(owner);
+        String project = left.value();
+        List<TestScopeRepository.Link> links = scopes.links(project, owner);
         if (links.isEmpty()) {
             return;
         }
-        String project = links.getFirst().projectId();
         // the links of one task all read the same milestone; those of a specification read none
         String milestoneId = links.getFirst().milestoneId();
         TestMilestones.Milestone milestone = milestoneId == null ? null : milestones.milestone(project, milestoneId, null);
@@ -412,7 +429,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
             scopes.changeMembers(owner, project, milestone.id(), List.of(), members);
         }
         for (TestScopeRepository.Link link : links) {
-            scopes.deleteLink(owner, link.linkNo());
+            scopes.deleteLink(project, owner, link.linkNo());
             ChangeSet changes = ChangeSet.empty().with("milestone", milestone == null ? null : milestone.name(), null)
                     .with("link", describe(link), null);
             HistoryWriter.Entry entry = HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(), HistoryOp.EDIT, changes)

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -19,6 +20,7 @@ import org.commonmark.node.SourceSpan;
 import org.commonmark.parser.IncludeSourceSpans;
 import org.commonmark.parser.Parser;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The items of a record that test cases check: each entry of a top-level list (numbered or with bullets) in the acceptance criteria
@@ -47,7 +49,7 @@ public final class RecordItems {
 
     /** The items of the text in their order; none for an empty text or one without a top-level list. */
     public static List<Item> of(@Nullable String text) {
-        if (text == null || text.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(text)) {
             return List.of();
         }
         String[] lines = LINES.split(text, -1);
@@ -78,7 +80,7 @@ public final class RecordItems {
 
     /** The item with this digest, or none. */
     public static Optional<Item> keyed(List<Item> items, String key) {
-        return items.stream().filter(item -> item.key().equals(key)).findFirst();
+        return items.stream().filter(item -> Objects.equals(item.key(), key)).findFirst();
     }
 
     /** The source of a list entry, line by line, without its mark. */
@@ -97,7 +99,7 @@ public final class RecordItems {
     }
 
     private static String normalize(String source) {
-        return BLANKS.matcher(source).replaceAll(" ").strip();
+        return VisibleText.stripEdges(BLANKS.matcher(source).replaceAll(" "));
     }
 
     private static String key(String normalized) {

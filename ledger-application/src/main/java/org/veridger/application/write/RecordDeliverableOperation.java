@@ -222,7 +222,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         if (targetUpdate.completed()) {
             ChangeSet changes = ChangeSet.empty().with("deliverable", null, deliverableRef)
                     .withIfChanged("owner_actor_id", targetUpdate.oldOwner(), targetUpdate.newOwner());
-            if (targetUpdate.testsWaived() != null) {
+            if (targetUpdate.testsWaived() != null || targetUpdate.coverageWaived() != null) {
                 changes = changes.with(TransitionOperation.TESTS_WAIVED, null, mark.testsWaiver());
             }
             transitionHistoryId = append(ctx, HistoryWriter.Entry.of(target.historyEntity(), targetId,
@@ -236,6 +236,10 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                 testGate.recordWaiver(ctx, transitionHistoryId, target.historyEntity(), targetId,
                         targetUpdate.projectId(), targetUpdate.toState(), Objects.requireNonNull(mark.testsWaiver()),
                         targetUpdate.testsWaived());
+            } else if (targetUpdate.coverageWaived() != null) {
+                coverageGate.recordWaiver(ctx, transitionHistoryId, target.historyEntity(), targetId,
+                        targetUpdate.projectId(), targetUpdate.toState(), Objects.requireNonNull(mark.testsWaiver()),
+                        targetUpdate.coverageWaived());
             }
         }
 
@@ -310,11 +314,11 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     /** What the call did to its target: {@code completed} it, which also makes the author its owner, or neither. */
     private record TargetUpdate(ProjectId projectId, boolean completed, String fromState, String toState,
             @Nullable String oldOwner, @Nullable String newOwner, long version, Snapshot before, Known known,
-            TestGate.@Nullable Status testsWaived) {
+            TestGate.@Nullable Status testsWaived, CoverageGate.@Nullable Waived coverageWaived) {
 
         static TargetUpdate recorded(ProjectId projectId, String state, @Nullable String owner, long version,
                 Snapshot before, Known known) {
-            return new TargetUpdate(projectId, false, state, state, owner, owner, version, before, known, null);
+            return new TargetUpdate(projectId, false, state, state, owner, owner, version, before, known, null, null);
         }
     }
 
@@ -342,11 +346,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             TestGate.Status testsWaived = testGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(),
                     IssueStatus.RESOLVED, mark.testsWaiver());
             workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), IssueStatus.RESOLVED, null);
-            coverageGate.requireCovered(HistoryEntity.ISSUE, id.value(), row.projectId(), mark.testsWaiver());
+            CoverageGate.Waived coverageWaived = coverageGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(),
+                    mark.testsWaiver());
             Issue after = row.transitioned(IssueStatus.RESOLVED, null, now).ownedBy(author, now);
             long version = rows().saveIssue(after).version();
-            return new TargetUpdate(row.projectId(), true, IssueStatus.OPEN.name(),
-                    IssueStatus.RESOLVED.name(), oldOwner, author.value(), version, before, known, testsWaived);
+            return new TargetUpdate(row.projectId(), true, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(), oldOwner,
+                    author.value(), version, before, known, testsWaived, coverageWaived);
         }
         known.requireNews();
         // the deliverable is a write to the issue: its version goes up, and its state and owner stay
@@ -373,11 +378,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         if (canComplete && mark.done()) {
             itemChecks.requireReturned(ctx, HistoryEntity.SPEC, id.value(), pinnedProject.value(), row.acceptanceCriteria(),
                     null);
-            coverageGate.requireCovered(HistoryEntity.SPEC, id.value(), pinnedProject, mark.testsWaiver());
+            CoverageGate.Waived coverageWaived = coverageGate.waiverOf(ctx, HistoryEntity.SPEC, id.value(), pinnedProject,
+                    mark.testsWaiver());
             Spec after = row.transitioned(SpecStatus.COMPLETED, now).ownedBy(author, now);
             long version = rows().saveSpec(after).version();
             return new TargetUpdate(row.projectId(), true, row.status().name(), SpecStatus.COMPLETED.name(), oldOwner,
-                    author.value(), version, before, known, null);
+                    author.value(), version, before, known, null, coverageWaived);
         }
         known.requireNews();
         long version = rows().saveSpec(row.ownedBy(row.ownerActorId(), now)).version();
@@ -408,10 +414,11 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             workRuleCheckGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, TaskState.COMPLETED, null);
             itemChecks.requireReturned(ctx, HistoryEntity.TASK, id.value(), pinnedProject.value(), row.successCondition(),
                     null);
-            coverageGate.requireCovered(HistoryEntity.TASK, id.value(), pinnedProject, mark.testsWaiver());
+            CoverageGate.Waived coverageWaived = coverageGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject,
+                    mark.testsWaiver());
             long version = rows().saveTask(written(row, TaskState.COMPLETED, author, now)).version();
             return new TargetUpdate(row.projectId(), true, row.state().name(), TaskState.COMPLETED.name(), oldOwner,
-                    author.value(), version, before, known, testsWaived);
+                    author.value(), version, before, known, testsWaived, coverageWaived);
         }
         known.requireNews();
         long version = rows().saveTask(written(row, row.state(), row.ownerActorId(), now)).version();

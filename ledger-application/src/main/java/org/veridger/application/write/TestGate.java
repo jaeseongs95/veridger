@@ -4,27 +4,25 @@ package org.veridger.application.write;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongConsumer;
-import java.util.Objects;
-import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.domain.value.IdOrder;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseDemandRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
@@ -32,8 +30,11 @@ import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.LifecycleState;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.ProjectId;
 
 /**
@@ -92,6 +93,7 @@ public class TestGate {
     private final ReviewReversals reversals;
     private final TestCompletionWaiverRepository waivers;
     private final TestCaseDemandRepository demands;
+    private final TestScopeDropRepository drops;
     private final Clock clock;
 
     /** The status of the completion of an issue or task of {@code project} as it is now (read-only console display). */
@@ -109,7 +111,7 @@ public class TestGate {
         if (!required && askedBack.isEmpty()) {
             return Status.NOT_REQUIRED;
         }
-        List<TestScopeRepository.Link> links = scopes.links(owner);
+        List<TestScopeRepository.Link> links = scopes.links(project.value(), owner);
         if (links.isEmpty()) {
             return new Status(required, null, TestTally.EMPTY, askedBack, List.of(), false);
         }
@@ -121,18 +123,27 @@ public class TestGate {
         boolean left = milestones.milestonesForItem(project.value(), entity, id).stream()
                 .noneMatch(m -> Objects.equals(m.id(), milestone));
         return new Status(required, milestone, TestTally.of(standing.values()), notMet(askedBack, standing),
-                outside(project.value(), milestone, links, standing.keySet()), left);
+                outside(owner, project.value(), milestone, links, standing.keySet()), left);
     }
 
     /**
      * The cases that a link names to include but that are not in the scope because they cannot be: not linked to the milestone, or
-     * not active or enabled in it. A case that an EXCLUDE link takes out can be in the scope, so it is not among them.
+     * not active or enabled in it. A case that an EXCLUDE link takes out can be in the scope, so it is not among them, and neither
+     * is one that the scope lost after it was in it in this milestone: that one is kept in sight as dropped, with who took it out
+     * and why. A drop recorded in another milestone does not count here.
      */
-    private List<String> outside(String project, String milestone, List<TestScopeRepository.Link> links, Set<String> members) {
-        return links.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
+    private List<String> outside(TestScopeRepository.Owner owner, String project, String milestone,
+            List<TestScopeRepository.Link> links, Set<String> members) {
+        List<String> missing = links.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
                 .map(TestScopeRepository.Link::pattern).distinct().filter(id -> !members.contains(id))
-                .filter(id -> cases.scopeCandidatesOfRule(project, milestone, TestPatternKind.CASE, id).isEmpty())
-                .sorted(IdOrder.BY_NUMBER).toList();
+                .filter(id -> cases.scopeCandidatesOfRule(project, milestone, TestPatternKind.CASE, id).isEmpty()).toList();
+        if (missing.isEmpty()) {
+            return missing;
+        }
+        Set<String> dropped = new HashSet<>();
+        drops.ofMilestone(milestone, missing).stream().filter(drop -> Objects.equals(drop.owner(), owner))
+                .forEach(drop -> dropped.add(drop.caseId()));
+        return missing.stream().filter(id -> !dropped.contains(id)).sorted(IdOrder.BY_NUMBER).toList();
     }
 
     /**
@@ -155,7 +166,7 @@ public class TestGate {
         if (asked.isEmpty()) {
             return Map.of();
         }
-        List<TestScopeRepository.Link> links = scopes.links(owner);
+        List<TestScopeRepository.Link> links = scopes.links(project, owner);
         Map<String, TestStanding> standing = links.isEmpty() ? Map.of()
                 : standingsOf(owner, project, Objects.requireNonNull(links.getFirst().milestoneId()));
         List<String> missing = notMet(asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList(), standing);

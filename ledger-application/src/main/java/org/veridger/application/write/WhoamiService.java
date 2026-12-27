@@ -63,7 +63,7 @@ public class WhoamiService {
                 new Whoami(malformed.text(), false, channel.mayVerify(), channel.login(), List.of(), null);
             case McpCallerResolver.Proof.Proven proven -> {
                 List<SessionGrant> live = grants.findLive(proven.author(), clock.instant());
-                boolean canVerify = channel.mayVerify() || ReviewGuidelineNotices.mayReview(live);
+                boolean canVerify = channel.mayVerify() || live.stream().anyMatch(grant -> grant.scope() == Scope.VERIFY);
                 String login = canVerify ? Channel.REVIEWER.login() : channel.login();
                 List<GrantView> views = live.stream()
                         .filter(grant -> project == null || Objects.equals(grant.projectId(), project))

@@ -73,7 +73,6 @@
 | `test_oidc_trust` | `ix_test_oidc_trust_proj` | 프로젝트의 신뢰 정책 | `OidcTrustRepository.listActiveByProjectAndIssuer`, `OidcTrustRepository.listByProject` | `project_id`, `state` | `id` (순서) |
 | `test_result` | `ix_tres_case` | 한 케이스의 결과 | `TestRunRepository.flakyInWindow`, `TestRunRepository.caseResults` | `case_id` | `run_id` (순서) |
 | `test_link` | `ix_tlink_milestone` | 한 마일스톤의 테스트 범위 연결 | `TestScopeRepository.linksOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (순서) |
-| `test_link` | `ix_tlink_owner` | 한 프로젝트에서 한 종류 기록의 연결 | `TestScopeRepository.linksOfProject` | `project_id`, `owner_entity` | `owner_id`, `link_no` (범위, 순서) |
 | `test_link` | `ix_tlink_pattern` | 케이스를 가리키는 연결 | `TestScopeRepository.linksOfCases`, `TestScopeRepository.linkedCases`, `TestCaseRepository.casePage` | `project_id`, `pattern_kind`, `pattern` | - |
 | `test_run` | `ix_trun_milestone` | 번호 순서의 마일스톤 실행 | `TestRunRepository.runs`, `TestRunRepository.runPage` | `milestone_id` | `run_no` (범위, 순서) |
 | `test_run` | `ix_trun_proj_ms_pub` | 한 마일스톤의 최신 공개 실행 | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (범위, 순서) |

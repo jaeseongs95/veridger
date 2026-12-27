@@ -3,14 +3,15 @@
 package org.veridger.application.tests;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
-import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.database.repository.TestRunCoverageRepository.OfMilestone;
+import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.CoverageStanding;
@@ -23,6 +24,14 @@ import org.veridger.domain.rule.CoverageStanding;
 @RequiredArgsConstructor
 public class CoverageReads {
 
+    /** The coverage of the latest published run of a milestone that reported one. */
+    public record RunCoverage(String milestoneId, String milestoneName, String runId, Instant publishedAt, CodeCoverage coverage) {
+
+        static RunCoverage of(OfMilestone row) {
+            return new RunCoverage(row.milestoneId(), row.milestoneName(), row.runId(), row.publishedAt(), row.coverage());
+        }
+    }
+
     /**
      * The code coverage of a milestone.
      *
@@ -30,7 +39,7 @@ public class CoverageReads {
      * @param previous that of the nearest earlier milestone that has one, or null; it is read only beside {@code latest}
      */
     public record MilestoneCoverage(CoverageStanding standing, @Nullable Integer lineMinimum, @Nullable Integer branchMinimum,
-            @Nullable OfMilestone latest, @Nullable OfMilestone previous) {
+            @Nullable RunCoverage latest, @Nullable RunCoverage previous) {
 
         /** By how many percentage points the lines that ran changed since the earlier milestone, or null without the two. */
         public @Nullable BigDecimal lineChange() {
@@ -59,13 +68,14 @@ public class CoverageReads {
         ProjectAttributes settings = attributes.of(project);
         Integer lines = settings.coverageLineMinimum();
         Integer branches = settings.coverageBranchMinimum();
-        OfMilestone latest = coverages.latest(project, milestoneId).orElse(null);
+        RunCoverage latest = coverages.latest(project, milestoneId).map(RunCoverage::of).orElse(null);
         CoverageStanding standing = CoverageStanding.of(latest == null ? null : latest.coverage(), lines, branches);
         if (latest == null) {
             return standing == CoverageStanding.NO_MINIMUM ? null
                     : new MilestoneCoverage(standing, lines, branches, null, null);
         }
-        return new MilestoneCoverage(standing, lines, branches, latest, coverages.latestBefore(project, milestoneId).orElse(null));
+        return new MilestoneCoverage(standing, lines, branches, latest,
+                coverages.latestBefore(project, milestoneId).map(RunCoverage::of).orElse(null));
     }
 
     /** The coverages of those runs that reported one. */

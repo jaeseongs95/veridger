@@ -54,7 +54,7 @@ public class SpecCases {
      * together, so the number of statements follows the milestones and not the specifications.
      */
     public Map<String, List<SpecCase>> of(String project, Map<String, @Nullable String> criteria) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(HistoryEntity.SPEC.name(),
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(project, HistoryEntity.SPEC.name(),
                 criteria.keySet());
         if (linked.isEmpty()) {
             return Map.of();

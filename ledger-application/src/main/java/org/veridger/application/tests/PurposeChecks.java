@@ -20,8 +20,8 @@ import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.PurposeState;
 import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 
 /**
@@ -93,7 +93,7 @@ public class PurposeChecks {
     }
 
     private List<PurposeCheck> checks(String project, String milestoneId, List<PurposeRepository.Purpose> list) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(HistoryEntity.PURPOSE.name(),
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(project, HistoryEntity.PURPOSE.name(),
                 list.stream().map(PurposeRepository.Purpose::id).toList());
         List<String> caseIds = linked.values().stream().flatMap(List::stream)
                 .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)

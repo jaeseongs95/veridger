@@ -61,7 +61,7 @@ class BatchMilestonePins {
             Set<String> granted = grantedProjects(op, targetsByOp.get(i), authorized);
             if (!granted.isEmpty()) {
                 TreeSet<MilestonePinKey> named = new TreeSet<>();
-                addMilestones(op, readsItemMilestones, named);
+                addMilestones(op, readsItemMilestones, granted, named);
                 named.stream().filter(key -> granted.contains(key.projectId())).forEach(keys::add);
             }
         }
@@ -107,12 +107,14 @@ class BatchMilestonePins {
                 .filter(text -> !text.isEmpty() && VisibleText.firstDisallowed(text, false) < 0);
     }
 
-    private void addMilestones(BatchOpInput op, boolean readsItemMilestones, TreeSet<MilestonePinKey> keys) {
+    /** Adds the milestones that {@code op} reads; {@code granted} are the projects of its targets. */
+    private void addMilestones(BatchOpInput op, boolean readsItemMilestones, Set<String> granted,
+            TreeSet<MilestonePinKey> keys) {
         switch (op) {
-            case BatchOpInput.Transition t -> addScopeMilestone(t.entity(), t.id(), keys);
+            case BatchOpInput.Transition t -> addScopeMilestone(granted, t.entity(), t.id(), keys);
             case BatchOpInput.RecordDeliverable d -> {
                 if (Boolean.TRUE.equals(d.markDone())) {
-                    addScopeMilestone(d.targetEntity(), d.targetId(), keys);
+                    addScopeMilestone(granted, d.targetEntity(), d.targetId(), keys);
                 }
             }
             case BatchOpInput.Link l -> {
@@ -139,7 +141,7 @@ class BatchMilestonePins {
             });
             case BatchOpInput.TestLink s -> BatchLockPlanner.projectId(s.projectId()).ifPresent(p -> {
                 if (readsItemMilestones(s)) {
-                    addScopeMilestone(s.entity(), s.id(), keys);
+                    addScopeMilestone(Set.of(p.value()), s.entity(), s.id(), keys);
                     addItemMilestones(p, s.entity(), s.id(), keys);
                 } else {
                     addNamedMilestone(p, s.milestoneId(), s.milestone(), keys);
@@ -203,15 +205,18 @@ class BatchMilestonePins {
                 .forEach(ms -> keys.add(new MilestonePinKey(project.value(), ms.id())));
     }
 
-    private void addScopeMilestone(@Nullable String rawEntity, @Nullable String rawId, TreeSet<MilestonePinKey> keys) {
+    /** Adds the milestone that the links of an issue or a task read in one of the projects. */
+    private void addScopeMilestone(Set<String> projects, @Nullable String rawEntity, @Nullable String rawId,
+            TreeSet<MilestonePinKey> keys) {
         Optional<HistoryEntity> entity = Tokens.find(rawEntity, SCOPE_OWNERS);
         Optional<String> id = given(rawId);
         if (entity.isEmpty() || id.isEmpty()) {
             return;
         }
         // only the links of an issue or a task read a milestone
-        testScopes.links(new TestScopeRepository.Owner(entity.orElseThrow().name(), id.orElseThrow())).stream()
-                .findFirst().filter(l -> l.milestoneId() != null)
-                .ifPresent(l -> keys.add(new MilestonePinKey(l.projectId(), Objects.requireNonNull(l.milestoneId()))));
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.orElseThrow().name(), id.orElseThrow());
+        projects.stream().sorted().forEach(project -> testScopes.links(project, owner).stream().findFirst()
+                .filter(l -> l.milestoneId() != null)
+                .ifPresent(l -> keys.add(new MilestonePinKey(l.projectId(), Objects.requireNonNull(l.milestoneId())))));
     }
 }

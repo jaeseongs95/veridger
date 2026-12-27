@@ -3,15 +3,14 @@
 package org.veridger.application.admin;
 
 import java.time.Clock;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.veridger.application.write.Rows;
 import org.veridger.database.repository.ReviewGuidelinesRepository;
-import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.ReviewGuidelines;
 import org.veridger.domain.rule.OwnerAction;
@@ -52,8 +51,7 @@ public class ReviewGuidelineService {
             ReviewGuidelines current = guidelines.newest().orElse(null);
             long version = current == null ? 0 : current.version();
             if (version != expectedVersion) {
-                throw new ConflictException(ConflictCode.VERSION_CONFLICT,
-                        List.of("review_guidelines", SUBJECT, Long.toString(expectedVersion), Long.toString(version)));
+                throw Rows.versionConflict("review_guidelines", SUBJECT, expectedVersion, version);
             }
             if (Objects.equals(text, current == null ? "" : current.text())) {
                 return false;

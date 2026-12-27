@@ -4,6 +4,8 @@ package org.veridger.application.read;
 
 import java.time.Clock;
 import java.util.Collection;
+import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -12,6 +14,7 @@ import org.veridger.database.repository.ReviewGuidelinesRepository;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.ProjectId;
 
 /**
  * Tells a session that may give verdicts that the owner has guidelines for that. Nothing is remembered about who was told: the reads
@@ -39,8 +42,10 @@ public class ReviewGuidelineNotices {
         return mayReview(live) && guidelines.inEffect() ? NOTICE : null;
     }
 
-    /** Whether one of the live grants lets its session give verdicts, on whatever project. */
+    /** Whether the live grants let their session read and give verdicts in one project, whichever it is. */
     public static boolean mayReview(Collection<SessionGrant> live) {
-        return live.stream().anyMatch(grant -> grant.scope() == Scope.VERIFY);
+        Set<ProjectId> reading = live.stream().filter(grant -> grant.scope() == Scope.READ).map(SessionGrant::projectId)
+                .collect(Collectors.toSet());
+        return live.stream().anyMatch(grant -> grant.scope() == Scope.VERIFY && reading.contains(grant.projectId()));
     }
 }

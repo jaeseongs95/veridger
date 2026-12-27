@@ -63,7 +63,7 @@ class LinkReads {
     Links of(String project, String id) {
         TestScopeRepository.Owner owner = owner(project, id);
         HistoryEntity entity = HistoryEntity.valueOf(owner.entity());
-        List<TestScopeRepository.Link> links = scopes.links(owner);
+        List<TestScopeRepository.Link> links = scopes.links(project, owner);
         List<RecordItems.Item> items = switch (entity) {
             case SPEC -> RecordItems.of(specs.findById(SpecId.of(owner.id())).map(Spec::acceptanceCriteria).orElse(null));
             case TASK -> RecordItems.of(tasks.findById(TaskId.of(owner.id())).map(Task::successCondition).orElse(null));
@@ -96,16 +96,17 @@ class LinkReads {
                     .map(_ -> new TestScopeRepository.Owner(HistoryEntity.ISSUE_CASE.name(), id))
                     .orElseThrow(() -> notFound(id));
         }
-        Optional<EntityLookupRepository.TypedFound> record = found(project, id);
-        if (record.isPresent()) {
-            return new TestScopeRepository.Owner(record.get().entity().name(), record.get().row().id());
-        }
+        return found(project, id).map(record -> new TestScopeRepository.Owner(record.entity().name(), record.row().id()))
+                .orElseGet(() -> ownerOfAnotherKind(project, id));
+    }
+
+    /** A purpose of the project, or a work rule, which is of the rule set of the project and has no project of its own. */
+    private TestScopeRepository.Owner ownerOfAnotherKind(String project, String id) {
         if (PurposeId.FORMAT.matcher(id).matches()) {
             return purposes.find(id).filter(p -> Objects.equals(p.projectId(), project))
                     .map(p -> new TestScopeRepository.Owner(HistoryEntity.PURPOSE.name(), p.id()))
                     .orElseThrow(() -> notFound(id));
         }
-        // a work rule is of the rule set of the project and has no project of its own
         if (WorkRuleId.FORMAT.matcher(id).matches()) {
             return new TestScopeRepository.Owner(HistoryEntity.RULE.name(), WorkRuleId.of(id).value());
         }

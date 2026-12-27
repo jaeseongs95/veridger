@@ -81,11 +81,11 @@ public class RecordChecks {
     public enum Standing {
         /** Completed without test cases, for a reason. */
         WAIVED,
-        /** No test case of the milestone is linked to it. */
+        /** No link of it names a test case, and its test scope holds none. */
         NO_CASE,
         /** A case failed, errored or is unstable. */
         FAILED,
-        /** A case was not run, or skipped. */
+        /** A case was not run, or skipped, or none of the cases that it names counts. */
         NOT_RUN,
         /** All cases passed, but an item has no case, a link names an item that changed, or the text lost an item. */
         PARTIAL,
@@ -154,7 +154,7 @@ public class RecordChecks {
                     }
                 });
                 rows.add(new Row(kind, e.getKey().id(), Objects.requireNonNullElse(titles.get(e.getKey().id()), ""), "",
-                        decide(null, of, false, 0, 0, 0), of.size(), ids.size() - of.size(), 0, 0, 0, null, null));
+                        decide(null, ids.size(), of, false, 0, 0, 0), of.size(), ids.size() - of.size(), 0, 0, 0, null, null));
             }
             kinds.add(ofKind(kind, rows, leftOut));
         }
@@ -167,9 +167,56 @@ public class RecordChecks {
                 .getFirst();
     }
 
+    /**
+     * The cases that count for a record in a milestone, each with how it stands there, as its row is decided on: for an issue or a
+     * task returned by a reviewer, a case without a later result has not run.
+     */
+    public Map<String, TestStanding> caseStandings(String project, String milestoneId, HistoryEntity kind, String id) {
+        return readings(project, milestoneId, kind, List.of(id)).standings().getOrDefault(id, Map.of());
+    }
+
     /** The standings that let a record be completed and a milestone be closed under the coverage gate. */
     public static boolean passes(Standing standing) {
         return standing == Standing.CONFIRMED || standing == Standing.CONFIRMED_UNSPLIT || standing == Standing.WAIVED;
+    }
+
+    /** The links of records of one kind, the cases that count for each, and how each of those stands in the milestone. */
+    private record Readings(Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked,
+            Map<String, Set<String>> casesOf, Map<String, Map<String, TestStanding>> standings) {
+    }
+
+    private Readings readings(String project, String milestoneId, HistoryEntity kind, List<String> ids) {
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(project, kind.name(), ids);
+        Map<TestScopeRepository.Owner, Set<String>> members = kind == HistoryEntity.SPEC ? Map.of()
+                : links.membersOf(kind.name(), ids);
+        Map<String, Set<String>> casesOf = new HashMap<>();
+        Set<String> all = new LinkedHashSet<>();
+        for (String id : ids) {
+            TestScopeRepository.Owner owner = new TestScopeRepository.Owner(kind.name(), id);
+            Set<String> caseIds = new LinkedHashSet<>(caseIdsOf(linked.getOrDefault(owner, List.of())));
+            caseIds.addAll(members.getOrDefault(owner, Set.of()));
+            casesOf.put(id, caseIds);
+            all.addAll(caseIds);
+        }
+        // one reading of the milestone for all the cases; a record that a reviewer returned counts only later results
+        Map<String, TestStanding> base = standings.ofScope(project, milestoneId, all, null);
+        Map<String, TestRunRepository.CaseState> latest = standings.latestStates(project, milestoneId, base.keySet());
+        Map<String, Map<String, TestStanding>> out = new HashMap<>();
+        for (String id : ids) {
+            Set<String> caseIds = casesOf.get(id);
+            Instant since = kind == HistoryEntity.SPEC || caseIds.isEmpty() ? null : testGate.returnedAt(kind, id).orElse(null);
+            Map<String, TestStanding> of = new HashMap<>();
+            for (String caseId : caseIds) {
+                TestStanding s = base.get(caseId);
+                if (s != null) {
+                    TestRunRepository.CaseState state = latest.get(caseId);
+                    of.put(caseId, since != null && (state == null || !state.resultAt().isAfter(since))
+                            ? TestStanding.NOT_RUN : s);
+                }
+            }
+            out.put(id, of);
+        }
+        return new Readings(linked, casesOf, out);
     }
 
     private List<Row> rowsOfMilestone(String project, String milestoneId, HistoryEntity kind, List<MilestoneRepository.Item> list) {
@@ -177,40 +224,16 @@ public class RecordChecks {
         if (ids.isEmpty()) {
             return List.of();
         }
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked = links.linksOf(kind.name(), ids);
-        Map<TestScopeRepository.Owner, Set<String>> members = kind == HistoryEntity.SPEC ? Map.of()
-                : links.membersOf(kind.name(), ids);
+        Readings read = readings(project, milestoneId, kind, ids);
         Map<String, String> texts = texts(kind, ids);
         Map<String, Integer> drops = kind == HistoryEntity.ISSUE ? Map.of() : items.dropCounts(kind.name(), ids);
-        Map<String, TestCompletionWaiverRepository.Waiver> waived = kind == HistoryEntity.SPEC ? Map.of()
-                : waivers.latestOf(DeliverableTarget.of(kind), ids);
-        Map<String, Set<String>> casesOf = new HashMap<>();
-        Set<String> all = new LinkedHashSet<>();
-        for (MilestoneRepository.Item item : list) {
-            TestScopeRepository.Owner owner = new TestScopeRepository.Owner(kind.name(), item.id());
-            Set<String> caseIds = new LinkedHashSet<>(caseIdsOf(linked.getOrDefault(owner, List.of())));
-            caseIds.addAll(members.getOrDefault(owner, Set.of()));
-            casesOf.put(item.id(), caseIds);
-            all.addAll(caseIds);
-        }
-        // one reading of the milestone for all the cases; a record that a reviewer returned counts only later results
-        Map<String, TestStanding> base = standings.ofScope(project, milestoneId, all, null);
-        Map<String, TestRunRepository.CaseState> latest = standings.latestStates(project, milestoneId, base.keySet());
+        Map<String, TestCompletionWaiverRepository.Waiver> waived = waivers.latestOf(DeliverableTarget.of(kind), ids);
         List<Row> rows = new ArrayList<>(list.size());
         for (MilestoneRepository.Item item : list) {
             TestScopeRepository.Owner owner = new TestScopeRepository.Owner(kind.name(), item.id());
-            List<TestScopeRepository.Link> own = linked.getOrDefault(owner, List.of());
-            Set<String> caseIds = casesOf.get(item.id());
-            Instant since = kind == HistoryEntity.SPEC || caseIds.isEmpty() ? null
-                    : testGate.returnedAt(kind, item.id()).orElse(null);
-            Map<String, TestStanding> of = new HashMap<>();
-            for (String id : caseIds) {
-                TestStanding s = base.get(id);
-                if (s != null) {
-                    TestRunRepository.CaseState state = latest.get(id);
-                    of.put(id, since != null && (state == null || !state.resultAt().isAfter(since)) ? TestStanding.NOT_RUN : s);
-                }
-            }
+            List<TestScopeRepository.Link> own = read.linked().getOrDefault(owner, List.of());
+            Set<String> caseIds = read.casesOf().get(item.id());
+            Map<String, TestStanding> of = read.standings().get(item.id());
             List<RecordItems.Item> parts = kind == HistoryEntity.ISSUE ? List.of() : RecordItems.of(texts.get(item.id()));
             Set<String> present = new HashSet<>();
             parts.forEach(p -> present.add(p.key()));
@@ -229,7 +252,7 @@ public class RecordChecks {
             int withoutCase = (int) parts.stream().filter(p -> !named.contains(p.key())).count();
             int dropped = drops.getOrDefault(item.id(), 0);
             TestCompletionWaiverRepository.Waiver waiver = DONE.contains(item.state()) ? waived.get(item.id()) : null;
-            Standing standing = decide(waiver, of, !parts.isEmpty(), withoutCase, recheck, dropped);
+            Standing standing = decide(waiver, caseIds.size(), of, !parts.isEmpty(), withoutCase, recheck, dropped);
             rows.add(new Row(kind, item.id(), item.title(), item.state(), standing, of.size(), caseIds.size() - of.size(),
                     withoutCase, recheck, dropped, kind == HistoryEntity.ISSUE ? !caseIdsOf(own).isEmpty() : null,
                     waiver == null ? null : waiver.reason()));
@@ -237,13 +260,17 @@ public class RecordChecks {
         return rows;
     }
 
-    private static Standing decide(TestCompletionWaiverRepository.@Nullable Waiver waiver, Map<String, TestStanding> of,
-            boolean itemized, int withoutCase, int recheck, int dropped) {
+    /** The standing of a record that names {@code named} cases, of which those of {@code of} count. */
+    private static Standing decide(TestCompletionWaiverRepository.@Nullable Waiver waiver, int named,
+            Map<String, TestStanding> of, boolean itemized, int withoutCase, int recheck, int dropped) {
         if (waiver != null) {
             return Standing.WAIVED;
         }
-        if (of.isEmpty()) {
+        if (named == 0) {
             return Standing.NO_CASE;
+        }
+        if (of.isEmpty()) {
+            return Standing.NOT_RUN;
         }
         Collection<TestStanding> all = of.values();
         if (all.stream().anyMatch(s -> s == TestStanding.FAIL || s == TestStanding.ERROR || s == TestStanding.UNSTABLE)) {

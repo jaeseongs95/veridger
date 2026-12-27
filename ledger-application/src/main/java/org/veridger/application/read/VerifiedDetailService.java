@@ -3,27 +3,27 @@
 package org.veridger.application.read;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Set;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.RecordItems;
-import org.veridger.database.repository.TestItemRepository;
-import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.domain.rule.TestStanding;
-import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.TestGate;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.ProjectId;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The detail of an issue, specification or task with its verification state, and for an issue or a task the test cases that it
@@ -149,13 +149,13 @@ public class VerifiedDetailService {
         }
         Set<String> present = new HashSet<>();
         RecordItems.of(text).forEach(item -> present.add(item.key()));
-        List<TestScopeRepository.Link> linked = links.links(owner);
+        List<TestScopeRepository.Link> linked = links.links(project, owner);
         Map<String, TestStanding> standing = entity != HistoryEntity.TASK || linked.isEmpty() ? Map.of()
                 : testGate.standingsOf(owner, project, Objects.requireNonNull(linked.getFirst().milestoneId()));
         return asked.stream().map(d -> new ItemChange(d.key(), d.text(), d.by(), d.at(), d.reason(), d.historyId(),
                 present.contains(d.key()) && linked.stream()
                         .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
-                        .filter(l -> d.key().equals(l.itemKey()))
+                        .filter(l -> Objects.equals(d.key(), l.itemKey()))
                         .anyMatch(l -> entity != HistoryEntity.TASK
                                 || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN).satisfied()))).toList();
     }

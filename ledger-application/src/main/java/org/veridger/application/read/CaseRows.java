@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -94,16 +95,16 @@ class CaseRows {
         List<TestReadService.CheckRef> out = new ArrayList<>();
         for (TestReadService.CheckRef direct : row.checks()) {
             List<TestReadService.CheckRef> near = new ArrayList<>();
-            if (HistoryEntity.ISSUE.token().equals(direct.entity())) {
+            if (Objects.equals(HistoryEntity.ISSUE.token(), direct.entity())) {
                 IssueId issue = IssueId.of(direct.id());
                 relations.specsOfIssue(issue).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.SPEC.token(), id)));
                 relations.tasksOf(issue).forEach(l -> near.add(new TestReadService.CheckRef(HistoryEntity.TASK.token(),
                         l.taskId().value())));
-            } else if (HistoryEntity.SPEC.token().equals(direct.entity())) {
+            } else if (Objects.equals(HistoryEntity.SPEC.token(), direct.entity())) {
                 SpecId spec = SpecId.of(direct.id());
                 relations.issuesOfSpec(spec).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.ISSUE.token(), id)));
                 relations.tasksOfSpec(spec).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.TASK.token(), id)));
-            } else if (HistoryEntity.TASK.token().equals(direct.entity())) {
+            } else if (Objects.equals(HistoryEntity.TASK.token(), direct.entity())) {
                 TaskId task = TaskId.of(direct.id());
                 relations.issuesOfTask(task).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.ISSUE.token(), id)));
                 relations.specsOfTask(task).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.SPEC.token(), id)));

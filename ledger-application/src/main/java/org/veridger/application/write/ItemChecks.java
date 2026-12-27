@@ -140,12 +140,12 @@ class ItemChecks {
         }
         Set<String> present = new HashSet<>();
         RecordItems.of(text).forEach(item -> present.add(item.key()));
-        List<TestScopeRepository.Link> linked = links.links(owner);
+        List<TestScopeRepository.Link> linked = links.links(project, owner);
         Map<String, TestStanding> standing = entity != HistoryEntity.TASK || linked.isEmpty() ? Map.of()
                 : testGate.standingsOf(owner, project, Objects.requireNonNull(linked.getFirst().milestoneId()));
         List<String> missing = asked.stream().filter(d -> !present.contains(d.key()) || linked.stream()
                 .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
-                .filter(l -> d.key().equals(l.itemKey()))
+                .filter(l -> Objects.equals(d.key(), l.itemKey()))
                 .noneMatch(l -> entity != HistoryEntity.TASK || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN)
                         .satisfied()))
                 .map(TestItemRepository.Change::text).toList();

@@ -32,6 +32,28 @@ public class TestItemRepository {
     public record Change(String key, String text, long historyId, String by, Instant at, String reason) {
     }
 
+    /** The statements of one of the two tables, each with its table named in the text. */
+    private record Table(String insert, String delete, String deleteAll, String select) {
+    }
+
+    private static final Table DROPS = new Table(
+            "INSERT INTO test_item_drop (owner_entity, owner_id, item_key, project_id, item_text, history_id) "
+                    + "VALUES (?, ?, ?, ?, ?, ?)",
+            "DELETE FROM test_item_drop WHERE owner_entity = ? AND owner_id = ? AND item_key = ?",
+            "DELETE FROM test_item_drop WHERE owner_entity = :entity AND owner_id = :id",
+            "SELECT t.item_key, t.item_text, t.history_id, h.author_id, h.occurred_at, h.reason FROM test_item_drop t "
+                    + "JOIN history h ON h.id = t.history_id WHERE t.owner_entity = :entity AND t.owner_id = :id "
+                    + "ORDER BY t.history_id, t.item_key");
+
+    private static final Table DEMANDS = new Table(
+            "INSERT INTO test_item_demand (owner_entity, owner_id, item_key, project_id, item_text, history_id) "
+                    + "VALUES (?, ?, ?, ?, ?, ?)",
+            "DELETE FROM test_item_demand WHERE owner_entity = ? AND owner_id = ? AND item_key = ?",
+            "DELETE FROM test_item_demand WHERE owner_entity = :entity AND owner_id = :id",
+            "SELECT t.item_key, t.item_text, t.history_id, h.author_id, h.occurred_at, h.reason FROM test_item_demand t "
+                    + "JOIN history h ON h.id = t.history_id WHERE t.owner_entity = :entity AND t.owner_id = :id "
+                    + "ORDER BY t.history_id, t.item_key");
+
     private static final int BATCH = 1000;
 
     private final JdbcClient jdbc;
@@ -39,32 +61,32 @@ public class TestItemRepository {
 
     /** Records that the save of {@code historyId} lost the items, in place of an earlier loss of one of them. */
     public void drop(Owner owner, String project, List<Item> items, long historyId) {
-        replace("test_item_drop", owner, project, items, historyId);
+        replace(DROPS, owner, project, items, historyId);
     }
 
     /** Asks the items back with the return of {@code historyId}, in place of an earlier return that named one of them. */
     public void demand(Owner owner, String project, List<Item> items, long historyId) {
-        replace("test_item_demand", owner, project, items, historyId);
+        replace(DEMANDS, owner, project, items, historyId);
     }
 
     /** Forgets the losses of the items of these digests, which the record has again. */
     public void undrop(Owner owner, Collection<String> keys) {
-        delete("test_item_drop", owner, keys);
+        delete(DROPS, owner, keys);
     }
 
     /** Asks for the items of these digests no more. */
     public void undemand(Owner owner, Collection<String> keys) {
-        delete("test_item_demand", owner, keys);
+        delete(DEMANDS, owner, keys);
     }
 
     /** The items that the record lost, in the order of the saves that lost them. */
     public List<Change> dropsOf(Owner owner) {
-        return changes("test_item_drop", owner);
+        return changes(DROPS, owner);
     }
 
     /** The items that a reviewer asked back, in the order of the returns that named them. */
     public List<Change> demandsOf(Owner owner) {
-        return changes("test_item_demand", owner);
+        return changes(DEMANDS, owner);
     }
 
     /** How many items each of the records of {@code entity} lost, by id; a record that lost none is left out. */
@@ -79,39 +101,33 @@ public class TestItemRepository {
 
     /** Forgets every loss and request of the record, as when it leaves its project. */
     public void deleteAll(Owner owner) {
-        for (String table : List.of("test_item_drop", "test_item_demand")) {
-            jdbc.sql("DELETE FROM " + table + " WHERE owner_entity = :entity AND owner_id = :id")
-                    .param("entity", owner.entity()).param("id", owner.id()).update();
+        for (Table table : List.of(DROPS, DEMANDS)) {
+            jdbc.sql(table.deleteAll()).param("entity", owner.entity()).param("id", owner.id()).update();
         }
     }
 
-    private void replace(String table, Owner owner, String project, List<Item> items, long historyId) {
+    private void replace(Table table, Owner owner, String project, List<Item> items, long historyId) {
         delete(table, owner, items.stream().map(Item::key).toList());
-        batchJdbc.batchUpdate("INSERT INTO " + table + " (owner_entity, owner_id, item_key, project_id, item_text, history_id) "
-                + "VALUES (?, ?, ?, ?, ?, ?)", items, BATCH, (ps, item) -> {
-                    ps.setString(1, owner.entity());
-                    ps.setString(2, owner.id());
-                    ps.setString(3, item.key());
-                    ps.setString(4, project);
-                    ps.setString(5, item.text());
-                    ps.setLong(6, historyId);
-                });
+        batchJdbc.batchUpdate(table.insert(), items, BATCH, (ps, item) -> {
+            ps.setString(1, owner.entity());
+            ps.setString(2, owner.id());
+            ps.setString(3, item.key());
+            ps.setString(4, project);
+            ps.setString(5, item.text());
+            ps.setLong(6, historyId);
+        });
     }
 
-    private void delete(String table, Owner owner, Collection<String> keys) {
-        batchJdbc.batchUpdate("DELETE FROM " + table + " WHERE owner_entity = ? AND owner_id = ? AND item_key = ?", keys, BATCH,
-                (ps, key) -> {
-                    ps.setString(1, owner.entity());
-                    ps.setString(2, owner.id());
-                    ps.setString(3, key);
-                });
+    private void delete(Table table, Owner owner, Collection<String> keys) {
+        batchJdbc.batchUpdate(table.delete(), keys, BATCH, (ps, key) -> {
+            ps.setString(1, owner.entity());
+            ps.setString(2, owner.id());
+            ps.setString(3, key);
+        });
     }
 
-    private List<Change> changes(String table, Owner owner) {
-        return jdbc.sql("SELECT t.item_key, t.item_text, t.history_id, h.author_id, h.occurred_at, h.reason FROM " + table
-                + " t JOIN history h ON h.id = t.history_id WHERE t.owner_entity = :entity AND t.owner_id = :id "
-                + "ORDER BY t.history_id, t.item_key")
-                .param("entity", owner.entity()).param("id", owner.id())
+    private List<Change> changes(Table table, Owner owner) {
+        return jdbc.sql(table.select()).param("entity", owner.entity()).param("id", owner.id())
                 .query((rs, _) -> new Change(rs.getString("item_key"), rs.getString("item_text"), rs.getLong("history_id"),
                         rs.getString("author_id"), UtcTime.readPresent(rs, "occurred_at"), rs.getString("reason"))).list();
     }

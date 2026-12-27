@@ -15,7 +15,6 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.tests.CoverageReads;
 import org.veridger.application.tests.RecordChecks;
-import org.veridger.database.repository.TestRunCoverageRepository.OfMilestone;
 import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.TestTally;
 
@@ -259,8 +258,8 @@ public final class TestOutputs {
         if (c == null) {
             return null;
         }
-        OfMilestone latest = c.latest();
-        OfMilestone previous = c.previous();
+        CoverageReads.RunCoverage latest = c.latest();
+        CoverageReads.RunCoverage previous = c.previous();
         return new MilestoneCoverage(c.standing().token(), c.lineMinimum(), c.branchMinimum(),
                 latest == null ? null : latest.runId(), latest == null ? null : coverage(latest.coverage()),
                 previous == null ? null : new EarlierCoverage(previous.milestoneId(), previous.milestoneName(), previous.runId(),

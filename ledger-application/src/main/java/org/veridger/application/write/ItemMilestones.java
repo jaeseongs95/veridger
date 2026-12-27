@@ -59,6 +59,6 @@ class ItemMilestones {
                         .withProject(left).unlinking(left, entity, id, milestone.id()));
             }
         }
-        testLinks.endMoved(ctx, entity, id);
+        testLinks.endMoved(ctx, project, entity, id);
     }
 }

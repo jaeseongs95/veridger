@@ -5,7 +5,8 @@
 -- issue or a task it may also be a rule that picks cases of the milestone that judges the work by tag (TAG) or by kind (KIND),
 -- each to include or to exclude. A link of a specification or a task may name the item of the record that the case checks: the
 -- digest of the text of one entry of the top-level list in the acceptance criteria or the success condition, with the text as it
--- was when the link was made.
+-- was when the link was made. A link is of the project it was made in: a work rule of a rule set for all projects is the same
+-- record in each of them, and each project keeps its own links to it, numbered from 1.
 --
 -- Until now the selectors of the test scope of issues and tasks (test_selector) and the links of cases to specifications
 -- (test_case_spec) were two ways. Their rows move here unchanged, and the two tables go. The members of the test scope of an issue
@@ -31,13 +32,12 @@ CREATE TABLE test_link (
   rule_ver_no  BIGINT,
   linked_by    VARCHAR(200)  NOT NULL,
   linked_at    TIMESTAMP     NOT NULL,
-  CONSTRAINT pk_test_link PRIMARY KEY (owner_entity, owner_id, link_no),
+  CONSTRAINT pk_test_link PRIMARY KEY (project_id, owner_entity, owner_id, link_no),
   CONSTRAINT fk_tlink_project FOREIGN KEY (project_id) REFERENCES project (id),
   CONSTRAINT fk_tlink_milestone FOREIGN KEY (milestone_id) REFERENCES milestone (id)
 );
 CREATE INDEX ix_tlink_milestone ON test_link (milestone_id, owner_entity, owner_id);
 CREATE INDEX ix_tlink_pattern ON test_link (project_id, pattern_kind, pattern);
-CREATE INDEX ix_tlink_owner ON test_link (project_id, owner_entity, owner_id, link_no);
 
 INSERT INTO test_link (project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, pattern_kind, pattern, linked_by,
     linked_at)

@@ -73,19 +73,23 @@ public class TestScopeRepository {
 
     // ---- links
 
-    /** The links of an owner in the order of their number. */
-    public List<Link> links(Owner owner) {
-        return jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE owner_entity = :entity AND owner_id = :id "
-                + "ORDER BY link_no")
-                .param("entity", owner.entity()).param("id", owner.id()).query((rs, _) -> linkRow(rs)).list();
+    /**
+     * The links of an owner in a project in the order of their number. A work rule of a rule set for all projects is an owner in
+     * each of them, with links of its own there.
+     */
+    public List<Link> links(String project, Owner owner) {
+        return jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE project_id = :project AND owner_entity = :entity "
+                + "AND owner_id = :id ORDER BY link_no")
+                .param("project", project).param("entity", owner.entity()).param("id", owner.id())
+                .query((rs, _) -> linkRow(rs)).list();
     }
 
-    /** The links of the owners of a kind among {@code ids}, by owner, each list in the order of the number. */
-    public Map<Owner, List<Link>> linksOf(String entity, Collection<String> ids) {
+    /** The links in a project of the owners of a kind among {@code ids}, by owner, each list in the order of the number. */
+    public Map<Owner, List<Link>> linksOf(String project, String entity, Collection<String> ids) {
         Map<Owner, List<Link>> out = new LinkedHashMap<>();
-        InLists.read(List.copyOf(ids), chunk -> jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE owner_entity = :entity "
-                + "AND owner_id IN (:ids) ORDER BY owner_id, link_no")
-                .param("entity", entity).param("ids", chunk).query((rs, _) -> linkRow(rs)).list())
+        InLists.read(List.copyOf(ids), chunk -> jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE project_id = :project "
+                + "AND owner_entity = :entity AND owner_id IN (:ids) ORDER BY owner_id, link_no")
+                .param("project", project).param("entity", entity).param("ids", chunk).query((rs, _) -> linkRow(rs)).list())
                 .forEach(l -> out.computeIfAbsent(new Owner(l.ownerEntity(), l.ownerId()), _ -> new ArrayList<>()).add(l));
         return out;
     }
@@ -100,10 +104,12 @@ public class TestScopeRepository {
         return out;
     }
 
-    /** The number the next link of an owner takes: one more than the highest it has had and still has. */
-    public int nextLinkNo(Owner owner) {
-        Integer max = jdbc.sql("SELECT MAX(link_no) FROM test_link WHERE owner_entity = :entity AND owner_id = :id")
-                .param("entity", owner.entity()).param("id", owner.id()).query(Integer.class).optional().orElse(0);
+    /** The number the next link of an owner in a project takes: one more than the highest it has there. */
+    public int nextLinkNo(String project, Owner owner) {
+        Integer max = jdbc.sql("SELECT MAX(link_no) FROM test_link WHERE project_id = :project AND owner_entity = :entity "
+                + "AND owner_id = :id")
+                .param("project", project).param("entity", owner.entity()).param("id", owner.id()).query(Integer.class)
+                .optional().orElse(0);
         return max + 1;
     }
 
@@ -134,24 +140,23 @@ public class TestScopeRepository {
                 .param("by", l.linkedBy()).param("at", UtcTime.toDb(l.linkedAt())).update();
     }
 
-    /** Points a link at another item of its record, which it checks from now on; whether there was such a link. */
-    public boolean carry(Owner owner, int linkNo, String itemKey, String itemText, String from) {
+    /**
+     * Points a link at another item of its record, which it checks from now on; {@code from} is the item it checked before (none
+     * when it named no item). Whether there was such a link.
+     */
+    public boolean carry(String project, Owner owner, int linkNo, String itemKey, String itemText, @Nullable String from) {
         return jdbc.sql("UPDATE test_link SET item_key = :key, item_text = :text, carried_from = :from "
-                + "WHERE owner_entity = :entity AND owner_id = :id AND link_no = :no")
-                .param("key", itemKey).param("text", itemText).param("from", from).param("entity", owner.entity())
-                .param("id", owner.id()).param("no", linkNo).update() == 1;
-    }
-
-    /** Deletes one link of an owner; whether there was one. */
-    public boolean deleteLink(Owner owner, int linkNo) {
-        return jdbc.sql("DELETE FROM test_link WHERE owner_entity = :entity AND owner_id = :id AND link_no = :no")
+                + "WHERE project_id = :project AND owner_entity = :entity AND owner_id = :id AND link_no = :no")
+                .param("key", itemKey).param("text", itemText).param("from", from).param("project", project)
                 .param("entity", owner.entity()).param("id", owner.id()).param("no", linkNo).update() == 1;
     }
 
-    /** Deletes every link of an owner, as when the record leaves its project; how many there were. */
-    public int deleteLinks(Owner owner) {
-        return jdbc.sql("DELETE FROM test_link WHERE owner_entity = :entity AND owner_id = :id")
-                .param("entity", owner.entity()).param("id", owner.id()).update();
+    /** Deletes one link of an owner in a project; whether there was one. */
+    public boolean deleteLink(String project, Owner owner, int linkNo) {
+        return jdbc.sql("DELETE FROM test_link WHERE project_id = :project AND owner_entity = :entity AND owner_id = :id "
+                + "AND link_no = :no")
+                .param("project", project).param("entity", owner.entity()).param("id", owner.id()).param("no", linkNo)
+                .update() == 1;
     }
 
     // ---- membership
@@ -188,6 +193,23 @@ public class TestScopeRepository {
                 .param("milestone", milestone).param("ids", chunk)
                 .query((rs, _) -> Map.entry(new Owner(rs.getString(1), rs.getString(2)), rs.getString(3))).list())
                 .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new ArrayList<>()).add(e.getValue()));
+        return out;
+    }
+
+    /**
+     * The cases that the records of {@code entity} among {@code ids} name, by owner: the cases of their links that include one
+     * case and those of their test scopes, in one statement per part of the list; a record that names none is left out.
+     */
+    public Map<Owner, Set<String>> namedCasesOf(String project, String entity, Collection<String> ids) {
+        Map<Owner, Set<String>> out = new LinkedHashMap<>();
+        InLists.read(List.copyOf(ids), chunk -> jdbc.sql("SELECT owner_id, pattern FROM test_link WHERE project_id = :project "
+                + "AND owner_entity = :entity AND owner_id IN (:ids) AND link_mode = :include AND pattern_kind = :caseKind "
+                + "UNION SELECT owner_id, case_id FROM test_scope_member WHERE owner_entity = :entity AND owner_id IN (:ids) "
+                + "ORDER BY 1, 2")
+                .param("project", project).param("entity", entity).param("ids", chunk)
+                .param("include", TestSelectorMode.INCLUDE.name()).param("caseKind", TestPatternKind.CASE.name())
+                .query((rs, _) -> Map.entry(rs.getString(1), rs.getString(2))).list())
+                .forEach(e -> out.computeIfAbsent(new Owner(entity, e.getKey()), _ -> new LinkedHashSet<>()).add(e.getValue()));
         return out;
     }
 

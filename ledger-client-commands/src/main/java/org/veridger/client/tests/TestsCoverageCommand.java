@@ -4,8 +4,6 @@ package org.veridger.client.tests;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -79,7 +77,8 @@ public class TestsCoverageCommand implements Command {
 
         CoverageReports measured = new CoverageReports();
         for (Path report : reports) {
-            read(report, call.messages(), () -> TestFileSet.readContent(report, content -> measured.add(content, name -> placed(report, name))));
+            read(report, call.messages(), () -> TestFileSet.readContent(report,
+                    content -> measured.add(content, name -> LcovSources.placed(report, name))));
         }
         CodeCoverage coverage = total(measured, commit, reports.getFirst(), call.messages());
         if (placement != null) {
@@ -104,29 +103,6 @@ public class TestsCoverageCommand implements Command {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         return new Placement(results, NewTarget.checked(call, out));
-    }
-
-    /**
-     * A source file that lcov names relative to the folder in which the tests ran: the file of that name in the nearest folder
-     * above the report that has one, so {@code src/index.js} of two packages are two files. Without such a file it is the name.
-     */
-    private static String placed(Path report, String name) {
-        Path source;
-        try {
-            source = Path.of(name);
-        } catch (InvalidPathException noPath) {
-            return name;
-        }
-        if (source.getRoot() != null) {
-            return name;
-        }
-        for (Path folder = report.toAbsolutePath().getParent(); folder != null; folder = folder.getParent()) {
-            Path candidate = folder.resolve(source).normalize();
-            if (Files.isRegularFile(candidate)) {
-                return candidate.toString();
-            }
-        }
-        return name;
     }
 
     private static CodeCoverage total(CoverageReports measured, String commit, Path first, CliMessages messages) {

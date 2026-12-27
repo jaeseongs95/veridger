@@ -108,14 +108,14 @@ public class TestsCards {
             return null;
         }
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
-        List<TestScopeRepository.Link> links = testScopes.links(owner);
+        List<TestScopeRepository.Link> links = testScopes.links(projectId, owner);
         List<RecordItems.Item> parts = RecordItems.of(text(entity, id));
         Set<String> present = new HashSet<>();
         parts.forEach(i -> present.add(i.key()));
         List<ScopeLinkView> linkViews = links.stream().map(l -> new ScopeLinkView(l.linkNo(), l.mode().name(), l.kind().name(),
                 l.pattern(), l.itemText(), l.itemKey() != null && !present.contains(l.itemKey()))).toList();
         List<ItemView> items = parts.stream().map(i -> new ItemView(i.no(), i.text(), links.stream()
-                .filter(l -> i.key().equals(l.itemKey()) && l.kind() == TestPatternKind.CASE).map(TestScopeRepository.Link::pattern)
+                .filter(l -> Objects.equals(i.key(), l.itemKey()) && l.kind() == TestPatternKind.CASE).map(TestScopeRepository.Link::pattern)
                 .toList())).toList();
         List<String> droppedItems = entity == HistoryEntity.ISSUE ? List.of()
                 : testItems.dropsOf(owner).stream().map(TestItemRepository.Change::text).toList();

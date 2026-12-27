@@ -86,7 +86,7 @@ public class PurposeOperation extends WriteOperation<PurposeCommand, PurposeResu
             if (id == null) {
                 return proposed(ctx, project.value(), code, Objects.requireNonNull(text));
             }
-            PurposeRepository.Purpose row = purposes.find(id).filter(p -> p.projectId().equals(project.value()))
+            PurposeRepository.Purpose row = purposes.find(id).filter(p -> Objects.equals(p.projectId(), project.value()))
                     .orElseThrow(() -> Rows.notFound(ENTITY, id));
             long expected = Objects.requireNonNull(c.expectedVersion());
             if (row.version() != expected) {

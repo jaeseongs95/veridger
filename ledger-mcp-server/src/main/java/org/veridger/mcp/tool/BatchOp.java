@@ -131,8 +131,8 @@ public sealed interface BatchOp {
 
     /** A link of a record to the test cases that check it, added, taken away or carried. */
     record TestLink(@JsonProperty("project_id") String projectId,
-            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "TASK", "SPEC", "ISSUE_CASE", "ADR", "RULE"},
-                    readByTheTool = true) String entity,
+            @JsonProperty("entity") @Choice(from = HistoryEntity.class,
+                    only = {"ISSUE", "TASK", "SPEC", "ISSUE_CASE", "ADR", "RULE", "PURPOSE"}, readByTheTool = true) String entity,
             @JsonProperty("id") String id,
             @JsonProperty("action") @Choice(from = TestLinkAction.class, readByTheTool = true) String action,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,

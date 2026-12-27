@@ -315,7 +315,7 @@ public class TestCaseMigration {
         TestScopeRepository.Link renamed = new TestScopeRepository.Link(old.projectId(), old.ownerEntity(),
                 old.ownerId(), old.linkNo(), old.milestoneId(), old.mode(), old.kind(), newId, old.itemKey(), old.itemText(),
                 old.carriedFrom(), old.ruleVerNo(), old.linkedBy(), old.linkedAt());
-        scopeRows.deleteLink(new TestScopeRepository.Owner(old.ownerEntity(), old.ownerId()), old.linkNo());
+        scopeRows.deleteLink(old.projectId(), new TestScopeRepository.Owner(old.ownerEntity(), old.ownerId()), old.linkNo());
         scopeRows.insertLink(renamed);
         HistoryWriter.Entry entry = entry(old.projectId(), HistoryEntity.TEST_SCOPE, old.ownerId(), HistoryOp.EDIT,
                 old.ownerId(), ChangeSet.empty().with("link", TestLinkOperation.describe(old),

@@ -10,8 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.veridger.application.gate.McpCallerResolver;
-import org.veridger.application.gate.ToolCall;
+import org.veridger.application.gate.ReadGate;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.ReviewGuidelinesRepository;
 import org.veridger.domain.error.TrustCode;
@@ -35,7 +34,7 @@ public class ReviewGuidelineReadService {
     public record Part(@Nullable Long version, @Nullable Instant savedAt, int part, int parts, String text) {
     }
 
-    private final McpCallerResolver callerResolver;
+    private final ReadGate readGate;
     private final GrantStateRepository grants;
     private final ReviewGuidelinesRepository guidelines;
     private final Clock clock;
@@ -43,10 +42,11 @@ public class ReviewGuidelineReadService {
     /**
      * The part {@code number} of the guidelines that are in effect, the first one when none is named.
      *
-     * @throws TrustException SESSION_NOT_GRANTED when the session holds no live {@link Scope#VERIFY} grant
+     * @throws TrustException SESSION_NOT_GRANTED when the session holds no live {@link Scope#READ} grant, or none of a project
+     *         where it holds {@link Scope#VERIFY} as well
      */
     public Part part(@Nullable String actor, @Nullable Integer number) {
-        AuthorId author = callerResolver.verify(actor, ToolCall.current(), "");
+        AuthorId author = readGate.openAnyRead(actor).author();
         if (!ReviewGuidelineNotices.mayReview(grants.findLive(author, clock.instant()))) {
             throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), Scope.VERIFY.token(), "any"),
                     Map.of("author", List.of(author.value()), "scope", List.of(Scope.VERIFY.token()), "project", List.of("any")));

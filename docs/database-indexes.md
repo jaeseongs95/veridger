@@ -73,7 +73,6 @@ repository that reads several states at once is named without a method. A schema
 | `test_oidc_trust` | `ix_test_oidc_trust_proj` | Trust policies of a project | `OidcTrustRepository.listActiveByProjectAndIssuer`, `OidcTrustRepository.listByProject` | `project_id`, `state` | `id` (order) |
 | `test_result` | `ix_tres_case` | Results of a case | `TestRunRepository.flakyInWindow`, `TestRunRepository.caseResults` | `case_id` | `run_id` (order) |
 | `test_link` | `ix_tlink_milestone` | Links of the test scopes of a milestone | `TestScopeRepository.linksOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (order) |
-| `test_link` | `ix_tlink_owner` | Links of the records of one kind in a project | `TestScopeRepository.linksOfProject` | `project_id`, `owner_entity` | `owner_id`, `link_no` (range, order) |
 | `test_link` | `ix_tlink_pattern` | Links that name a case | `TestScopeRepository.linksOfCases`, `TestScopeRepository.linkedCases`, `TestCaseRepository.casePage` | `project_id`, `pattern_kind`, `pattern` | - |
 | `test_run` | `ix_trun_milestone` | Runs of a milestone by number | `TestRunRepository.runs`, `TestRunRepository.runPage` | `milestone_id` | `run_no` (range, order) |
 | `test_run` | `ix_trun_proj_ms_pub` | Newest published runs of a milestone | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (range, order) |
