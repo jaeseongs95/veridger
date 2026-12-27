@@ -252,7 +252,7 @@ mvn test-compile exec:java@veridger-discover -Pveridger-discover
 - The discovery uses the JUnit Platform launcher that matches the JUnit declared in the build. Maven fetches it unless the build declares it, so neither the JUnit BOM nor a version is needed.
 - The profile runs the tests in one reused JVM, so that the retries of `rerunFailingTestsCount` count as attempts of one test.
 
-The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. A path that the adapters refuse (see [The files](#the-files)) and a path that goes through a link, a junction, or a file are refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
+The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them or leaves a link in the place of one, so a file of an earlier run or from elsewhere never passes for this one. A path that the adapters refuse (see [The files](#the-files)) and a path that goes through a link, a junction, or a file are refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
 
 ```sh
 sh adapters/maven/veridger-maven.sh \

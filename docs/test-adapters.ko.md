@@ -252,7 +252,7 @@ mvn test-compile exec:java@veridger-discover -Pveridger-discover
 - 목록 수집은 빌드에 선언된 JUnit에 맞는 JUnit Platform launcher를 씁니다. 빌드에 launcher가 선언되지 않았으면 Maven이 가져오므로 JUnit BOM도 버전 지정도 필요 없습니다.
 - 프로파일은 JVM 하나를 재사용해 시험을 실행합니다. 그래야 `rerunFailingTestsCount`의 재시도를 한 시험의 시도로 셉니다.
 
-래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패합니다. 그래서 이전 실행의 파일이 이번 실행의 파일로 통과하지 않습니다. 어댑터가 거부하는 경로([파일](#파일) 참고)와 링크, 정션, 파일을 거쳐 가는 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
+래퍼 스크립트 `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`은 설정을 넣어 Maven을 실행합니다. 지정한 파일을 먼저 지우고, Maven이 그 파일을 쓰지 않고 끝나거나 그 자리에 링크를 남기면 실패합니다. 그래서 이전 실행의 파일이나 다른 곳의 파일이 이번 실행의 파일로 통과하지 않습니다. 어댑터가 거부하는 경로([파일](#파일) 참고)와 링크, 정션, 파일을 거쳐 가는 경로는 거부하고 아무것도 지우지 않습니다. 어댑터는 추가하지 않으므로 `--` 뒤에 프로파일을 지정합니다.
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
