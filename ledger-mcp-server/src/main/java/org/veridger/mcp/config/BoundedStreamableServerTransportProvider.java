@@ -13,8 +13,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
@@ -106,7 +104,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     private final McpJsonMapper jsonMapper;
     private final boolean disallowDelete;
-    private final Duration sessionIdleTimeout;
     private final OAuthTokenService oauthTokens;
     private final OAuthEndpointPolicy endpointPolicy;
     private final McpSessions sessions;
@@ -136,7 +133,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         this.disallowDelete = streamableProperties.isDisallowDelete();
         Duration keepAliveInterval = McpTransportConfiguration.resolveKeepAlive(
                 streamableProperties.getKeepAliveInterval(), mcpProperties);
-        this.sessionIdleTimeout = mcpProperties.sessionIdleTimeout();
+        Duration sessionIdleTimeout = mcpProperties.sessionIdleTimeout();
         this.routerFunction = RouterFunctions.route()
                 .GET(mcpEndpoint, this::handleGet)
                 .POST(mcpEndpoint, this::handlePost)
@@ -502,34 +499,40 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     method, principal.sessionKey());
             return null;
         }
-        CompletableFuture<@Nullable McpSessionEntry> ownRecovery = null;
-        boolean reservationHeld = false;
-        try {
-            McpStreamableServerSession evicted;
-            switch (sessions.claimRecovery(sessionId, principal.sessionKey(), trackRequest)) {
-                case McpSessions.Claim.Present(McpSessions.Acquired acquired) -> {
-                    return accepted(acquired, principal.sessionKey(), method);
-                }
-                case McpSessions.Claim.Closing _ -> {
-                    return null;
-                }
-                case McpSessions.Claim.Full _ -> {
-                    LOG.warn("mcp transport rejected: method={} status=404 reason=session_recovery_capacity_full principal={}",
-                            method, principal.sessionKey());
-                    return null;
-                }
-                case McpSessions.Claim.Join(CompletableFuture<@Nullable McpSessionEntry> existingRecovery) -> {
-                    existingRecovery.join();
-                    return acquireSession(sessionId, principal.sessionKey(), trackRequest, method);
-                }
-                case McpSessions.Claim.Own(CompletableFuture<@Nullable McpSessionEntry> recovery, McpSessionEntry freed) -> {
-                    ownRecovery = recovery;
-                    reservationHeld = true;
-                    evicted = freed == null ? null : freed.session;
-                }
+        McpSessions.Claim.Own own;
+        switch (sessions.claimRecovery(sessionId, principal.sessionKey(), trackRequest)) {
+            case McpSessions.Claim.Present(var acquired) -> {
+                return accepted(acquired, principal.sessionKey(), method);
             }
-            if (evicted != null) {
-                closeEvictedSession(evicted);
+            case McpSessions.Claim.Closing _ -> {
+                return null;
+            }
+            case McpSessions.Claim.Full _ -> {
+                LOG.warn("mcp transport rejected: method={} status=404 reason=session_recovery_capacity_full principal={}",
+                        method, principal.sessionKey());
+                return null;
+            }
+            case McpSessions.Claim.Join(var existingRecovery) -> {
+                existingRecovery.join();
+                return acquireSession(sessionId, principal.sessionKey(), trackRequest, method);
+            }
+            case McpSessions.Claim.Own claimed -> own = claimed;
+        }
+        return recover(own, factory, sessionId, principal, trackRequest, method);
+    }
+
+    /**
+     * Re-establishes the session whose recovery this request holds: it completes the recovery for the requests that wait on
+     * it, or abandons the place it holds when it fails.
+     */
+    private @Nullable McpSessionEntry recover(McpSessions.Claim.Own own, McpStreamableServerSession.Factory factory,
+            String sessionId, PrincipalBinding principal, boolean trackRequest, String method) {
+        CompletableFuture<@Nullable McpSessionEntry> ownRecovery = own.recovery();
+        boolean reservationHeld = true;
+        try {
+            McpSessionEntry freed = own.evicted();
+            if (freed != null) {
+                closeEvictedSession(freed.session);
             }
             McpSchema.InitializeRequest syntheticInit = jsonMapper.convertValue(
                     Map.of("protocolVersion", ProtocolVersions.MCP_2025_03_26,
@@ -553,13 +556,11 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             LOG.debug("failed to recover MCP session for {}: {}", principal.sessionKey(), failure.getMessage());
             return null;
         } finally {
-            if (ownRecovery != null) {
-                if (reservationHeld) {
-                    sessions.abandonRecovery(sessionId, ownRecovery);
-                }
-                if (!ownRecovery.isDone()) {
-                    ownRecovery.complete(null);
-                }
+            if (reservationHeld) {
+                sessions.abandonRecovery(sessionId, ownRecovery);
+            }
+            if (!ownRecovery.isDone()) {
+                ownRecovery.complete(null);
             }
         }
     }

@@ -84,7 +84,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     private final AttachmentLinks attachments;
     private final CompletionGates gates;
 
-    public RecordDeliverableOperation(WriteTools tools, CodeRules codeRules, DeliverableRepository deliverables, IdAllocator ids,
+    RecordDeliverableOperation(WriteTools tools, CodeRules codeRules, DeliverableRepository deliverables, IdAllocator ids,
             AttachmentLinks attachments, HistoryRepository historyRows, CompletionGates gates) {
         super(tools, ReceiptOperation.RECORD_DELIVERABLE, RecordDeliverableResult.class);
         this.codeRules = codeRules;
