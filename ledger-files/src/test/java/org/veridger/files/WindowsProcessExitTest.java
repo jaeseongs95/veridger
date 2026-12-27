@@ -22,7 +22,7 @@ class WindowsProcessExitTest {
     private static final int WAIT_TIMEOUT = 0x00000102;
 
     @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-c2-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8370")
     @DisplayName("a process that has its exit code is released only when its object is signaled within the time, and the handle "
             + "of the wait is closed")
     void releasedOnlyOnceSignaled() {
@@ -38,7 +38,7 @@ class WindowsProcessExitTest {
     }
 
     @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-c2-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8371")
     @DisplayName("a process whose object is gone holds nothing and is not waited for")
     void goneProcessIsReleased() {
         FakeKernel32 kernel = new FakeKernel32(null);

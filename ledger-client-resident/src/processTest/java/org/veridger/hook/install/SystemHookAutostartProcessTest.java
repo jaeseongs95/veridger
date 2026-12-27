@@ -258,7 +258,7 @@ class SystemHookAutostartProcessTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-c2-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1706")
     @Test
     @DisplayName("a running process is not told as released, and the input of an ended one can be deleted once it is")
     void releaseIsToldOnceTheFilesAreClosed() throws Exception {
