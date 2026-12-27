@@ -32,9 +32,10 @@ public class LedgerSessionRepository {
             UtcTime.read(rs, "opened_at"));
 
     /** The sessions of the admin list: the latest generation of each author, unless that generation is deleted. */
-    private static final String LISTED = "FROM ledger_session s WHERE s.del_yn = 'N' "
+    private static final String LATEST_KEPT = "WHERE s.del_yn = 'N' "
             + "AND NOT EXISTS (SELECT 1 FROM ledger_session m WHERE m.author_id = s.author_id "
             + "AND m.session_no > s.session_no)";
+    private static final String LISTED = "FROM ledger_session s " + LATEST_KEPT;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -72,15 +73,22 @@ public class LedgerSessionRepository {
     public record SessionKey(@Nullable String text, @Nullable Instant time, String author) {
     }
 
-    /** The latest use of a grant of each generation, and the earliest end of a live grant of each author. */
-    private static final String AGGREGATES = "FROM ledger_session s "
-            + "LEFT JOIN (SELECT ug.author_id, ug.session_no, MAX(ug.last_used_at) AS last_used FROM session_grant ug "
-            + "GROUP BY ug.author_id, ug.session_no) u ON u.author_id = s.author_id AND u.session_no = s.session_no "
-            + "LEFT JOIN (SELECT eg.author_id, MIN(eg.expires_at) AS earliest FROM session_grant eg "
-            + "WHERE eg.revoked_at IS NULL AND eg.expires_at > :now GROUP BY eg.author_id) e ON e.author_id = s.author_id "
-            + "WHERE s.del_yn = 'N' AND NOT EXISTS (SELECT 1 FROM ledger_session m WHERE m.author_id = s.author_id "
-            + "AND m.session_no > s.session_no)";
     private static final String ALIAS_KEY = "LOWER(COALESCE(s.alias, s.author_id))";
+    /*
+     * The order of the latest use and the order of the earliest end need that value of every listed session before the first
+     * page is known, so each joins the one aggregate it sorts by. The alias order needs none.
+     */
+    private static final String JOIN_LAST_USE = "LEFT JOIN (SELECT ug.author_id, ug.session_no, "
+            + "MAX(ug.last_used_at) AS last_used FROM session_grant ug GROUP BY ug.author_id, ug.session_no) u "
+            + "ON u.author_id = s.author_id AND u.session_no = s.session_no ";
+    private static final String JOIN_EARLIEST_END = "LEFT JOIN (SELECT eg.author_id, MIN(eg.expires_at) AS earliest "
+            + "FROM session_grant eg WHERE eg.revoked_at IS NULL AND eg.expires_at > :now GROUP BY eg.author_id) e "
+            + "ON e.author_id = s.author_id ";
+    /* What the list shows besides the row, read for the sessions of the page p only: the values of its own authors. */
+    private static final String PAGE_LAST_USE = "(SELECT MAX(ug.last_used_at) FROM session_grant ug "
+            + "WHERE ug.author_id = p.author_id AND ug.session_no = p.session_no)";
+    private static final String PAGE_EARLIEST_END = "(SELECT MIN(eg.expires_at) FROM session_grant eg "
+            + "WHERE eg.author_id = p.author_id AND eg.revoked_at IS NULL AND eg.expires_at > :now)";
 
     /**
      * The next {@code limit} listed sessions after {@code after} in the order {@code sort} (a keyset page; {@code null} starts
@@ -99,14 +107,19 @@ public class LedgerSessionRepository {
 
     private List<ListedSession> listedPageSingle(SessionFilter filter, Instant now, SessionSort sort,
             @Nullable SessionKey after, int limit) {
-        StringBuilder statement = new StringBuilder("SELECT ").append(prefixed())
-                .append(", u.last_used, e.earliest, ").append(ALIAS_KEY).append(" AS alias_key ").append(AGGREGATES);
-        appendNarrowing(statement, filter);
+        StringBuilder page = new StringBuilder("SELECT ").append(prefixed("s")).append(", ").append(ALIAS_KEY)
+                .append(" AS alias_key").append(sortValue(sort)).append(' ').append("FROM ledger_session s ")
+                .append(sortJoin(sort)).append(LATEST_KEPT);
+        appendNarrowing(page, filter);
         if (after != null) {
-            statement.append(" AND ").append(keysetAfter(sort, after));
+            page.append(" AND ").append(keysetAfter(sort, after));
         }
-        statement.append(" ORDER BY ").append(order(sort));
-        JdbcClient.StatementSpec spec = jdbc.sql(sqlBuilder.applyLimit(statement.toString(), ":row_count"))
+        page.append(" ORDER BY ").append(order(sort));
+        String statement = "SELECT " + prefixed("p") + ", p.alias_key, "
+                + (sort == SessionSort.RECENT ? "p.order_value" : PAGE_LAST_USE) + " AS last_used, "
+                + (sort == SessionSort.EXPIRY ? "p.order_value" : PAGE_EARLIEST_END) + " AS earliest FROM ("
+                + sqlBuilder.applyLimit(page.toString(), ":row_count") + ") p ORDER BY " + pageOrder(sort);
+        JdbcClient.StatementSpec spec = jdbc.sql(statement)
                 .param("row_count", limit).param("now", UtcTime.toDb(now));
         if (after != null) {
             spec = spec.param("after_author", after.author());
@@ -158,10 +171,10 @@ public class LedgerSessionRepository {
         return combined;
     }
 
-    private static String prefixed() {
+    private static String prefixed(String table) {
         StringBuilder columns = new StringBuilder();
         for (String column : COLUMNS.split(", ")) {
-            columns.append(columns.isEmpty() ? "" : ", ").append("s.").append(column);
+            columns.append(columns.isEmpty() ? "" : ", ").append(table).append('.').append(column);
         }
         return columns.toString();
     }
@@ -172,6 +185,33 @@ public class LedgerSessionRepository {
             case ALIAS -> ALIAS_KEY + ", s.author_id";
             case RECENT -> "CASE WHEN u.last_used IS NULL THEN 1 ELSE 0 END, u.last_used DESC, s.author_id";
             case EXPIRY -> "CASE WHEN e.earliest IS NULL THEN 1 ELSE 0 END, e.earliest, s.author_id";
+        };
+    }
+
+    /** The value {@code sort} orders by besides the alias, as one more column of the page. */
+    private static String sortValue(SessionSort sort) {
+        return switch (sort) {
+            case ALIAS -> "";
+            case RECENT -> ", u.last_used AS order_value";
+            case EXPIRY -> ", e.earliest AS order_value";
+        };
+    }
+
+    /** The aggregate that {@code sort} orders by. */
+    private static String sortJoin(SessionSort sort) {
+        return switch (sort) {
+            case ALIAS -> "";
+            case RECENT -> JOIN_LAST_USE;
+            case EXPIRY -> JOIN_EARLIEST_END;
+        };
+    }
+
+    /** {@link #order} over the columns of the page p. */
+    private static String pageOrder(SessionSort sort) {
+        return switch (sort) {
+            case ALIAS -> "p.alias_key, p.author_id";
+            case RECENT -> "CASE WHEN p.order_value IS NULL THEN 1 ELSE 0 END, p.order_value DESC, p.author_id";
+            case EXPIRY -> "CASE WHEN p.order_value IS NULL THEN 1 ELSE 0 END, p.order_value, p.author_id";
         };
     }
 

@@ -455,7 +455,7 @@ public class MilestoneRepository {
                 .append(issue ? "item.severity" : "CAST(NULL AS VARCHAR(32))").append(" AS severity, ")
                 .append("COUNT(*) OVER () AS total_n, ROW_NUMBER() OVER (ORDER BY CASE WHEN ").append(state).append(" IN (")
                 .append(states.done()).append(") THEN 1 ELSE 0 END, ").append(issue ? "sev.sort_order, " : "")
-                .append("item.id) AS place_n ")
+                .append("LENGTH(item.id), item.id) AS place_n ")
                 .append("FROM milestone_item ref JOIN ").append(kind.token())
                 .append(" item ON item.project_id = ref.project_id AND item.id = ref.item_id ")
                 .append(issue ? "LEFT JOIN common_code sev ON sev.code_group = :severityGroup AND sev.code = item.severity " : "")
@@ -496,7 +496,8 @@ public class MilestoneRepository {
                 FROM %s item
                 WHERE item.project_id = :project
                   AND (LOWER(item.id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(item.title) LIKE LOWER(:contains) ESCAPE '\\')
-                ORDER BY linked_flag, item.id DESC""".formatted(kind == HistoryEntity.TASK ? "state" : "status", kind.token());
+                ORDER BY linked_flag, LENGTH(item.id) DESC, item.id DESC"""
+                .formatted(kind == HistoryEntity.TASK ? "state" : "status", kind.token());
         return jdbc.sql(sql.applyLimit(query, ":row_count")).param("project", project).param("milestoneId", milestoneId)
                 .param("kind", kind.token()).param("contains", LikePattern.contains(contains)).param("row_count", limit)
                 .query((rs, _) -> new LinkCandidate(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4) == 1))
