@@ -69,17 +69,15 @@ class SessionGrantTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7768")
     @Test
-    @DisplayName("a grant and a token are not revoked before they were given; at the same time is kept")
-    void nothingIsRevokedBeforeItWasGiven() {
+    @DisplayName("a grant is not revoked before it was given; at the same time is kept")
+    void aGrantIsNotRevokedBeforeItWasGiven() {
         for (Instant revoked : new Instant[] {NOW.minusSeconds(1), NOW}) {
             SessionGrant grant = new SessionGrant(7L, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, revoked, null, null,
                     "revoked:7");
-            SessionToken token = new SessionToken(7L, SESSION, "hash", "prefix", AuthorId.OWNER, NOW, null, revoked, null, null);
             ValidationReason[] expected = revoked.equals(NOW) ? new ValidationReason[0]
                     : new ValidationReason[] {ValidationReason.MUST_NOT_BE_BEFORE};
 
             assertThat(grant.inconsistencies()).extracting(ValidationIssue::reason).containsExactly(expected);
-            assertThat(token.inconsistencies()).extracting(ValidationIssue::reason).containsExactly(expected);
         }
     }
 

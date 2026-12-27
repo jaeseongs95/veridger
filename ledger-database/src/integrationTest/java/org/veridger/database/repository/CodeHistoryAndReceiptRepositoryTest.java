@@ -44,7 +44,6 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
-import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -58,12 +57,11 @@ import org.veridger.testing.database.TestSchema;
 import org.veridger.testplatform.database.TestSql;
 
 /**
- * Database and boundary tests for {@link SessionTokenStateRepository}, {@link CommonCodeRepository},
- * {@link SchemaHistoryRepository}, and {@link ReceiptCompletionRepository}.
+ * Database and boundary tests for {@link CommonCodeRepository}, {@link SchemaHistoryRepository}, and {@link ReceiptCompletionRepository}.
  */
 @VeridgerKind("INT")
 @DatabaseTest
-class SessionTokenAndCodeRepositoryTest {
+class CodeHistoryAndReceiptRepositoryTest {
 
     private static final Instant T0 = LedgerTestContext.START;
     private static final Pattern SCHEMA_NAME = Pattern.compile("[a-z][a-z0-9_]{0,29}");
@@ -75,116 +73,10 @@ class SessionTokenAndCodeRepositoryTest {
         ctx = context;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0201")
-    @Test
-    @DisplayName("session token state repository queries live tokens, touches last used, and revokes once")
-    void sessionTokenLifecycleQueriesTouchAndRevoke() {
-        SessionTokenRepository tokens = ctx.bean(SessionTokenRepository.class);
-        SessionTokenStateRepository state = ctx.bean(SessionTokenStateRepository.class);
-        IdAllocator ids = ctx.bean(IdAllocator.class);
-
-        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        AuthorId authorA = AuthorId.of("codex:toka-" + suffix);
-        AuthorId authorB = AuthorId.of("codex:tokb-" + suffix);
-        AuthorId issuer = AuthorId.of("user:owner");
-
-        String hashNoExpiry = Sha256.ofText("no-expiry-" + suffix).hex();
-        String hashFuture = Sha256.ofText("future-" + suffix).hex();
-        String hashExpired = Sha256.ofText("expired-" + suffix).hex();
-        String hashAuthorB = Sha256.ofText("author-b-" + suffix).hex();
-
-        long idNoExpiry = ctx.tx(() -> {
-            long id = ids.next(Counter.SESSION_TOKEN);
-            tokens.insert(SessionToken.issue(id, authorA, hashNoExpiry, "vt_noexp", issuer, T0, null, "never expires"));
-            return id;
-        });
-        long idFuture = ctx.tx(() -> {
-            long id = ids.next(Counter.SESSION_TOKEN);
-            tokens.insert(SessionToken.issue(id, authorA, hashFuture, "vt_futur", issuer, T0,
-                    T0.plusSeconds(3600), "future expiry"));
-            return id;
-        });
-        long idExpired = ctx.tx(() -> {
-            long id = ids.next(Counter.SESSION_TOKEN);
-            tokens.insert(SessionToken.issue(id, authorA, hashExpired, "vt_expir", issuer, T0,
-                    T0.plusSeconds(60), "expires at 60s"));
-            return id;
-        });
-        long idAuthorB = ctx.tx(() -> {
-            long id = ids.next(Counter.SESSION_TOKEN);
-            tokens.insert(SessionToken.issue(id, authorB, hashAuthorB, "vt_authb", issuer, T0,
-                    T0.plusSeconds(7200), "second author"));
-            return id;
-        });
-
-        Instant checkAt = T0.plusSeconds(60);
-
-        Optional<SessionToken> foundNoExpiry = state.findLiveByHash(hashNoExpiry, checkAt);
-        assertThat(foundNoExpiry).isPresent();
-        assertThat(foundNoExpiry.orElseThrow().id()).isEqualTo(idNoExpiry);
-        assertThat(foundNoExpiry.orElseThrow().authorId()).isEqualTo(authorA);
-        assertThat(foundNoExpiry.orElseThrow().tokenPrefix()).isEqualTo("vt_noexp");
-        assertThat(foundNoExpiry.orElseThrow().issuedBy()).isEqualTo(issuer);
-        assertThat(foundNoExpiry.orElseThrow().note()).isEqualTo("never expires");
-        assertThat(foundNoExpiry.orElseThrow().lastUsedAt()).isNull();
-
-        assertThat(state.findLiveByHash(hashFuture, checkAt)).isPresent();
-        assertThat(state.findLiveByHash(hashExpired, checkAt))
-                .as("token expiring exactly at now is no longer live").isEmpty();
-        assertThat(state.findLiveByHash(Sha256.ofText("absent-" + suffix).hex(), checkAt)).isEmpty();
-
-        assertThat(state.findLiveByAuthor(authorA, checkAt))
-                .extracting(SessionToken::id)
-                .containsExactly(idNoExpiry, idFuture);
-        assertThat(state.findLiveByAuthor(authorB, checkAt))
-                .extracting(SessionToken::id)
-                .containsExactly(idAuthorB);
-
-        List<SessionToken> unrevokedBefore = state.findAllUnrevoked();
-        assertThat(unrevokedBefore).extracting(SessionToken::id)
-                .contains(idNoExpiry, idFuture, idExpired, idAuthorB);
-        int idxA = indexOfId(unrevokedBefore, idNoExpiry);
-        int idxB = indexOfId(unrevokedBefore, idAuthorB);
-        assertThat(idxA).isLessThan(idxB);
-
-        Instant usedAt = T0.plusSeconds(90);
-        ctx.txVoid(() -> state.touchLastUsed(idFuture, usedAt));
-        assertThat(state.findLiveByHash(hashFuture, checkAt).orElseThrow().lastUsedAt()).isEqualTo(usedAt);
-
-        ctx.txVoid(() -> state.touchLastUsed(idExpired, T0.plusSeconds(60)));
-        assertThat(tokens.findById(idExpired).orElseThrow().lastUsedAt()).as("a token that has ended is not used").isNull();
-
-        Instant revokedAt = T0.plusSeconds(120);
-        assertThat(ctx.tx(() -> state.revoke(idFuture, revokedAt))).isTrue();
-        assertThat(ctx.tx(() -> state.revoke(idFuture, revokedAt.plusSeconds(10))))
-                .as("revoking an already revoked token returns false").isFalse();
-        assertThat(ctx.tx(() -> state.revoke(999_999_999L, revokedAt)))
-                .as("revoking a missing token returns false").isFalse();
-
-        assertThat(state.findLiveByHash(hashFuture, checkAt)).isEmpty();
-        assertThat(state.findLiveByAuthor(authorA, checkAt)).extracting(SessionToken::id).containsExactly(idNoExpiry);
-        assertThat(state.findAllUnrevoked()).extracting(SessionToken::id).doesNotContain(idFuture);
-
-        // Touching a revoked token must not overwrite last_used_at
-        ctx.txVoid(() -> state.touchLastUsed(idFuture, revokedAt.plusSeconds(30)));
-        SessionToken storedRevoked = tokens.findById(idFuture).orElseThrow();
-        assertThat(storedRevoked.revokedAt()).isEqualTo(revokedAt);
-        assertThat(storedRevoked.lastUsedAt()).isEqualTo(usedAt);
-    }
-
     /** A code of the group that the reads with prepared answers ask for. */
     private static CommonCode category(String code) {
         return new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of(code), "이름", null, null, null, 1, CodeState.ACTIVE, null,
                 AuthorId.OWNER);
-    }
-
-    private static int indexOfId(List<SessionToken> list, long id) {
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).id() == id) {
-                return i;
-            }
-        }
-        return -1;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0202")
@@ -272,7 +164,7 @@ class SessionTokenAndCodeRepositoryTest {
         when(groupSpec.query(org.mockito.ArgumentMatchers.<RowMapper<CommonCode>>any())).thenReturn(groupQuery);
         when(groupQuery.list()).thenReturn(List.of(unrevised));
         List<CommonCode> loaded = Stream.of("first", "second", "third", "fourth", "fifth")
-                .map(SessionTokenAndCodeRepositoryTest::category).toList();
+                .map(CodeHistoryAndReceiptRepositoryTest::category).toList();
         Iterator<CommonCode> loads = loaded.iterator();
         when(allSpec.query(org.mockito.ArgumentMatchers.<RowMapper<CommonCode>>any())).thenReturn(allQuery);
         when(allQuery.list()).thenAnswer(_ -> List.of(loads.next()));

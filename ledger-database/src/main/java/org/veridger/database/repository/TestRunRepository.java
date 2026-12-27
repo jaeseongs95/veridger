@@ -69,15 +69,9 @@ public class TestRunRepository {
         }
     }
 
-    /** One result of a run. */
-    public record Result(String caseId, @Positive int shardNo, TestOutcome outcome, boolean flaky,
-            @Positive int attempts, @PositiveOrZero @Nullable Long durationMs, @Nullable String message) implements SelfConsistent {
-
-        @Override
-        public List<ValidationIssue> inconsistencies() {
-            return new Inconsistencies()
-                    .when(flaky && outcome != TestOutcome.PASS, "flaky", ValidationReason.EXISTS_ONLY_FOR, "PASS").list();
-        }
+    /** One result of a run, as it is stored. */
+    public record Result(String caseId, int shardNo, TestOutcome outcome, boolean flaky, int attempts,
+            @Nullable Long durationMs, @Nullable String message) {
     }
 
     /** The result of one case in a file of a run, with the parts that its test method gave. */
@@ -273,21 +267,6 @@ public class TestRunRepository {
         return sqlBuilder.generateInsertUnlessKey("test_run_shard", SHARD_COLUMNS, SHARD_KEY).insert(jdbc, statement -> statement
                 .param("run_id", runId).param("shard_no", shardNo).param("payload_sha256", payloadSha256)
                 .param("row_count", rows).param("uploaded_by", uploadedBy).param("created_at", UtcTime.toDb(at)));
-    }
-
-    /** Writes the results of a run, {@value #BATCH} rows per batch. */
-    public void insertResults(String runId, List<@Valid Result> results) {
-        batchJdbc.batchUpdate("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts, duration_ms, "
-                + "message) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", results, BATCH, (ps, r) -> {
-                    ps.setString(1, runId);
-                    ps.setString(2, r.caseId());
-                    ps.setInt(3, r.shardNo());
-                    ps.setString(4, r.outcome().name());
-                    ps.setInt(5, r.flaky() ? 1 : 0);
-                    ps.setInt(6, r.attempts());
-                    ps.setObject(7, r.durationMs(), Types.BIGINT);
-                    ps.setString(8, r.message());
-                });
     }
 
     /**

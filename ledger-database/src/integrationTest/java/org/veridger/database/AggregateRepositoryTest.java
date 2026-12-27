@@ -23,7 +23,6 @@ import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.ReceiptReservationRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.repository.SessionTokenRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.support.LedgerDataJdbcTest;
@@ -39,7 +38,6 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
@@ -96,7 +94,6 @@ class AggregateRepositoryTest {
 
     private final SessionGrantRepository grants;
 
-    private final SessionTokenRepository tokens;
 
     private final IdAllocator ids;
 
@@ -237,12 +234,6 @@ class AggregateRepositoryTest {
                 LedgerTestContext.START, null, "note"));
         assertThat(grants.findById(grant.id())).hasValue(grant);
         assertThat(grants.findByActiveKey(grant.activeKey())).hasValue(grant);
-
-        SessionToken token = tokens.insert(SessionToken.issue(
-                ids.next(Counter.SESSION_TOKEN), Seed.ALICE, "a".repeat(64), "pgtk_abc", AuthorId.OWNER,
-                LedgerTestContext.START, LedgerTestContext.START.plusSeconds(3600), "http client"));
-        assertThat(tokens.findById(token.id())).hasValue(token);
-        assertThat(tokens.findByTokenHash("a".repeat(64))).hasValue(token);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10092")

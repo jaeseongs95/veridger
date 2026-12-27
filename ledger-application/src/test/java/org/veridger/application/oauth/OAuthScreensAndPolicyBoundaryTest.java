@@ -154,14 +154,8 @@ class OAuthScreensAndPolicyBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6025")
     @Test
-    @DisplayName("OAuthScreens covers ConsoleQuery filters, 6-arg constructors, audit method labels, refreshed windows, and setting/key/CI input validation")
+    @DisplayName("OAuthScreens covers ConsoleQuery filters, audit method labels, refreshed windows, and setting/key/CI input validation")
     void oauthScreensBoundaries() {
-        // 6-arg ConsentSubmission backward-compatible constructor
-        AuthorizeQuery authQ = new AuthorizeQuery("oc_1", "http://127.0.0.1:8080/cb", "code", "st", "c".repeat(43),
-                "S256", "https://mcp.example/mcp", "mcp:tools", "https://mcp.example/mcp");
-        ConsentSubmission sub = new ConsentSubmission(authQ, "oauth:abc", List.of(), "", "approve", "direct");
-        assertThat(sub.consentId()).isNull();
-
         // ConsoleQuery.hasConnectionFilters across every field combination
         assertThat(new ConsoleQuery(false, null, false, null, 50, null, "  ", "  ", "  ", "  ", null)
                 .hasConnectionFilters()).isFalse();

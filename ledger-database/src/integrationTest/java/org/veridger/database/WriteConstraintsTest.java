@@ -61,8 +61,6 @@ import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.repository.SessionKeyRepository;
-import org.veridger.database.repository.SessionTokenRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
@@ -100,8 +98,6 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.model.SessionGrant;
-import org.veridger.domain.model.SessionPublicKey;
-import org.veridger.domain.model.SessionToken;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.ActorAssurance;
@@ -297,8 +293,6 @@ class WriteConstraintsTest {
                         r -> r.setActive(PROJECT, -1, 0)),
                 wrong("grant: ends after it begins", "expires_at", SessionGrantRepository.class,
                         r -> r.insert(SessionGrant.issue(1, AuthorId.OWNER, PROJECT, Scope.READ, AuthorId.OWNER, T, T, null))),
-                wrong("session token: ends after it begins", "expires_at", SessionTokenRepository.class,
-                        r -> r.insert(SessionToken.issue(1, AuthorId.OWNER, SHA, "x", AuthorId.OWNER, T, EARLIER, null))),
                 wrong("spec: not its own parent", "parent_id", SpecRepository.class,
                         r -> r.save(new Spec(SpecId.of("P-S-0001"), PROJECT, SpecId.of("P-S-0001"), "x", null, null,
                                 SpecStatus.PLANNED, null, null, null, null, 0, T, T, null, null))));
@@ -470,12 +464,6 @@ class WriteConstraintsTest {
                 new EndBefore(wrong("grant: revoked before it was given", "revoked_at", SessionGrantRepository.class,
                         r -> r.insert(new SessionGrant(1L, AuthorId.OWNER, PROJECT, Scope.READ, AuthorId.OWNER, T, null, EARLIER, null,
                                 null, SessionGrant.revokedKey(1)))), "granted_at"),
-                new EndBefore(wrong("session token: revoked before it was issued", "revoked_at", SessionTokenRepository.class,
-                        r -> r.insert(new SessionToken(1L, AuthorId.OWNER, SHA, "x", AuthorId.OWNER, T, null, EARLIER, null, null))),
-                        "issued_at"),
-                new EndBefore(wrong("session key: closed before it was registered", "revoked_at", SessionKeyRepository.class,
-                        r -> r.insert(new SessionPublicKey(1L, AuthorId.OWNER, "k", SHA, AuthorId.OWNER, T, EARLIER, null,
-                                SessionPublicKey.closedKey(1), SessionPublicKey.closedKey(1)))), "registered_at"),
                 new EndBefore(wrong("host key: closed before it was registered", "revoked_at", HostKeyRepository.class,
                         r -> r.insert(new HostKey(1L, "pc", "k", SHA, "user:owner", T, EARLIER, null, HostKey.closedKey(1),
                                 HostKey.closedKey(1)))), "registered_at"),
@@ -552,10 +540,6 @@ class WriteConstraintsTest {
                         r -> r.addShard("r", new TestRunRepository.Shard(0, SHA, 0), List.of(), "user:owner", T)),
                 wrong("part of a result: time", "result.parts.duration_ms", TestRunRepository.class, -1,
                         WriteConstraintsTest::addShardWithPart),
-                result("result: shard", "shard_no", 0, TestOutcome.PASS, false, 1, null),
-                result("result: attempts", "attempts", 1, TestOutcome.PASS, false, 0, null),
-                result("result: time", "duration_ms", 1, TestOutcome.PASS, false, 1, -1L),
-                result("result: only a pass is flaky", "flaky", 1, TestOutcome.FAIL, true, 1, null),
                 wrong("summary: count", "members", TestRunRepository.class,
                         r -> r.putSummary(new TestRunRepository.Summary("p", "m", -1, 0, 0, 0, 0, 0))),
                 wrong("summary: sequence", "publish_seq", TestRunRepository.class,
@@ -596,12 +580,6 @@ class WriteConstraintsTest {
 
     private static Wrong testCaseWrong(String rule, String path, TestCaseRepository.Case wrong) {
         return wrong(rule, path, TestCaseRepository.class, r -> r.insertCases(List.of(wrong)));
-    }
-
-    private static Wrong result(String rule, String path, int shard, TestOutcome outcome, boolean flaky, int attempts,
-            @Nullable Long time) {
-        return wrong(rule, path, TestRunRepository.class, r -> r.insertResults("r",
-                List.of(new TestRunRepository.Result("P-TC-FUN-0001", shard, outcome, flaky, attempts, time, null))));
     }
 
     private static List<Wrong> workRules() {

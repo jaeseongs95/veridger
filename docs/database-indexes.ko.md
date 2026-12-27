@@ -43,8 +43,6 @@
 | `owner_audit` | `ix_owner_audit_subject` | 한 대상의 감사 기록 | `OwnerAuditRepository.findBySubjectOrderById` | `subject` | `id` (순서) |
 | `session_grant` | `ix_session_grant_author` | 한 세션의 권한 | `GrantStateRepository.findLive`, `GrantStateRepository.liveReadProjectIds`, `LedgerSessionRepository.listedPage` | `author_id`, `project_id`, `grant_scope` | - |
 | `session_grant` | `ix_session_grant_live` | 프로젝트 또는 전체 세션의 살아 있는 권한 | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (거름) |
-| `session_key` | `ix_session_key_author` | 한 세션이 가졌던 키 | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (순서) |
-| `session_token` | `ix_session_token_author` | 한 세션의 토큰 | `SessionTokenStateRepository.findLiveByAuthor` | `author_id` | `id` (순서) |
 | `spec` | `ix_spec_created` | 모든 프로젝트의 날짜별 명세 등록 수: 테이블 대신 인덱스 전체를 읽는다. 프로젝트와 낱말이 없는 검색의 최신 행 | `StatsQueryRepository.specsCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (순서) |
 | `spec` | `ix_spec_parent` | 한 명세의 하위 명세 | `SpecRepository.findByParentId`, `SpecRepository.findByParentIdIn` | `parent_id` | - |
 | `spec` | `ix_spec_proj_stat_id` | 검수를 기다리는 프로젝트의 완료 명세 | `AttentionQueryRepository`, `StatsQueryRepository.specsByStatus` | `project_id`, `status` | `id` (범위, 순서) |

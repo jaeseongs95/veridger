@@ -15,6 +15,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -137,7 +138,7 @@ class TestRepositoriesBoundaryTest {
             List<TestRunRepository.Result> r1Results = List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, true, 2, null, null),
                     new TestRunRepository.Result(c2, 1, TestOutcome.FAIL, false, 1, 15L, "boom"));
-            runs.insertResults(runLocal, r1Results);
+            StoredResults.insert(ctx, runLocal, r1Results);
             long seq1 = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
             runs.publish(r1, seq1, 1, 1, 0, 0, 1, T0.plusSeconds(10));
             runs.applyRun(pid, msId, r1, seq1, T0.plusSeconds(10));
@@ -148,7 +149,7 @@ class TestRepositoriesBoundaryTest {
             runs.insertRun(r2);
             List<TestRunRepository.Result> r2Results = List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, true, 2, 12L, null));
-            runs.insertResults(runCi, r2Results);
+            StoredResults.insert(ctx, runCi, r2Results);
             long seq2 = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
             runs.publish(r2, seq2, 1, 0, 0, 0, 1, T0.plusSeconds(25));
             runs.applyRun(pid, msId, r2, seq2, T0.plusSeconds(25));
@@ -268,7 +269,7 @@ class TestRepositoriesBoundaryTest {
         ctx.txVoid(() -> {
             runs.insertRun(localRun);
             runs.insertShard(rLocal1, 1, sha, 3, Seed.ALICE.value(), T0);
-            runs.insertResults(rLocal1, List.of(
+            StoredResults.insert(ctx, rLocal1, List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, false, 1, 5L, null),
                     new TestRunRepository.Result(c2, 1, TestOutcome.FAIL, false, 1, 5L, "bad"),
                     new TestRunRepository.Result(c3, 1, TestOutcome.PASS, false, 1, 5L, null)));
@@ -277,7 +278,7 @@ class TestRepositoriesBoundaryTest {
 
             runs.insertRun(ciRun);
             runs.insertShard(rCi2, 1, sha, 2, Seed.ALICE.value(), T0.plusSeconds(10));
-            runs.insertResults(rCi2, List.of(
+            StoredResults.insert(ctx, rCi2, List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.FAIL, false, 1, 5L, "ci fail"),
                     new TestRunRepository.Result(c3, 1, TestOutcome.PASS, false, 1, 5L, null)));
             runs.publish(ciRun, 2L, 1, 1, 0, 0, 0, T0.plusSeconds(10));

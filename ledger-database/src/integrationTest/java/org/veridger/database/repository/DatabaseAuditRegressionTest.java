@@ -26,6 +26,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Deliverable;
@@ -164,7 +165,7 @@ class DatabaseAuditRegressionTest {
         runs.insertRun(run);
         List<TestRunRepository.Result> results = List.of(
                 new TestRunRepository.Result(caseId, 1, TestOutcome.FAIL, false, 1, null, message));
-        runs.insertResults(run.id(), results);
+        StoredResults.insert(ctx, run.id(), results);
         runs.publish(run, seq, 0, 1, 0, 0, 0, at);
         runs.applyRun(pid, msId, run, seq, at);
     }
@@ -197,7 +198,7 @@ class DatabaseAuditRegressionTest {
             runs.insertRun(ciPass);
             List<TestRunRepository.Result> passRes = List.of(
                     new TestRunRepository.Result(caseId, 1, TestOutcome.PASS, false, 1, null, null));
-            runs.insertResults(ciPass.id(), passRes);
+            StoredResults.insert(ctx, ciPass.id(), passRes);
             runs.publish(ciPass, seq2, 1, 0, 0, 0, 0, T0.plusSeconds(30));
             runs.applyRun(pid, msId, ciPass, seq2, T0.plusSeconds(30));
         }));
@@ -259,7 +260,7 @@ class DatabaseAuditRegressionTest {
             runs.insertRun(localPass);
             List<TestRunRepository.Result> passRes = List.of(
                     new TestRunRepository.Result(caseId, 1, TestOutcome.PASS, false, 1, null, null));
-            runs.insertResults(localPass.id(), passRes);
+            StoredResults.insert(ctx, localPass.id(), passRes);
             runs.publish(localPass, seq1, 1, 0, 0, 0, 0, T0.plusSeconds(20));
             runs.applyRun(pid, msId, localPass, seq1, T0.plusSeconds(20));
 
@@ -317,7 +318,7 @@ class DatabaseAuditRegressionTest {
         List<TestRunRepository.Result> results = List.of(
                 new TestRunRepository.Result(failing, 1, TestOutcome.FAIL, false, 1, null, "failed"),
                 new TestRunRepository.Result(passing, 1, TestOutcome.PASS, false, 1, null, null));
-        runs.insertResults(published.id(), results);
+        StoredResults.insert(ctx, published.id(), results);
         runs.publish(published, seq, 1, 1, 0, 0, 0, at);
         runs.applyRun(pid, msId, published, seq, at);
     }

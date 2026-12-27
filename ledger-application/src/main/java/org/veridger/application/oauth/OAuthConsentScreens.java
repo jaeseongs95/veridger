@@ -48,12 +48,6 @@ public class OAuthConsentScreens {
     public record ConsentSubmission(AuthorizeQuery query, @Nullable String author,
             @Nullable List<@Nullable String> projectScopes, @Nullable String note, @Nullable String decision,
             @Nullable String handoffMode, @Nullable String consentId) {
-
-        public ConsentSubmission(AuthorizeQuery query, @Nullable String author,
-                @Nullable List<@Nullable String> projectScopes, @Nullable String note, @Nullable String decision,
-                @Nullable String handoffMode) {
-            this(query, author, projectScopes, note, decision, handoffMode, null);
-        }
     }
 
     /** The name of a new preset, and the project of the consent form whose chosen permissions it takes. */

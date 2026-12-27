@@ -22,6 +22,7 @@ import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestScopeRepository.Owner;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
 import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.HistoryEntry;
@@ -103,7 +104,7 @@ class NumberOrderTest {
                     Seed.ALICE.value(), T0)).toList());
             runs.insertRun(new TestRunRepository.Run(runId, id, milestone, 1, "rk-1", "a".repeat(64), "linux", TestRunSource.LOCAL,
                     null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0, null, 0));
-            runs.insertResults(runId, mixed.stream().map(each -> new Result(each, 1, TestOutcome.PASS, false, 1, 1L, null)).toList());
+            StoredResults.insert(ctx, runId, mixed.stream().map(each -> new Result(each, 1, TestOutcome.PASS, false, 1, 1L, null)).toList());
             scopes.replaceMembers(task, id, milestone, mixed);
             mixed.forEach(each -> specs.link(new TestCaseSpecRepository.Link(id, each, spec, Seed.ALICE.value(), T0)));
         });
