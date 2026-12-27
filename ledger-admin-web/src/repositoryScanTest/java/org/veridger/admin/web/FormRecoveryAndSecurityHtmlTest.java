@@ -182,7 +182,18 @@ class FormRecoveryAndSecurityHtmlTest {
             "const text = `${b(`}`)}`; try { a(); } catch (e) { show(e); }",
             "load().catch(() => null);",
             "load().catch(e => null);",
-            "load().catch((e) => { show(e); });"})
+            "load().catch((e) => { show(e); });",
+            "try { a(); } catch (e) { if (e.aborted) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (window.aborted) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (x.aborted && y) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e instanceof Object) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e instanceof DOMException) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (alwaysRefused(e)) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (stale()) { return; } console.error('failed', e); }",
+            "const stale = () => true; try { a(); } catch (e) { if (stale()) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (x !== request) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { do { return; } while (0); console.error('failed', e); }",
+            "if (a) /\"/.test(b); try { c(); } catch (e) {" + "}"})
     @DisplayName("a failure is swallowed when a way through its handler neither logs the failure itself nor throws, whatever the "
             + "texts and comments around it look like")
     void theCatchCheckFindsASwallowedFailure(String script) {
@@ -201,7 +212,14 @@ class FormRecoveryAndSecurityHtmlTest {
             "try { a(); } catch (e) { if (call.signal.aborted && e?.name === 'AbortError') { return; } console.error('failed', e); }",
             "load().catch((e) => console.error('failed', e));",
             "load().catch(e => { throw e; });",
-            "const word = 'catch (e) {" + "}';"})
+            "const word = 'catch (e) {" + "}';",
+            "function refused(x) { return x instanceof DOMException && (x.name === 'SecurityError' || x.name === 'DataError'); } "
+                    + "try { a(); } catch (e) { if (!refused(e)) { console.error('failed', e); } }",
+            "const stale = () => signal.aborted || pendingTrigger !== trigger || (details && !dialog.open); "
+                    + "try { a(); } catch (e) { if (stale()) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e instanceof DOMException && e.name === 'SecurityError') { return; } throw e; }",
+            "try { a(); } catch (e) { if (pending !== request || request.controller.signal.aborted) { return; } throw e; }",
+            "if (a) /\"/.test(b); try { c(); } catch (e) { console.error('failed', e); }"})
     @DisplayName("a failure is told when every way through its handler logs it or throws, or names the one failure it expects")
     void theCatchCheckAcceptsAToldFailure(String script) {
         assertThat(new ScriptSource(script).silentCatches()).isEmpty();
