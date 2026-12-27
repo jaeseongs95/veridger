@@ -131,9 +131,11 @@ class AliasProjectKeysMigrationTest {
         testCase("a", 4, "UNIT", HANGUL_FILLER, "a purpose");
         testCase("b", 3, "UNIT", "a title", HANGUL_FILLER);
         testCase("b", 4, "UNIT", HANGUL_FILLER + "x" + HANGUL_FILLER, "a purpose");
-        testCase("b", 5, "UNIT", "", "a purpose");
+        // the schema before the file refuses an empty text itself, so no ledger brings one to the upgrade
+        assertThatThrownBy(() -> testCase("b", 5, "UNIT", "", "a purpose")).isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("ck_test_case_text");
 
-        assertRefused("test_case.blank_text=4", "4", "four blank texts, one of them empty");
+        assertRefused("test_case.blank_text=3", "3", "three blank texts");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9840")

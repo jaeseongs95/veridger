@@ -66,10 +66,12 @@ class TestLinksMigrationTest {
 
     /** A task or an issue of the project {@code projectId}, which owns selectors. */
     private void record(String table, String id, String projectId) {
-        String columns = "issue".equals(table) ? "category, severity, status" : "status";
-        String values = "issue".equals(table) ? "'BUG', 'P2', 'OPEN'" : "'PLANNED'";
-        jdbc.sql("INSERT INTO " + table + " (id, id_key, project_id, title, " + columns + ", version, created_at, updated_at, "
-                + "created_by) VALUES (:id, :id, :project, 'A record', " + values + ", 1, :at, :at, 'claude:a')")
+        // an issue has a status and no id key; a task has a state and an id key
+        boolean issue = "issue".equals(table);
+        String columns = issue ? "category, severity, status" : "id_key, state";
+        String values = issue ? "'BUG', 'P2', 'OPEN'" : ":id, 'PLANNED'";
+        jdbc.sql("INSERT INTO " + table + " (id, project_id, title, " + columns + ", version, created_at, updated_at, "
+                + "created_by) VALUES (:id, :project, 'A record', " + values + ", 1, :at, :at, 'claude:a')")
                 .param("id", id).param("project", projectId).param("at", UtcTime.toDb(T0)).update();
     }
 
@@ -173,6 +175,8 @@ class TestLinksMigrationTest {
         drop("TASK", "PA-T-0002", "a|1.0", "PA-TC-UNIT-0001");
         drop("TASK", "PA-T-0002", "a|1.0", "PA-TC-E2E-0001");
         drop("TASK", "PA-T-0003", "a|1.0", "PA-TC-INT-0001");
+        // the upgrade keeps a member only when its record is of the project of the row
+        record("task", "PA-T-0003", "a");
         jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
                 + "VALUES ('TASK', 'PA-T-0003', 'PA-TC-E2E-0001', 'a', 'a|1.0')").update();
         drop("MILESTONE", "a|1.0", "a|1.0", "PA-TC-UNIT-0001");
