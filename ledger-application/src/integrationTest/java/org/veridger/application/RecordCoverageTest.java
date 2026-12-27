@@ -96,9 +96,10 @@ class RecordCoverageTest {
                 .getFirst();
     }
 
-    private static TestLinkResult carry(Scenario s, String entity, String id, int linkNo, int item) {
+    /** Carries link {@code linkNo} of the specification to the first item of its text. */
+    private static TestLinkResult carry(Scenario s, String spec, int linkNo) {
         return (TestLinkResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestLink(
-                s.projectId(), entity, id, "carry", null, null, null, null, null, item, linkNo, Scenario.REASON))).results()
+                s.projectId(), "spec", spec, "carry", null, null, null, null, null, 1, linkNo, Scenario.REASON))).results()
                 .getFirst();
     }
 
@@ -214,7 +215,7 @@ class RecordCoverageTest {
             assertThat(l.itemText()).isEqualTo("The total is summed");
         });
 
-        TestLinkResult carried = carry(s, "spec", spec, linkNo, 1);
+        TestLinkResult carried = carry(s, spec, linkNo);
         assertThat(row(s, spec)).extracting(Row::standing, Row::recheck).containsExactly(Standing.CONFIRMED, 0);
         assertThat(links(s, spec).links()).singleElement().satisfies(l -> {
             assertThat(l.recheck()).isFalse();
@@ -223,7 +224,7 @@ class RecordCoverageTest {
         });
         assertThat(s.changes(carried.historyId()).entries().get("item"))
                 .isEqualTo(new Change("The total is summed", "The total is summed with taxes"));
-        Expect.fails(() -> carry(s, "spec", spec, linkNo, 1), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> carry(s, spec, linkNo), TransitionCode.NOTHING_CHANGES);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10382")
@@ -534,7 +535,7 @@ class RecordCoverageTest {
                 List.of(TestRuns.rule(s, "task", byRule, null, "KIND", "UNIT")));
 
         TestReadService.CaseRow read = Objects.requireNonNull(read(s, "case", one).testCase());
-        Map<String, Object> page = Objects.requireNonNull(s.bean(TestCaseScreens.class).caseDetail(one, 50, null).page())
+        Map<String, @Nullable Object> page = Objects.requireNonNull(s.bean(TestCaseScreens.class).caseDetail(one, 50, null).page())
                 .attributes();
 
         assertThat(read.checks()).containsExactlyInAnyOrder(new TestReadService.CheckRef("spec", spec),

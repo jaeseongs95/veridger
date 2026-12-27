@@ -518,13 +518,13 @@ public class TestRunRepository {
      */
     public Optional<String> caseNotInMilestone(String project, String milestone, String runId) {
         List<String> found = jdbc.sql("SELECT case_id FROM test_result WHERE run_id = :run ORDER BY case_id")
-                .param("run", runId).query(String.class).list();
+                .param("run", runId).query((rs, _) -> rs.getString(1)).list();
         for (List<String> chunk : InLists.chunks(found, 2)) {
             Set<String> held = new HashSet<>(jdbc.sql("SELECT tcm.case_id FROM test_case_milestone tcm "
                     + "JOIN test_case c ON c.id = tcm.case_id WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
                     + "AND tcm.case_id IN (:ids) AND tcm.disabled_flag = 0 AND c.id IN (:ids) AND c.state = :active")
                     .param("project", project).param("milestone", milestone).param("ids", chunk)
-                    .param("active", TestCaseState.ACTIVE.name()).query(String.class).list());
+                    .param("active", TestCaseState.ACTIVE.name()).query((rs, _) -> rs.getString(1)).list());
             Optional<String> missing = chunk.stream().filter(id -> !held.contains(id)).findFirst();
             if (missing.isPresent()) {
                 return missing;

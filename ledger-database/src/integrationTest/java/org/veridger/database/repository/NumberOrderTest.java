@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -26,26 +25,20 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
 import org.veridger.database.support.TestCaseRows;
-import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Task;
-import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.MilestoneCaseView;
 import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.VerificationVerdict;
-import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.MaxRows;
-import org.veridger.domain.value.OperationKey;
 
 /** Lists follow the numbers of the ids: a number has four digits at least and grows longer after 9999. */
 @VeridgerKind("INT")
@@ -76,15 +69,6 @@ class NumberOrderTest {
         return out;
     }
 
-    private long historyRow() {
-        long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
-        ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(id, T0, Seed.ALICE, Channel.AUTHOR.login(),
-                ActorAssurance.DECLARED, HistoryEntity.TASK, project.code().value() + "-T-0001", HistoryOp.EDIT, null, null,
-                JsonDocument.EMPTY_OBJECT, null, "the case is not needed", null, null, null,
-                new OperationKey(UUID.randomUUID().toString()), null, null, null, project.id().value())));
-        return id;
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10336")
     @Test
     @DisplayName("the lists of cases and their pages follow the numbers of the cases, also past 9999")
@@ -100,7 +84,7 @@ class NumberOrderTest {
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
         TestScopeDropRepository drops = ctx.bean(TestScopeDropRepository.class);
-        long history = historyRow();
+        long history = seed.historyOfDrop(project, T0);
         ctx.txVoid(() -> {
             catalog.linkCases(mixed.stream().map(each -> new TestCaseRepository.MilestoneLink(id, each, milestone, false, 0,
                     Seed.ALICE.value(), T0)).toList());
