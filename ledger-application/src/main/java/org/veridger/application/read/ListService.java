@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -185,16 +184,16 @@ public class ListService {
             @Nullable Set<ProjectId> allowedProjects) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        IssueStatus status = given(q.status(), raw -> Tokens.parseName("status", raw, IssueStatus.values()));
-        CodeValue severity = given(q.severity(), CodeValue::of);
-        CodeValue category = given(q.category(), CodeValue::of);
-        Instant from = given(q.createdFrom(), raw -> UtcInstant.parse("created_from", raw).value());
-        Instant to = given(q.createdTo(), raw -> UtcInstant.parse("created_to", raw).value());
+        IssueStatus status = Texts.given(q.status(), raw -> Tokens.parseName("status", raw, IssueStatus.values()));
+        CodeValue severity = Texts.given(q.severity(), CodeValue::of);
+        CodeValue category = Texts.given(q.category(), CodeValue::of);
+        Instant from = Texts.given(q.createdFrom(), raw -> UtcInstant.parse("created_from", raw).value());
+        Instant to = Texts.given(q.createdTo(), raw -> UtcInstant.parse("created_to", raw).value());
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.ISSUE);
-        TaskId taskId = given(q.taskId(), TaskId::of);
+        TaskId taskId = Texts.given(q.taskId(), TaskId::of);
         IssueQueryRepository.Order order = Objects.requireNonNullElse(
-                given(q.order(), raw -> Tokens.parseName("order", raw, IssueQueryRepository.Order.values())),
+                Texts.given(q.order(), raw -> Tokens.parseName("order", raw, IssueQueryRepository.Order.values())),
                 IssueQueryRepository.Order.NEWEST_FIRST);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(status, severity, category, from, to,
@@ -240,9 +239,9 @@ public class ListService {
     public Page<SpecItem> specs(SpecsQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        SpecStatus status = given(q.status(), raw -> Tokens.parseName("status", raw, SpecStatus.values()));
-        SpecId parentId = given(q.parentId(), SpecId::of);
-        String priority = given(q.priority(), TextRule.PRIORITY::required);
+        SpecStatus status = Texts.given(q.status(), raw -> Tokens.parseName("status", raw, SpecStatus.values()));
+        SpecId parentId = Texts.given(q.parentId(), SpecId::of);
+        String priority = Texts.given(q.priority(), TextRule.PRIORITY::required);
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.SPEC);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
@@ -278,7 +277,7 @@ public class ListService {
     public Page<TaskItem> tasks(TasksQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        TaskState state = given(q.state(), raw -> Tokens.parseName("state", raw, TaskState.values()));
+        TaskState state = Texts.given(q.state(), raw -> Tokens.parseName("state", raw, TaskState.values()));
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.TASK);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
@@ -301,12 +300,6 @@ public class ListService {
         long total = after.isEmpty() && !page.truncated() ? page.rows().size()
                 : tasks.count(project, filter, dates, milestoneId);
         return result.withMatchingCount(total);
-    }
-
-    /** The filter that the text of a field gives, or null when the text is null or blank: the field then filters nothing. */
-    private static <T> @Nullable T given(@Nullable String raw, Function<String, T> filter) {
-        String text = Texts.nullIfBlank(raw);
-        return text == null ? null : filter.apply(text);
     }
 
     private static List<String> milestoneKey(ProjectId project, Object filter, @Nullable String milestoneId,
