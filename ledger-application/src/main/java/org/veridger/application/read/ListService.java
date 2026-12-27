@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -85,15 +86,8 @@ public class ListService {
 
         public IssuesQuery {
             project = Texts.nullIfBlank(project);
-            status = Texts.nullIfBlank(status);
-            severity = Texts.nullIfBlank(severity);
-            category = Texts.nullIfBlank(category);
-            createdFrom = Texts.nullIfBlank(createdFrom);
-            createdTo = Texts.nullIfBlank(createdTo);
             owner = Texts.nullIfBlank(owner);
             attention = Texts.nullIfBlank(attention);
-            taskId = Texts.nullIfBlank(taskId);
-            order = Texts.nullIfBlank(order);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
             milestoneId = MilestoneIds.optional(milestoneId);
         }
@@ -117,9 +111,6 @@ public class ListService {
 
         public SpecsQuery {
             project = Texts.nullIfBlank(project);
-            status = Texts.nullIfBlank(status);
-            parentId = Texts.nullIfBlank(parentId);
-            priority = Texts.nullIfBlank(priority);
             owner = Texts.nullIfBlank(owner);
             attention = Texts.nullIfBlank(attention);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
@@ -144,7 +135,6 @@ public class ListService {
 
         public TasksQuery {
             project = Texts.nullIfBlank(project);
-            state = Texts.nullIfBlank(state);
             owner = Texts.nullIfBlank(owner);
             attention = Texts.nullIfBlank(attention);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
@@ -195,16 +185,17 @@ public class ListService {
             @Nullable Set<ProjectId> allowedProjects) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        IssueStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), IssueStatus.values());
-        CodeValue severity = q.severity() == null ? null : CodeValue.of(q.severity());
-        CodeValue category = q.category() == null ? null : CodeValue.of(q.category());
-        Instant from = q.createdFrom() == null ? null : UtcInstant.parse("created_from", q.createdFrom()).value();
-        Instant to = q.createdTo() == null ? null : UtcInstant.parse("created_to", q.createdTo()).value();
+        IssueStatus status = given(q.status(), raw -> Tokens.parseName("status", raw, IssueStatus.values()));
+        CodeValue severity = given(q.severity(), CodeValue::of);
+        CodeValue category = given(q.category(), CodeValue::of);
+        Instant from = given(q.createdFrom(), raw -> UtcInstant.parse("created_from", raw).value());
+        Instant to = given(q.createdTo(), raw -> UtcInstant.parse("created_to", raw).value());
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.ISSUE);
-        TaskId taskId = q.taskId() == null ? null : TaskId.of(q.taskId());
-        IssueQueryRepository.Order order = q.order() == null ? IssueQueryRepository.Order.NEWEST_FIRST
-                : Tokens.parseName("order", q.order(), IssueQueryRepository.Order.values());
+        TaskId taskId = given(q.taskId(), TaskId::of);
+        IssueQueryRepository.Order order = Objects.requireNonNullElse(
+                given(q.order(), raw -> Tokens.parseName("order", raw, IssueQueryRepository.Order.values())),
+                IssueQueryRepository.Order.NEWEST_FIRST);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         IssueQueryRepository.Filter filter = new IssueQueryRepository.Filter(status, severity, category, from, to,
                 owner, attention, taskId);
@@ -249,9 +240,9 @@ public class ListService {
     public Page<SpecItem> specs(SpecsQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        SpecStatus status = q.status() == null ? null : Tokens.parseName("status", q.status(), SpecStatus.values());
-        SpecId parentId = q.parentId() == null ? null : SpecId.of(q.parentId());
-        String priority = q.priority() == null ? null : TextRule.PRIORITY.required(q.priority());
+        SpecStatus status = given(q.status(), raw -> Tokens.parseName("status", raw, SpecStatus.values()));
+        SpecId parentId = given(q.parentId(), SpecId::of);
+        String priority = given(q.priority(), TextRule.PRIORITY::required);
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.SPEC);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
@@ -287,7 +278,7 @@ public class ListService {
     public Page<TaskItem> tasks(TasksQuery q, DateRange range, boolean countMatches) {
         DateQuery dates = range.query();
         ProjectId project = Texts.requiredProject(q.project());
-        TaskState state = q.state() == null ? null : Tokens.parseName("state", q.state(), TaskState.values());
+        TaskState state = given(q.state(), raw -> Tokens.parseName("state", raw, TaskState.values()));
         String owner = checkOwner(q.owner());
         AttentionKind attention = parseAttention(q.attention(), HistoryEntity.TASK);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
@@ -310,6 +301,12 @@ public class ListService {
         long total = after.isEmpty() && !page.truncated() ? page.rows().size()
                 : tasks.count(project, filter, dates, milestoneId);
         return result.withMatchingCount(total);
+    }
+
+    /** The filter that the text of a field gives, or null when the text is null or blank: the field then filters nothing. */
+    private static <T> @Nullable T given(@Nullable String raw, Function<String, T> filter) {
+        String text = Texts.nullIfBlank(raw);
+        return text == null ? null : filter.apply(text);
     }
 
     private static List<String> milestoneKey(ProjectId project, Object filter, @Nullable String milestoneId,
