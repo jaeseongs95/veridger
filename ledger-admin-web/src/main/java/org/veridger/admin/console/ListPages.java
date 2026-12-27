@@ -47,6 +47,7 @@ public class ListPages {
 
     private static final String DELIVERABLES = "/deliverables";
     private static final String VERIFICATIONS = "/verifications";
+    private static final String REVIEWS = "/reviews";
 
     private final Links links;
 
@@ -225,6 +226,18 @@ public class ListPages {
         // a list narrowed by more than its project and period says that nothing matches; otherwise that nothing is recorded yet
         model.put("narrowed", hasAny(filter.show(), filter.targetKind(), filter.target(), filter.actor(), filters.get("latest")));
         listLinks(model, VERIFICATIONS, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
+        return new PageModel(model, screen.sessions());
+    }
+
+    /** The work of the independent review; its links keep the project and the kind that the page shows. */
+    PageModel reviews(ReviewsController.ReviewFilter filter, ListScreen<?> screen) {
+        Map<String, @Nullable String> filters = new LinkedHashMap<>();
+        filters.put("project", filter.project());
+        filters.put("show", (String) screen.data().get("show"));
+        Page<?> page = Objects.requireNonNull(screen.page(), "page");
+        Map<String, @Nullable Object> model = common(screen);
+        model.put("page", page);
+        listLinks(model, REVIEWS, filters, filter.limit(), filter.cursor(), filter.back(), page.nextCursor());
         return new PageModel(model, screen.sessions());
     }
 

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="current" type="org.veridger.domain.model.ReviewGuidelines"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="form" type="org.veridger.application.admin.ReviewScreens.GuidelinesForm"*/-->
+<!--/*@thymesVar id="maxLength" type="java.lang.Integer"*/-->
+<head th:replace="~{fragments :: head(#{reviewGuidelines.title})}"><title>Ledger admin</title></head>
+<body>
+<th:block th:replace="~{fragments :: header('reviews')}"></th:block>
+<main id="main" class="record-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{reviewGuidelines.title}">Review guidelines</h1>
+      <p class="hint" th:text="#{reviewGuidelines.intro}">What a reviewer must follow on this server.</p>
+    </div>
+    <div class="page-header-actions">
+      <a class="button secondary" th:href="@{/reviews}" th:text="#{reviewGuidelines.back}">Reviews</a>
+    </div>
+  </div>
+
+  <section class="card" aria-labelledby="review-guidelines-heading">
+    <div class="card-header">
+      <h2 id="review-guidelines-heading" th:text="#{reviewGuidelines.text}">Guidelines (Markdown)</h2>
+    </div>
+    <p id="review-guidelines-current" class="hint">
+      <th:block th:if="${current != null and current.inEffect()}">
+        <span th:text="#{reviewGuidelines.current(${current.version()}, ${current.savedBy()})}">Version 1, saved by owner</span>
+        <span> · </span>
+        <time th:replace="~{fragments :: time(${current.savedAt()})}">t</time>
+      </th:block>
+      <span th:unless="${current != null and current.inEffect()}" th:text="#{reviewGuidelines.currentNone}">No guidelines are set.</span>
+    </p>
+    <p class="hint">
+      <span th:text="#{reviewGuidelines.example}">An example is docs/independent-review.md in the source code.</span>
+      <a th:href="${@ui.sourceUrl()}" rel="noopener noreferrer" th:text="#{reviewGuidelines.source}">Source code</a>
+    </p>
+
+    <div id="review-guidelines-file-field" class="form-field" hidden data-guidelines-file="review-guidelines-text">
+      <label for="review-guidelines-file" th:text="#{reviewGuidelines.file}">Take the text of a file</label>
+      <input id="review-guidelines-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain"
+             aria-describedby="review-guidelines-file-help review-guidelines-file-error">
+      <p id="review-guidelines-file-help" class="hint" th:text="#{reviewGuidelines.file.help}">A UTF-8 file replaces the text.</p>
+      <p id="review-guidelines-file-error" class="field-error" role="alert" hidden data-file-error
+         th:attr="data-not-utf8=#{reviewGuidelines.file.notUtf8},data-too-long=#{reviewGuidelines.file.tooLong(${maxLength})}"></p>
+    </div>
+
+    <form id="review-guidelines-form" method="post" th:action="@{/reviews/guidelines}">
+      <input type="hidden" name="version" th:value="${form.version()}">
+      <div class="form-field form-field-full">
+        <label for="review-guidelines-text" th:text="#{reviewGuidelines.text}">Guidelines (Markdown)</label>
+        <textarea id="review-guidelines-text" class="guidelines-text" name="guidelines" rows="20" spellcheck="false"
+                  th:maxlength="${maxLength}" th:text="${form.guidelines()}"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('guidelines')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('guidelines')} ? 'review-guidelines-help review-guidelines-error' : 'review-guidelines-help'"></textarea>
+        <p id="review-guidelines-help" class="hint" th:text="#{reviewGuidelines.help(${maxLength})}">Up to 200000 characters.</p>
+        <p th:replace="~{fragments :: inputError('guidelines', 'review-guidelines-error')}">Not valid.</p>
+      </div>
+      <div class="form-actions">
+        <button type="submit" th:text="#{reviewGuidelines.save}">Save guidelines</button>
+      </div>
+    </form>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

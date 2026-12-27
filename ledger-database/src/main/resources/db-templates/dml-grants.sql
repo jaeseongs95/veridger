@@ -75,6 +75,7 @@ GRANT SELECT, INSERT ON attachment_location TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE, DELETE ON upload_staging TO ${dml_account};
 GRANT SELECT, UPDATE ON upload_quota_gate TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON request_receipt TO ${dml_account};
+GRANT SELECT, INSERT ON review_guidelines TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON project_attr_def TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON project_attr TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_case_seq TO ${dml_account};

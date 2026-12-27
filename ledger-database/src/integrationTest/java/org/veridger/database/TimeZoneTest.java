@@ -52,6 +52,7 @@ import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.database.repository.PasskeyRepository;
 import org.veridger.database.repository.ReceiptRepository;
+import org.veridger.database.repository.ReviewGuidelinesRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
@@ -94,6 +95,7 @@ import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
+import org.veridger.domain.model.ReviewGuidelines;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.SpecFields;
@@ -343,6 +345,7 @@ class TimeZoneTest {
             expected.put("test_job.accepted_at", I.plusSeconds(65));
             expected.put("test_job.started_at", I.plusSeconds(66));
             expected.put("test_job.changed_at", I.plusSeconds(66));
+            expected.put("review_guidelines.saved_at", I.plusSeconds(67));
             expected.put("test_completion_waiver.waived_at", I.plusSeconds(45));
             expected.put("work_rule_ver.created_at", I.plusSeconds(46));
             expected.put("work_rule_rev.published_at", I.plusSeconds(47));
@@ -500,6 +503,8 @@ class TimeZoneTest {
         ctx.txVoid(() -> ctx.bean(HistoryMilestoneRepository.class).insert(List.of(new HistoryMilestoneRepository.Row(historyId,
                 milestoneId, project.id().value(), "1.0", I.plusSeconds(62)))));
         writeTestTimestamps(ctx, project, milestoneId);
+        ctx.txVoid(() -> ctx.bean(ReviewGuidelinesRepository.class).insert(
+                new ReviewGuidelines(1, "guidelines", Seed.ALICE.value(), I.plusSeconds(67))));
         writeWorkRuleTimestamps(ctx, project, issue, historyId);
         ctx.tx(() -> ctx.bean(ReceiptRepository.class).insert(Receipt.reserve(
                 new OperationKey(UUID.randomUUID().toString()), ReceiptOperation.SAVE, Sha256.of("a".repeat(64)),

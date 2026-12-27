@@ -101,6 +101,7 @@ project_rules_rev_set fk_prrs_set_rev FOREIGN KEY (set_code, set_rev_no) REFEREN
 project_rules_rev_set pk_project_rules_rev_set PRIMARY KEY (project_id, rev_no, pos)
 project_rules_rev_set uq_prrs_set UNIQUE (project_id, rev_no, set_code)
 request_receipt pk_request_receipt PRIMARY KEY (author_id, operation_key)
+review_guidelines pk_review_guidelines PRIMARY KEY (version)
 schema_history pk_schema_history PRIMARY KEY (version, attempt)
 session_grant fk_session_grant_project FOREIGN KEY (project_id) REFERENCES project(id)
 session_grant pk_session_grant PRIMARY KEY (id)

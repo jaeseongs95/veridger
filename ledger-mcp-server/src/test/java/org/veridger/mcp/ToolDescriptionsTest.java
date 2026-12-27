@@ -724,12 +724,12 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6630")
     @Test
-    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 47 in all, 22 write, 6 attachment, 19 read tools, and each section holds exactly those tools")
+    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 48 in all, 22 write, 6 attachment, 20 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
         List<String> lines = Arrays.asList(resource("/messages/mcp.properties").split("\\R"));
         Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.getFirst());
         assertThat(header.find()).isTrue();
-        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(47);
+        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(48);
 
         Map<String, List<String>> sections = Map.of("write tools", ToolNames.WRITE, "attachment tools",
                 Stream.concat(ToolNames.ATTACHMENT.stream(), ToolContract.DOWNLOAD.stream()).toList(), "read tools",

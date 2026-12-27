@@ -31,6 +31,7 @@ import { connectListFilters } from "./list-filters.js";
 import { connectStatusChange } from "./status-change.js";
 import { connectUpdates } from "./updates.js";
 import { connectAttention } from "./attention.js";
+import { connectGuidelinesFile } from "./review-guidelines.js";
 
 rememberPage();
 startShell();
@@ -72,6 +73,7 @@ onPage(connectCodePreviews);
 onPage(connectUpdates);
 onPage(connectAttention);
 onPage(connectConfirmAction);
+onElements("[data-guidelines-file]", connectGuidelinesFile);
 
 start();
 startNavigation();

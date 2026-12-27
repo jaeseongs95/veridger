@@ -94,7 +94,7 @@
 
 | 클라이언트 | 버전 확인 방법 | 주 버전이 다를 때 |
 |---|---|---|
-| 클라이언트 훅(`ledger-client-hook.jar`) | 서명된 증명 `_hostAttestation`이 서명 안에 훅의 릴리스를 담습니다 | 모든 읽기·쓰기·첨부 호출(서명 대상 46개 도구 전체)이 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다. 예전 형식의 증명도 같은 방식으로 거부됩니다 |
+| 클라이언트 훅(`ledger-client-hook.jar`) | 서명된 증명 `_hostAttestation`이 서명 안에 훅의 릴리스를 담습니다 | 모든 읽기·쓰기·첨부 호출(서명 대상 47개 도구 전체)이 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다. 예전 형식의 증명도 같은 방식으로 거부됩니다 |
 | `ledger-cli attachments-upload`와 `attachments-download` | 전송 요청마다 `X-Veridger-Client-Version` 헤더로 릴리스를 보냅니다 | 서버가 `code` `CLIENT_VERSION_UNSUPPORTED`와 `serverMajor`를 담아 `400`으로 응답하고, `ledger-cli`는 `CLIENT_VERSION_UNSUPPORTED`로 멈춥니다. 헤더가 없는 요청도 같은 방식으로 거부됩니다 |
 | `ledger-cli mcp-check` | 서버가 알리는 버전(`serverInfo.version`)과 비교합니다 | `CLIENT_VERSION_UNSUPPORTED`로 멈춥니다 |
 | `ledger-server-tool`(`migrate`, `setup`, 소유자 명령) | 서버 설치의 일부이며 자기 릴리스의 스키마와 정확히 같아야 합니다 | 시작 점검이 다른 릴리스의 스키마를 거부합니다. 서버와 함께 설치한 `ledger-server-tool.jar`를 실행합니다 |
@@ -109,7 +109,7 @@
 새 주 버전으로 올리는 순서: 서버를 먼저 업그레이드하고, 각 PC에 같은 주 버전의 클라이언트 훅과 `ledger-cli`를 설치한 뒤 새 세션을
 시작합니다.
 
-`18.x` 안에서는 `18.0.0` 이상의 클라이언트 훅이 서명 대상 46개 읽기·쓰기·첨부 도구 전체(`ledger_test_case_save` 포함 쓰기·세션 22종, 읽기 19종, 첨부 5종)에 서명하며, `17.x` 이하 훅은 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다.
+`18.x` 안에서는 `18.0.0` 이상의 클라이언트 훅이 자기 릴리스의 서명 대상 읽기·쓰기·첨부 도구에 서명합니다. `18.2.0` 훅은 47개 전체(`ledger_test_case_save` 포함 쓰기·세션 22종, 읽기 20종, 첨부 5종)에 서명하며, `18.2.0`에 새로 생긴 `ledger_review_guidelines`에는 이 훅이 필요하므로 훅을 서버와 함께 올립니다. `17.x` 이하 훅은 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다.
 
 ## 지원 중단
 

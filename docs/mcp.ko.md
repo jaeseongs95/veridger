@@ -11,7 +11,7 @@
 
 | 도구 | 채널 | 내용 |
 |---|---|---|
-| `ledger_whoami` | author | 호출자 신원을 확인하고 프로젝트별로 묶은 유효한 `grants`(`project`, `scopes`, 선택 `expiring`)를 조회합니다(읽기 전용) |
+| `ledger_whoami` | author | 호출자 신원을 확인하고 프로젝트별로 묶은 유효한 `grants`(`project`, `scopes`, 선택 `expiring`)를 조회합니다(읽기 전용). 소유자가 [검수 지침](#검수-지침)을 정해 두면 유효한 `verify` 권한이 있는 세션에는 `review_notice`도 줍니다 |
 | `ledger_issue_save` | author | 명시적 파라미터(`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`)로 이슈를 만들거나 수정합니다 |
 | `ledger_spec_save` | author | 명세를 만들거나 수정합니다(`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
@@ -69,6 +69,7 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 | `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 완료를 정하는 기록만 남깁니다 |
 | `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
 | `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 케이스 하나의 모든 본문, 마일스톤과 명세, 그것을 확인하는 테스트 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
+| `ledger_review_guidelines` | 유효한 `verify` 권한이 있는 세션이 소유자의 검수 지침을 읽습니다(`part`, 1부터). `version`, `saved_at`, `part`, `parts`, `text`를 돌려주며, 한 부분은 최대 10,000자이고 쓴 그대로입니다. 지침이 없으면 `parts`가 0입니다 |
 | `ledger_rules` | 프로젝트에 적용 중인 게시된 작업 규칙을 조회합니다(`project`, `format` `json` 또는 `markdown`, `lang` `ko` 또는 `en`, 선택 `since_rev`, `phase`, `role`, `include_text`). 현재 `rules_rev`, 정규 `rules_sha256`, `rules_enforce`와 정렬된 규칙 목록을 돌려줍니다 |
 
 목록형 읽기 도구는 `max_rows`(1 이상, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다.
@@ -317,11 +318,20 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   - **범위와 단독 부여.** `rule_publish`는 프로젝트 자체 규칙 세트에만 적용되며 공유 세트나 전체 프로젝트 세트는 관리하거나 게시할 수 없습니다. 일반 작성자 세션에 묶기보다 전담 검토 세션에 단독으로 부여하는 것을 권장합니다.
   - **자기 승인 차단과 한계.** 자기 승인 차단(`SAME_SESSION`)은 세션 단위입니다. 한 세션은 자신이 올린 제안을 결정하거나 자신이 제안한 초안이 포함된 묶음을 게시할 수 없으며, 위임 세션은 `overrides_rule_id`가 다른 세트의 규칙을 가리키는 제안도 결정할 수 없습니다(`SESSION_NOT_GRANTED`, 소유자만 결정). 다만 같은 사람이 운영하는 서로 다른 두 세션 사이의 승인은 막지 않으며, 소유자가 직접 작성하거나 수정한 초안(수정 시 기존 제안 출처가 지워짐)은 위임된 `rule_publish` 세션이 게시할 수 있습니다. `rule_publish` 권한을 회수하면 이후 위임 동작은 즉시 멈추지만 이미 게시된 불변 개정은 이력에 그대로 남습니다.
 
+
+## 검수 지침
+
+소유자는 관리 웹(**독립 검수**, `/reviews/guidelines`)에서 독립 검수의 지침을 직접 쓰거나 UTF-8 파일에서 가져와 저장합니다. 최대
+200,000자입니다. 저장할 때마다 새 판이 되고, 예전 판을 보여 준 화면에서 한 저장은 거절됩니다. 글이 없는 지침은 지침이 없는 것입니다.
+지침이 있는 동안 `ledger_whoami`와 판정 전에 읽는 도구(`ledger_get`, `ledger_issue`, `ledger_spec`, `ledger_task`)는 유효한
+`verify` 권한이 있는 세션에 `review_notice`를 줍니다. `fields`로 응답을 줄여도 남으며, 판정하기 전에 `ledger_review_guidelines`로
+모든 부분을 요약하지 말고 전부 읽으라고 알립니다. 권한이 없는 세션에는 알리지 않고 읽지도 못하게 합니다. 에이전트는 지침을 읽기만 하며,
+지침을 바꾸는 도구는 없습니다.
 ## 입력·출력·오류
 
 - 정확한 인자 이름, JSON 자료형, 필수 필드는 연결한 서버의 `tools/list` 스키마를 사용합니다. 위 표에서 각 도구의 동작과 권한 범위를 확인합니다.
 - `ok`가 `true`이면 `data`에 도구 결과가 있습니다. `ok`가 `false`이면 `error.code`에서 고정 오류 코드를, `error.details`에서 오류 맥락을, `error.issues`에서 필드 오류를 확인합니다. 필드 오류는 `path`, `reason`, 해당하는 경우 `allowed` 값을 제공합니다.
-- 서명 대상 46개 도구 전체 — 쓰기·세션 도구 22종(`ledger_whoami`, `ledger_rule_drafts`, `ledger_test_case_save` 포함), 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), 읽기 도구 19종(티켓으로 인가하는 `artifact_download_chunk`를 제외한 모든 도구) — 에는 정적 토큰 호출자용 예약 인자 `_hostAttestation`이 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 훅의 주 버전(서버의 주 버전과 같아야 합니다. [호환성](compatibility.ko.md#클라이언트와-서버) 참조), 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. OAuth 클라이언트는 `_hostAttestation`을 보내지 않으며, 서버는 액세스 토큰으로 호출자를 식별해 같은 프로젝트 권한을 검사합니다.
+- 서명 대상 47개 도구 전체 — 쓰기·세션 도구 22종(`ledger_whoami`, `ledger_rule_drafts`, `ledger_test_case_save` 포함), 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), 읽기 도구 20종(티켓으로 인가하는 `artifact_download_chunk`를 제외한 모든 도구) — 에는 정적 토큰 호출자용 예약 인자 `_hostAttestation`이 붙습니다. 이 값은 클라이언트 훅이 PC의 호스트 키로 서명한 토큰 `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`이며 직접 써 넣지 않습니다([에이전트 연동](client-hooks.ko.md#클라이언트-훅) 참조). 서버는 형식, 훅의 주 버전(서버의 주 버전과 같아야 합니다. [호환성](compatibility.ko.md#클라이언트와-서버) 참조), 소유자가 등록한 호스트 키로 한 서명, 도구·`operationKey`·인자와의 결속, 시간 창(`ledger.attestation.window`, 기본 5분)을 이 순서로 검증하고, 그다음에야 유효한 부여를 확인합니다. OAuth 클라이언트는 `_hostAttestation`을 보내지 않으며, 서버는 액세스 토큰으로 호출자를 식별해 같은 프로젝트 권한을 검사합니다.
 - 모든 조회 도구는 호출자 신원과 대상 프로젝트의 활성 `read` 권한이 필요합니다(광범위 조회는 호출자가 `read`를 가진 프로젝트만 반환하고, 권한 없는 프로젝트 인자는 존재 여부와 무관하게 동일하게 `SESSION_NOT_GRANTED`를 반환합니다). 권한 없이 호출할 수 있는 도구는 `ledger_whoami`뿐입니다. 작성 도구는 영향을 받는 프로젝트마다 해당 동작의 유효 권한이 필요합니다. 검토 도구는 검토자 규칙도 적용합니다. [장부 개념](concepts.ko.md#개념)
 
 | 오류 코드 | 처리 방법 |

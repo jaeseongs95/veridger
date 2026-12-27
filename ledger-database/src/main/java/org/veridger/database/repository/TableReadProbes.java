@@ -66,6 +66,7 @@ final class TableReadProbes {
         SPEC_TASK("spec_task", "SELECT COUNT(*) FROM spec_task WHERE 1 = 0"),
         ISSUE_RELATION("issue_relation", "SELECT COUNT(*) FROM issue_relation WHERE 1 = 0"),
         ADR("adr", "SELECT COUNT(*) FROM adr WHERE 1 = 0"),
+        REVIEW_GUIDELINES("review_guidelines", "SELECT COUNT(*) FROM review_guidelines WHERE 1 = 0"),
         ADR_LINK("adr_link", "SELECT COUNT(*) FROM adr_link WHERE 1 = 0"),
         VERIFICATION("verification", "SELECT COUNT(*) FROM verification WHERE 1 = 0"),
         VERIFICATION_TARGET("verification_target", "SELECT COUNT(*) FROM verification_target WHERE 1 = 0"),

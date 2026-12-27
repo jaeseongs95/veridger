@@ -60,7 +60,7 @@ import org.veridger.testing.GrantSets;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 
-/** MCR cases common to all 21 read tools: schemas, the removed SQL tools. */
+/** MCR cases common to all 20 read tools: schemas, the removed SQL tools. */
 @VeridgerKind("INT")
 @McpServerTest
 @Execution(ExecutionMode.CONCURRENT)
@@ -74,8 +74,8 @@ class ReadContractTest {
     void aReadToolKeepsItsContract(ReadCase read, McpSession session, SharedSeed shared) {
         Tool tool = session.tool(read.tool());
         Seed seed = shared.data();
-        // read by an author of this project alone: a read that names no project shows no other, whatever other tests write
-        Args call = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", seed.actors().author());
+        // read by an actor of this project alone: a read that names no project shows no other, whatever other tests write
+        Args call = Args.from(session.mapper(), read.call(seed)).with("_hostAttestation", read.actor(seed));
 
         CallToolResult result = session.call(read.tool(), call);
         ValidationResponse validation = McpJsonDefaults.getSchemaValidator().validate(tool.outputSchema(),
@@ -96,7 +96,8 @@ class ReadContractTest {
                 .valid()).isTrue();
         JsonNode selected = session.mapper().valueToTree(projected.structuredContent()).path("data");
         assertThat(selected.get(field)).isEqualTo(fullData.get(field));
-        Set<String> expected = new TreeSet<>(List.of("truncated", "next_cursor", "at_from", "at_to", "not_found"));
+        Set<String> expected = new TreeSet<>(List.of("truncated", "next_cursor", "at_from", "at_to", "not_found",
+                "review_notice"));
         expected.removeIf(name -> !fullData.has(name));
         expected.add(field);
         assertThat(selected.propertyNames()).as("the chosen field and what says whether the answer is whole")

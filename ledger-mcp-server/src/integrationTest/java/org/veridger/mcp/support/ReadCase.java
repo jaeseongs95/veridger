@@ -6,8 +6,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 
-/** One read tool with valid minimal arguments against a {@link Seed}. */
-public record ReadCase(String tool, Function<Seed, Object> arguments) {
+/** One read tool with valid minimal arguments against a {@link Seed}, and the actor of the seed whose grants let it read. */
+public record ReadCase(String tool, Function<Seed, Object> arguments, Function<Actors, String> actor) {
+
+    public ReadCase(String tool, Function<Seed, Object> arguments) {
+        this(tool, arguments, Actors::author);
+    }
 
     @Override
     public String toString() {
@@ -16,6 +20,11 @@ public record ReadCase(String tool, Function<Seed, Object> arguments) {
 
     public Object call(Seed seed) {
         return arguments.apply(seed);
+    }
+
+    /** The actor of the seed that may make the call: the author, or for the review guidelines the reviewer. */
+    public String actor(Seed seed) {
+        return actor.apply(seed.actors());
     }
 
     /** The twenty read tools of the contract. */
@@ -39,6 +48,7 @@ public record ReadCase(String tool, Function<Seed, Object> arguments) {
                 new ReadCase("ledger_verification", seed -> new Calls.IdOnly(seed.verification())),
                 new ReadCase("ledger_verifications", seed -> new Calls.ProjectOnly(seed.project())),
                 new ReadCase("ledger_tests", seed -> new Calls.ProjectOnly(seed.project())),
-                new ReadCase("ledger_rules", seed -> new Calls.ProjectOnly(seed.project())));
+                new ReadCase("ledger_rules", seed -> new Calls.ProjectOnly(seed.project())),
+                new ReadCase("ledger_review_guidelines", _ -> new Calls.Nothing(), Actors::reviewer));
     }
 }

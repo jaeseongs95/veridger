@@ -369,15 +369,17 @@ public final class WriteOutputs {
     public record Whoami(@JsonProperty("session_user") String sessionUser, @JsonProperty("author") String author,
             @JsonProperty("author_format_ok") boolean authorFormatOk,
             @JsonProperty("can_verify_login") boolean canVerifyLogin,
-            @JsonProperty("grants") List<ProjectGrant> grants) {
+            @JsonProperty("grants") List<ProjectGrant> grants,
+            @JsonProperty("review_notice") @Nullable String reviewNotice) {
 
         public Whoami(String sessionUser, String author, boolean authorFormatOk, boolean canVerifyLogin,
-                @Nullable List<ProjectGrant> grants) {
+                @Nullable List<ProjectGrant> grants, @Nullable String reviewNotice) {
             this.sessionUser = sessionUser;
             this.author = author;
             this.authorFormatOk = authorFormatOk;
             this.canVerifyLogin = canVerifyLogin;
             this.grants = grants == null ? List.of() : List.copyOf(grants);
+            this.reviewNotice = reviewNotice;
         }
     }
 
@@ -558,6 +560,7 @@ public final class WriteOutputs {
                 .map(entry -> new ProjectGrant(entry.getKey(), List.copyOf(entry.getValue()),
                         expiringByProject.getOrDefault(entry.getKey(), Map.of())))
                 .toList();
-        return new Whoami(whoami.login(), whoami.author(), whoami.authorFormatOk(), whoami.canVerifyLogin(), grouped);
+        return new Whoami(whoami.login(), whoami.author(), whoami.authorFormatOk(), whoami.canVerifyLogin(), grouped,
+                whoami.reviewNotice());
     }
 }

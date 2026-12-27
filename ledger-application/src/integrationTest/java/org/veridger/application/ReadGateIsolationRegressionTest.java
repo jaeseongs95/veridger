@@ -112,10 +112,10 @@ class ReadGateIsolationRegressionTest {
         McpCatalogReadService catalogReads = s.bean(McpCatalogReadService.class);
 
         // 1. readerA (only projA): DetailService, GetService (with & without details), and ListService mask B1 to null while keeping A3
-        assertThat(detailReads.issue(readerA, issueA1).detail().mergedInto()).isNull();
-        assertThat(detailReads.issue(readerA, issueA4).detail().mergedInto()).isEqualTo(issueA3);
+        assertThat(detailReads.issue(readerA, issueA1).read().detail().mergedInto()).isNull();
+        assertThat(detailReads.issue(readerA, issueA4).read().detail().mergedInto()).isEqualTo(issueA3);
 
-        GetWithDetailsService.Detailed getNoDetails = detailReads.get(readerA, List.of(issueA1, issueA4, issueB1), false);
+        GetWithDetailsService.Detailed getNoDetails = detailReads.get(readerA, List.of(issueA1, issueA4, issueB1), false).read();
         assertThat(getNoDetails.result().notFound()).containsExactly(issueB1);
         assertThat(getNoDetails.result().items()).hasSize(2);
         assertThat(getNoDetails.result().items().get(0).id()).isEqualTo(issueA1);
@@ -123,7 +123,7 @@ class ReadGateIsolationRegressionTest {
         assertThat(getNoDetails.result().items().get(1).id()).isEqualTo(issueA4);
         assertThat(getNoDetails.result().items().get(1).mergedInto()).isEqualTo(issueA3);
 
-        GetWithDetailsService.Detailed getWithDetails = detailReads.get(readerA, List.of(issueA1, issueA4), true);
+        GetWithDetailsService.Detailed getWithDetails = detailReads.get(readerA, List.of(issueA1, issueA4), true).read();
         assertThat(getWithDetails.result().items().get(0).mergedInto()).isNull();
         assertThat(Objects.requireNonNull(getWithDetails.details()).issues().getFirst().mergedInto()).isNull();
         assertThat(getWithDetails.result().items().get(1).mergedInto()).isEqualTo(issueA3);
@@ -152,7 +152,7 @@ class ReadGateIsolationRegressionTest {
         assertThat(localTaskPage.items()).extracting(IssueItem::id).containsExactly(issueA3);
 
         // 3. readerAB (projA + projB) sees cross-project mergedInto and can filter by taskB1
-        assertThat(detailReads.get(readerAB, List.of(issueA1), false).result().items().getFirst().mergedInto())
+        assertThat(detailReads.get(readerAB, List.of(issueA1), false).read().result().items().getFirst().mergedInto())
                 .isEqualTo(issueB1);
         Page<IssueItem> listedAB = catalogReads.issues(readerAB,
                 new IssuesQuery(projA, null, null, null, null, null, null, null, null, null, 50, null));

@@ -65,7 +65,7 @@ class UiOverhaulTest {
                 .doesNotContain("href=\"/codes\"");
         String sidebar = overview.substring(overview.indexOf("id=\"sidebar\""));
         assertThat(sidebar.substring(0, sidebar.indexOf("</nav>"))).contains(Stream.of("/", "/issues", "/specs", "/tasks", "/milestones",
-                "/tests", "/verifications", "/deliverables", "/adrs", "/history", "/projects", "/rule-sets", "/grants", "/oauth",
+                "/tests", "/verifications", "/reviews", "/deliverables", "/adrs", "/history", "/projects", "/rule-sets", "/grants", "/oauth",
                 "/attachments", "/driver", "/passkeys", "/sessions", "/updates").map(route -> "href=\"" + route + "\"").toList());
         String bottom = overview.substring(overview.indexOf("id=\"bottom-nav\""));
         assertThat(bottom.substring(0, bottom.indexOf("</nav>"))).contains("href=\"/\"", "href=\"/issues\"", "href=\"/tasks\"",

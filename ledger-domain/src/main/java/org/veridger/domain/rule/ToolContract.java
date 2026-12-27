@@ -40,7 +40,8 @@ public final class ToolContract {
             "ledger_get", "ledger_issue", "ledger_spec", "ledger_task",
             "ledger_history", "ledger_search", "ledger_issues", "ledger_specs", "ledger_tasks",
             "ledger_attention", "ledger_stats", "ledger_projects", "ledger_codes", "ledger_adr",
-            "ledger_adrs", "ledger_verifications", "ledger_verification", "ledger_tests", "ledger_rules");
+            "ledger_adrs", "ledger_verifications", "ledger_verification", "ledger_tests", "ledger_rules",
+            "ledger_review_guidelines");
 
     /** Every tool name: write tools, attachment tools, download tools, and read tools. */
     public static List<String> all() {

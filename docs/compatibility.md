@@ -102,7 +102,7 @@ is refused with an error that names both versions and tells you what to update.
 
 | Client | How its version is checked | When it is of another major version |
 |---|---|---|
-| Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 46 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
+| Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 47 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
 | `ledger-cli attachments-upload` and `attachments-download` | sends its release in the header `X-Veridger-Client-Version` of each transfer request | the server answers `400` with `code` `CLIENT_VERSION_UNSUPPORTED` and `serverMajor`; `ledger-cli` stops with `CLIENT_VERSION_UNSUPPORTED`. A request without the header is refused the same way |
 | `ledger-cli mcp-check` | compares the version that the server announces (`serverInfo.version`) | stops with `CLIENT_VERSION_UNSUPPORTED` |
 | `ledger-server-tool` (`migrate`, `setup`, the owner commands) | they are part of the server installation and need the exact schema of their release | the start check refuses a schema of another release; run the `ledger-server-tool.jar` that was installed with the server |
@@ -117,7 +117,7 @@ does not lock them out. Direct static-token MCP clients require the client hook 
 Upgrade order for a new major version: upgrade the server first, then install the client hook and `ledger-cli` of the same major version
 on each PC and start a new session.
 
-Within `18.x`, client hook `18.0.0` or later signs all 46 attested read, write and attachment tools (22 write/session tools including `ledger_test_case_save`, 19 read tools, and 5 attachment tools); hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
+Within `18.x`, client hook `18.0.0` or later signs the attested read, write and attachment tools of its own release; the hook of `18.2.0` signs all 47 (22 write/session tools including `ledger_test_case_save`, 20 read tools, and 5 attachment tools), and `ledger_review_guidelines`, new in `18.2.0`, needs it: upgrade the hook together with the server; hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
 
 ## Deprecation
 

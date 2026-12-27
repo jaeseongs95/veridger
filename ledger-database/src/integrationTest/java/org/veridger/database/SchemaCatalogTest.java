@@ -60,7 +60,7 @@ class SchemaCatalogTest {
             "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
             "work_rule_ver", "work_rule_ver_phase", "work_rule_rev", "work_rule_rev_item",
             "project_rules_head", "project_rules_rev", "project_rules_rev_set", "work_rule_proposal",
-            "work_rule_draft", "work_rule_ack", "work_rule_waiver", "issue_rule_link");
+            "work_rule_draft", "work_rule_ack", "work_rule_waiver", "issue_rule_link", "review_guidelines");
 
     /** The timestamp columns of the schema, exactly as the catalogue lists them (SCH-018). */
     static final Set<String> TIMESTAMP_COLUMNS = Set.of("issue.created_at", "issue.updated_at", "spec.created_at",
@@ -100,7 +100,7 @@ class SchemaCatalogTest {
             "test_ci_exchange.created_at", "test_ci_exchange.expires_at", "test_ci_exchange.revoked_at",
             "work_rule_ver.created_at", "work_rule_rev.published_at", "project_rules_rev.created_at",
             "work_rule_proposal.proposed_at", "work_rule_proposal.decided_at", "work_rule_ack.acked_at",
-            "work_rule_waiver.waived_at");
+            "work_rule_waiver.waived_at", "review_guidelines.saved_at");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;

@@ -194,7 +194,8 @@ public class Labels {
             "unused_dcr_clients", "oauth.audit.subject.unused_dcr_clients",
             "grant_preset", "oauth.audit.subject.grant_preset",
             "admin_session_policy", "oauth.audit.subject.admin_session_policy",
-            "attachment_storage", "oauth.audit.subject.attachment_storage");
+            "attachment_storage", "oauth.audit.subject.attachment_storage",
+            "review_guidelines", "oauth.audit.subject.review_guidelines");
 
     private static final Map<String, String> CODE_DIRECTION_KEYS = Map.of(
             CodeDirection.GIVEN.name(), "codes.direction.GIVEN",
@@ -335,6 +336,7 @@ public class Labels {
             Map.entry("oauth", "nav.oauth"),
             Map.entry("tests", "nav.tests"),
             Map.entry("verifications", "nav.verifications"),
+            Map.entry("reviews", "nav.reviews"),
             Map.entry("rule-sets", "nav.rule-sets"),
             Map.entry("error", "nav.error"));
 
@@ -1069,6 +1071,7 @@ public class Labels {
             case GRANT_PRESET_ADD -> "owner.action.GRANT_PRESET_ADD";
             case GRANT_PRESET_EDIT -> "owner.action.GRANT_PRESET_EDIT";
             case GRANT_PRESET_DEL -> "owner.action.GRANT_PRESET_DEL";
+            case REVIEW_GUIDE_SET -> "owner.action.REVIEW_GUIDE_SET";
         };
         return message(key, action.name());
     }

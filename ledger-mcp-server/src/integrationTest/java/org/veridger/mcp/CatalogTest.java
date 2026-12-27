@@ -24,7 +24,7 @@ import org.veridger.mcp.support.McpServerTest;
 import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.ToolNames;
 
-/** MCC-001: the 50 tools of the server and their standard MCP ToolAnnotations. */
+/** MCC-001: the 48 tools of the server and their standard MCP ToolAnnotations. */
 @VeridgerKind("INT")
 @McpServerTest
 @RequiredArgsConstructor
@@ -39,9 +39,9 @@ class CatalogTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7501")
     @Test
-    @DisplayName("E-01 / E-32 / MCC-001 / CLI-041: tools/list (no tool grants anything) holds exactly the 47 tools (22 write/signed, 5 snake_case attachment, 1 download, 19 read) with accurate ToolAnnotations")
+    @DisplayName("E-01 / E-32 / MCC-001 / CLI-041: tools/list (no tool grants anything) holds exactly the 48 tools (22 write/signed, 5 snake_case attachment, 1 download, 20 read) with accurate ToolAnnotations")
     void theServerHasItsToolsWithAnnotations(McpSession session) {
-        assertThat(session.tools()).extracting(Tool::name).hasSize(47)
+        assertThat(session.tools()).extracting(Tool::name).hasSize(48)
                 .containsExactlyInAnyOrderElementsOf(ToolNames.all());
         for (Tool tool : session.tools()) {
             ToolAnnotations annotations = tool.annotations();
