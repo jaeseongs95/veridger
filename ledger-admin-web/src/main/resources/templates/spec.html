@@ -33,7 +33,7 @@
       </th:block>
       <th:block th:replace="~{record-cards :: stateButton(choices=${statusChoices})}"></th:block>
       <th:block th:if="${testsCard != null}">
-        <th:block th:replace="~{record-cards :: testsButton(${testsCard})}"></th:block>
+        <th:block th:replace="~{record-cards :: testsButton(tc=${testsCard})}"></th:block>
       </th:block>
       <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
       <th:block th:replace="~{record-cards :: milestonesButton(${linkedMilestones.size()})}"></th:block>
