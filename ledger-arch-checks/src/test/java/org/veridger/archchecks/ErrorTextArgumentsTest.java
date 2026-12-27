@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +30,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -42,6 +44,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.rule.HistoryEntity;
 
 /**
  * Every place that throws an error of the ledger gives its text at least the arguments that the text shows. A text with a
@@ -65,6 +68,11 @@ class ErrorTextArgumentsTest {
     /** The enum whose constants have a text under {@code reason.<NAME>}. */
     private static final Set<String> REASON = Set.of("ValidationReason");
     private static final Set<String> LIST_FACTORIES = Set.of("of", "toList", "copyOf");
+
+    /** What a text is about where the code writes it: the first argument of such a code, or of one of the methods that make its failure. */
+    private static final Pattern SUBJECT = Pattern.compile("(?:Code\\.(?:NOT_FOUND|DUPLICATE_KEY|CHANGED_SINCE_READ|VERSION_CONFLICT"
+            + "|CONCURRENT_MODIFICATION)\\s*,\\s*List\\.of\\(|\\b(?:notFound|versionConflict|noLive)\\()\\s*\"([^\"]+)\""
+            + "|\\bShown\\.require\\([^;]*?,\\s*\"([a-z][a-z _-]+)\",");
 
     private static final ResourceBundle ERRORS = bundle("messages/ledger-errors", Locale.ROOT);
     private static final ResourceBundle REASONS = bundle("messages/ledger-reasons", Locale.ROOT);
@@ -212,10 +220,8 @@ class ErrorTextArgumentsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7017")
-    @Test
-    @DisplayName("every place that throws an error of the ledger gives its text the arguments that the text shows")
-    void everyTextGetsItsArguments() throws IOException {
+    /** The main sources of every module. */
+    private static List<Path> mainSources() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
         List<Path> sources = new ArrayList<>();
         for (String module : SqlRulesTest.parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")))) {
@@ -226,6 +232,33 @@ class ErrorTextArgumentsTest {
                 }
             }
         }
+        return sources;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8156")
+    @Test
+    @DisplayName("everything that a text of the ledger is about has a name in both languages")
+    void everySubjectHasANameInBothLanguages() throws IOException {
+        Set<String> subjects = new TreeSet<>();
+        for (Path source : mainSources()) {
+            Matcher subject = SUBJECT.matcher(Files.readString(source));
+            while (subject.find()) {
+                subjects.add("subject." + Objects.requireNonNullElse(subject.group(1), subject.group(2))
+                        .replace(' ', '_').replace('-', '_'));
+            }
+        }
+        Arrays.stream(HistoryEntity.values()).map(entity -> "subject." + entity.token()).forEach(subjects::add);
+
+        assertThat(subjects).contains("subject.project", "subject.oauth_setting", "subject.work_rule_set", "subject.grant_preset");
+        assertThat(bundle("messages/ledger-subjects", Locale.ROOT).keySet()).containsAll(subjects);
+        assertThat(bundle("messages/ledger-subjects", Locale.KOREAN).keySet()).containsAll(subjects);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7017")
+    @Test
+    @DisplayName("every place that throws an error of the ledger gives its text the arguments that the text shows")
+    void everyTextGetsItsArguments() throws IOException {
+        List<Path> sources = mainSources();
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         try (var files = compiler.getStandardFileManager(null, null, StandardCharsets.UTF_8)) {
             List<JavaFileObject> parsed = new ArrayList<>();
@@ -255,7 +288,7 @@ class ErrorTextArgumentsTest {
     @Test
     @DisplayName("an English text and its Korean one show the same number of arguments")
     void bothLanguagesShowTheSameArguments() {
-        for (String name : List.of("messages/ledger-errors", "messages/ledger-reasons")) {
+        for (String name : List.of("messages/ledger-errors", "messages/ledger-reasons", "messages/ledger-subjects")) {
             ResourceBundle english = bundle(name, Locale.ROOT);
             ResourceBundle korean = bundle(name, Locale.KOREAN);
             Set<String> differ = new HashSet<>();

@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -186,6 +187,9 @@ class ContainerAndWorkflowRulesTest {
     /** A file of the root directory that the build logic makes an input of a task or applies. */
     private static final Pattern ROOT_FILE = Pattern.compile("\\broot\\.resolve\\(\"([^\"]+)\"\\)");
 
+    /** A file of the root directory that the build script of the root reads. */
+    private static final Pattern ROOT_SCRIPT_FILE = Pattern.compile("\\blayout\\.projectDirectory\\.(?:file|dir)\\(\"([^\"]+)\"\\)");
+
     /** What the stage that builds copies from the build context, by the first part of the path. */
     static Set<String> copiedToTheBuild(String dockerfile) {
         Set<String> copied = new TreeSet<>();
@@ -210,6 +214,13 @@ class ContainerAndWorkflowRulesTest {
         }
         assertThat(declared).as("the inputs were found").contains("lombok.config");
         needed.addAll(declared);
+
+        Set<String> ofTheRootScript = ROOT_SCRIPT_FILE.matcher(read("build.gradle.kts")).results()
+                .map(file -> file.group(1).replaceAll("/.*", "")).collect(Collectors.toCollection(TreeSet::new));
+        // the licence report and the analysis read these two, and the image is built without either
+        assertThat(ofTheRootScript).contains("docs", ".python-version");
+        ofTheRootScript.removeAll(Set.of("docs", ".python-version"));
+        needed.addAll(ofTheRootScript);
 
         assertThat(needed).allMatch(name -> Files.exists(ROOT.resolve(name)));
         assertThat(copiedToTheBuild(read("Dockerfile"))).containsAll(needed);
