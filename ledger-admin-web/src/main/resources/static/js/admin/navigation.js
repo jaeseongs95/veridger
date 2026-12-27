@@ -442,13 +442,15 @@ export function startNavigation() {
       return;
     }
     const url = new URL(window.location.href);
-    if (!isPage(url)) { window.location.reload(); return; }
+    // another fragment of the page shown loads nothing, also on a page that the navigation does not load itself
+    const fragmentOnly = url.pathname === displayed.pathname && url.search === displayed.search && displayed.hash !== url.hash;
+    if (!fragmentOnly && !isPage(url)) { window.location.reload(); return; }
     let entry = event.state?.veridgerEntry;
     if (entry === undefined) {
       entry = followingEntry();
       window.history.replaceState({ veridgerEntry: entry }, "", url);
     }
-    if (url.pathname === displayed.pathname && url.search === displayed.search && displayed.hash !== url.hash) {
+    if (fragmentOnly) {
       scrollPositions.set(currentEntry, [window.scrollX, window.scrollY]);
       currentEntry = entry;
       displayed = url;
