@@ -13,8 +13,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -57,7 +57,6 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.OidcTrustPolicy;
@@ -676,12 +675,14 @@ class OidcTrustAndVerifierBoundaryTest {
                 List.of(), false, false, null, null, null);
         AtomicInteger spent = new AtomicInteger();
 
-        assertThatThrownBy(() -> service.create(tooBroad, ACTOR, spent::incrementAndGet)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> service.create(tooBroad, ACTOR, spent::incrementAndGet))
+                .satisfies(refusal("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD));
         assertThatThrownBy(() -> service.update("tp_1", tooBroad, 2L, ACTOR, spent::incrementAndGet))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> service.update("tp_1", good, 1L, ACTOR, spent::incrementAndGet)).isInstanceOf(ConflictException.class);
+                .satisfies(refusal("subject_pattern", ValidationReason.CI_OIDC_POLICY_TOO_BROAD));
+        assertThatThrownBy(() -> service.update("tp_1", good, 1L, ACTOR, spent::incrementAndGet))
+                .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "oidc_trust", "tp_1", "1", "2"));
         assertThatThrownBy(() -> service.setState("tp_1", OidcTrustState.PAUSED, 1L, ACTOR, spent::incrementAndGet))
-                .isInstanceOf(ConflictException.class);
+                .satisfies(failedWith(ConflictCode.VERSION_CONFLICT, "oidc_trust", "tp_1", "1", "2"));
         assertThat(spent).hasValue(0);
 
         service.create(good, ACTOR, spent::incrementAndGet);

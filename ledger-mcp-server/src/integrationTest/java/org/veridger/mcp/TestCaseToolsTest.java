@@ -732,7 +732,7 @@ class TestCaseToolsTest {
         untitled.remove("title");
         Map<String, Object> failing = call(Scenario.AUTHOR, "ops", List.of(valid, untitled));
         failing.remove("reason");
-        assertThat(session.failed("ledger_batch", failing).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_batch", failing, "ops[1].title", "is required");
         assertThat(session.ok("ledger_tests", read(project, "view", "catalog", "kind", "E2E"), TestOutputs.Tests.class)
                 .cases()).isEmpty();
 

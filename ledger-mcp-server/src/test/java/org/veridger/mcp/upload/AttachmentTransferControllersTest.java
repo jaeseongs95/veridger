@@ -74,12 +74,15 @@ class AttachmentTransferControllersTest {
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
             assertThatThrownBy(() -> controller.progress(refused, VERSION, UPLOAD))
-                    .isInstanceOf(ResponseStatusException.class);
+                    .isInstanceOfSatisfying(ResponseStatusException.class,
+                            failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         }
         assertThatThrownBy(() -> controller.upload(ticket, VERSION, OTHER_UPLOAD, 0, SHA, file))
-                .isInstanceOf(ResponseStatusException.class);
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         assertThatThrownBy(() -> controller.progress(ticket, VERSION, OTHER_UPLOAD))
-                .isInstanceOf(ResponseStatusException.class);
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         verify(flow, never()).ticketChunk(any(), any(), anyString(), org.mockito.ArgumentMatchers.anyLong(), any(), anyString());
         verify(file, never()).getBytes();
     }

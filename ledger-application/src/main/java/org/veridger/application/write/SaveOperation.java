@@ -219,7 +219,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             return;
         }
         if (Objects.equals(selfId.key(), parentId.key())) {
-            throw ValidationException.invalid("parent_id", ValidationReason.MUST_DIFFER_FROM, "id");
+            throw ValidationException.invalid("parent_id", ValidationReason.MUST_NOT_BE_THE_SPEC_ITSELF);
         }
         Spec parent = rows().spec(parentId);
         if (!Objects.equals(parent.projectId(), projectId)) {
@@ -231,7 +231,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         Spec cursor = parent;
         while (true) {
             if (!seen.add(cursor.id().key())) {
-                throw ValidationException.invalid("parent_id", ValidationReason.MUST_DIFFER_FROM, "id");
+                throw ValidationException.invalid("parent_id", ValidationReason.PARENT_CHAIN_LOOPS);
             }
             if (cursor.parentId() == null) {
                 break;

@@ -80,7 +80,7 @@ class HostUpdateRequestStatusTest {
                 + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
 
         assertThatThrownBy(() -> HostUpdateRequest.parse(content.getBytes(StandardCharsets.UTF_8)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("invalid targetVersion in request.properties");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7407")
@@ -94,7 +94,8 @@ class HostUpdateRequestStatusTest {
                 + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
                 + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
         assertThatThrownBy(() -> HostUpdateRequest.parse(mismatchedTag.getBytes(StandardCharsets.UTF_8)))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("tagName does not match targetVersion in request.properties");
 
         for (String digestOfTheServer : List.of("", "sha256.ledger-mcp-server.jar=nothex\n")) {
             String withoutDigest = "targetVersion=17.1.2\n"
@@ -103,14 +104,15 @@ class HostUpdateRequestStatusTest {
                     + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
                     + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
             assertThatThrownBy(() -> HostUpdateRequest.parse(withoutDigest.getBytes(StandardCharsets.UTF_8)))
-                    .as("digest line [%s]", digestOfTheServer).isInstanceOf(IllegalArgumentException.class);
+                    .as("digest line [%s]", digestOfTheServer).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("missing or invalid sha256 digest for ledger-mcp-server.jar");
         }
 
         assertThatThrownBy(() -> HostUpdateRequest.parse(new byte[] {(byte) 0xFF, (byte) 0xFE}))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("request.properties is not valid UTF-8");
 
         assertThatThrownBy(() -> HostUpdateRequest.parse(new byte[(int) HostUpdateApplyOptions.MAX_REQUEST_BYTES + 1]))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("request.properties exceeds size cap");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7408")

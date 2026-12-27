@@ -3,13 +3,15 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Tokens;
 
 /** DOM-025: the operations of a batch. */
@@ -78,8 +80,10 @@ class BatchOpKindTest {
         assertThat(BatchOpKind.SAVE.allowedKeys()).doesNotContain("attachment_id");
         assertThat(BatchOpKind.LINK.allowedKeys()).doesNotContain("attachment_id");
         // review is not a batch operation; nothing and null are not either
-        Expect.assertInvalid(() -> Tokens.parse("op", "review", BatchOpKind.values()));
-        Expect.assertInvalid(() -> Tokens.parse("op", null, BatchOpKind.values()));
+        assertThatThrownBy(() -> Tokens.parse("op", "review", BatchOpKind.values()))
+                .satisfies(refusal("op", ValidationReason.UNKNOWN_VALUE, "review"));
+        assertThatThrownBy(() -> Tokens.parse("op", null, BatchOpKind.values()))
+                .satisfies(refusal("op", ValidationReason.UNKNOWN_VALUE, "null"));
     }
 
     @DisplayName("DOM-025: a batch holds at most two hundred operations")

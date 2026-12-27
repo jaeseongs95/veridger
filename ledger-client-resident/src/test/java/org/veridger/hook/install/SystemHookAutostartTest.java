@@ -125,12 +125,14 @@ class SystemHookAutostartTest {
         AutostartEntry withoutFile = new AutostartEntry(
                 "org.veridger.hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),
                 workingDir, "Veridger hook");
-        assertThatThrownBy(() -> autostart.register(withoutFile)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> autostart.register(withoutFile)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("launchd registration requires an absolute definitionFile");
         // launchctl would read a relative name with a dash in front as an option
         AutostartEntry relativeFile = new AutostartEntry(
                 "org.veridger.hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),
                 workingDir, "Veridger hook", Path.of("-w"));
-        assertThatThrownBy(() -> autostart.register(relativeFile)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> autostart.register(relativeFile)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("launchd registration requires an absolute definitionFile");
         assertThat(recorded).isEmpty();
 
         AutostartEntry withFile = new AutostartEntry(

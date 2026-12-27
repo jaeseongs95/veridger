@@ -4,7 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.refusal;
 import java.util.stream.Stream;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.testing.TestOwners;
@@ -263,7 +263,7 @@ class RaceTest {
                 s.edit("spec", aHeld.id(), 1, Map.of("parent_id", bHeld.id()))));
         assertThat(tx1.commitBefore(() -> catchThrowable(() -> s.bean(SaveService.class).save(other,
                 s.edit("spec", bHeld.id(), 1, Map.of("parent_id", aHeld.id()))))))
-                .satisfies(refusal("parent_id", ValidationReason.MUST_DIFFER_FROM, "id"));
+                .satisfies(refusal("parent_id", ValidationReason.PARENT_CHAIN_LOOPS));
         assertThat(Objects.requireNonNull(s.spec(aHeld.id()).parentId()).value()).isEqualTo(bHeld.id());
         assertThat(s.spec(bHeld.id()).parentId()).isNull();
     }

@@ -3,13 +3,15 @@
 package org.veridger.domain.rule;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Tokens;
 
 /** DOM-016, VER-39: the scopes of the grants and the scope of a transition. */
@@ -34,7 +36,8 @@ class ScopeTest {
                 .isEqualTo(Scope.TASK_UPDATE);
         assertThat(Scope.forTransition(HistoryEntity.TASK, TaskState.COMPLETED, TaskState.VERIFIED))
                 .isEqualTo(Scope.VERIFY);
-        Expect.assertInvalid(() -> Scope.forTransition(HistoryEntity.DELIVERABLE, IssueStatus.OPEN, IssueStatus.DISPUTED));
+        assertThatThrownBy(() -> Scope.forTransition(HistoryEntity.DELIVERABLE, IssueStatus.OPEN, IssueStatus.DISPUTED))
+                .satisfies(refusal("entity", ValidationReason.HAS_NO_STATE, "deliverable"));
     }
 
     @DisplayName("VER-39: the stored name of every scope fits the column of a grant (session_grant.grant_scope VARCHAR(16))")
@@ -61,7 +64,8 @@ class ScopeTest {
     void everyScopeIsAssignable() {
         assertThat(Scope.assignable()).containsExactly(Scope.values());
         for (String retired : List.of("issue", "spec", "task", "deliverable")) {
-            Expect.assertInvalid(() -> Tokens.parse("scope", retired, Scope.values()));
+            assertThatThrownBy(() -> Tokens.parse("scope", retired, Scope.values()))
+                    .satisfies(refusal("scope", ValidationReason.UNKNOWN_VALUE, retired));
         }
     }
 

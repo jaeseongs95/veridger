@@ -3,13 +3,15 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 
 /** DOM-004: the code and the id of a project. */
 @VeridgerKind("UNIT")
@@ -23,10 +25,13 @@ class ProjectCodeTest {
             assertThat(ProjectCode.of(ok).value()).isEqualTo(ok);
         }
         for (String bad : List.of("A" + "B".repeat(32), "e2e", "1AB", "A-B", "", " A")) {
-            Expect.assertInvalid(() -> ProjectCode.of(bad));
+            assertThatThrownBy(() -> ProjectCode.of(bad))
+                    .satisfies(refusal("project_code", ValidationReason.MUST_MATCH, ProjectCode.FORMAT.pattern()));
         }
         assertThat(ProjectId.of("e2e").value()).isEqualTo("e2e");
-        Expect.assertInvalid(() -> ProjectId.of("a b"));
-        Expect.assertInvalid(() -> ProjectId.of("x".repeat(65)));
+        assertThatThrownBy(() -> ProjectId.of("a b"))
+                .satisfies(refusal("project_id", ValidationReason.MUST_MATCH, ProjectId.FORMAT.pattern()));
+        assertThatThrownBy(() -> ProjectId.of("x".repeat(65)))
+                .satisfies(refusal("project_id", ValidationReason.MUST_MATCH, ProjectId.FORMAT.pattern()));
     }
 }

@@ -42,7 +42,8 @@ class AttestationClaimsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1761")
     @DisplayName("ATT-007 claims with an arguments digest that is not 64 lower-case hex characters cannot be made")
     void anArgumentsDigestIs64LowerCaseHex(String digest) {
-        assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", digest, 1, KEY_ID)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", digest, 1, KEY_ID)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("argumentsDigest must be ");
     }
 
     @Test
@@ -52,7 +53,7 @@ class AttestationClaimsTest {
         for (String keyId : new @Nullable String[] {null, "", "abc", KEY_ID.toUpperCase(java.util.Locale.ROOT), KEY_ID.substring(1),
                 KEY_ID + "0", "g" + KEY_ID.substring(1)}) {
             assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", EMPTY_ARGUMENTS, 1, keyId)).as(keyId)
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("keyId must be ");
         }
     }
 
@@ -61,7 +62,7 @@ class AttestationClaimsTest {
     @DisplayName("ATT-007 claims with a time before the epoch cannot be made; the epoch itself can")
     void aTimeBeforeTheEpochIsRefused() {
         assertThatThrownBy(() -> new AttestationClaims("claude:s1", "ledger_save", "r1", EMPTY_ARGUMENTS, -1, KEY_ID))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("issuedAt must not be negative");
         assertThat(new AttestationClaims("claude:s1", "ledger_save", "r1", EMPTY_ARGUMENTS, 0, KEY_ID).issuedAt()).isZero();
     }
 
@@ -71,7 +72,7 @@ class AttestationClaimsTest {
     void theClientVersionIsAVersion() {
         for (String bad : new @Nullable String[] {null, "", "15.0", "v15.0.0", "15.0.0-rc.1"}) {
             assertThatThrownBy(() -> new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID, bad)).as(bad)
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("clientVersion must be ");
         }
         assertThat(new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID).clientVersion()).isEqualTo(ProductVersion.current().text());
         assertThat(new AttestationClaims("a", "b", "c", DIGEST, 1, KEY_ID, "16.0.1").clientVersion()).isEqualTo("16.0.1");

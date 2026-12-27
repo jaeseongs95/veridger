@@ -204,20 +204,20 @@ class CiHttpApiTest {
                 "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"results\":[null]}");
         assertThat(nullResult.statusCode()).isEqualTo(400);
         assertThat(nullResult.headers().firstValue("Cache-Control")).contains("no-store");
-        assertThat(nullResult.body()).contains("VALIDATION_FAILED");
+        assertThat(nullResult.body()).contains("VALIDATION_FAILED", "results[0]");
 
         HttpResponse<String> nullTest = postRawJson("/api/ci/tests/sync", bearer,
                 "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"suite\":\"backend\",\"tests\":[null]}");
         assertThat(nullTest.statusCode()).isEqualTo(400);
         assertThat(nullTest.headers().firstValue("Cache-Control")).contains("no-store");
-        assertThat(nullTest.body()).contains("VALIDATION_FAILED");
+        assertThat(nullTest.body()).contains("VALIDATION_FAILED", "tests[0]");
 
         HttpResponse<String> nullPart = postRawJson("/api/ci/tests/results", bearer,
                 "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
                         + "\",\"results\":[{\"case_id\":\"" + caseId + "\",\"outcome\":\"PASS\",\"parts\":[null]}]}");
         assertThat(nullPart.statusCode()).isEqualTo(400);
         assertThat(nullPart.headers().firstValue("Cache-Control")).contains("no-store");
-        assertThat(nullPart.body()).contains("VALIDATION_FAILED");
+        assertThat(nullPart.body()).contains("VALIDATION_FAILED", "results[0].parts[0]");
 
         // Unknown / typo ingest kinds -> HTTP 400 VALIDATION_FAILED (no silent fallback to results)
         byte[] junitXml = junitXml(caseId);
@@ -234,7 +234,7 @@ class CiHttpApiTest {
                     "sha256", sha256));
             assertThat(badIngest.statusCode()).as("kind=%s", badKind).isEqualTo(400);
             assertThat(badIngest.headers().firstValue("Cache-Control")).contains("no-store");
-            assertThat(badIngest.body()).as("kind=%s", badKind).contains("VALIDATION_FAILED");
+            assertThat(badIngest.body()).as("kind=%s", badKind).contains("VALIDATION_FAILED", badKind);
         }
 
         // Explicit kind="results" and blank kind="   " both stage results ingests (publish first to free the per-project staging slot)
@@ -299,6 +299,7 @@ class CiHttpApiTest {
         assertThat(keyless.headers().allValues("Set-Cookie")).as("a request of the CI starts no session").isEmpty();
         assertThat(keyless.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(mapper.readTree(keyless.body()).get("code").asString()).isEqualTo("VALIDATION_FAILED");
+        assertThat(keyless.body()).contains("operation_key");
 
         body.put("operation_key", "ci-run-" + UUID.randomUUID());
         HttpResponse<String> first = postJson("/api/ci/tests/ingest", bearer, body);
@@ -462,6 +463,7 @@ class CiHttpApiTest {
                 "/api/ci/tests/sync", header + manifestTests + scenario.code() + "-TC-UNIT-9999\"]}\n");
         assertThat(unknown.statusCode()).isEqualTo(400);
         assertThat(mapper.readTree(unknown.body()).path("code").asString()).isEqualTo("VALIDATION_FAILED");
+        assertThat(unknown.body()).as("the number that the project does not have").contains(scenario.code() + "-TC-UNIT-9999");
         assertThat(TestCaseCalls.read(session, project, passing).test()).isNull();
 
         HttpResponse<String> synced = sendAndApply(transfer, bearer, project, msId, "manifest", "MANIFEST_NDJSON",

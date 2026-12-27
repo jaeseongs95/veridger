@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
@@ -12,7 +13,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Scope;
@@ -90,6 +90,6 @@ class SessionGrantTest {
         String longest = "n".repeat(TextRule.GRANT_NOTE.max());
         assertThat(SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, longest).note()).isEqualTo(longest);
         assertThatThrownBy(() -> SessionGrant.issue(7, SESSION, PROJECT, Scope.ISSUE_CREATE, AuthorId.OWNER, NOW, null, longest + "n"))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("grant_note", ValidationReason.MUST_BE_AT_MOST_CHARS, "500"));
     }
 }

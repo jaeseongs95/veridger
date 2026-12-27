@@ -580,9 +580,9 @@ class VerifyRulesTest {
 
         // 2-node and 3-node cycles refused
         Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
-                Map.of("parent_id", specB.id()))), "parent_id", ValidationReason.MUST_DIFFER_FROM, "id");
+                Map.of("parent_id", specB.id()))), "parent_id", ValidationReason.PARENT_CHAIN_LOOPS);
         Expect.refused(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
-                Map.of("parent_id", specC.id()))), "parent_id", ValidationReason.MUST_DIFFER_FROM, "id");
+                Map.of("parent_id", specC.id()))), "parent_id", ValidationReason.PARENT_CHAIN_LOOPS);
 
         // Moving parent spec with children is forbidden; moving child with old parent_id is refused
         Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,

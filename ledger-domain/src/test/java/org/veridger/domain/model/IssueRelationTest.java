@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
@@ -29,7 +30,8 @@ class IssueRelationTest {
         assertThat(IssueRelation.Pair.of(two, one, CodeDirection.GIVEN)).isEqualTo(new IssueRelation.Pair(two, one));
         assertThat(IssueRelation.Pair.of(one, two, CodeDirection.GIVEN)).isEqualTo(new IssueRelation.Pair(one, two));
         for (CodeDirection direction : CodeDirection.values()) {
-            Expect.assertNotStorable(IssueRelation.between(one, one, CodeValue.of("same_site"), direction, AuthorId.OWNER));
+            Expect.assertNotStorable(IssueRelation.between(one, one, CodeValue.of("same_site"), direction, AuthorId.OWNER),
+                    "b", ValidationReason.MUST_DIFFER_FROM);
         }
         IssueRelation relation = IssueRelation.between(two, one, CodeValue.of("same_site"), CodeDirection.CANONICAL,
                 AuthorId.OWNER);

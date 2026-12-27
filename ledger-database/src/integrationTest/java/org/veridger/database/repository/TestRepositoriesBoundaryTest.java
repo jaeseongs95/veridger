@@ -115,7 +115,8 @@ class TestRepositoriesBoundaryTest {
         TestRunRepository.Summary currentSummary = runs.summary(pid, msId).orElseThrow();
         TestRunRepository.Summary staleSummary = new TestRunRepository.Summary(pid, msId, 0, 0, 0, 0,
                 currentSummary.publishSeq(), currentSummary.version() + 99);
-        assertThatThrownBy(() -> ctx.tx(() -> runs.nextPublishSeq(staleSummary))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> ctx.tx(() -> runs.nextPublishSeq(staleSummary))).isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("the milestone summary changed under its project lock: ");
         ctx.txVoid(() -> milestonePin.pin(pid, msId));
         assertThatThrownBy(() -> ctx.txVoid(() -> milestonePin.pin(pid, "no-such-ms")))
                 .isInstanceOfSatisfying(org.veridger.domain.error.LookupException.class,
@@ -196,12 +197,13 @@ class TestRepositoriesBoundaryTest {
                 TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                 Seed.ALICE.value(), T0.plusSeconds(40), null, 99);
         assertThatThrownBy(() -> ctx.txVoid(() -> runs.publish(staleOpen, 999L, 0, 0, 0, 0, 0, T0)))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessageStartingWith("the run changed under its project lock: ");
         assertThatThrownBy(() -> runs.move(loadedOpen, TestRunState.PUBLISHED, 1))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class).hasMessage("a run is published by publish");
         assertThat(ctx.tx(() -> runs.move(staleOpen, TestRunState.ABANDONED, 1))).isFalse();
         assertThatThrownBy(() -> runs.reopen(loadedOpen, sha, null))
-                .isInstanceOf(IllegalArgumentException.class);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("only a refused or abandoned run opens again: ");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0045")

@@ -4,7 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.testing.Refusals.failedWith;
 
 import java.util.List;
 import java.util.Map;

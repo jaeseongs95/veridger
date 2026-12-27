@@ -150,8 +150,7 @@ class WorkRuleMcpTest {
                 Map.<String, Object>of("project", projectId, "format", "markdown", "role", "AUTHOR"),
                 Map.<String, Object>of("project", projectId, "format", "markdown", "since_rev", 1L),
                 Map.of("project", projectId, "format", "markdown", "fields", List.of("markdown")))) {
-            ToolError err = session.failed("ledger_rules", bad);
-            assertThat(err.code()).as("conflict args %s", bad).isEqualTo("VALIDATION_FAILED");
+            session.refused("ledger_rules", bad, "format", "format=markdown cannot be combined with ");
         }
 
         // MCP Resource template & Prompt are advertised, and fail closed for static-token local sessions
@@ -161,19 +160,19 @@ class WorkRuleMcpTest {
                 .contains(WorkRuleMcpFeatures.RESOURCE_URI_TEMPLATE);
         String uri = "veridger://projects/" + projectId + "/rules";
         assertThatThrownBy(() -> session.client().readResource(ReadResourceRequest.builder(uri).build()))
-                .isInstanceOf(McpError.class);
+                .isInstanceOf(McpError.class).hasMessageContaining("Resource not found");
 
         List<Prompt> prompts = session.client().listPrompts().prompts();
         assertThat(prompts).extracting(Prompt::name).contains(WorkRuleMcpFeatures.PROMPT_NAME);
         assertThatThrownBy(() -> session.client().getPrompt(
                 GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME)
                         .arguments(Map.of("project", projectId)).build()))
-                .isInstanceOf(McpError.class);
+                .isInstanceOf(McpError.class).hasMessageContaining("requires an OAuth 2.1 caller");
 
         // Unknown project on resource throws MCP error
         assertThatThrownBy(() -> session.client().readResource(
                 ReadResourceRequest.builder("veridger://projects/NO_SUCH_PROJ/rules").build()))
-                .isInstanceOf(McpError.class);
+                .isInstanceOf(McpError.class).hasMessageContaining("Resource not found");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0689")

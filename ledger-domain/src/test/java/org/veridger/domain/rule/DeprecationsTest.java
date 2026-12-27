@@ -42,14 +42,16 @@ class DeprecationsTest {
                 {Kind.CLI_OPTION, "migrate"}, {Kind.CLI_OPTION, "migrate -x"}, {Kind.SETTING, "ledger"},
                 {Kind.SETTING, "Ledger.X"}}) {
             assertThatThrownBy(() -> new Deprecation(Objects.requireNonNull((Kind) bad[0]), (String) bad[1], "15.1.0", "y"))
-                    .as("%s %s", bad[0], bad[1]).isInstanceOf(IllegalArgumentException.class);
+                    .as("%s %s", bad[0], bad[1]).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("not the name of a ");
         }
         for (String since : new @Nullable String[] {null, "15.1", "v15.1.0", "15.1.0-rc.1"}) {
-            assertThatThrownBy(() -> new Deprecation(Kind.TOOL, "ledger_x", since, "y")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> new Deprecation(Kind.TOOL, "ledger_x", since, "y")).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("since must be a release ");
         }
         for (String replacement : new @Nullable String[] {null, "", "  "}) {
             assertThatThrownBy(() -> new Deprecation(Kind.TOOL, "ledger_x", "15.1.0", replacement))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(IllegalArgumentException.class).hasMessage("a deprecation names its replacement");
         }
     }
 

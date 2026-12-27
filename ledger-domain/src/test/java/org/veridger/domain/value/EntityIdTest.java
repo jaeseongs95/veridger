@@ -3,6 +3,8 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +13,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 
 /** DOM-006, DOM-036, DOM-047: the free-text ids of tasks and specs, and the number of a server-issued one. */
 @VeridgerKind("UNIT")
@@ -24,11 +27,11 @@ class EntityIdTest {
             assertThat(TaskId.of(ok).value()).isEqualTo(ok);
             assertThat(SpecId.of(ok).value()).isEqualTo(ok);
         }
-        Expect.assertInvalid(() -> TaskId.of(" "));
-        Expect.assertInvalid(() -> TaskId.of(""));
-        Expect.assertInvalid(() -> SpecId.of(" "));
-        Expect.assertInvalid(() -> TaskId.of(null));
-        Expect.assertInvalid(() -> SpecId.of(null));
+        assertThatThrownBy(() -> TaskId.of(" ")).satisfies(refusal("task_id", ValidationReason.MUST_BE_ID, "120"));
+        assertThatThrownBy(() -> TaskId.of("")).satisfies(refusal("task_id", ValidationReason.MUST_BE_ID, "120"));
+        assertThatThrownBy(() -> SpecId.of(" ")).satisfies(refusal("spec_id", ValidationReason.MUST_BE_ID, "120"));
+        assertThatThrownBy(() -> TaskId.of(null)).satisfies(refusal("task_id", ValidationReason.MUST_BE_ID, "120"));
+        assertThatThrownBy(() -> SpecId.of(null)).satisfies(refusal("spec_id", ValidationReason.MUST_BE_ID, "120"));
         assertThat(TaskId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-T-0007");
         assertThat(SpecId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-S-0007");
     }
@@ -80,8 +83,8 @@ class EntityIdTest {
                 zeroWidthSpace, "A\u0000B", "A\u0085B", "AGS:A01 ")) {
             ValidationException refused = (ValidationException) Expect.invalid(() -> EntityId.of(bad));
             assertThat(refused.issues().getFirst().reason().name()).as("reason for %s", bad).isEqualTo("MUST_BE_ID");
-            Expect.assertInvalid(() -> TaskId.of(bad));
-            Expect.assertInvalid(() -> SpecId.of(bad));
+            assertThatThrownBy(() -> TaskId.of(bad)).satisfies(refusal("task_id", ValidationReason.MUST_BE_ID, "120"));
+            assertThatThrownBy(() -> SpecId.of(bad)).satisfies(refusal("spec_id", ValidationReason.MUST_BE_ID, "120"));
             assertThat(TaskId.parse(bad)).isEmpty();
             assertThat(SpecId.parse(bad)).isEmpty();
         }

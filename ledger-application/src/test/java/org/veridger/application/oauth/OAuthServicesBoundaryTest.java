@@ -10,8 +10,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.veridger.apptest.Refusals.failedWith;
-import static org.veridger.apptest.Refusals.refusal;
+import static org.veridger.testing.Refusals.failedWith;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -267,7 +267,7 @@ class OAuthServicesBoundaryTest {
         UpdateSettingCommand ofRegistration = new UpdateSettingCommand(OAuthOperationalState.ON, false, 10, null, List.of());
         String shown = OAuthSettingService.shown(service.readStored());
         assertThatThrownBy(() -> service.update(ofRegistration, "another", ceiling, ACTOR, spent::incrementAndGet))
-                .isInstanceOf(ConflictException.class);
+                .satisfies(failedWith(ConflictCode.CHANGED_SINCE_READ, "oauth-setting", "1"));
         service.update(new UpdateSettingCommand(OAuthOperationalState.PAUSED, null, null, "2d", List.of()), shown, ceiling, ACTOR,
                 spent::incrementAndGet);
         assertThat(spent).hasValue(0);

@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.testing.Refusals.refusal;
 
 import com.webauthn4j.util.exception.WebAuthnException;
 import jakarta.servlet.http.HttpSession;
@@ -41,9 +42,9 @@ import org.springframework.core.MethodParameter;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
@@ -213,7 +214,7 @@ class AdminReauthBoundaryTest {
                         .isEqualTo(ValidationReason.REQUIRED));
 
         assertThatThrownBy(() -> service.verifyToken("   ", "/rules", tokenActor, request))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("token", ValidationReason.REQUIRED));
 
         assertThatThrownBy(() -> service.verifyToken("wrong-secret-value-0000", "/rules", tokenActor, request))
                 .isInstanceOf(AdminException.class).hasCauseInstanceOf(AuthenticationException.class)
@@ -468,14 +469,14 @@ class AdminReauthBoundaryTest {
         ReauthService noOidc = new ReauthService(provider, attempts, NO_DELAY, providerOf(null), providerOf(null),
                 FIXED_CLOCK);
         assertThatThrownBy(() -> noOidc.beginOidc("/rules", oidcActor, request))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("reauth", ValidationReason.REAUTH_REQUIRED));
 
         // 2. Non-iterable repository
         ClientRegistrationRepository nonIterable = _ -> null;
         ReauthService nonIterableService = new ReauthService(provider, attempts, NO_DELAY, providerOf(null),
                 providerOf(nonIterable), FIXED_CLOCK);
         assertThatThrownBy(() -> nonIterableService.beginOidc("/rules", oidcActor, request))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("reauth", ValidationReason.REAUTH_REQUIRED));
 
         // 3. Iterable repository with a non-ClientRegistration entry followed by no matching registration
         @RequiredArgsConstructor
@@ -495,7 +496,7 @@ class AdminReauthBoundaryTest {
         ReauthService emptyIterableService = new ReauthService(provider, attempts, NO_DELAY, providerOf(null),
                 providerOf(new MixedRepo(List.of("not-a-registration"))), FIXED_CLOCK);
         assertThatThrownBy(() -> emptyIterableService.beginOidc("/rules", oidcActor, request))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("reauth", ValidationReason.REAUTH_REQUIRED));
 
         // 4. Active registration via InMemoryClientRegistrationRepository and ReauthController
         ClientRegistration reg = ClientRegistration.withRegistrationId("corp-sso")

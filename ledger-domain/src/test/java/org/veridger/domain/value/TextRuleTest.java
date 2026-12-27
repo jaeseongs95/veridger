@@ -3,6 +3,8 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import java.util.Locale;
@@ -52,7 +54,8 @@ class TextRuleTest {
                 TextRule.GRANT_NOTE, TextRule.DELIVERABLE_REF, TextRule.LOCATION}) {
             assertThat(rule.optional("x".repeat(rule.max()))).hasSize(rule.max());
             assertThat(rule.optional("가".repeat(rule.max()))).hasSize(rule.max());
-            Expect.assertInvalid(() -> rule.optional("x".repeat(rule.max() + 1)));
+            assertThatThrownBy(() -> rule.optional("x".repeat(rule.max() + 1)))
+                    .satisfies(refusal(rule.path(), ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(rule.max())));
         }
         assertThat(TextRule.TITLE.max()).isEqualTo(300);
         assertThat(TextRule.SYMPTOM.max()).isEqualTo(4000);
@@ -67,17 +70,19 @@ class TextRuleTest {
         assertThat(TextRule.LOCATION.path()).isEqualTo("location");
         assertThat(TextRule.DELIVERABLE_REF.required("  " + "r".repeat(300) + "  ")).as("the limit is of the trimmed text")
                 .hasSize(300);
-        Expect.assertInvalid(() -> TextRule.TITLE.required(""));
+        assertThatThrownBy(() -> TextRule.TITLE.required("")).satisfies(refusal("title", ValidationReason.REQUIRED));
         assertThat(TextRule.CHECK_REF.optional("   ")).isNull();
         assertThat(TextRule.CHECK_REF.optional(" run-1 ")).isEqualTo("run-1");
         assertThat(Sha256.of("b".repeat(64)).hex()).hasSize(64);
         for (String bad : List.of("b".repeat(63), "b".repeat(65), "B".repeat(64))) {
-            Expect.assertInvalid(() -> Sha256.of(bad));
+            assertThatThrownBy(() -> Sha256.of(bad)).satisfies(refusal("sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64"));
         }
-        Expect.assertInvalid(() -> Evidence.of("https://x", "b".repeat(63)));
+        assertThatThrownBy(() -> Evidence.of("https://x", "b".repeat(63)))
+                .satisfies(refusal("sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX, "64"));
         // check_result requires check_ref
         Expect.assertNotStorable(Deliverable.record(1L, DeliverableTarget.ISSUE, "E2E-I-0001", CodeValue.of("CODE_PATCH"),
-                "ref-1", null, "summary", "  ", CheckResult.PASSED, null, null, AuthorId.OWNER, DomainFixtures.NOW));
+                "ref-1", null, "summary", "  ", CheckResult.PASSED, null, null, AuthorId.OWNER, DomainFixtures.NOW),
+                        "check_ref", ValidationReason.REQUIRED_WHEN_SET);
     }
 
     @DisplayName("DOM-029: the shortest value, the blank value and the path of a limit failure")
@@ -100,8 +105,10 @@ class TextRuleTest {
         String emoji = new String(Character.toChars(0x1F600));
         assertThat(TextRule.TITLE.required(emoji.repeat(300)).codePointCount(0, emoji.repeat(300).length()))
                 .isEqualTo(300);
-        Expect.assertInvalid(() -> TextRule.TITLE.required("가".repeat(301)));
-        Expect.assertInvalid(() -> TextRule.TITLE.required(emoji.repeat(301)));
+        assertThatThrownBy(() -> TextRule.TITLE.required("가".repeat(301)))
+                .satisfies(refusal("title", ValidationReason.MUST_BE_AT_MOST_CHARS, "300"));
+        assertThatThrownBy(() -> TextRule.TITLE.required(emoji.repeat(301)))
+                .satisfies(refusal("title", ValidationReason.MUST_BE_AT_MOST_CHARS, "300"));
 
         assertThat(observed("x", null).observation()).isEqualTo("x");
         assertThat(observed("x".repeat(4000), null).observation()).hasSize(4000);
@@ -140,7 +147,7 @@ class TextRuleTest {
     void dom033_textNormalisation() {
         for (String blank : new @Nullable String[] {"", "   ", null}) {
             assertThat(TextRule.SOURCE_QUOTE.optional(blank)).isNull();
-            Expect.assertInvalid(() -> TextRule.TITLE.required(blank));
+            assertThatThrownBy(() -> TextRule.TITLE.required(blank)).satisfies(refusal("title", ValidationReason.REQUIRED));
         }
         assertThat(TextRule.TITLE.optional(" x ")).isEqualTo(" x ");
         assertThat(TextRule.EVIDENCE.optional(" x ")).isEqualTo("x");
@@ -177,7 +184,8 @@ class TextRuleTest {
         assertThat(TextRule.ORIGIN_REF.max()).isEqualTo(20000);
         assertThat(TextRule.ORIGIN_REF.optional("o".repeat(9408))).hasSize(9408);
         assertThat(TextRule.ORIGIN_REF.optional("o".repeat(20000))).hasSize(20000);
-        Expect.assertInvalid(() -> TextRule.ORIGIN_REF.optional("o".repeat(20001)));
+        assertThatThrownBy(() -> TextRule.ORIGIN_REF.optional("o".repeat(20001)))
+                .satisfies(refusal("origin_ref", ValidationReason.MUST_BE_AT_MOST_CHARS, "20000"));
     }
 
     @Test
@@ -185,7 +193,8 @@ class TextRuleTest {
     void theLimitsLeaveRoomForImportedValues() {
         assertThat(TextRule.CHECK_REF.max()).isEqualTo(2000);
         assertThat(TextRule.CHECK_REF.optional("r".repeat(2000))).hasSize(2000);
-        Expect.assertInvalid(() -> TextRule.CHECK_REF.optional("r".repeat(2001)));
+        assertThatThrownBy(() -> TextRule.CHECK_REF.optional("r".repeat(2001)))
+                .satisfies(refusal("check_ref", ValidationReason.MUST_BE_AT_MOST_CHARS, "2000"));
         ValidationException refused = (ValidationException) Expect.invalid(
                 () -> TextRule.CHECK_REF.optional("r".repeat(2001)));
         assertThat(refused.issues().getFirst().reasonArgs()).containsExactly("2000");

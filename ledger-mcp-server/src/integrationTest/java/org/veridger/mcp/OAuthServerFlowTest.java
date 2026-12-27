@@ -542,11 +542,11 @@ class OAuthServerFlowTest {
                     .isEqualTo("SESSION_NOT_GRANTED");
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> oauthMcp.client().readResource(
                     ReadResourceRequest.builder("veridger://projects/" + projB.projectId() + "/rules").build()))
-                    .isInstanceOf(McpError.class);
+                    .isInstanceOf(McpError.class).hasMessageContaining("Resource not found");
             org.assertj.core.api.Assertions.assertThatThrownBy(() -> oauthMcp.client().getPrompt(
                     GetPromptRequest.builder(WorkRuleMcpFeatures.PROMPT_NAME)
                             .arguments(Map.of("project", projB.projectId())).build()))
-                    .isInstanceOf(McpError.class);
+                    .isInstanceOf(McpError.class).hasMessageContaining("Project not accessible or not found");
 
             // Read-only OAuth session cannot begin attachment uploads
             byte[] bytes = "denied".getBytes(StandardCharsets.UTF_8);

@@ -118,9 +118,11 @@ class HostKeyAuditTest {
         assertThat(onLedger.claims().keyId()).isEqualTo(PublicKeys.fingerprint(ledgerKey))
                 .isNotEqualTo(onTest.claims().keyId());
         assertThatThrownBy(() -> AttestationToken.parse(onLedger.token()).verify(testKey))
-                .isInstanceOf(AttestationException.class);
+                .isInstanceOfSatisfying(AttestationException.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(AttestationException.Reason.SIGNATURE_INVALID));
         assertThatThrownBy(() -> AttestationToken.parse(onTest.token()).verify(ledgerKey))
-                .isInstanceOf(AttestationException.class);
+                .isInstanceOfSatisfying(AttestationException.class,
+                        refused -> assertThat(refused.reason()).isEqualTo(AttestationException.Reason.SIGNATURE_INVALID));
         try (Stream<Path> files = Files.list(fixture.keyDirectory())) {
             assertThat(files.map(path -> path.getFileName().toString()).toList()).containsExactlyInAnyOrder(
                     Attestations.keyFileName("ledger"), Attestations.keyFileName("ledger-test"));

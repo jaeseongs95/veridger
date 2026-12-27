@@ -128,14 +128,16 @@ class HostUpdateHealthProbeTest {
 
         try (SystemHostUpdateHealthProbe probe = new SystemHostUpdateHealthProbe(client, Duration.ofSeconds(2))) {
             assertThat(probe.probe(8765).up()).isFalse();
-            assertThatThrownBy(() -> probe.probe(0)).isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> probe.probe(70_000)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> probe.probe(0)).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("port must be between ");
+            assertThatThrownBy(() -> probe.probe(70_000)).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("port must be between ");
         }
 
         try (HttpClient redirecting = mock(HttpClient.class)) {
             when(redirecting.followRedirects()).thenReturn(HttpClient.Redirect.ALWAYS);
             assertThatThrownBy(() -> new SystemHostUpdateHealthProbe(redirecting, Duration.ofSeconds(2)))
-                    .isInstanceOf(IllegalArgumentException.class);
+                    .isInstanceOf(IllegalArgumentException.class).hasMessage("httpClient must use Redirect.NEVER");
         }
     }
 }

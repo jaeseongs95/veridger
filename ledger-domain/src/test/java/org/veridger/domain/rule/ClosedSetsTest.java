@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
@@ -12,7 +13,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -69,8 +69,10 @@ class ClosedSetsTest {
                 () -> Tokens.parse("scope", "FIXED", Scope.values()));
         assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().getFirst().allowed()).containsExactlyElementsOf(Tokens.allowed(Scope.values()));
-        Expect.assertInvalid(() -> Tokens.parse("check_result", "unknown", CheckResult.values()));
-        Expect.assertInvalid(() -> Tokens.parse("scope", null, Scope.values()));
+        assertThatThrownBy(() -> Tokens.parse("check_result", "unknown", CheckResult.values()))
+                .satisfies(refusal("check_result", ValidationReason.UNKNOWN_VALUE, "unknown"));
+        assertThatThrownBy(() -> Tokens.parse("scope", null, Scope.values()))
+                .satisfies(refusal("scope", ValidationReason.UNKNOWN_VALUE, "null"));
         // structural link kinds vs common-code relation kinds
         assertThat(LinkKind.ofToken("issue_task")).isEqualTo(LinkKind.ISSUE_TASK);
         assertThat(LinkKind.ofToken("issue_spec")).isEqualTo(LinkKind.ISSUE_SPEC);
@@ -87,9 +89,9 @@ class ClosedSetsTest {
         assertThat(TestCaseState.parse("state", "RETIRED")).isEqualTo(TestCaseState.RETIRED);
         assertThat(TestCaseState.ACTIVE.token()).isEqualTo("ACTIVE");
         assertThatThrownBy(() -> TestCaseState.parse("state", "UNKNOWN"))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("state", ValidationReason.UNKNOWN_VALUE, "UNKNOWN"));
         assertThatThrownBy(() -> TestCaseState.parse("state", null))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("state", ValidationReason.UNKNOWN_VALUE, "null"));
 
         assertThat(TestIngestKind.parseOrDefault("kind", null)).isEqualTo(TestIngestKind.RESULTS);
         assertThat(TestIngestKind.parseOrDefault("kind", "   ")).isEqualTo(TestIngestKind.RESULTS);
@@ -104,9 +106,9 @@ class ClosedSetsTest {
         assertThat(RuleProposalDecision.parse("decision", "REJECT")).isEqualTo(RuleProposalDecision.REJECT);
         assertThat(RuleProposalDecision.ACCEPT.token()).isEqualTo("ACCEPT");
         assertThatThrownBy(() -> RuleProposalDecision.parse("decision", "MAYBE"))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("decision", ValidationReason.UNKNOWN_VALUE, "MAYBE"));
         assertThatThrownBy(() -> RuleProposalDecision.parse("decision", null))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("decision", ValidationReason.UNKNOWN_VALUE, "null"));
 
         assertThat(WorkRuleFormat.parseOrDefault("format", null)).isEqualTo(WorkRuleFormat.JSON);
         assertThat(WorkRuleFormat.parseOrDefault("format", "  ")).isEqualTo(WorkRuleFormat.JSON);
@@ -114,7 +116,7 @@ class ClosedSetsTest {
         assertThat(WorkRuleFormat.parseOrDefault("format", " json ")).isEqualTo(WorkRuleFormat.JSON);
         assertThat(WorkRuleFormat.MARKDOWN.token()).isEqualTo("markdown");
         assertThatThrownBy(() -> WorkRuleFormat.parseOrDefault("format", "yaml"))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("format", ValidationReason.UNKNOWN_VALUE, "yaml"));
 
         assertThat(WorkRuleCheckStatus.values()).extracting(WorkRuleCheckStatus::token)
                 .containsExactly("PASS", "NA", "WAIVED", "STALE_VER", "MISSING");
@@ -135,10 +137,14 @@ class ClosedSetsTest {
         assertThat(AdminSignInMethod.parse("\toidc")).isEmpty();
         assertThat(AdminSessionTtlUnit.fromWireValue(filler + "days")).contains(AdminSessionTtlUnit.DAYS);
         assertThat(AdminSessionTtlUnit.fromWireValue("days\n")).isEmpty();
-        assertThatThrownBy(() -> TestCaseState.parse("state", "\tactive")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> RuleProposalDecision.parse("decision", "accept\n")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> TestIngestKind.parseOrDefault("kind", "\u202Emanifest")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> WorkRuleFormat.parseOrDefault("format", "json\t")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> TestCaseState.parse("state", "\tactive"))
+                .satisfies(refusal("state", ValidationReason.UNKNOWN_VALUE, "\tACTIVE"));
+        assertThatThrownBy(() -> RuleProposalDecision.parse("decision", "accept\n"))
+                .satisfies(refusal("decision", ValidationReason.UNKNOWN_VALUE, "ACCEPT\n"));
+        assertThatThrownBy(() -> TestIngestKind.parseOrDefault("kind", "\u202Emanifest"))
+                .satisfies(refusal("kind", ValidationReason.UNKNOWN_VALUE, "\u202Emanifest"));
+        assertThatThrownBy(() -> WorkRuleFormat.parseOrDefault("format", "json\t"))
+                .satisfies(refusal("format", ValidationReason.UNKNOWN_VALUE, "json\t"));
     }
 
     @Test

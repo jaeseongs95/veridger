@@ -15,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testformat.IngestFormatException;
+import org.veridger.testformat.IngestProblem;
 import org.veridger.testformat.TestNdjsonReader;
 
 /** A stale output of an earlier run never survives a clearing as a file the server would take. */
@@ -52,7 +53,8 @@ class SafeFileWriterClearTest {
 
         assertThat(stale).isEmptyFile();
         assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(Files.readAllBytes(stale)), _ -> { }))
-                .isInstanceOf(IngestFormatException.class);
+                .isInstanceOfSatisfying(IngestFormatException.class,
+                        refused -> assertThat(refused.problem()).isEqualTo(IngestProblem.NO_HEADER));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7278")

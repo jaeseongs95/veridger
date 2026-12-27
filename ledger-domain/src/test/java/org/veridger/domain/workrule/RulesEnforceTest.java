@@ -4,6 +4,7 @@ package org.veridger.domain.workrule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.time.Instant;
 import java.util.List;
@@ -55,7 +56,7 @@ class RulesEnforceTest {
         assertThat(RulesEnforce.parseStored("ACK").requiresCheck()).isFalse();
         assertThat(RulesEnforce.parseStored("CHECK").requiresCheck()).isTrue();
         assertThatThrownBy(() -> RulesEnforce.parseStored("STRICT"))
-                .isInstanceOf(ValidationException.class);
+                .satisfies(refusal("rules_enforce", ValidationReason.UNKNOWN_VALUE, "STRICT"));
 
         ProjectAttrDef def = ProjectAttrDef.of(ProjectAttrDef.RULES_ENFORCE, "규칙 집행", "Rules enforcement",
                 AttributeFormat.CODE, CodeGroup.RULES_ENFORCEMENT, false, false, false, true, 1, "NONE", null, 40,
@@ -65,7 +66,8 @@ class RulesEnforceTest {
         ProjectAttributes invalidAttrs = new ProjectAttributes("P1", List.of(def),
                 List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE, CodeGroup.RULES_ENFORCEMENT,
                         CodeValue.of("UNKNOWN"), false)));
-        assertThatThrownBy(invalidAttrs::rulesEnforce).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(invalidAttrs::rulesEnforce)
+                .satisfies(refusal("rules_enforce", ValidationReason.UNKNOWN_VALUE, "UNKNOWN"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7837")

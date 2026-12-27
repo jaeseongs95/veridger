@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -636,9 +637,8 @@ public class UploadService {
         }
         if (file.fileName() == null || !VisibleText.hasVisibleGlyph(file.fileName())) {
             issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.REQUIRED, List.of()));
-        } else if (file.fileName().length() > MAX_FILE_NAME || hasControlOrBackslash(file.fileName())) {
-            issues.add(new ValidationIssue(prefix + ".fileName", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    List.of(Integer.toString(MAX_FILE_NAME))));
+        } else {
+            requireFileName(prefix + ".fileName", file.fileName(), issues);
         }
         if (file.mediaType() == null || file.mediaType().length() > MAX_MEDIA_TYPE
                 || !MEDIA_TYPE.matcher(file.mediaType()).matches()) {
@@ -655,14 +655,18 @@ public class UploadService {
         }
     }
 
-    private static boolean hasControlOrBackslash(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c < 0x20 || c == 0x7F || c == '\\') {
-                return true;
-            }
+    /** Adds the one thing that is wrong with a file name: its length, a control character in it or a backslash. */
+    private static void requireFileName(String path, String name, List<ValidationIssue> issues) {
+        OptionalInt control = name.chars().filter(c -> c < 0x20 || c == 0x7F).findFirst();
+        if (name.length() > MAX_FILE_NAME) {
+            issues.add(new ValidationIssue(path, ValidationReason.MUST_BE_AT_MOST_CHARS,
+                    List.of(Integer.toString(MAX_FILE_NAME))));
+        } else if (control.isPresent()) {
+            issues.add(new ValidationIssue(path, ValidationReason.CONTAINS_CONTROL_CHAR,
+                    List.of(VisibleText.codePointName(control.getAsInt()))));
+        } else if (name.indexOf('\\') >= 0) {
+            issues.add(new ValidationIssue(path, ValidationReason.MUST_NOT_CONTAIN, List.of("\\")));
         }
-        return false;
     }
 
     static boolean isNoUuid(@Nullable String id) {

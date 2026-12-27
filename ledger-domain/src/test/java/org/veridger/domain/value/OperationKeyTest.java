@@ -3,6 +3,8 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import java.util.UUID;
@@ -62,7 +64,8 @@ class OperationKeyTest {
             assertThat(issue.path()).as("path of '%s'", bad).isEqualTo("operationKey");
             assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
             assertThat(issue.reasonArgs()).containsExactly("1", "128");
-            Expect.assertInvalid(() -> new OperationKey(bad));
+            assertThatThrownBy(() -> new OperationKey(bad))
+                    .satisfies(refusal("operationKey", ValidationReason.MUST_BE_CHARS_RANGE, "1", "128"));
             assertThat(OperationKey.find(bad)).as("find of '%s' throws nothing and finds nothing", bad).isEmpty();
         }
         assertThat(OperationKey.find(null)).isEmpty();

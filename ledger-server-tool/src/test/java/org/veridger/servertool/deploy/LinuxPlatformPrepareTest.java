@@ -176,7 +176,8 @@ class LinuxPlatformPrepareTest {
         doThrow(new FailureException(ServerErrorCode.HOST_UNSUPPORTED, "posix")).when(host).requireKind(any(), any());
         List<Path> noWrappers = List.of();
 
-        assertThatThrownBy(() -> linux.prepare(layout, root, root, root, noWrappers)).isInstanceOf(FailureException.class);
+        assertThatThrownBy(() -> linux.prepare(layout, root, root, root, noWrappers))
+                .isInstanceOfSatisfying(FailureException.class, e -> assertThat(e.code()).isEqualTo(ServerErrorCode.HOST_UNSUPPORTED));
 
         verify(host, never()).save(any());
         verify(host, never()).directory(any(), any(), any(), any());

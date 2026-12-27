@@ -2,14 +2,13 @@
 
 package org.veridger.admin.console;
 
-import static org.mockito.Mockito.mock;
-import org.veridger.application.admin.SessionAliasService;
-import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.veridger.testing.Refusals.refusal;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -20,6 +19,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -34,12 +34,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.stereotype.Controller;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.util.JdkIdGenerator;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.MapBindingResult;
-import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
@@ -56,6 +56,7 @@ import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.RefusedPages;
+import org.veridger.application.admin.SessionAliasService;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.database.validation.ViolationTranslator;
 import org.veridger.domain.error.ValidationException;
@@ -234,7 +235,7 @@ class ConsolePresentersTest {
 
         forms.pending(clean).run();
 
-        assertThatThrownBy(() -> forms.pending(failed).run()).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> forms.pending(failed).run()).satisfies(refusal("code", ValidationReason.REQUIRED));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8022")

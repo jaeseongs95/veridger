@@ -222,8 +222,8 @@ class TestIngestTransferTest {
         assertThat(synced.linkedCases()).isEqualTo(2);
         assertThat(Objects.requireNonNull(synced.upload()).state()).isEqualTo("PARSED");
 
-        assertThat(session.failed("ledger_test_sync", Calls.write(author, "project_id", project, "milestone", MILESTONE, "upload",
-                uploadOf(manifest), "background", true)).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_test_sync", Calls.write(author, "project_id", project, "milestone", MILESTONE, "upload",
+                uploadOf(manifest), "background", true), "ingest_id", "is required when background is set");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9683")

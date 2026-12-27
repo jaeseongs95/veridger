@@ -12,6 +12,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -61,7 +62,7 @@ class CodeCatalogTest {
         assertThat(kinds.directionOf(CodeValue.of("unknown_kind"))).isEmpty();
         assertThat(Tokens.allowed(CodeDirection.values())).containsExactly("GIVEN", "CANONICAL");
         Expect.assertNotStorable(new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("UI"), "ui", null, null, null, 1,
-                CodeState.ACTIVE, CodeDirection.GIVEN, AuthorId.OWNER));
+                CodeState.ACTIVE, CodeDirection.GIVEN, AuthorId.OWNER), "direction", ValidationReason.EXISTS_ONLY_FOR);
         assertThat(new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("UI"), "ui", null, null, null, 1,
                 CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER).direction())
                 .isEqualTo(CodeDirection.CANONICAL);

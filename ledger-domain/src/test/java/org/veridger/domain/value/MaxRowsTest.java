@@ -3,6 +3,8 @@
 package org.veridger.domain.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -54,8 +56,8 @@ class MaxRowsTest {
             assertThat(issue.path()).isEqualTo("max_rows");
             assertThat(issue.reason()).as("out of range: %s", outOfRange).isEqualTo(ValidationReason.OUT_OF_RANGE);
         }
-        Expect.assertInvalid(() -> new MaxRows(0));
-        Expect.assertInvalid(() -> new MaxRows(1001));
+        assertThatThrownBy(() -> new MaxRows(0)).satisfies(refusal("max_rows", ValidationReason.OUT_OF_RANGE, "1", "1000"));
+        assertThatThrownBy(() -> new MaxRows(1001)).satisfies(refusal("max_rows", ValidationReason.OUT_OF_RANGE, "1", "1000"));
         for (Number nonIntegral : new Number[] {
             50.5, 50.25f, Double.NaN, Float.NaN,
             Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,

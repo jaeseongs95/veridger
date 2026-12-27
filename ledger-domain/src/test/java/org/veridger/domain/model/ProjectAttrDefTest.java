@@ -38,11 +38,11 @@ class ProjectAttrDefTest {
                 2, 0, 0, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW))).extracting(ValidationIssue::reason)
                 .contains(ValidationReason.OUT_OF_RANGE);
         Expect.assertNotStorable(new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
-                0, -1, 0, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW));
+                0, -1, 0, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW), "main_use", ValidationReason.OUT_OF_RANGE);
         Expect.assertNotStorable(new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
-                0, 0, 2, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW));
+                0, 0, 2, 0, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW), "required_flag", ValidationReason.OUT_OF_RANGE);
         Expect.assertNotStorable(new ProjectAttrDef("x", "엑스", "X", AttributeFormat.TEXT, null,
-                0, 0, 0, -1, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW));
+                0, 0, 0, -1, 1, null, null, 1, CodeState.ACTIVE, 1, AUTHOR, NOW), "system_flag", ValidationReason.OUT_OF_RANGE);
 
         // Blank English name falls back to Korean name; explicit English name is preserved.
         ProjectAttrDef blankEn = ProjectAttrDef.of("note", "메모", "   ", AttributeFormat.TEXT, null,

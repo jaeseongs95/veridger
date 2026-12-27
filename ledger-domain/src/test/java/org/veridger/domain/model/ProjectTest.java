@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -11,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AuthorId;
@@ -57,7 +57,9 @@ class ProjectTest {
             assertThat(issue.path()).isEqualTo("active");
             assertThat(issue.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
         }
-        assertThatThrownBy(() -> Project.open(ProjectId.of("p1"), ProjectCode.of("WEB"), " ")).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> Project.open(ProjectId.of("p1"), ProjectCode.of("WEB"), "Web", " ")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> Project.open(ProjectId.of("p1"), ProjectCode.of("WEB"), " "))
+                .satisfies(refusal("project_name", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> Project.open(ProjectId.of("p1"), ProjectCode.of("WEB"), "Web", " "))
+                .satisfies(refusal("project_name", ValidationReason.REQUIRED));
     }
 }

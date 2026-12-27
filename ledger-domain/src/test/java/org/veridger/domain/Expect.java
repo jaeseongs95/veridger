@@ -4,6 +4,7 @@ package org.veridger.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -50,9 +51,10 @@ public final class Expect {
         throw new AssertionError("a constraint that no test reads yet: " + constraint);
     }
 
-    /** Asserts that a record may not be stored. */
-    public static void assertNotStorable(Object record) {
-        assertThat(brokenRules(record)).as("the constraints against %s", record).isNotEmpty();
+    /** Asserts that a record may not be stored, because of {@code reason} at {@code path}. */
+    public static void assertNotStorable(Object record, String path, ValidationReason reason) {
+        assertThat(brokenRules(record)).as("the constraints against %s", record)
+                .extracting(ValidationIssue::path, ValidationIssue::reason).contains(tuple(path, reason));
     }
 
     /** The call fails with a {@link LedgerException} that carries {@code code}. */
@@ -73,10 +75,5 @@ public final class Expect {
 
     public static LedgerException invalid(ThrowingCallable call) {
         return failsWith(ValidationCode.VALIDATION_FAILED, call);
-    }
-
-    /** Asserts that the call fails with {@link ValidationCode#VALIDATION_FAILED}. */
-    public static void assertInvalid(ThrowingCallable call) {
-        assertFailsWith(ValidationCode.VALIDATION_FAILED, call);
     }
 }

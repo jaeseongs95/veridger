@@ -193,6 +193,6 @@ class TestIngestRepositoryTest {
         assertThatThrownBy(() -> ingests.markFailed("r-1", "junit-2", T0, null, null))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("r-1");
         assertThatThrownBy(() -> ingests.markParsed("r-1", "junit-2", T0))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class).hasMessage("the upload is no longer staged: r-1");
     }
 }

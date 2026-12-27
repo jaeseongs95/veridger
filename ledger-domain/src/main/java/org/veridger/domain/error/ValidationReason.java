@@ -57,6 +57,8 @@ public enum ValidationReason {
     MUST_NOT_BE_THE_SPEC_ITSELF("reason.MUST_NOT_BE_THE_SPEC_ITSELF"),
     /** {0} = the property it must differ from. */
     MUST_DIFFER_FROM("reason.MUST_DIFFER_FROM"),
+    /** {0} = the character or the text it must not contain. */
+    MUST_NOT_CONTAIN("reason.MUST_NOT_CONTAIN"),
     MUST_MENTION_A_FIELD("reason.MUST_MENTION_A_FIELD"),
     /** {0} = the operations the property exists for. */
     EXISTS_ONLY_FOR("reason.EXISTS_ONLY_FOR"),
@@ -115,6 +117,7 @@ public enum ValidationReason {
     KEY_BLOCK_AUTHOR_DIFFERS("reason.KEY_BLOCK_AUTHOR_DIFFERS"),
     /** The defect is merged, through the chain of its merge targets, into itself (an import cannot order the rows). */
     MERGE_CHAIN_LOOPS("reason.MERGE_CHAIN_LOOPS"),
+    PARENT_CHAIN_LOOPS("reason.PARENT_CHAIN_LOOPS"),
     /** {0} = the number of stored relations of the code: their ends are kept under the direction it has, so it cannot change. */
     DIRECTION_IN_USE("reason.DIRECTION_IN_USE"),
     /** {0} = the earlier deliverable id that shares the same target, kind, reference and location. */

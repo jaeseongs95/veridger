@@ -5,11 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import javax.sql.DataSource;
-import org.junit.jupiter.api.DisplayName;
-import org.veridger.testing.database.TestDatabase;
-import org.veridger.testing.database.TestSchema;
-import org.veridger.testing.database.TestSchemaServices;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -20,7 +15,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,11 +36,12 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.domain.error.InfrastructureException;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.SchemaCopy;
 import org.veridger.database.support.Seed;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
@@ -67,6 +65,9 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.database.TestDatabase;
+import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.TestSql;
 
 /**
@@ -195,7 +196,8 @@ class DmlAccountTest {
             DataSource app = TestDatabase.scoped(database.appPool(), fresh.name());
             assertThatThrownBy(() -> TestSchemaServices.migrator(app,
                     new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, fresh.name()), Clock.systemUTC()).migrate())
-                    .isInstanceOf(InfrastructureException.class);
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_NOT_OWNED));
         }
     }
 }

@@ -4,6 +4,7 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.testing.Refusals.refusal;
 
 import java.util.Arrays;
 import java.util.List;
@@ -13,6 +14,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -21,7 +25,7 @@ import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Receipt;
@@ -34,9 +38,7 @@ import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
-import org.springframework.dao.DuplicateKeyException;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -162,7 +164,8 @@ class ReceiptAndJsonTest {
         HistoryRepository history = ctx.bean(HistoryRepository.class);
         for (String character : List.of("\u0001", "\n", "\u200B")) {
             String stored = "old" + character + UUID.randomUUID();
-            assertThatThrownBy(() -> OperationKey.parse(stored)).isInstanceOf(ValidationException.class);
+            assertThatThrownBy(() -> OperationKey.parse(stored)).satisfies(refusal("operationKey",
+                    ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(character.codePointAt(0))));
             OperationKey key = new OperationKey(stored);
             long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
             ctx.tx(() -> receipts.insert(reserve(key)));

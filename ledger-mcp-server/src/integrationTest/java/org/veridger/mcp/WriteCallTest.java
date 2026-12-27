@@ -145,10 +145,9 @@ class WriteCallTest {
     void batchCannotVerify(McpSession session, SharedSeed shared) {
         Seed seed = shared.data();
 
-        ToolError error = session.failed("ledger_batch",
-                Calls.Batch.of(seed.actors().reviewer(), Calls.Op.transition("issue", seed.resolved(), 2, "VERIFIED")));
-
-        assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_batch",
+                Calls.Batch.of(seed.actors().reviewer(), Calls.Op.transition("issue", seed.resolved(), 2, "VERIFIED")),
+                "ops[0].to", "unknown value VERIFIED");
         assertThat(Ledger.get(session, seed.resolved()).items()).extracting(ReadOutputs.GotItem::state)
                 .containsExactly("RESOLVED");
     }

@@ -224,8 +224,8 @@ class ReadContractTest {
         assertThat(first.truncated()).isTrue();
         assertThat(session.readItems(session.call("ledger_projects", paged.with("cursor", Objects.requireNonNull(first.nextCursor()))),
                 ReadOutputs.ProjectRow.class).items()).extracting(ReadOutputs.ProjectRow::id).containsExactly(otherId);
-        assertThat(session.failed("ledger_projects", paged.with("display_name", "different")
-                .with("cursor", first.nextCursor())).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_projects", paged.with("display_name", "different")
+                .with("cursor", first.nextCursor()), "cursor", "was made for other filters");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0526")
@@ -350,14 +350,20 @@ class ReadContractTest {
                 .containsExactly("M1");
         assertThat(milestones.list(other, true)).isEmpty();
 
-        for (var invalid : List.of(
-                register.with("unlink_items", Map.of("spec", List.of(seed.spec()))),
-                register.with("link_items", Map.of("deliverable", List.of(seed.task()))),
-                register.with("link_items", Map.of("criterion", List.of("PRJ-C-1"))),
-                register.with("link_items", Map.of("issue", List.of(seed.task()))),
-                register.with("link_items", Map.of("spec", Collections.nCopies(201, seed.spec()))))) {
-            assertThat(session.failed("ledger_batch", base.with("operationKey", Calls.freshKey())
-                    .with("ops", List.of(invalid))).code()).isEqualTo("VALIDATION_FAILED");
+        record Invalid(Args op, String path, String reason) { }
+        for (Invalid invalid : List.of(
+                new Invalid(register.with("unlink_items", Map.of("spec", List.of(seed.spec()))), "unlink_items",
+                        "must differ from link_items"),
+                new Invalid(register.with("link_items", Map.of("deliverable", List.of(seed.task()))), "link_items.deliverable",
+                        "is not a known argument"),
+                new Invalid(register.with("link_items", Map.of("criterion", List.of("PRJ-C-1"))), "link_items.criterion",
+                        "is not a known argument"),
+                new Invalid(register.with("link_items", Map.of("issue", List.of(seed.task()))), "issue_id",
+                        "must match <PROJECT_CODE>-I-"),
+                new Invalid(register.with("link_items", Map.of("spec", Collections.nCopies(201, seed.spec()))), "link_items",
+                        "must hold 0..200 items"))) {
+            session.refused("ledger_batch", base.with("operationKey", Calls.freshKey()).with("ops", List.of(invalid.op())),
+                    "ops[0]." + invalid.path(), invalid.reason());
         }
         assertThat(session.failed("ledger_batch", base.with("operationKey", Calls.freshKey())
                 .with("ops", List.of(register.with("link_items", Map.of("spec", List.of(seed.task()))))))
@@ -423,9 +429,9 @@ class ReadContractTest {
         assertThat(hits).extracting(ReadOutputs.Hit::id).containsExactlyInAnyOrderElementsOf(ids);
         assertThat(session.readItems(session.call("ledger_search", filter.with("keywords", List.of("version task"))),
                 ReadOutputs.Hit.class).items()).extracting(ReadOutputs.Hit::id).containsExactly(ids.get(2));
-        assertThat(session.failed("ledger_search", search.with("cursor", first.nextCursor())
-                .with("milestone", "Another")).code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(session.failed("ledger_search", filter.without("project")).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_search", search.with("cursor", first.nextCursor())
+                .with("milestone", "Another"), "cursor", "was made for other filters");
+        session.refused("ledger_search", filter.without("project"), "project", "is required when milestone");
         for (String tool : List.of("ledger_search", "ledger_specs", "ledger_issues", "ledger_tasks")) {
             // a milestone the project does not have is NOT_FOUND, not an empty page
             assertThat(session.failed(tool, filter.with("milestone", "Unregistered")).code()).as(tool)
@@ -591,18 +597,15 @@ class ReadContractTest {
                 .containsExactly(new ReadOutputs.MilestoneRef(milestoneId, renamed));
 
         // Mismatched milestone name + milestone_id is refused with VALIDATION_FAILED on all 3 flat save tools
-        assertThat(session.failed("ledger_issue_save",
+        session.refused("ledger_issue_save",
                 Args.from(session.mapper(), Calls.IssueSave.create(seed.project(), "mismatch issue", Scenario.AUTHOR))
-                        .with("milestone", original).with("milestone_id", milestoneId)).code())
-                .isEqualTo("VALIDATION_FAILED");
-        assertThat(session.failed("ledger_spec_save",
+                        .with("milestone", original).with("milestone_id", milestoneId), "milestone_id", "must match ");
+        session.refused("ledger_spec_save",
                 Args.from(session.mapper(), Calls.SpecSave.create(seed.project(), "mismatch spec", Scenario.AUTHOR))
-                        .with("milestone", original).with("milestone_id", milestoneId)).code())
-                .isEqualTo("VALIDATION_FAILED");
-        assertThat(session.failed("ledger_task_save",
+                        .with("milestone", original).with("milestone_id", milestoneId), "milestone_id", "must match ");
+        session.refused("ledger_task_save",
                 Args.from(session.mapper(), Calls.TaskSave.create(seed.project(), "mismatch task", Scenario.AUTHOR))
-                        .with("milestone", original).with("milestone_id", milestoneId)).code())
-                .isEqualTo("VALIDATION_FAILED");
+                        .with("milestone", original).with("milestone_id", milestoneId), "milestone_id", "must match ");
 
         ReadOutputs.Stats stats = session.ok("ledger_stats",
                 Args.of().with("project", seed.project()).with("milestone_id", milestoneId), ReadOutputs.Stats.class);
@@ -653,8 +656,8 @@ class ReadContractTest {
         var edit = Args.of().with("op", "save").with("entity", "issue").with("id", seed.issue()).with("expected_version", 1)
                 .with("fields", Args.of().with("title", "Should not replace title"))
                 .with("milestone", name);
-        assertThat(session.failed("ledger_batch", batch.with("operationKey", Calls.freshKey())
-                .with("ops", List.of(edit))).code()).isEqualTo("VALIDATION_FAILED");
+        session.refused("ledger_batch", batch.with("operationKey", Calls.freshKey())
+                .with("ops", List.of(edit)), "ops[0].milestone", "exists only for create");
         assertThat(session.ok("ledger_issue", new Calls.IdOnly(seed.issue()), ReadOutputs.Issue.class).milestones())
                 .isEmpty();
 

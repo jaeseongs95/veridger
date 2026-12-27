@@ -123,9 +123,12 @@ class AttachmentFlowValidationTest {
                 ValidationReason.REQUIRED);
         Expect.refused(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
                 List.of(new BeginFile("bad\\name", "text/plain", 0L, zeroSha)), "evidence")), "files[0].fileName",
-                ValidationReason.MUST_BE_AT_MOST_CHARS, "512");
+                ValidationReason.MUST_NOT_CONTAIN, "\\");
         Expect.refused(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
                 List.of(new BeginFile("bad\u0007name", "text/plain", 0L, zeroSha)), "evidence")), "files[0].fileName",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007");
+        Expect.refused(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
+                List.of(new BeginFile("n".repeat(513), "text/plain", 0L, zeroSha)), "evidence")), "files[0].fileName",
                 ValidationReason.MUST_BE_AT_MOST_CHARS, "512");
 
         // UploadService planChunk, planFinish, resolveDuplicateBegin, attachmentStatus, fileView boundaries
