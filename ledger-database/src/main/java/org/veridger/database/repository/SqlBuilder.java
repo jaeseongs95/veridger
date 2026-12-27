@@ -325,7 +325,7 @@ public class SqlBuilder {
         return text.toString();
     }
 
-    /** Wraps a fixed lateral subquery carrying an {@code ORDER BY} clause with the row limit and enclosing fixed SQL. */
+    /** Wraps a subquery (lateral or a page) that carries an {@code ORDER BY} clause with the row limit and the enclosing SQL. */
     public String wrapLateralLimit(String prefix, String inner, String parameter, String suffix) {
         return prefix + applyLimit(inner, parameter) + suffix;
     }

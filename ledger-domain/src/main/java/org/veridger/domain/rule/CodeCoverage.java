@@ -18,7 +18,7 @@ import org.veridger.domain.error.ValidationReason;
 public record CodeCoverage(String commit, Part lines, Part branches) {
 
     /** The name of a commit as Git writes it in full. */
-    public static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
+    public static final Pattern COMMIT_NAME = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
     /** The most lines or branches that a coverage counts. */
     public static final long MAX_COUNT = 1_000_000_000_000L;
@@ -53,8 +53,8 @@ public record CodeCoverage(String commit, Part lines, Part branches) {
 
     /** Fails the field {@code commit} unless it names a commit in full. */
     private static void requireCommit(@Nullable String commit) {
-        if (commit == null || !COMMIT.matcher(commit).matches()) {
-            throw ValidationException.invalid("commit", ValidationReason.MUST_MATCH, COMMIT.pattern());
+        if (commit == null || !COMMIT_NAME.matcher(commit).matches()) {
+            throw ValidationException.invalid("commit", ValidationReason.MUST_MATCH, COMMIT_NAME.pattern());
         }
     }
 }

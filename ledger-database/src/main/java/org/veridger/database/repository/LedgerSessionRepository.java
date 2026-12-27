@@ -26,6 +26,9 @@ import org.springframework.stereotype.Repository;
 public class LedgerSessionRepository {
 
     private static final String COLUMNS = "author_id, session_no, alias, use_yn, del_yn, history_after_id, opened_at";
+    /** {@link #COLUMNS} qualified with the alias {@code s} of the session in the statement of a page. */
+    private static final String COLUMNS_OF_S = "s.author_id, s.session_no, s.alias, s.use_yn, s.del_yn, s.history_after_id, "
+            + "s.opened_at";
     private static final RowMapper<LedgerSession> ROW = (rs, _) -> new LedgerSession(rs.getString("author_id"),
             rs.getLong("session_no"), rs.getString("alias"), LedgerSession.Flag.of("Y".equals(rs.getString("use_yn"))),
             LedgerSession.Flag.of("Y".equals(rs.getString("del_yn"))), rs.getLong("history_after_id"),
@@ -89,6 +92,9 @@ public class LedgerSessionRepository {
             + "WHERE ug.author_id = p.author_id AND ug.session_no = p.session_no)";
     private static final String PAGE_EARLIEST_END = "(SELECT MIN(eg.expires_at) FROM session_grant eg "
             + "WHERE eg.author_id = p.author_id AND eg.revoked_at IS NULL AND eg.expires_at > :now)";
+    /* How the statement of a page begins: the columns of the page p, whose rows the rest of the statement selects. */
+    private static final String PAGE_SELECT = "SELECT p.author_id, p.session_no, p.alias, p.use_yn, p.del_yn, "
+            + "p.history_after_id, p.opened_at, p.alias_key, ";
 
     /**
      * The next {@code limit} listed sessions after {@code after} in the order {@code sort} (a keyset page; {@code null} starts
@@ -107,7 +113,7 @@ public class LedgerSessionRepository {
 
     private List<ListedSession> listedPageSingle(SessionFilter filter, Instant now, SessionSort sort,
             @Nullable SessionKey after, int limit) {
-        StringBuilder page = new StringBuilder("SELECT ").append(prefixed("s")).append(", ").append(ALIAS_KEY)
+        StringBuilder page = new StringBuilder("SELECT ").append(COLUMNS_OF_S).append(", ").append(ALIAS_KEY)
                 .append(" AS alias_key").append(sortValue(sort)).append(' ').append("FROM ledger_session s ")
                 .append(sortJoin(sort)).append(LATEST_KEPT);
         appendNarrowing(page, filter);
@@ -115,10 +121,7 @@ public class LedgerSessionRepository {
             page.append(" AND ").append(keysetAfter(sort, after));
         }
         page.append(" ORDER BY ").append(order(sort));
-        String statement = "SELECT " + prefixed("p") + ", p.alias_key, "
-                + (sort == SessionSort.RECENT ? "p.order_value" : PAGE_LAST_USE) + " AS last_used, "
-                + (sort == SessionSort.EXPIRY ? "p.order_value" : PAGE_EARLIEST_END) + " AS earliest FROM ("
-                + sqlBuilder.applyLimit(page.toString(), ":row_count") + ") p ORDER BY " + pageOrder(sort);
+        String statement = sqlBuilder.wrapLateralLimit(pageSelect(sort), page.toString(), ":row_count", pageClose(sort));
         JdbcClient.StatementSpec spec = jdbc.sql(statement)
                 .param("row_count", limit).param("now", UtcTime.toDb(now));
         if (after != null) {
@@ -171,14 +174,6 @@ public class LedgerSessionRepository {
         return combined;
     }
 
-    private static String prefixed(String table) {
-        StringBuilder columns = new StringBuilder();
-        for (String column : COLUMNS.split(", ")) {
-            columns.append(columns.isEmpty() ? "" : ", ").append(table).append('.').append(column);
-        }
-        return columns.toString();
-    }
-
     /** The order of the page: a value first, sessions without one after every session with one, then the author. */
     private static String order(SessionSort sort) {
         return switch (sort) {
@@ -206,12 +201,21 @@ public class LedgerSessionRepository {
         };
     }
 
-    /** {@link #order} over the columns of the page p. */
-    private static String pageOrder(SessionSort sort) {
+    /** What the statement reads of the page p; the value {@code sort} orders by is in the page already. */
+    private static String pageSelect(SessionSort sort) {
         return switch (sort) {
-            case ALIAS -> "p.alias_key, p.author_id";
-            case RECENT -> "CASE WHEN p.order_value IS NULL THEN 1 ELSE 0 END, p.order_value DESC, p.author_id";
-            case EXPIRY -> "CASE WHEN p.order_value IS NULL THEN 1 ELSE 0 END, p.order_value, p.author_id";
+            case ALIAS -> PAGE_SELECT + PAGE_LAST_USE + " AS last_used, " + PAGE_EARLIEST_END + " AS earliest FROM (";
+            case RECENT -> PAGE_SELECT + "p.order_value AS last_used, " + PAGE_EARLIEST_END + " AS earliest FROM (";
+            case EXPIRY -> PAGE_SELECT + PAGE_LAST_USE + " AS last_used, p.order_value AS earliest FROM (";
+        };
+    }
+
+    /** Closes the page p and orders its rows by {@link #order} over its columns. */
+    private static String pageClose(SessionSort sort) {
+        return switch (sort) {
+            case ALIAS -> ") p ORDER BY p.alias_key, p.author_id";
+            case RECENT -> ") p ORDER BY CASE WHEN p.order_value IS NULL THEN 1 ELSE 0 END, p.order_value DESC, p.author_id";
+            case EXPIRY -> ") p ORDER BY CASE WHEN p.order_value IS NULL THEN 1 ELSE 0 END, p.order_value, p.author_id";
         };
     }
 

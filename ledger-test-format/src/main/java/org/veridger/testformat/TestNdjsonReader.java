@@ -226,7 +226,7 @@ public final class TestNdjsonReader {
 
     private static CoverageLine coverage(Fields fields) {
         String commit = fields.text(COMMIT);
-        if (commit == null || !CodeCoverage.COMMIT.matcher(commit).matches()) {
+        if (commit == null || !CodeCoverage.COMMIT_NAME.matcher(commit).matches()) {
             throw fields.bad(COMMIT);
         }
         CodeCoverage.Part lines = part(fields, LINES_TOTAL, LINES_COVERED);
