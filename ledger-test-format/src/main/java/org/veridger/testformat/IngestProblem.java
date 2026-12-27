@@ -19,8 +19,6 @@ public enum IngestProblem {
     MALFORMED_XML,
     /** The XML nests deeper than {@link IngestLimits#MAX_XML_DEPTH}. */
     TOO_DEEP,
-    /** An element has more than {@link IngestLimits#MAX_XML_ATTRIBUTES} attributes. */
-    TOO_MANY_ATTRIBUTES,
     /** The root element is neither {@code testsuites} nor {@code testsuite}. */
     NOT_JUNIT,
     /** The bytes are not UTF-8. */

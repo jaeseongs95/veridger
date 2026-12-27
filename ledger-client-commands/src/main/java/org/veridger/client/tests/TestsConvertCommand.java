@@ -128,7 +128,6 @@ public class TestsConvertCommand implements Command {
             case DOCTYPE -> "tests.problem.DOCTYPE";
             case MALFORMED_XML -> "tests.problem.MALFORMED_XML";
             case TOO_DEEP -> "tests.problem.TOO_DEEP";
-            case TOO_MANY_ATTRIBUTES -> "tests.problem.TOO_MANY_ATTRIBUTES";
             case NOT_JUNIT -> "tests.problem.NOT_JUNIT";
             case BAD_ENCODING -> "tests.problem.BAD_ENCODING";
             case LINE_TOO_LONG -> "tests.problem.LINE_TOO_LONG";

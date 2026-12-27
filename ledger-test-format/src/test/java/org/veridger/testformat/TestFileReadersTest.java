@@ -285,7 +285,7 @@ class TestFileReadersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0574")
     @Test
-    @DisplayName("TCM-ING-05 deep nesting, too many attributes and a root that is no test suite are refused; an oversized text is cut, not kept whole")
+    @DisplayName("TCM-ING-05 deep nesting and a root that is no test suite are refused; an element with many attributes is read and an oversized text is cut, not kept whole")
     void xmlLimits() {
         String deep = "<testsuite>" + "<a>".repeat(40) + "</a>".repeat(40) + "</testsuite>";
         assertThat(refusal(deep).problem()).isEqualTo(IngestProblem.TOO_DEEP);
@@ -294,8 +294,7 @@ class TestFileReadersTest {
         for (int i = 0; i < 70; i++) {
             attributes.append(" a").append(i).append("=\"v\"");
         }
-        assertThat(refusal(attributes.append("/></testsuite>").toString()).problem())
-                .isEqualTo(IngestProblem.TOO_MANY_ATTRIBUTES);
+        assertThat(JUnitXmlReader.read(utf8(attributes.append("/></testsuite>").toString()), _ -> { })).isEqualTo(1);
         assertThat(refusal("<html><body/></html>").problem()).isEqualTo(IngestProblem.NOT_JUNIT);
         assertThat(refusal("<testsuite><testcase classname=\"c\"/></testsuite>").problem()).isEqualTo(IngestProblem.BAD_FIELD);
 

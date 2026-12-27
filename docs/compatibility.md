@@ -30,7 +30,8 @@ marked them as deprecated before. The milestone itself shows what is left before
 limits of the work rules went the parts that told them: the fields `max_active_rules` and `max_canonical_bytes` of `ledger_rule_drafts`,
 the same fields and the ones about exceeded projects in the preview of the management API and of `rules-publish --dry-run`, and the
 error codes `RULES_LIMIT`, `GRANT_PRESET_LIMIT` and `TESTS_TOO_MANY_FILES`, which nothing answers any more. The problem
-`TOO_MANY_CASES` of a refused test file is gone with the limit it told of. An empty list where an entry is needed is refused with
+`TOO_MANY_CASES` of a refused test file is gone with the limit it told of, and so is `TOO_MANY_ATTRIBUTES` with the limit of 64
+attributes on an element of a JUnit XML file. An empty list where an entry is needed is refused with
 the reason that the argument is required, no longer with a range of counts. The numbers that are left bound a size or a form, or
 belong to what anybody can reach without signing in (the dynamic registration of OAuth clients). The limit of one staged test
 file per project and the limit of 1000 MCP sessions of the server are gone as well, as is any limit on the number of staged test
