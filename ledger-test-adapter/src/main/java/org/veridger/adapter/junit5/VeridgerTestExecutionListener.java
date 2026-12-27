@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.ConfigurationParameters;
@@ -157,8 +159,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     private final Object lock = new Object();
     private final Map<String, Long> startNanosByUniqueId = new ConcurrentHashMap<>();
-    /** The outcomes of the tests that have a result in the current test plan, by their unique ids. */
-    private final Map<String, Outcome> outcomesInCurrentPlan = new HashMap<>();
+    /** The outcomes of the tests that have a result in the current test plan, by their unique ids, in the order they finished. */
+    private final LinkedHashMap<String, Outcome> outcomesInCurrentPlan = new LinkedHashMap<>();
     private RunRecorder recorder = new RunRecorder();
     private Outputs outputs = Outputs.NONE;
 
@@ -284,7 +286,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             if (testIdentifier.isTest()) {
                 TestEntry test = running.tests().add(testIdentifier, running.plan());
                 Outcome outcome = outcomeOf(testExecutionResult.getStatus(), thrown);
-                outcomesInCurrentPlan.put(testIdentifier.getUniqueId(), outcome);
+                outcomesInCurrentPlan.putLast(testIdentifier.getUniqueId(), outcome);
                 recorder.addAttempt(test, testIdentifier, running.plan(), outcome, durationMs, messageOf(thrown));
                 return;
             }
@@ -324,17 +326,19 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     /** The names of the tests that ran in the container in this plan and passed: a run of them passed, and none failed. */
     private Set<String> passedIn(ActivePlan running, TestIdentifier container) {
-        // the outcome of a run is the one of its last try
+        // the outcome of a run is the one of the try that finished last, as for the result of the test itself
+        Map<String, TestIdentifier> below = JUnitTests.testsBelow(running.plan(), container).stream()
+                .collect(Collectors.toMap(TestIdentifier::getUniqueId, Function.identity()));
         Map<String, Outcome> outcomeOfRun = new HashMap<>();
         Map<String, String> testOfRun = new HashMap<>();
-        for (TestIdentifier id : JUnitTests.testsBelow(running.plan(), container)) {
-            Outcome outcome = outcomesInCurrentPlan.get(id.getUniqueId());
-            if (outcome != null) {
+        outcomesInCurrentPlan.forEach((uniqueId, outcome) -> {
+            TestIdentifier id = below.get(uniqueId);
+            if (id != null) {
                 String run = JUnitTests.runOf(id, running.plan());
                 outcomeOfRun.put(run, outcome);
                 testOfRun.put(run, running.tests().add(id, running.plan()).name());
             }
-        }
+        });
         Set<String> passed = new HashSet<>();
         Set<String> failed = new HashSet<>();
         outcomeOfRun.forEach((run, outcome) -> {
