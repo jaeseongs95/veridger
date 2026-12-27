@@ -98,3 +98,22 @@
 | `work_rule_set` | `ix_wrs_project` | 프로젝트 자체 규칙 묶음 | `WorkRuleReadRepository.findProjectSet` | `project_id` | - |
 | `work_rule_set_project` | `ix_wrsp_set` | 한 규칙 묶음을 쓰는 프로젝트 | `WorkRuleReadRepository.linkedProjectsOfSet`, `WorkRuleReadRepository.linkedProjectCountsOfSets` | `set_code` | `project_id` (순서) |
 | `work_rule_waiver` | `ix_wrw_target` | 한 항목의 규칙 면제 | `WorkRuleReadRepository.waiversOfTarget` | `target_entity`, `target_id` | `history_id` (순서) |
+
+## 운영에서 한 번도 읽히지 않은 인덱스
+
+2026년 12월 운영 통계에서 어느 문장도 읽지 않은 일반 인덱스가 29개였다. 각 인덱스를 그것이 만들어진 문장과 맞춰 보았다. 셋은 이번
+버전의 스키마 파일로 이미 없어졌다. `ix_cvl_criterion`은 테이블과 함께 없어졌고, `ix_session_key_author`와
+`ix_session_token_author`는 쓰지 않는 테이블의 인덱스로 삭제됐다. 나머지 26개는 남긴다. 각 인덱스의 문장이 코드에 그대로 있고,
+읽히지 않은 인덱스는 이 서버가 쓰지 않는 기능의 것이거나 PostgreSQL이 통째로 읽는 작은 테이블의 것일 수 있다.
+
+| 결정 | 인덱스 | 남기는 이유 |
+|---|---|---|
+| 남김 | `ix_oauth_acode_client`, `ix_oauth_pend_client`, `ix_oauth_rtok_family`, `ix_oauth_acode_code`, `ix_oauth_pend_exp`, `ix_oauth_tfam_rev_exp` | OAuth 클라이언트: 코드 교환, 종료된 로그인과 쓰지 않는 클라이언트의 정리. 앞의 셋은 클라이언트나 로그인을 지울 때 외래 키 검사에도 쓴다 |
+| 남김 | `ix_admin_sess_tok_fam` | 종료된 콘솔 로그인의 정리가 토큰을 읽고 지운다. 로그인의 외래 키 검사 |
+| 남김 | `ix_test_ci_exchange_exp`, `ix_test_ci_exchange_trust`, `ix_test_ci_token_proj`, `ix_test_oidc_jti_exp`, `ix_test_oidc_trust_iss`, `ix_test_oidc_trust_proj` | CI 토큰과 OIDC 신뢰 정책. CI 로그인을 설정한 곳에서만 동작한다 |
+| 남김 | `ix_vw_project`, `ix_vw_target`, `ix_vw_waived`, `ix_wrw_target` | 검수 면제와 규칙 확인의 목록 |
+| 남김 | `ix_wr_set`, `ix_wrd_set`, `ix_wrp_project`, `ix_wrs_project`, `ix_wrsp_set` | 작업 규칙 묶음·초안·제안의 읽기. 대부분 외래 키에도 쓴다 |
+| 남김 | `ix_irl_rule` | `LinkRepository.issuesOfRule`(지금은 시험 밖에 호출처가 없음)과 규칙으로 가는 외래 키 |
+| 남김 | `ix_issue_spec_spec` | 한 명세의 이슈 |
+| 남김 | `ix_issue_project_updated` | 마지막 변경 순서의 이슈 목록 |
+| 남김 | `ix_trun_proj_ms_pub` | CI 실행을 포함하는 flaky 횟수. CI를 뺀 부분 인덱스로는 대신할 수 없다 |

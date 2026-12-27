@@ -98,3 +98,23 @@ repository that reads several states at once is named without a method. A schema
 | `work_rule_set` | `ix_wrs_project` | The own rule set of a project | `WorkRuleReadRepository.findProjectSet` | `project_id` | - |
 | `work_rule_set_project` | `ix_wrsp_set` | Projects that use a rule set | `WorkRuleReadRepository.linkedProjectsOfSet`, `WorkRuleReadRepository.linkedProjectCountsOfSets` | `set_code` | `project_id` (order) |
 | `work_rule_waiver` | `ix_wrw_target` | Waived rules of a record | `WorkRuleReadRepository.waiversOfTarget` | `target_entity`, `target_id` | `history_id` (order) |
+
+## Indexes that had no scan in production
+
+In December 2026 the production statistics showed 29 ordinary indexes that no statement had scanned. Each was checked against
+the statement it was made for. Three are gone already with the schema files of this version: `ix_cvl_criterion` went with its
+table, `ix_session_key_author` and `ix_session_token_author` were dropped as indexes of unused tables. The other 26 are kept: the
+statement of each is still in the code, and an index that had no scan can belong to a feature that the server does not use or to
+a table so small that PostgreSQL reads all of it.
+
+| Decision | Indexes | Why they are kept |
+|---|---|---|
+| Keep | `ix_oauth_acode_client`, `ix_oauth_pend_client`, `ix_oauth_rtok_family`, `ix_oauth_acode_code`, `ix_oauth_pend_exp`, `ix_oauth_tfam_rev_exp` | OAuth clients: the redemption of a code, the clean-up of ended sign-ins and of unused clients; the first three also serve the check of a foreign key when a client or a sign-in is deleted |
+| Keep | `ix_admin_sess_tok_fam` | The clean-up of ended console sign-ins reads and deletes their tokens; foreign key check of the sign-in |
+| Keep | `ix_test_ci_exchange_exp`, `ix_test_ci_exchange_trust`, `ix_test_ci_token_proj`, `ix_test_oidc_jti_exp`, `ix_test_oidc_trust_iss`, `ix_test_oidc_trust_proj` | CI tokens and OIDC trust policies, which work only where CI sign-in is set up |
+| Keep | `ix_vw_project`, `ix_vw_target`, `ix_vw_waived`, `ix_wrw_target` | Lists of waived reviews and rule checks |
+| Keep | `ix_wr_set`, `ix_wrd_set`, `ix_wrp_project`, `ix_wrs_project`, `ix_wrsp_set` | Reads of work rule sets, drafts and proposals; most also serve a foreign key |
+| Keep | `ix_irl_rule` | `LinkRepository.issuesOfRule` (no caller outside the tests now) and the foreign key to the rule |
+| Keep | `ix_issue_spec_spec` | The issues of a specification |
+| Keep | `ix_issue_project_updated` | The issue list in the order of the last change |
+| Keep | `ix_trun_proj_ms_pub` | The flaky count that includes CI runs; the partial index without CI runs cannot serve it |
