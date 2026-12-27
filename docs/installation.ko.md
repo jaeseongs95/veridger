@@ -38,7 +38,6 @@
 | `ledger.mcp.max-request-size` | MCP 서버 | 요청 본문의 최대 크기, 기본 1MB. 첨부 설정이 1 MiB보다 큰 업로드 매니페스트를 허용하면 MCP 엔드포인트만 더 큰 본문을 받으며, 이 값을 기본값보다 작게 설정하면 올리지 않습니다. OAuth와 CI 엔드포인트는 언제나 이 한도를 지킵니다 |
 | `ledger.mcp.code-poll-interval` | MCP 서버 | 다른 프로세스의 코드 변경을 확인하는 주기, 기본 5s |
 | `ledger.mcp.session-idle-timeout` | MCP 서버 | 비활성 Streamable HTTP MCP 세션을 메모리에서 자동 제거하기까지의 유휴 시간, 기본 30m |
-| `ledger.mcp.max-sessions` | MCP 서버 | 메모리에 유지할 수 있는 동시 Streamable HTTP MCP 세션 상한, 기본 1000 |
 | `ledger.mcp.keep-alive-interval` | MCP 서버 | Streamable HTTP SSE keep-alive 핑 주기(`0s`로 설정하면 POST 전용 클라이언트용 비활성화), 기본 30s |
 | `ledger.attestation.window` | MCP 서버 | 호스트 증명의 발급 시각이 서버 시각과 앞뒤로 얼마나 벌어질 수 있는지(1초 이상의 ISO-8601 기간), 기본 PT5M |
 | `ledger.mcp.oauth.enabled` | MCP 서버 | 원격 MCP 클라이언트용 내장 OAuth 2.1 인가 서버를 켭니다. `/.well-known/` 아래의 탐색 문서, 서명 키 집합, `/oauth/token`, `/oauth/revoke`(`ledger.mcp.oauth.dcr-enabled`이면 `/oauth/register`도)를 제공하고, `/mcp`에서 `ledger.mcp.token`과 함께 OAuth 액세스 토큰을 받습니다. 기본 false. 꺼져 있으면 이 경로들은 없으며 다른 `ledger.mcp.oauth.*` 설정도 검사하지 않습니다. [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)을 참고하세요 |

@@ -115,7 +115,7 @@ class BoundedTransportOAuthStreamTest {
     @Test
     @DisplayName("OAP-10: a notification is not sent to the stream of a revoked family, which is released; streams of a live family and of the static token receive it")
     void notificationReleasesTheStreamOfARevokedFamily() throws Exception {
-        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 4L, CLOCK);
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
         fixture.liveFamilies(transport, family -> !"fam-revoked".equals(family));
         McpStreamableServerSession revoked = listeningSession("s-revoked");
         McpStreamableServerSession live = listeningSession("s-live");
@@ -139,7 +139,7 @@ class BoundedTransportOAuthStreamTest {
     @Test
     @DisplayName("OAP-10: a failing family check releases the stream instead of sending to it")
     void failingCheckReleasesTheStream() throws Exception {
-        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 4L, CLOCK);
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
         fixture.liveFamilies(transport, _ -> {
             throw new IllegalStateException("database unavailable");
         });
@@ -158,7 +158,7 @@ class BoundedTransportOAuthStreamTest {
     @DisplayName("OAP-10: the keep-alive ping releases the stream of a revoked family without pinging it")
     void keepAliveReleasesTheStreamOfARevokedFamily() throws Exception {
         BoundedStreamableServerTransportProvider transport = fixture.create(false, Duration.ofMillis(25),
-                Duration.ofSeconds(30), 4L, CLOCK);
+                Duration.ofSeconds(30), CLOCK);
         fixture.liveFamilies(transport, _ -> false);
         McpStreamableServerSession session = listeningSession("s-keepalive");
         assertThat(session.hasListeningStream()).as("no stream before the GET").isFalse();
@@ -174,7 +174,7 @@ class BoundedTransportOAuthStreamTest {
     @DisplayName("OAP-10: a stream that opens while a keep-alive round checks the families is not pinged before its own family is checked")
     void aStreamOpenedDuringAKeepAliveRoundIsNotPingedUnchecked() throws Exception {
         BoundedStreamableServerTransportProvider transport = fixture.create(false, Duration.ofMillis(25),
-                Duration.ofSeconds(30), 4L, CLOCK);
+                Duration.ofSeconds(30), CLOCK);
         McpStreamableServerSession live = listeningSession("s-round-live");
         McpStreamableServerSession late = listeningSession("s-round-late");
         installSequence(transport, live, late);
@@ -216,7 +216,7 @@ class BoundedTransportOAuthStreamTest {
     @DisplayName("with the keep-alive pings off, the idle sweep releases the stream of a revoked family although nothing is sent to it")
     void withoutPingsTheSweepReleasesTheStreamOfARevokedFamily() throws Exception {
         // the sweep runs at a quarter of the idle timeout; the clock stands still, so no session is idle
-        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofMillis(200), 4L, CLOCK);
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofMillis(200), CLOCK);
         fixture.liveFamilies(transport, family -> !"fam-gone".equals(family));
         McpStreamableServerSession revoked = listeningSession("s-silent");
         McpStreamableServerSession live = listeningSession("s-silent-live");
@@ -326,7 +326,7 @@ class BoundedTransportOAuthStreamTest {
             OAuthEndpointPolicy endpointPolicy) {
         return fixture.closedAfterTest(TransportFixture.transport(rawMapper,
                 TransportFixture.streamable(false, null),
-                TransportFixture.settings(TransportFixture.SECRET, Duration.ofSeconds(30), 4L), CLOCK, tokens,
+                TransportFixture.settings(TransportFixture.SECRET, Duration.ofSeconds(30)), CLOCK, tokens,
                 endpointPolicy));
     }
 
@@ -343,7 +343,7 @@ class BoundedTransportOAuthStreamTest {
     @Test
     @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked is not released for the earlier family, and a later revocation of its own family still ends it")
     void aStreamOpenedDuringTheCheckOfTheEarlierOneKeepsItsOwnCheck() throws Exception {
-        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), 4L, CLOCK);
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
         Set<String> ended = ConcurrentHashMap.newKeySet();
         ended.add("fam-old");
         AtomicBoolean reopened = new AtomicBoolean();

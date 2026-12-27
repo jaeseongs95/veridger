@@ -36,8 +36,9 @@ public final class Deprecations {
                     SERVER_COMMANDS.stream().map(command -> new Deprecation(Kind.MOVED_CLI_COMMAND, command, "18.1.0",
                             "java -jar ledger-server-tool.jar")),
                     // still accepted in the configuration and no longer read
-                    Stream.of(new Deprecation(Kind.SETTING, "ledger.tests.ingest.staged-per-author", "18.2.0",
-                            "none (no limit)")))).toList());
+                    Stream.of("ledger.tests.ingest.staged-per-author", "ledger.tests.ingest.staged-per-project",
+                                    "ledger.mcp.max-sessions")
+                            .map(setting -> new Deprecation(Kind.SETTING, setting, "18.2.0", "none (no limit)")))).toList());
 
     private final List<Deprecation> entries;
 

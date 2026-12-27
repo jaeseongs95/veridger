@@ -171,14 +171,6 @@ public class TestIngestRepository {
         return spec.query((rs, _) -> row(rs)).optional();
     }
 
-    /** How many unexpired files of the project are staged: uploaded or being uploaded and not read yet. */
-    public int stagedInProject(String project, Instant now) {
-        return jdbc.sql("SELECT COUNT(*) FROM test_ingest WHERE project_id = :project AND state = :staged "
-                + "AND purge_after > :now")
-                .param("project", project).param("staged", TestIngestState.STAGED.name())
-                .param("now", UtcTime.toDb(now)).query(Integer.class).single();
-    }
-
     /** The declared bytes of every file whose bytes are kept (any state but PURGED): what the budget counts. */
     public long keptBytes() {
         return jdbc.sql("SELECT COALESCE(SUM(byte_size), 0) FROM test_ingest WHERE state IN (:kept)")

@@ -94,7 +94,6 @@ class OAuthEndpointPolicyDynamicTtlTest {
                 DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5),
                 Duration.ofMinutes(30),
-                1000L,
                 Duration.ofSeconds(30),
                 new LedgerMcpProperties.OAuth(
                         enabled,

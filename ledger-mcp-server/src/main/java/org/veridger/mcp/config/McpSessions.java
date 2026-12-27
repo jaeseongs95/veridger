@@ -21,15 +21,13 @@ import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
 /**
- * The sessions of the Streamable HTTP transport and who may have one. Admission is atomic under one lock: the sessions and the
- * ones that are being made never exceed {@code maxSessions}, a session with a request in flight is never evicted, and a server
- * that is shutting down takes no new session. Closing the sessions that leave is up to the caller, outside the lock.
+ * The sessions of the Streamable HTTP transport and who may have one. What changes them runs under one lock: a session with a
+ * request in flight is never evicted, and a server that is shutting down takes no new session. A session leaves when its caller
+ * deletes it or when it was idle for too long. Closing the sessions that leave is up to the caller, outside the lock.
  */
 @Component
 @Conditional({McpServerStdioDisabledCondition.class, McpServerAutoConfiguration.EnabledStreamableServerCondition.class})
 public final class McpSessions {
-
-    private static final Duration CAPACITY_IDLE_GRACE = Duration.ofMinutes(1);
 
     /** Why a session is not given to the caller, with the reason code of the log. */
     enum Rejection {
@@ -59,17 +57,6 @@ public final class McpSessions {
         }
     }
 
-    /** Whether there is room for a new session. */
-    enum Outcome {
-        ADMITTED,
-        CLOSING,
-        FULL
-    }
-
-    /** The answer to a new session; an admitted one holds its place until it is registered or cancelled. */
-    record Admission(Outcome outcome, @Nullable McpSessionEntry evicted) {
-    }
-
     /** What a request that wants to recover a session is to do. */
     sealed interface Claim {
 
@@ -81,33 +68,23 @@ public final class McpSessions {
         record Closing() implements Claim {
         }
 
-        /** There is no room for the session. */
-        record Full() implements Claim {
-        }
-
         /** Another request recovers the session: wait for it. */
         record Join(CompletableFuture<@Nullable McpSessionEntry> recovery) implements Claim {
         }
 
-        /** This request recovers the session and holds its place until it is completed or abandoned. */
-        record Own(CompletableFuture<@Nullable McpSessionEntry> recovery, @Nullable McpSessionEntry evicted) implements Claim {
+        /** This request recovers the session, until it completes or abandons the recovery. */
+        record Own(CompletableFuture<@Nullable McpSessionEntry> recovery) implements Claim {
         }
     }
 
     private final Duration sessionIdleTimeout;
-    private final long maxSessions;
     private final Clock clock;
     private final ConcurrentHashMap<String, McpSessionEntry> sessions = new ConcurrentHashMap<>();
     private final Object admissionLock = new Object();
-    private long pendingAdmissions;
     private final Map<String, CompletableFuture<@Nullable McpSessionEntry>> inFlightRecoveries = new HashMap<>();
     private volatile boolean closing;
 
     public McpSessions(LedgerMcpProperties mcpProperties, Clock clock) {
-        if (mcpProperties.maxSessions() < 1L) {
-            throw new IllegalArgumentException("maxSessions must be positive");
-        }
-        this.maxSessions = mcpProperties.maxSessions();
         this.sessionIdleTimeout = mcpProperties.sessionIdleTimeout();
         this.clock = clock;
     }
@@ -217,40 +194,14 @@ public final class McpSessions {
         return expired;
     }
 
-    /** Holds a place for a new session, making room when the server is full. */
-    Admission admit() {
-        synchronized (admissionLock) {
-            if (closing) {
-                return new Admission(Outcome.CLOSING, null);
-            }
-            McpSessionEntry evicted = null;
-            if (sessions.size() + pendingAdmissions >= maxSessions) {
-                evicted = reclaimCapacity();
-                if (evicted == null) {
-                    return new Admission(Outcome.FULL, null);
-                }
-            }
-            pendingAdmissions++;
-            return new Admission(Outcome.ADMITTED, evicted);
-        }
-    }
-
-    /** Puts an admitted session in its place; false when the server began to shut down meanwhile and does not keep it. */
+    /** Puts a new session in its place; false when the server is shutting down and does not keep it. */
     boolean register(String sessionId, McpStreamableServerSession session, String principalKey) {
         synchronized (admissionLock) {
-            boolean shuttingDown = closing;
-            if (!shuttingDown) {
-                sessions.put(sessionId, new McpSessionEntry(sessionId, session, principalKey, clock.instant()));
+            if (closing) {
+                return false;
             }
-            pendingAdmissions--;
-            return !shuttingDown;
-        }
-    }
-
-    /** Gives up the place of an admitted session that was not made. */
-    void cancelAdmission() {
-        synchronized (admissionLock) {
-            pendingAdmissions--;
+            sessions.put(sessionId, new McpSessionEntry(sessionId, session, principalKey, clock.instant()));
+            return true;
         }
     }
 
@@ -267,17 +218,9 @@ public final class McpSessions {
             if (existing != null) {
                 return new Claim.Join(existing);
             }
-            McpSessionEntry evicted = null;
-            if (sessions.size() + pendingAdmissions >= maxSessions) {
-                evicted = reclaimCapacity();
-                if (evicted == null) {
-                    return new Claim.Full();
-                }
-            }
             CompletableFuture<@Nullable McpSessionEntry> own = new CompletableFuture<>();
             inFlightRecoveries.put(sessionId, own);
-            pendingAdmissions++;
-            return new Claim.Own(own, evicted);
+            return new Claim.Own(own);
         }
     }
 
@@ -285,7 +228,6 @@ public final class McpSessions {
     @Nullable McpSessionEntry completeRecovery(String sessionId, CompletableFuture<@Nullable McpSessionEntry> recovery,
             McpStreamableServerSession session, String principalKey, boolean trackRequest) {
         synchronized (admissionLock) {
-            pendingAdmissions--;
             inFlightRecoveries.remove(sessionId, recovery);
             if (closing) {
                 return null;
@@ -302,24 +244,7 @@ public final class McpSessions {
     /** Gives up a recovery that did not make its session. */
     void abandonRecovery(String sessionId, CompletableFuture<@Nullable McpSessionEntry> recovery) {
         synchronized (admissionLock) {
-            pendingAdmissions--;
             inFlightRecoveries.remove(sessionId, recovery);
         }
-    }
-
-    // Called only while holding admissionLock and after the session cap is reached.
-    private @Nullable McpSessionEntry reclaimCapacity() {
-        Instant now = clock.instant();
-        Instant cutoff = now.minus(sessionIdleTimeout);
-        Instant pressureCutoff = now.minus(CAPACITY_IDLE_GRACE);
-        McpSessionEntry oldest = null;
-        for (McpSessionEntry entry : sessions.values()) {
-            if (entry.inFlight == 0 && (entry.lastActivity.isBefore(cutoff)
-                    || (entry.lastActivity.isBefore(pressureCutoff) && !entry.session.hasOpenStream()))
-                    && (oldest == null || entry.lastActivity.isBefore(oldest.lastActivity))) {
-                oldest = entry;
-            }
-        }
-        return oldest == null ? null : sessions.remove(oldest.sessionId);
     }
 }

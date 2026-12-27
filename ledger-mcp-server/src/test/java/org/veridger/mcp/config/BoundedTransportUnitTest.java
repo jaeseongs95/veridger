@@ -6,13 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.modelcontextprotocol.server.McpServer;
-import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
-import jakarta.servlet.ServletException;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -22,9 +19,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -63,14 +57,8 @@ class BoundedTransportUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6714")
     @Test
-    @DisplayName("TRN-01 constructor rejects non-positive maxSessions and computeSweepInterval clamps to [50ms, 60s]")
-    void constructorValidationAndSweepIntervalClamping() {
-        Clock clock = Clock.fixed(Instant.parse("2026-11-27T00:00:00Z"), ZoneOffset.UTC);
-
-        assertThatThrownBy(() -> fixture.create(false, null, Duration.ofSeconds(30), 0L, clock))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("positive");
-
+    @DisplayName("TRN-01 computeSweepInterval clamps to [50ms, 60s]")
+    void sweepIntervalClamping() {
         assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofMillis(40)))
                 .isEqualTo(Duration.ofMillis(50));
         assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofSeconds(80)))
@@ -81,18 +69,18 @@ class BoundedTransportUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6716")
     @Test
-    @DisplayName("TRN-03 full session lifecycle: init, cap 503, parse error, factory failures, notifications, responses, SSE requests, eviction, delete, and shutdown")
+    @DisplayName("TRN-03 full session lifecycle: init, parse error, factory failures, notifications, responses, SSE requests, eviction, delete, and shutdown")
     void fullSessionLifecycleAndFailurePaths() throws Exception {
         JsonMapper rawMapper = JsonMapper.builder().build();
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-27T00:00:00Z"));
         BoundedStreamableServerTransportProvider transport = fixture.create(false, Duration.ofSeconds(5),
-                Duration.ofSeconds(30), 2L, mutableClock(now));
+                Duration.ofSeconds(30), mutableClock(now));
 
         // Invalid JSON body -> 400 PARSE_ERROR
         MockHttpServletRequest badJson = postRequest("{not-valid-json", null);
         assertThat(dispatch(transport, badJson).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
-        // Factory throwing IllegalArgumentException / McpError -> 400 and decrements pendingAdmissions
+        // Factory throwing IllegalArgumentException / McpError -> 400 and keeps no session
         transport.setSessionFactory(_ -> {
             throw new IllegalArgumentException("bad init params");
         });
@@ -103,7 +91,7 @@ class BoundedTransportUnitTest {
         });
         assertThat(dispatch(transport, initRequest(2)).statusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
-        // Factory throwing unexpected RuntimeException -> rethrown and decrements pendingAdmissions
+        // Factory throwing unexpected RuntimeException -> rethrown and keeps no session
         transport.setSessionFactory(_ -> {
             throw new IllegalStateException("unexpected factory failure");
         });
@@ -124,12 +112,11 @@ class BoundedTransportUnitTest {
             assertThat(session1).isNotBlank();
             assertThat(transport.activeSessionCount()).isEqualTo(1);
 
-            // Initialize session 2 -> 200 OK; session 3 -> 503 maxSessions reached
+            // Initialize session 2 -> 200 OK
             ServerResponse initResp2 = dispatch(transport, initRequest(11));
             assertThat(initResp2.statusCode()).isEqualTo(HttpStatus.OK);
             String session2 = Objects.requireNonNull(initResp2.headers().getFirst(HttpHeaders.MCP_SESSION_ID));
             assertThat(transport.activeSessionCount()).isEqualTo(2);
-            assertThat(dispatch(transport, initRequest(12)).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
 
             // POST notification -> 202 Accepted
             MockHttpServletRequest notif = postRequest(
@@ -195,87 +182,6 @@ class BoundedTransportUnitTest {
             transport.closeGracefully().block();
             assertThat(transport.activeSessionCount()).isZero();
         } finally {
-            server.closeGracefully();
-        }
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6717")
-    @Test
-    @DisplayName("TRN-04: full capacity reclaims disconnected sessions and preserves in-flight requests and open streams")
-    void admitsNewSessionByReclaimingOnlyIdleDisconnectedSession() throws Exception {
-        JsonMapper rawMapper = JsonMapper.builder().build();
-        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-27T00:00:00Z"));
-        BoundedStreamableServerTransportProvider transport = fixture.create(false, null, Duration.ofMinutes(30), 3L,
-                mutableClock(now));
-        CountDownLatch inFlightStarted = new CountDownLatch(1);
-        CompletableFuture<@Nullable Void> releaseInFlight = new CompletableFuture<>();
-        McpSchema.Tool holdTool = McpSchema.Tool.builder("hold",
-                Map.of("type", "object", "properties", Map.of())).build();
-        McpSyncServer server = McpServer.sync(transport)
-                .serverInfo("veridger-unit-test", "1.0.0")
-                .capabilities(McpSchema.ServerCapabilities.builder().tools(false).build())
-                .tools(SyncToolSpecification.builder()
-                        .tool(holdTool)
-                        .callHandler((_, _) -> {
-                            inFlightStarted.countDown();
-                            releaseInFlight.join();
-                            return McpSchema.CallToolResult.builder().addTextContent("ok").build();
-                        })
-                        .build())
-                .build();
-        AtomicReference<@Nullable Throwable> workerFailure = new AtomicReference<>();
-        Thread worker = null;
-        try {
-            String busy = Objects.requireNonNull(
-                    dispatch(transport, initRequest(1)).headers().getFirst(HttpHeaders.MCP_SESSION_ID));
-            String listening = Objects.requireNonNull(
-                    dispatch(transport, initRequest(2)).headers().getFirst(HttpHeaders.MCP_SESSION_ID));
-            String idle = Objects.requireNonNull(
-                    dispatch(transport, initRequest(3)).headers().getFirst(HttpHeaders.MCP_SESSION_ID));
-            assertThat(List.of(busy, listening, idle)).doesNotHaveDuplicates();
-
-            ServerResponse.Context context = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
-            MockHttpServletRequest call = postRequest(
-                    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"hold\",\"arguments\":{}}}",
-                    busy);
-            call.setAsyncSupported(true);
-            ServerResponse accepted = dispatch(transport, call);
-            MockHttpServletResponse callResponse = new MockHttpServletResponse();
-            worker = new Thread(() -> {
-                try {
-                    accepted.writeTo(call, callResponse, context);
-                } catch (ServletException | IOException failure) {
-                    workerFailure.set(failure);
-                }
-            });
-            worker.start();
-            assertThat(inFlightStarted.await(5, TimeUnit.SECONDS)).isTrue();
-
-            MockHttpServletRequest listen = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
-            listen.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
-            listen.addHeader(HttpHeaders.MCP_SESSION_ID, listening);
-            listen.setAsyncSupported(true);
-            dispatch(transport, listen).writeTo(listen, new MockHttpServletResponse(), context);
-
-            assertThat(dispatch(transport, initRequest(5)).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-            now.updateAndGet(current -> current.plusSeconds(61));
-            assertThat(dispatch(transport, initRequest(6)).statusCode()).isEqualTo(HttpStatus.OK);
-            assertThat(transport.activeSessionCount()).isEqualTo(3);
-            String notification = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
-            assertThat(dispatch(transport, postRequest(notification, idle)).statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-            assertThat(dispatch(transport, postRequest(notification, listening)).statusCode())
-                    .isEqualTo(HttpStatus.ACCEPTED);
-
-            releaseInFlight.complete(null);
-            worker.join(5000);
-            assertThat(workerFailure.get()).isNull();
-            assertThat(callResponse.getContentAsString()).contains("\"id\":4", "\"result\"");
-            assertThat(dispatch(transport, initRequest(7)).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        } finally {
-            releaseInFlight.complete(null);
-            if (worker != null) {
-                worker.join(5000);
-            }
             server.closeGracefully();
         }
     }

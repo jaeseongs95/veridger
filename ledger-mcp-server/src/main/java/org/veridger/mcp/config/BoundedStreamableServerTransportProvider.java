@@ -58,10 +58,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Veridger-owned Streamable HTTP MCP transport provider replacing Spring AI's final
  * {@code WebMvcStreamableServerTransportProvider} to enforce transport hardening and per-principal session isolation:
  * <ul>
- * <li>Atomic {@code maxSessions} admission under a single lock so concurrent {@code initialize} floods can never
- * overshoot session capacity.</li>
- * <li>Idle session eviction and earlier reclamation of disconnected sessions when admission reaches capacity.
- * In-flight requests are protected from eviction.</li>
+ * <li>Idle session eviction. In-flight requests are protected from eviction.</li>
  * <li>SSE-only keep-alive probing that skips POST-only sessions (eliminating false {@code Stream unavailable} errors)
  * and releases dead listening streams via {@code onPingFailure}.</li>
  * <li>Per-principal session binding ({@code static:agent} vs {@code oauth:<authorId>}) so one authenticated caller can
@@ -74,7 +71,7 @@ import tools.jackson.databind.json.JsonMapper;
  * time limit. The provider therefore stops first and ends the listening streams; calls that run already finish.</li>
  * </ul>
  *
- * <p>The sessions and their admission are kept by {@link McpSessions}, the session IDs that outlive a session are signed and
+ * <p>The sessions are kept by {@link McpSessions}, the session IDs that outlive a session are signed and
  * checked by {@link RecoverableSessionIds}, and {@link SseSessionTransport} writes one event stream.
  */
 @Component
@@ -479,8 +476,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     /**
      * Acquires an active session or, for an authenticated OAuth caller presenting a server-authenticated
      * {@code mcp-session-id} whose token family is still live, transparently re-establishes an in-memory session after
-     * a server restart or idle eviction. Arbitrary or cross-principal session IDs are rejected, the global
-     * admission cap applies, and concurrent requests for the same {@code mcp-session-id} share a single recovery.
+     * a server restart or idle eviction. Arbitrary or cross-principal session IDs are rejected, and concurrent requests for the same {@code mcp-session-id} share a single recovery.
      */
     private @Nullable McpSessionEntry acquireOrRecoverSession(String sessionId, PrincipalBinding principal,
             boolean trackRequest, String method) {
@@ -520,11 +516,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             case McpSessions.Claim.Closing _ -> {
                 return null;
             }
-            case McpSessions.Claim.Full _ -> {
-                LOG.warn("mcp transport rejected: method={} status=404 reason=session_recovery_capacity_full principal={}",
-                        method, principal.sessionKey());
-                return null;
-            }
             case McpSessions.Claim.Join(var existingRecovery) -> {
                 existingRecovery.join();
                 return acquireSession(sessionId, principal.sessionKey(), trackRequest, method);
@@ -536,17 +527,13 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
 
     /**
      * Re-establishes the session whose recovery this request holds: it completes the recovery for the requests that wait on
-     * it, or abandons the place it holds when it fails.
+     * it, or abandons it when it fails.
      */
     private @Nullable McpSessionEntry recover(McpSessions.Claim.Own own, McpStreamableServerSession.Factory factory,
             String sessionId, PrincipalBinding principal, boolean trackRequest, String method) {
         CompletableFuture<@Nullable McpSessionEntry> ownRecovery = own.recovery();
-        boolean reservationHeld = true;
+        boolean claimHeld = true;
         try {
-            McpSessionEntry freed = own.evicted();
-            if (freed != null) {
-                closeEvictedSession(freed.session);
-            }
             McpSchema.InitializeRequest syntheticInit = jsonMapper.convertValue(
                     Map.of("protocolVersion", ProtocolVersions.MCP_2025_03_26,
                             "capabilities", Map.of(),
@@ -557,7 +544,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             McpStreamableServerSession recoveredSession = init.session();
             McpSessionEntry result = sessions.completeRecovery(sessionId, ownRecovery, recoveredSession,
                     principal.sessionKey(), trackRequest);
-            reservationHeld = false;
+            claimHeld = false;
             ownRecovery.complete(result);
             if (result == null) {
                 closeEvictedSession(recoveredSession);
@@ -569,7 +556,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             LOG.debug("failed to recover MCP session for {}: {}", principal.sessionKey(), failure.getMessage());
             return null;
         } finally {
-            if (reservationHeld) {
+            if (claimHeld) {
                 sessions.abandonRecovery(sessionId, ownRecovery);
             }
             if (!ownRecovery.isDone()) {
@@ -768,32 +755,17 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         if (factory == null) {
             return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Session factory not initialized");
         }
-        boolean reservationHeld = false;
         try {
             McpSchema.InitializeRequest initRequest = jsonMapper.convertValue(req.params(),
                     McpSchema.InitializeRequest.class);
             boolean oauthCaller = principal.oauthFamily() != null;
-            McpSessions.Admission admission = sessions.admit();
-            if (admission.outcome() == McpSessions.Outcome.CLOSING) {
-                return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
-            }
-            if (admission.outcome() == McpSessions.Outcome.FULL) {
-                return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Maximum number of concurrent sessions reached");
-            }
-            reservationHeld = true;
-            McpSessionEntry evicted = admission.evicted();
-            if (evicted != null) {
-                closeEvictedSession(evicted.session);
-            }
             McpStreamableServerSession.McpStreamableServerSessionInit init = factory.startSession(initRequest);
             McpSchema.InitializeResult result = init.initResult().block();
             McpStreamableServerSession session = init.session();
             String issuedSessionId = oauthCaller
                     ? sessionIds.sign(session.getId(), principal.sessionKey())
                     : session.getId();
-            boolean registered = sessions.register(issuedSessionId, session, principal.sessionKey());
-            reservationHeld = false;
-            if (!registered) {
+            if (!sessions.register(issuedSessionId, session, principal.sessionKey())) {
                 session.closeGracefully().block();
                 return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
             }
@@ -806,10 +778,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         } catch (IllegalArgumentException | McpError failure) {
             LOG.debug("failed to initialize MCP session: {}", failure.getMessage());
             return jsonRpcError(HttpStatus.BAD_REQUEST, McpSchema.ErrorCodes.INVALID_PARAMS, "Failed to initialize session");
-        } finally {
-            if (reservationHeld) {
-                sessions.cancelAdmission();
-            }
         }
     }
 

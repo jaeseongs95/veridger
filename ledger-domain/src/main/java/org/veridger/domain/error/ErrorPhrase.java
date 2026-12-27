@@ -31,7 +31,6 @@ public enum ErrorPhrase {
     ATTACHMENT_BUDGET("Total kept attachments plus open uploads budget exceeded", "ARTIFACT_LIMIT"),
     CHUNK_COUNT("Upload exceeds maximum chunk count ({0}) for declared size {1}", "ARTIFACT_LIMIT"),
     FILE_TOO_LARGE("File is larger than the limit ({0} > {1})", "ARTIFACT_LIMIT"),
-    TEST_INGEST_PROJECT("test_ingest_project", "ARTIFACT_LIMIT"),
     TEST_INGEST_BUDGET("test_ingest_budget", "ARTIFACT_LIMIT"),
     NOT_A_KEY_ID("(not a key id)", "ARTIFACT_KEY_MISSING"),
     LINK_IN_STORAGE("a link stands where a file of the storage belongs", "ARTIFACT_STORAGE_UNSAFE"),
