@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="issue" type="org.veridger.application.read.DetailService.IssueDetail"*/-->
+<!--/*@thymesVar id="task" type="org.veridger.application.read.DetailService.TaskDetail"*/-->
+<!--/*@thymesVar id="withdrawForm" type="org.veridger.application.admin.DetailScreens.WithdrawForm"*/-->
+<!--/*@thymesVar id="withdrawGone" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="withdrawOperationKey" type="java.lang.String"*/-->
 <body>
 <!--/* The tests card of an issue, specification or task, between verification-card and status-panel. Model: testsCard. */-->
 <section th:fragment="card" id="tests-card" class="card" aria-labelledby="tests-card-heading">
@@ -94,7 +101,7 @@
                 <div class="form-field" th:with="failed=${sent and fieldErrors != null and fieldErrors.containsKey('reason')}, field=|case-withdraw-${aStat.index}-reason|">
                   <label for="case-withdraw-reason" th:for="${field}" th:text="#{testsCard.asked.withdraw.reason}">Reason</label>
                   <textarea id="case-withdraw-reason" th:id="${field}" name="reason" aria-describedby="case-withdraw-reason-hint" required minlength="10" maxlength="1000" rows="3"
-                            th:aria-invalid="${failed} ? 'true'" th:aria-describedby="${failed} ? |${field}-hint ${field}-error| : |${field}-hint|"
+                            th:aria-invalid="${failed} ? 'true'" th:aria-describedby="${failed} ? ${field + '-hint ' + field + '-error'} : ${field + '-hint'}"
                             th:text="${sent and withdrawForm.reason() != null} ? ${withdrawForm.reason()} : ''"></textarea>
                   <p id="case-withdraw-reason-hint" th:id="|${field}-hint|" class="hint" th:text="#{testsCard.asked.withdraw.reasonHint}">At least 10 characters.</p>
                   <th:block th:if="${failed}">

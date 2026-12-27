@@ -60,8 +60,8 @@ class CaseDemands {
     }
 
     /** Refuses a case that the work did not lose before it was met, or that it has again. */
-    void requireDropped(String path, Owner owner, String project, List<String> caseIds) {
-        requireAmong(path, caseIds, drops.ofOwner(owner, project).stream().map(TestScopeDropRepository.Drop::caseId)
+    void requireDropped(Owner owner, String project, List<String> caseIds) {
+        requireAmong(TransitionOperation.CASES_TO_RETURN, caseIds, drops.ofOwner(owner, project).stream().map(TestScopeDropRepository.Drop::caseId)
                 .collect(Collectors.toUnmodifiableSet()), ValidationReason.CASE_NOT_DROPPED);
     }
 

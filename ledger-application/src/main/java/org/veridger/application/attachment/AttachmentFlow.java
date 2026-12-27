@@ -142,7 +142,7 @@ public class AttachmentFlow {
         }
         long first = Objects.requireNonNull(held.sequence());
         List<byte[]> last = new ArrayList<>(1);
-        String sha256 = Sha256Hex.<IOException>stream(sink -> {
+        String sha256 = Sha256Hex.stream(sink -> {
             long sequence = first;
             long position = 0;
             while (position < size) {

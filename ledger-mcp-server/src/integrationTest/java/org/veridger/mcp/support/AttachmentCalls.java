@@ -49,10 +49,6 @@ public final class AttachmentCalls {
             return new Begin(operationKey, files, null, author);
         }
 
-        public Begin withOperationKey(String key) {
-            return new Begin(key, files, purpose, hostAttestation);
-        }
-
         public Begin withPurpose(String newPurpose) {
             return new Begin(operationKey, files, newPurpose, hostAttestation);
         }

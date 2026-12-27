@@ -45,9 +45,9 @@ public class ConsoleRetractionService {
     }
 
     /** Takes back what the return of {@code historyId} asked for: the work can be completed without {@code caseId}. */
-    public CorrectResult withdrawCase(OwnerIdentity owner, String operationKey, long historyId, String caseId,
+    public void withdrawCase(OwnerIdentity owner, String operationKey, long historyId, String caseId,
             @Nullable String reason) {
         Objects.requireNonNull(owner);
-        return operation.runAsConsole(new CorrectCommand(operationKey, historyId, reason, null, List.of(caseId)));
+        operation.runAsConsole(new CorrectCommand(operationKey, historyId, reason, null, List.of(caseId)));
     }
 }

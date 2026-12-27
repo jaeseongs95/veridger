@@ -73,7 +73,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private final CaseDemands demands;
     private final WorkParticipants participants;
 
-    public CorrectOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, LedgerJson json,
+    CorrectOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, LedgerJson json,
             VerificationRepository verifications, AdrRepository adrs, CaseDemands demands, WorkParticipants participants) {
         super(tools, ReceiptOperation.CORRECT, CorrectResult.class);
         this.historyRows = historyRows;

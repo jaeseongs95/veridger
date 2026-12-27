@@ -47,11 +47,6 @@ public final class TransferHttp {
             return new Chunk(TEST_FILE_PATH, "ingestId", ingestId, sequence, AttachmentCalls.sha256(bytes), bytes);
         }
 
-        /** The same chunk that claims another digest. */
-        public Chunk claiming(String otherSha256) {
-            return new Chunk(path, idField, id, sequence, otherSha256, bytes);
-        }
-
         /** Makes the request a POST of this chunk as a multipart form. */
         public HttpRequest.Builder on(HttpRequest.Builder request) {
             String boundary = UUID.randomUUID().toString();

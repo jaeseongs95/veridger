@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,7 +35,7 @@ class DefaultRuleSetMigrationTest {
             PROJECT, 0, ALL_PROJECTS
             """)
     @DisplayName("a server gets a rule set for all projects with the code COMMON, or ALL_PROJECTS when a project has that code; a server that has such a set gets no second one")
-    void aServerHasOneSetForAllProjects(String owner, int forAll, String expected) {
+    void aServerHasOneSetForAllProjects(@Nullable String owner, int forAll, String expected) {
         try (SchemaCopy schema = SchemaCopy.at(76)) {
             JdbcClient jdbc = TestSql.client(schema.dataSource());
             if (owner != null) {
@@ -49,9 +49,8 @@ class DefaultRuleSetMigrationTest {
             assertThat(SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaFiles.shippedUpTo(temp.resolve("v77"), 77)
                     .toUri().toString(), Instant.parse("2026-12-27T09:00:00Z")).migrate()).containsExactly(77);
 
-            List<String> sets = jdbc.sql("SELECT set_code FROM work_rule_set WHERE all_projects = 1 AND state = 'ACTIVE'")
-                    .query(String.class).list();
-            assertThat(sets).containsExactly(expected);
+            assertThat(jdbc.sql("SELECT set_code FROM work_rule_set WHERE all_projects = 1 AND state = 'ACTIVE'")
+                    .query(String.class).list()).containsExactly(expected);
             assertThat(jdbc.sql("SELECT name FROM work_rule_set WHERE set_code = :code").param("code", expected)
                     .query(String.class).single()).isEqualTo(forAll == 1 ? "Ours" : "All projects");
         }

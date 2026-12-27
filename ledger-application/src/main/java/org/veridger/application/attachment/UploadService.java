@@ -452,9 +452,9 @@ public class UploadService {
 
     /** As {@link #completeUpload}, for the author of a verified upload ticket. */
     @Transactional
-    public Finished completeTicketUpload(AuthorId owner, String attachmentId, List<ClosedFile> closed) {
+    public void completeTicketUpload(AuthorId owner, String attachmentId, List<ClosedFile> closed) {
         gate.requireAnyLiveWriteGrant(owner);
-        return completeFor(owner, attachmentId, closed);
+        completeFor(owner, attachmentId, closed);
     }
 
     private Finished completeFor(AuthorId caller, String attachmentId, @Nullable List<ClosedFile> closed) {
