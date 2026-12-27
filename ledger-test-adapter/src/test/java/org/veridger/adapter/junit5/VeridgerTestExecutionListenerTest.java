@@ -779,6 +779,7 @@ class VeridgerTestExecutionListenerTest {
         @VeridgerCase("SHOP-TC-UNIT-0162")
         void oneRowIsAborted(int row) {
             assumeFalse(row == 2 && TRIES.get().get() > 0, "no environment for the second row");
+            assertThat(row).as("a row that has an environment in this plan").isBetween(1, TRIES.get().get() == 0 ? 2 : 1);
         }
 
         @AfterAll

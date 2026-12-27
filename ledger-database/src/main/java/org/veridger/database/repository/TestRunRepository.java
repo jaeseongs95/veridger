@@ -98,6 +98,31 @@ public class TestRunRepository {
             + "environment, source, ci_subject, ci_ref, ci_commit, expected_shards, state, publish_seq, pass_count, "
             + "fail_count, error_count, skip_count, flaky_count, created_by, created_at, published_at, version";
 
+    /** {@link #RUN_COLUMNS} qualified with the alias {@code u} that the joined queries give {@code test_run}. */
+    private static final String RUN_COLUMNS_OF_U = "u.id, u.project_id, u.milestone_id, u.run_no, u.run_key, u.params_sha256, "
+            + "u.environment, u.source, u.ci_subject, u.ci_ref, u.ci_commit, u.expected_shards, u.state, u.publish_seq, "
+            + "u.pass_count, u.fail_count, u.error_count, u.skip_count, u.flaky_count, u.created_by, u.created_at, "
+            + "u.published_at, u.version";
+
+    /*
+     * The two statements of {@link #stateCounts}: one reads the results of every run, the other the non_ci_ columns, which leave
+     * out the runs of CI. The parts they share are written once.
+     */
+    private static final String STATE_COUNTS_SELECT = "SELECT k.outcome, k.flaky_flag, k.flaky_pass_id, COUNT(*) FROM (SELECT ";
+    private static final String STATE_COUNTS_JOIN = "AS flaky_pass_id FROM test_case_milestone tcm "
+            + "JOIN test_case c ON c.id = tcm.case_id LEFT JOIN test_case_state s ON s.project_id = tcm.project_id "
+            + "AND s.milestone_id = tcm.milestone_id AND s.case_id = tcm.case_id AND ";
+    private static final String STATE_COUNTS_WHERE = " > tcm.linked_seq WHERE tcm.project_id = :project "
+            + "AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 AND c.state = :activeState) k "
+            + "GROUP BY k.outcome, k.flaky_flag, k.flaky_pass_id";
+    private static final String STATE_COUNTS = STATE_COUNTS_SELECT + "s.outcome AS outcome, s.flaky_flag AS flaky_flag, "
+            + "CASE WHEN s.flaky_flag = 1 AND s.outcome = :passOutcome THEN tcm.case_id END " + STATE_COUNTS_JOIN
+            + "s.publish_seq" + STATE_COUNTS_WHERE;
+    private static final String NON_CI_STATE_COUNTS = STATE_COUNTS_SELECT
+            + "s.non_ci_outcome AS outcome, s.non_ci_flaky_flag AS flaky_flag, "
+            + "CASE WHEN s.non_ci_flaky_flag = 1 AND s.non_ci_outcome = :passOutcome THEN tcm.case_id END " + STATE_COUNTS_JOIN
+            + "s.non_ci_publish_seq" + STATE_COUNTS_WHERE;
+
     /**
      * The published runs that count for a linked case, all of them or without the CI runs. The two values are written into the text
      * and not bound: they are the predicates of the partial indexes of {@code test_run}, and a plan made without the bound values
@@ -654,16 +679,7 @@ public class TestRunRepository {
      * for each case.
      */
     public List<StateCount> stateCounts(String project, String milestone, boolean includeCi) {
-        String column = includeCi ? "s." : "s.non_ci_";
-        String outcome = column + "outcome";
-        String flaky = column + "flaky_flag";
-        return jdbc.sql("SELECT k.outcome, k.flaky_flag, k.flaky_pass_id, COUNT(*) FROM (SELECT " + outcome + " AS outcome, "
-                + flaky + " AS flaky_flag, CASE WHEN " + flaky + " = 1 AND " + outcome + " = :passOutcome THEN tcm.case_id END "
-                + "AS flaky_pass_id FROM test_case_milestone tcm JOIN test_case c ON c.id = tcm.case_id "
-                + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
-                + "AND s.case_id = tcm.case_id AND " + column + "publish_seq > tcm.linked_seq "
-                + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
-                + "AND c.state = :activeState) k GROUP BY k.outcome, k.flaky_flag, k.flaky_pass_id")
+        return jdbc.sql(includeCi ? STATE_COUNTS : NON_CI_STATE_COUNTS)
                 .param("project", project).param("milestone", milestone).param("passOutcome", TestOutcome.PASS.name())
                 .param("activeState", TestCaseState.ACTIVE.token()).query((rs, _) -> {
                     String found = rs.getString(1);
@@ -910,7 +926,7 @@ public class TestRunRepository {
 
     /** The latest published results of one case in a milestone, newest first. */
     public List<Map.Entry<Run, Result>> caseResults(String project, String milestone, String caseId, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + runColumnsOfU() + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, "
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS_OF_U + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, "
                 + "r.attempts, r.duration_ms, r.message FROM test_result r JOIN test_run u ON u.id = r.run_id "
                 + "WHERE u.project_id = :project AND u.milestone_id = :milestone AND u.state = :published "
                 + "AND r.case_id = :case ORDER BY u.publish_seq DESC", ":row_count"))
@@ -921,7 +937,7 @@ public class TestRunRepository {
 
     /** Published results of one case across all milestones of a project, newest run first, before {@code beforeRunNo}. */
     public List<Map.Entry<Run, Result>> caseResultsPage(String project, String caseId, long beforeRunNo, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + runColumnsOfU() + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, "
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS_OF_U + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, "
                 + "r.attempts, r.duration_ms, r.message FROM test_result r JOIN test_run u ON u.id = r.run_id "
                 + "WHERE u.project_id = :project AND u.state = :published AND r.case_id = :case "
                 + "AND u.run_no < :before ORDER BY u.run_no DESC", ":row_count"))
@@ -945,7 +961,7 @@ public class TestRunRepository {
     public Map<String, Map.Entry<Run, Result>> lastResultsUpTo(String project, Collection<String> caseIds, Instant at) {
         Map<String, Map.Entry<Run, Result>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
-            jdbc.sql("SELECT * FROM (SELECT " + runColumnsOfU() + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, "
+            jdbc.sql("SELECT * FROM (SELECT " + RUN_COLUMNS_OF_U + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, "
                     + "r.duration_ms, r.message, ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.published_at DESC, "
                     + "u.run_no DESC) AS place_n FROM test_result r JOIN test_run u ON u.id = r.run_id "
                     + "WHERE u.project_id = :project AND u.state = :published AND u.published_at <= :at "
@@ -956,18 +972,6 @@ public class TestRunRepository {
                     .forEach(e -> out.put(e.getValue().caseId(), e));
         }
         return out;
-    }
-
-    /** The run columns qualified with the alias {@code u} that the joined queries give {@code test_run}. */
-    private static String runColumnsOfU() {
-        StringBuilder out = new StringBuilder();
-        for (String column : RUN_COLUMNS.split(", ")) {
-            if (!out.isEmpty()) {
-                out.append(", ");
-            }
-            out.append("u.").append(column);
-        }
-        return out.toString();
     }
 
     private static Run runRow(ResultSet rs) throws SQLException {

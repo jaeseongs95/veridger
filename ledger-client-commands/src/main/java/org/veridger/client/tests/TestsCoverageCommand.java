@@ -69,7 +69,7 @@ public class TestsCoverageCommand implements Command {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
         String commit = CliOptions.required(arguments, COMMIT);
-        if (!CodeCoverage.COMMIT.matcher(commit).matches()) {
+        if (!CodeCoverage.COMMIT_NAME.matcher(commit).matches()) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         Placement placement = placement(arguments, call);

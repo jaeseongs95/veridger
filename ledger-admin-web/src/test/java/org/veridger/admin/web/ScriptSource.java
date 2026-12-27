@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
 public final class ScriptSource {
 
     private static final Pattern CATCH = Pattern.compile("(?<![\\w$])catch(?![\\w$])");
-    private static final Pattern CAUGHT_NAME = Pattern.compile("\\(?\\s*([\\w$]+)\\s*\\)?\\s*(?:=>)?");
+    private static final Pattern CAUGHT_NAME = Pattern.compile("\\(?+\\s*+([\\w$]++)\\s*+\\)?+\\s*+(?:=>)?+");
     private static final Pattern WORD_BEFORE_REGEX = Pattern.compile(
             "(?:^|[^\\w$.])(?:return|typeof|case|in|of|delete|void|throw|new|else|do|await|yield)$");
     private static final Pattern LOG = Pattern.compile("^(?:console\\s*\\.\\s*(?:error|warn)|window\\.reportError)\\s*\\(");
@@ -34,9 +34,9 @@ public final class ScriptSource {
      * A request that this script aborted (its signal), one that a later request replaced, or one whose dialog was closed.
      * The names of the requests are those that the scripts of the product use.
      */
-    private static final Pattern ENDED_REQUEST = Pattern.compile("(?:[\\w$]+\\??\\.)*signal\\.aborted"
-            + "|pending\\s*!==\\s*request|pendingTrigger\\s*!==\\s*trigger|![\\w$]*[Dd]ialog\\.open");
-    private static final Pattern HELPER_CALL = Pattern.compile("([\\w$]+)\\(\\s*([\\w$]*)\\s*\\)");
+    private static final Pattern ENDED_REQUEST = Pattern.compile("(?:(?!signal\\.aborted\\z)[\\w$]++\\??+\\.)*+signal\\.aborted"
+            + "|pending\\s*+!==\\s*+request|pendingTrigger\\s*+!==\\s*+trigger|![\\w$]*+(?<=[Dd]ialog)\\.open");
+    private static final Pattern HELPER_CALL = Pattern.compile("([\\w$]++)\\(\\s*+([\\w$]*+)\\s*+\\)");
 
     private final String source;
     private final char[] code;
@@ -222,8 +222,8 @@ public final class ScriptSource {
     private boolean declaredExpected(String helper, @Nullable String argument, String name) {
         String quoted = Pattern.quote(helper);
         List<MatchResult> declarations = Pattern.compile("(?<![\\w$.])(?:function\\s+" + quoted
-                        + "\\s*\\(\\s*([\\w$]*)\\s*\\)\\s*\\{\\s*return(?![\\w$])([^;{}]+);\\s*\\}"
-                        + "|const\\s+" + quoted + "\\s*=\\s*\\(\\s*([\\w$]*)\\s*\\)\\s*=>([^;{}]+);)")
+                        + "\\s*+\\(\\s*+([\\w$]*+)\\s*+\\)\\s*+\\{\\s*return(?![\\w$])([^;{}]+);\\s*\\}"
+                        + "|const\\s+" + quoted + "\\s*+=\\s*+\\(\\s*+([\\w$]*+)\\s*+\\)\\s*+=>([^;{}]+);)")
                 .matcher(String.valueOf(code)).results().toList();
         return !declarations.isEmpty() && declarations.stream().allMatch(declaration -> {
             boolean function = declaration.group(1) != null;

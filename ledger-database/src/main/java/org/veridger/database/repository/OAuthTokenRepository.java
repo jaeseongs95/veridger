@@ -52,6 +52,11 @@ public class OAuthTokenRepository {
     private static final String FAMILY_COLUMNS = "family_id, client_id, author_id, resource_uri, granted_scopes, "
             + "approved_by, created_at, refreshed_at, expires_at, revoked_at, revoked_by, revocation_reason";
 
+    /** {@link #FAMILY_COLUMNS} qualified with the alias {@code f} of the family in the statements that also read other tables. */
+    private static final String FAMILY_COLUMNS_OF_F = "f.family_id, f.client_id, f.author_id, f.resource_uri, "
+            + "f.granted_scopes, f.approved_by, f.created_at, f.refreshed_at, f.expires_at, f.revoked_at, f.revoked_by, "
+            + "f.revocation_reason";
+
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
 
@@ -125,7 +130,7 @@ public class OAuthTokenRepository {
      */
     public List<OAuthTokenFamily> familyPageFiltered(FamilyFilter filter, Instant now, @Nullable CreatedKey after,
             int limit) {
-        StringBuilder statement = new StringBuilder("SELECT " + prefixedFamilyColumns()
+        StringBuilder statement = new StringBuilder("SELECT " + FAMILY_COLUMNS_OF_F
                 + " FROM oauth_token_family f WHERE 1 = 1");
         if (filter.liveOnly()) {
             statement.append(" AND ").append(LIVE_FAMILY);
@@ -197,14 +202,6 @@ public class OAuthTokenRepository {
         return counts;
     }
 
-    private static String prefixedFamilyColumns() {
-        StringBuilder columns = new StringBuilder();
-        for (String column : FAMILY_COLUMNS.split(", ")) {
-            columns.append(columns.isEmpty() ? "" : ", ").append("f.").append(column);
-        }
-        return columns.toString();
-    }
-
     public List<OAuthTokenFamily> findLiveFamilies(Instant now) {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM oauth_token_family "
                 + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY refreshed_at DESC, family_id")
@@ -218,7 +215,7 @@ public class OAuthTokenRepository {
      * family of a revoked client give no row. Whether a family is itself still live is the caller's decision.
      */
     public List<FamilyOfLiveClient> findFamiliesOfLiveClients(Collection<String> familyIds) {
-        return InLists.read(familyIds, chunk -> jdbc.sql("SELECT " + prefixedFamilyColumns()
+        return InLists.read(familyIds, chunk -> jdbc.sql("SELECT " + FAMILY_COLUMNS_OF_F
                 + ", CASE WHEN EXISTS (SELECT 1 FROM oauth_refresh_token t WHERE t.family_id = f.family_id "
                 + "AND t.rotated_at IS NULL) THEN 1 ELSE 0 END AS refreshable "
                 + "FROM oauth_token_family f WHERE f.family_id IN (:ids) AND EXISTS (SELECT 1 FROM oauth_client c "

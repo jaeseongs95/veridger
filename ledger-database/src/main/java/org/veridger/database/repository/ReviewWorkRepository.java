@@ -47,6 +47,10 @@ public class ReviewWorkRepository {
             ReviewWork.WAITING, KINDS.stream().map(ReviewWorkRepository::waiting).collect(Collectors.joining(" UNION ALL ")),
             ReviewWork.RETURNED, KINDS.stream().map(ReviewWorkRepository::returned).collect(Collectors.joining(" UNION ALL "))));
 
+    /** The statement that counts the items of each kind of work. */
+    private static final Map<ReviewWork, String> COUNTS = ITEMS.entrySet().stream().collect(Collectors.toUnmodifiableMap(
+            Map.Entry::getKey, items -> "SELECT COUNT(*) FROM (" + items.getValue() + ") i"));
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -86,7 +90,7 @@ public class ReviewWorkRepository {
 
     /** How many items there are of {@code work}, in one project or in all. */
     public long count(ReviewWork work, @Nullable String project) {
-        return bound(jdbc.sql("SELECT COUNT(*) FROM (" + ITEMS.get(work) + ") i"), project).query(Long.class).single();
+        return bound(jdbc.sql(COUNTS.get(work)), project).query(Long.class).single();
     }
 
     /** The items after {@code afterHistory}, the one that waits longest first. */
