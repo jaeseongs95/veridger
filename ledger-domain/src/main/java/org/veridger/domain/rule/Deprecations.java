@@ -31,7 +31,7 @@ public final class Deprecations {
 
     /** The deprecations of this release. {@code tests-migrate} only brings the sources of 17.x over, so it goes with 18.x. */
     public static final Deprecations PRODUCT = new Deprecations(Stream.concat(
-            Stream.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate", "18.0.0", "@VeridgerCase, @VeridgerKind (docs/test-adapters.md)")),
+            Stream.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate", "18.0.0", "@VeridgerCase, @VeridgerKind")),
             SERVER_COMMANDS.stream().map(command -> new Deprecation(Kind.MOVED_CLI_COMMAND, command, "18.1.0",
                     "java -jar ledger-server-tool.jar"))).toList());
 
