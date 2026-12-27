@@ -30,6 +30,7 @@ import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.write.WhoamiService;
+import org.veridger.application.write.TestJobs;
 import org.veridger.application.write.WriteCommand;
 import org.veridger.testing.ArchitectureRules;
 
@@ -117,12 +118,17 @@ class CommonFunctionsTest {
     @Test
     @DisplayName("every service call that is given a write command runs it through the one course of a write: the gate, the reason, the operation key and its receipt")
     void everyCommandTakesTheCourseOfAWrite() {
-        List<JavaMethod> calls = entries(parameter -> WriteCommand.class.isAssignableFrom(parameter.getType()));
+        // these two only accept a call for later; its work is carried out by TestJobs.carryOut
+        Set<String> accepting = Set.of("TestJobs", "TestJobSteps");
+        List<JavaMethod> calls = entries(parameter -> WriteCommand.class.isAssignableFrom(parameter.getType())).stream()
+                .filter(call -> !accepting.contains(call.getOwner().getSimpleName())).toList();
         Predicate<AccessTarget> course = target -> target.getOwner().isAssignableTo(WRITE_OPERATION)
                 && target.getName().startsWith("run");
 
         assertThat(calls).as("the calls that take a write command").isNotEmpty();
         assertThat(calls).filteredOn(call -> !reaches(call, course)).as("writes that go round the course").isEmpty();
+        assertThat(MAIN.get(TestJobs.class).getMethods()).filteredOn(method -> "carryOut".equals(method.getName()))
+                .as("the work of a call that was accepted for later").hasSize(1).allMatch(method -> reaches(method, course));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7887")

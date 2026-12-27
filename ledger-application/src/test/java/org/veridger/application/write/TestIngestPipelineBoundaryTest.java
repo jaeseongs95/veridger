@@ -584,7 +584,8 @@ class TestIngestPipelineBoundaryTest {
     void aSyncOfAStagedFileIsRefusedWithoutAStoreAndAnUploadIsNot() {
         TestSyncService publisher = mock(TestSyncService.class);
         TestSyncFlow flow = new TestSyncFlow(publisher,
-                new StaticListableBeanFactory().getBeanProvider(TestManifestService.class));
+                new StaticListableBeanFactory().getBeanProvider(TestManifestService.class),
+                new StaticListableBeanFactory().getBeanProvider(TestJobs.class));
         TestSyncResult expected = mock(TestSyncResult.class);
         TestSyncCommand withUpload = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "MANIFEST_NDJSON"), "ing-1", null, "r");
@@ -593,6 +594,8 @@ class TestIngestPipelineBoundaryTest {
         assertThat(flow.sync("a", withUpload)).isSameAs(expected);
         assertThatThrownBy(() -> flow.sync("a", fromFile("ing-m")))
                 .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
+        assertThatThrownBy(() -> flow.sync("a", fromFile("ing-m"), true))
+                .satisfies(refusal("ingest_id", ValidationReason.TEST_INGEST_OFF));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7741")
@@ -600,7 +603,8 @@ class TestIngestPipelineBoundaryTest {
     void resultsOfAStagedFileAreRefusedWithoutAStoreAndAnUploadIsNot() {
         TestSyncService publisher = mock(TestSyncService.class);
         TestResultsFlow flow = new TestResultsFlow(publisher,
-                new StaticListableBeanFactory().getBeanProvider(TestIngestService.class));
+                new StaticListableBeanFactory().getBeanProvider(TestIngestService.class),
+                new StaticListableBeanFactory().getBeanProvider(TestJobs.class));
         TestResultsResult expected = mock(TestResultsResult.class);
         TestResultsCommand withUpload = new TestResultsCommand("op", "P1", "M1", null, null, null, null,
                 new TestResultsCommand.UploadInput(10L, Sha256.ofText("x").hex(), "TEST_NDJSON"), "ing-1", "r");

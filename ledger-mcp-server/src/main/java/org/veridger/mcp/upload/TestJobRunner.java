@@ -4,20 +4,12 @@ package org.veridger.mcp.upload;
 
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Function;
-import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.veridger.application.write.TestJobs;
-import org.veridger.application.write.TestJobs.Outcome;
-import org.veridger.application.write.TestResultsCommand;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.WriteResult.TestResultsResult;
-import org.veridger.application.write.WriteResult.TestSyncResult;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
 
 /**
  * Gives the calls that the server carries out by itself ({@link TestJobs}) to the task executor of Spring
@@ -35,26 +27,10 @@ public class TestJobRunner {
         this.executor = executor;
     }
 
-    /** Accepts the sync of an uploaded manifest or tells where it stands. */
-    public Outcome<TestSyncResult> sync(@Nullable String actor, TestSyncCommand command) {
-        return begun(service -> service.sync(actor, command));
-    }
-
-    /** Accepts the publication of uploaded results or tells where it stands. */
-    public Outcome<TestResultsResult> publish(@Nullable String actor, TestResultsCommand command) {
-        return begun(service -> service.publish(actor, command));
-    }
-
-    private <R> Outcome<R> begun(Function<TestJobs, Outcome<R>> call) {
-        TestJobs service = jobs.getIfAvailable();
-        if (service == null) {
-            throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_OFF);
-        }
-        Outcome<R> outcome = call.apply(service);
-        if (outcome instanceof Outcome.Accepted<R> accepted && accepted.first()) {
-            executor.execute(() -> service.carryOut(accepted.key()));
-        }
-        return outcome;
+    /** Has a call carried out that was just accepted. */
+    @EventListener
+    public void begin(TestJobs.Begun accepted) {
+        jobs.ifAvailable(service -> executor.execute(() -> service.carryOut(accepted.key())));
     }
 
     /** Takes up the calls that nobody carries out and deletes those that have been over for long. */

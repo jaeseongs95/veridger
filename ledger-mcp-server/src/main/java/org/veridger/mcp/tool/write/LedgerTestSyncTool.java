@@ -14,7 +14,6 @@ import org.veridger.mcp.tool.SuiteTestInput;
 import org.veridger.mcp.tool.TestManifestUploadInput;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.mcp.tool.WriteOutputs;
-import org.veridger.mcp.upload.TestJobRunner;
 import org.veridger.mcp.upload.TestUploadAnswers;
 
 /**
@@ -28,7 +27,6 @@ public class LedgerTestSyncTool implements ToolAdapter {
 
     private final TestSyncFlow flow;
     private final TestUploadAnswers answers;
-    private final TestJobRunner background;
 
     @Override
     public String toolName() {
@@ -52,12 +50,8 @@ public class LedgerTestSyncTool implements ToolAdapter {
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
-        TestSyncCommand command = new TestSyncCommand(operationKey, project_id, milestone_id,
+        return answers.synced(flow.sync(_hostAttestation, new TestSyncCommand(operationKey, project_id, milestone_id,
                 milestone, milestone_ids, milestones, suite, SuiteTestInput.inputs(tests),
-                TestManifestUploadInput.input(upload), ingest_id, source_ref, reason);
-        if (!Boolean.TRUE.equals(background)) {
-            return answers.answer(flow.sync(_hostAttestation, command));
-        }
-        return this.background.sync(_hostAttestation, command).either(answers::answer, WriteOutputs::testSyncing);
+                TestManifestUploadInput.input(upload), ingest_id, source_ref, reason), background));
     }
 }

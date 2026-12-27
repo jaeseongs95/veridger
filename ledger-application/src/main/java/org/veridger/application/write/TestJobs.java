@@ -7,6 +7,7 @@ import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.json.LedgerJson;
@@ -21,8 +22,9 @@ import org.veridger.domain.value.AuthorId;
 
 /**
  * Syncs or publishes an uploaded test file apart from the call that asks for it. The call is accepted and answered at once; the
- * same call sent again tells where the work stands and, once it is over, gets its answer or its refusal. The one who accepts a
- * call hands its {@link Outcome.Accepted#key key} to {@link #carryOut}; calls that a stopped server left are found with {@link #left}.
+ * same call sent again tells where the work stands and, once it is over, gets its answer or its refusal. An accepted call is told
+ * in the event {@link Begun}: who hears it hands the key to {@link #carryOut}; calls that a stopped server left are found with
+ * {@link #left}.
  *
  * <p>Carrying a call out twice is harmless: the write has a receipt under the operation key, and the reading of a file goes on
  * where it stopped. So a call that was cut off is begun again. It opens no transaction: each step is one of {@link TestJobSteps}.
@@ -36,6 +38,11 @@ public class TestJobs {
     private final TestManifestService manifests;
     private final TestIngestService results;
     private final LedgerJson json;
+    private final ApplicationEventPublisher events;
+
+    /** A call was accepted and stored: its work is to be carried out, on a thread of whoever hears this. */
+    public record Begun(Key key) {
+    }
 
     /** What a call gets that lets the server do the work by itself. */
     public sealed interface Outcome<R> {
@@ -52,7 +59,7 @@ public class TestJobs {
             }
         }
 
-        /** The work is still to be done; {@code first} for the call that brought it, whose receiver has it carried out. */
+        /** The work is still to be done; {@code first} for the call that brought it. */
         record Accepted<R>(Key key, TestJobProgress progress, boolean first) implements Outcome<R> {
 
             @Override
@@ -74,6 +81,9 @@ public class TestJobs {
 
     private <R> Outcome<R> outcome(TestJobSteps.Accepted accepted, Class<R> type) {
         Job job = accepted.job();
+        if (accepted.first()) {
+            events.publishEvent(new Begun(job.key()));
+        }
         String row = "test_job " + job.key().operationKey();
         return switch (job.state()) {
             case WAITING, RUNNING -> new Outcome.Accepted<>(job.key(), accepted.progress(), accepted.first());

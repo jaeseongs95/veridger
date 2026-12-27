@@ -9,6 +9,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.attachment.AttachmentTransferProperties;
+import org.veridger.application.write.TestJobs;
 import org.veridger.application.write.WriteResult;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestRunState;
@@ -28,6 +29,16 @@ public class TestUploadAnswers {
     private final ObjectProvider<TestIngestTickets> tickets;
     private final ObjectProvider<AttachmentTransferProperties> transfer;
     private final Clock clock;
+
+    /** The answer of the results that were recorded, or where the work stands that the server does by itself. */
+    public WriteOutputs.TestResultsRecorded recorded(TestJobs.Outcome<WriteResult.TestResultsResult> outcome) {
+        return outcome.either(this::answer, WriteOutputs::testResultsWaiting);
+    }
+
+    /** The answer of the sync, or where the work stands that the server does by itself. */
+    public WriteOutputs.TestSynced synced(TestJobs.Outcome<WriteResult.TestSyncResult> outcome) {
+        return outcome.either(this::answer, WriteOutputs::testSyncing);
+    }
 
     public WriteOutputs.TestResultsRecorded answer(WriteResult.TestResultsResult recorded) {
         WriteResult.TestResultsResult.Upload file = recorded.upload();

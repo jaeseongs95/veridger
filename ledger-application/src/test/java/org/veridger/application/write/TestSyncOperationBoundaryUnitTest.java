@@ -526,7 +526,8 @@ class TestSyncOperationBoundaryUnitTest {
         List<TestInput> one = List.of(test("pkg.A.one()", C1));
         refused(new TestSyncCommand("op", "p1", null, null, null, null, "\t", one, null, "r"), "suite",
                 ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
-        refused(inline("\t", one.getFirst()), "milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        when(ingests.find("one")).thenReturn(Optional.of(manifest("one", TestIngestState.STAGED, "ms1", null, T0.plusSeconds(3600))));
+        refused(fromFile("one", "\t", null, null, null), "milestone_id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
         refused(new TestSyncCommand("op", "p1", null, null, null, null, "backend", one, "a\nb", "r"), "source_ref",
                 ValidationReason.CONTAINS_CONTROL_CHAR, "U+000A");
         refused(inline(null, new TestInput("t", "\t", null, null, null, null)), "tests[0].case_kind",
