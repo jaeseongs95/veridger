@@ -243,7 +243,11 @@ def connect = {
         }
     }
 
+    // A project can have the source sets and no test task (java-base alone). There is then no list of tests: the merger takes no
+    // empty input, and an empty manifest would tell the ledger that the tests are gone.
+    boolean anyTestTask = !testNames.isEmpty()
     proj.tasks.register('veridgerDiscoverTests', JavaExec) { mergeTask ->
+        mergeTask.onlyIf('the project has a test task') { anyTestTask }
         mergeTask.group = 'verification'
         mergeTask.description = 'Discovers the JUnit 5 tests of every test task without running them and writes one Veridger manifest v3 NDJSON file.'
         mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
