@@ -7,13 +7,16 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.Getter;
 
 /**
  * SQL text for the static ANSI checks. {@link #stripped()} removes comments and string literals first, so a banned word
- * inside a comment, a literal or an identifier is not a finding; matching is word based and case-insensitive.
+ * inside a comment, a literal or an identifier is not a finding; matching is word based and case-insensitive. A text is made of
+ * parts, each on its own: a schema file is one part and a Java source has one for each of its strings, so that a quote or the
+ * start of a comment in one string hides nothing of another.
  */
-public record SqlText(String name, String raw) {
+public record SqlText(String name, List<String> parts) {
 
     private static final Pattern LINE_COMMENT = Pattern.compile("--[^\\n]*");
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
@@ -85,8 +88,23 @@ public record SqlText(String name, String raw) {
         }
     }
 
+    private static final String NEXT_PART = ";\n";
+
+    public SqlText(String name, String text) {
+        this(name, List.of(text));
+    }
+
+    /** The parts as they are written, one after the other with a {@code ;} between them. */
+    public String raw() {
+        return String.join(NEXT_PART, parts);
+    }
+
     /** The text without comments and string literals (a literal becomes an empty one). */
     public String stripped() {
+        return parts.stream().map(SqlText::stripped).collect(Collectors.joining(NEXT_PART));
+    }
+
+    private static String stripped(String raw) {
         String noBlock = BLOCK_COMMENT.matcher(raw).replaceAll(" ");
         return LITERAL.matcher(LINE_COMMENT.matcher(noBlock).replaceAll(" ")).replaceAll("''");
     }

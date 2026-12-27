@@ -108,7 +108,11 @@ class AnsiRulesTest {
 
     /** All string literals and text blocks of a Java source file, joined ones as one (separated by {@code ;}). */
     private static SqlText javaLiterals(Path file) {
-        return new SqlText(file.getFileName().toString(), new JavaSource(read(file)).strings());
+        return javaLiterals(file.getFileName().toString(), read(file));
+    }
+
+    private static SqlText javaLiterals(String name, String source) {
+        return new SqlText(name, new JavaSource(source).strings());
     }
 
     /** Read once: nearly every rule goes over all of them. */
@@ -518,6 +522,12 @@ class AnsiRulesTest {
     void noStatementChangesOrDeletesAnAttachment() {
         Pattern changes = Pattern.compile("(?i)\\bUPDATE\\s+attachment(_file)?\\b|\\bDELETE\\s+FROM\\s+attachment(_file)?\\b"
                 + "|\\bTRUNCATE\\b[^;]*\\battachment(_file)?\\b|\\bREFERENCES\\s+attachment(_file)?\\b");
+        // a quote or the start of a comment in one string hides nothing of the strings between it and the next one
+        for (List<String> around : List.of(List.of("it's", "'"), List.of("src/*", "*/"))) {
+            String planted = "class X { String a = \"%s\"; String b = \"UPDATE attachment SET size_bytes = 0\"; String c = \"%s\"; }"
+                    .formatted(around.getFirst(), around.getLast());
+            assertThat(changes.matcher(javaLiterals("X.java", planted).stripped()).find()).as(planted).isTrue();
+        }
         List<Path> mainSources = mainSourcesOfEveryModule();
         assertThat(mainSources).as("the main sources of the modules were found").hasSizeGreaterThan(10)
                 .contains(Path.of("..", "ledger-database", "src", "main", "java"));
