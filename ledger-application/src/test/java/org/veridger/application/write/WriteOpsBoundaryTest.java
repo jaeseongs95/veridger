@@ -174,7 +174,7 @@ class WriteOpsBoundaryTest {
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
 
         ConsoleTransitionService service = new ConsoleTransitionService(
-                op, rows, deliverables, reversals, ruleCheckGate, audit);
+                op, rows, deliverables, reversals, ruleCheckGate, audit, mock(CompletionGates.class));
 
         // SPEC has no rule check warning -> returns empty RuleCheckStatus
         var specStatus = service.rulesCheckStatus("spec", "P1-S-1");

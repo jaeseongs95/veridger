@@ -2,12 +2,16 @@
 
 package org.veridger.application.write;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.tests.RecordTexts;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
@@ -31,6 +35,7 @@ class CompletionGates {
     private final ItemChecks itemChecks;
     private final CoverageGate coverageGate;
     private final CompletionWaivers waivers;
+    private final RecordTexts recordTexts;
 
     /** A record that is about to move to {@code to}. */
     record Completion(HistoryEntity entity, String id, ProjectId project, LifecycleState to) {
@@ -57,9 +62,9 @@ class CompletionGates {
 
     /** What the gates let through for a reason; nothing when every gate was met or none asked. */
     record Passed(@Nullable String verification, TestGate.@Nullable Status tests, CoverageGate.@Nullable Waived coverage,
-            WorkRuleCheckGate.@Nullable WaiverPlan rules) {
+            ItemChecks.@Nullable Waived items, WorkRuleCheckGate.@Nullable WaiverPlan rules) {
 
-        static final Passed NONE = new Passed(null, null, null, null);
+        static final Passed NONE = new Passed(null, null, null, null, null);
 
         /** The changes of the completion with a change for every gate that was waived. */
         ChangeSet addTo(ChangeSet changes, @Nullable String testsReason) {
@@ -67,7 +72,7 @@ class CompletionGates {
             if (verification != null) {
                 out = out.with(TransitionOperation.VERIFICATION_WAIVED, null, verification);
             }
-            if (tests != null || coverage != null) {
+            if (tests != null || coverage != null || items != null) {
                 out = out.with(TransitionOperation.TESTS_WAIVED, null, testsReason);
             }
             if (rules != null) {
@@ -77,7 +82,7 @@ class CompletionGates {
         }
 
         Passed withRules(WorkRuleCheckGate.@Nullable WaiverPlan plan) {
-            return new Passed(verification, tests, coverage, plan);
+            return new Passed(verification, tests, coverage, items, plan);
         }
     }
 
@@ -91,11 +96,33 @@ class CompletionGates {
         TestGate.Status tests = tests(ctx, completion, reasons);
         WorkRuleCheckGate.WaiverPlan rules = rules(ctx, completion, reasons.rules());
         LifecycleState to = completion.to();
+        ItemChecks.Waived items = null;
         if (completion.entity() != HistoryEntity.ISSUE && (to == SpecStatus.COMPLETED || to == TaskState.COMPLETED)) {
-            itemChecks.requireReturned(ctx, completion.entity(), completion.id(), completion.project().value(), itemText,
+            items = itemChecks.requireReturned(ctx, completion.entity(), completion.id(), completion.project().value(), itemText,
                     reasons.items());
         }
-        return new Passed(verification.orElse(null), tests, coverage(ctx, completion, reasons), rules);
+        return new Passed(verification.orElse(null), tests, coverage(ctx, completion, reasons), items, rules);
+    }
+
+    /**
+     * What holds the completion of the record besides the test gate and that the reason of the owner at the console lets
+     * through: the items asked back that its text lacks and the milestones that do not check it, as the gates decide them.
+     */
+    List<ConsoleTransitionService.Hold> holds(HistoryEntity entity, String id, ProjectId project) {
+        List<ConsoleTransitionService.Hold> holds = new ArrayList<>();
+        if (entity != HistoryEntity.ISSUE) {
+            String text = recordTexts.of(entity, List.of(id)).get(id);
+            List<String> missing = itemChecks.notReturned(entity, id, project.value(), text);
+            if (!missing.isEmpty()) {
+                holds.add(new ConsoleTransitionService.Hold(ConsoleTransitionService.Held.ITEMS, String.join(" | ", missing)));
+            }
+        }
+        List<CoverageGate.Unchecked> unchecked = coverageGate.unchecked(entity, id, project);
+        if (!unchecked.isEmpty()) {
+            holds.add(new ConsoleTransitionService.Hold(ConsoleTransitionService.Held.COVERAGE,
+                    unchecked.stream().map(u -> u.milestone().name()).collect(Collectors.joining(", "))));
+        }
+        return List.copyOf(holds);
     }
 
     /**
@@ -105,7 +132,7 @@ class CompletionGates {
     Passed checkIssue(WriteContext ctx, Completion completion, Reasons reasons) {
         Optional<String> verification = verification(ctx, completion, reasons);
         TestGate.Status tests = tests(ctx, completion, reasons);
-        return new Passed(verification.orElse(null), tests, coverage(ctx, completion, reasons), null);
+        return new Passed(verification.orElse(null), tests, coverage(ctx, completion, reasons), null, null);
     }
 
     /** The work rules of a completion: what was not checked and is waived for {@code reason}, or null. */
@@ -126,12 +153,16 @@ class CompletionGates {
         }
         TestGate.Status tests = passed.tests();
         CoverageGate.Waived coverage = passed.coverage();
+        ItemChecks.Waived items = passed.items();
         if (tests != null) {
             waivers.record(ctx, historyId, entity, id, project, toState, Objects.requireNonNull(testsReason),
                     tests.milestoneId(), tests.tally());
         } else if (coverage != null) {
             waivers.record(ctx, historyId, entity, id, project, toState, Objects.requireNonNull(testsReason),
                     coverage.milestoneId(), coverage.tally());
+        } else if (items != null) {
+            waivers.record(ctx, historyId, entity, id, project, toState, Objects.requireNonNull(testsReason),
+                    items.milestoneId(), items.tally());
         }
         WorkRuleCheckGate.WaiverPlan rules = passed.rules();
         if (rules != null) {

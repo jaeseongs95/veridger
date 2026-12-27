@@ -24,6 +24,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -126,33 +127,57 @@ class ItemChecks {
         return keys;
     }
 
+    /** The counts that a completion past the items asked back was decided on: the milestone of its links, when it has one. */
+    record Waived(@Nullable String milestoneId, TestTally tally) {
+    }
+
     /**
      * Refuses the completion of a specification or a task while an item that a reviewer asked back is not in its text, or no test
      * case is linked to it (for a task: none that is met in its test scope). The owner at the admin console goes past it with
-     * {@code waiverReason}.
+     * {@code waiverReason}; answers what that reason let through, or null when nothing was.
      */
-    void requireReturned(WriteContext ctx, HistoryEntity entity, String id, String project, @Nullable String text,
+    @Nullable Waived requireReturned(WriteContext ctx, HistoryEntity entity, String id, String project, @Nullable String text,
             @Nullable String waiverReason) {
+        Returned returned = returned(entity, id, project, text);
+        if (returned.missing().isEmpty()) {
+            return null;
+        }
+        if (waiverReason != null && ctx.session().console()) {
+            return returned.counted();
+        }
+        List<String> missing = returned.missing();
+        throw new TransitionException(TransitionCode.ITEMS_NOT_RETURNED,
+                List.of(entity.token(), id, String.join(" | ", missing)),
+                Map.of("target", List.of(entity.token(), id), "items", missing));
+    }
+
+    /** The texts of the items asked back that hold the completion, with the counts of a waiver of them. */
+    private record Returned(List<String> missing, Waived counted) {
+    }
+
+    /** The texts of the items asked back that hold the completion of the record with this text. */
+    List<String> notReturned(HistoryEntity entity, String id, String project, @Nullable String text) {
+        return returned(entity, id, project, text).missing();
+    }
+
+    private Returned returned(HistoryEntity entity, String id, String project, @Nullable String text) {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         List<TestItemRepository.Change> asked = items.demandsOf(owner);
-        if (asked.isEmpty() || (waiverReason != null && ctx.session().console())) {
-            return;
+        if (asked.isEmpty()) {
+            return new Returned(List.of(), new Waived(null, TestTally.EMPTY));
         }
         Set<String> present = new HashSet<>();
         RecordItems.of(text).forEach(item -> present.add(item.key()));
         List<TestScopeRepository.Link> linked = links.links(project, owner);
-        Map<String, TestStanding> standing = entity != HistoryEntity.TASK || linked.isEmpty() ? Map.of()
-                : testGate.standingsOf(owner, project, Objects.requireNonNull(linked.getFirst().milestoneId()));
+        String milestone = entity != HistoryEntity.TASK || linked.isEmpty() ? null
+                : Objects.requireNonNull(linked.getFirst().milestoneId());
+        Map<String, TestStanding> standing = milestone == null ? Map.of() : testGate.standingsOf(owner, project, milestone);
         List<String> missing = asked.stream().filter(d -> !present.contains(d.key()) || linked.stream()
                 .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
                 .filter(l -> Objects.equals(d.key(), l.itemKey()))
                 .noneMatch(l -> entity != HistoryEntity.TASK || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN)
                         .satisfied()))
                 .map(TestItemRepository.Change::text).toList();
-        if (!missing.isEmpty()) {
-            throw new TransitionException(TransitionCode.ITEMS_NOT_RETURNED,
-                    List.of(entity.token(), id, String.join(" | ", missing)),
-                    Map.of("target", List.of(entity.token(), id), "items", missing));
-        }
+        return new Returned(missing, new Waived(milestone, TestTally.of(standing.values())));
     }
 }

@@ -67,10 +67,11 @@ public class SpecsController {
     String status(@RequestParam("id") String id, @RequestParam(required = false) Long version,
             @RequestParam(required = false) String to, @RequestParam(required = false) String reason,
             @RequestParam(required = false) String operationKey,
-            @RequestParam(required = false) String verificationWaivedReason, OwnerIdentity owner, HttpServletRequest request,
+            @RequestParam(required = false) String verificationWaivedReason,
+            @RequestParam(required = false) String testsWaivedReason, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
         details.changeSpecStatus(owner, new StatusForm(HistoryEntity.SPEC, id, version, to, reason, operationKey,
-                verificationWaivedReason),
+                verificationWaivedReason, testsWaivedReason, null),
                 pages.failure(request, "spec", Pages.REASON_INPUTS));
         flash.addAttribute("id", id);
         return FlashKeys.redirect(flash, "status.changed", "/specs/detail");

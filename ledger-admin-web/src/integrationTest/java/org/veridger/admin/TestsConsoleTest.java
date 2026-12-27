@@ -371,6 +371,28 @@ class TestsConsoleTest {
         assertThat(filteredRuns).contains(failedId).doesNotContain(pubRun.runId());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h1-2")
+    @Test
+    @DisplayName("the owner completes a specification that the coverage gate holds with the waiver reason of its status panel")
+    void theOwnerCompletesAnUncheckedSpecificationWithAReason() throws Exception {
+        Seeded project = testsProject(false);
+        attributes.set(project.project(), List.of(new ProjectAttrInput("coverage_gate", List.of("Y"), null)), null,
+                TestOwners.OWNER);
+        String msId = addMilestone(project, MILESTONE);
+        String spec = seeds.spec(project, "Spec held by the coverage gate");
+        milestones.changeItemLink(project.project(), msId, HistoryEntity.SPEC, spec, true);
+        Browser owner = Browser.signedIn(mvc);
+        String specPage = "/specs/detail?id=" + spec;
+
+        String html = owner.perform(owner.get(specPage)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("id=\"status-tests-note\"", "id=\"status-tests-waiver-field\"",
+                "The coverage gate finds this record not checked by its test cases in: " + MILESTONE);
+        owner.perform(owner.form("/specs/status", Form.of("id", spec, "version", "1", "to", "COMPLETED", "reason", REASON,
+                "testsWaivedReason", "A document that no test can check", "operationKey", UUID.randomUUID().toString()),
+                owner.csrfOf(specPage))).andExpect(status().is3xxRedirection());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7889")
     @Test
     @DisplayName("Issue, task, and spec detail pages render tests-card; completion with unmet scoped tests refuses without testsWaivedReason and succeeds with it")

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ItemStatusService;
+import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.RecordCoverageScreens;
 import org.veridger.application.admin.TestCaseScreens;
@@ -40,6 +41,7 @@ import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -53,11 +55,14 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.testing.TestOwners;
@@ -266,6 +271,43 @@ class RecordCoverageTest {
         assertThat(row(s, spec).standing()).isEqualTo(Standing.CONFIRMED);
         completeSpec(s, spec);
         assertThat(s.spec(spec).status().name()).isEqualTo("COMPLETED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h1-1")
+    @Test
+    @DisplayName("the page of a specification offers the waiver reason when only an item asked back or the coverage gate holds "
+            + "its completion, and a completion past the items alone keeps the reason as a waiver")
+    void theOwnerCompletesPastItemsAndCoverage(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "w::one");
+        TestRuns.publish(s, MILESTONE, "PASS", "w::one");
+        String spec = specIn(s, "withdrawn", "1. Pays\n2. Ships\n");
+        link(s, "spec", spec, TestRuns.caseId(s, "w::one"), 1);
+        edit(s, spec, "1. Pays\n");
+        completeSpec(s, spec);
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, ret(s, spec, s.spec(spec).version(), keyOf("Ships")));
+        String why = "The second item is not needed any more.";
+
+        assertThat(page(s, spec)).satisfies(model -> {
+            assertThat(((ItemStatusService.Choices) model.get("statusChoices")).testsBlocked()).isTrue();
+            assertThat(model.get("completionHolds")).isEqualTo(List.of(
+                    new ConsoleTransitionService.Hold(ConsoleTransitionService.Held.ITEMS, "Ships")));
+        });
+        s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "spec", spec, s.spec(spec).version(),
+                "COMPLETED", Scenario.REASON, null, why);
+        HistoryEntry completed = s.history(HistoryEntity.SPEC, spec).getLast();
+        assertThat(s.changes(completed.id()).entries().get("tests_waived").after()).isEqualTo(why);
+        assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.SPEC, spec))
+                .extracting(TestCompletionWaiverRepository.Waiver::reason).containsExactly(why);
+
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        String unchecked = specIn(s, "unchecked", "Works");
+        assertThat(page(s, unchecked).get("completionHolds")).isEqualTo(List.of(
+                new ConsoleTransitionService.Hold(ConsoleTransitionService.Held.COVERAGE, MILESTONE)));
+    }
+
+    private static Map<String, @Nullable Object> page(Scenario s, String spec) {
+        return s.bean(DetailScreens.class).spec(spec).attributes();
     }
 
     private static TransitionCommand ret(Scenario s, String spec, long version, String item) {
