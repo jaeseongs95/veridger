@@ -36,7 +36,8 @@ import org.veridger.servertool.Utf8Text;
  * <p>The folder is renamed where the file system can do that atomically, which keeps every file, owner, mode and ACL. Across
  * volumes it is copied into a staging folder beside the new one, which takes the new name only when every file of it is the same
  * as its original, and only then are the originals removed. A move that fails leaves the old folder as it was. Both folders at
- * once are refused: which of them holds the keys is not guessed, and no key file is ever replaced.
+ * once are refused: which of them holds the keys is not guessed, and no key file is ever replaced. A host update that stopped
+ * after the move and before the line of {@code application.yaml} was changed changes that line when it runs again.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AttachmentKeyRelocation {
@@ -148,6 +149,9 @@ public final class AttachmentKeyRelocation {
         }
         Optional<Moved> moved = relocate(etc, target);
         if (moved.isEmpty()) {
+            moved = movedEarlier(etc, target);
+        }
+        if (moved.isEmpty()) {
             return moved;
         }
         Moved keys = moved.orElseThrow();
@@ -165,6 +169,19 @@ public final class AttachmentKeyRelocation {
             keys.undo();
             write(settings, text);
         }));
+    }
+
+    /**
+     * The move that an earlier run made and did not put into the settings: the former folder is gone and {@code target} holds key
+     * files. Empty when there is no such move, or when {@code local.yaml} names a key folder.
+     */
+    private static Optional<Moved> movedEarlier(Path etc, Path target) throws IOException {
+        Path former = etc.resolve(DeployLayout.ATTACHMENT_KEYS);
+        if (Files.exists(former, LinkOption.NOFOLLOW_LINKS) || Objects.equals(former, target)
+                || !Files.isDirectory(target, LinkOption.NOFOLLOW_LINKS) || keyFiles(target).isEmpty() || namedByTheOwner(etc)) {
+            return Optional.empty();
+        }
+        return Optional.of(new Moved(former, target, () -> move(target, former, FileOps.SYSTEM)));
     }
 
     /** The line of the shared settings that names the key folder ({@link ServiceSettings#shared}). */
