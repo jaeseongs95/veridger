@@ -21,6 +21,7 @@ import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleRetractionService;
+import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
@@ -166,10 +167,15 @@ public class DetailScreens {
             boolean blocks = state.enforced() && state.required() && !state.isPassed();
             choices = choices.withVerification(completion, blocks ? state.status() : null);
         }
+        List<ConsoleTransitionService.Hold> holds = choices.targets().contains(completion)
+                ? transitions.completionHolds(entity.token(), id) : List.of();
         if (page.attributes().get("testsCard") instanceof TestsCardView tc && tc.blocks()) {
             choices = choices.withTests(completion, true, tc.unmet(), tc.members(), tc.milestoneId());
+        } else if (!holds.isEmpty()) {
+            choices = choices.withTests(completion, true, 0, 0, null);
         }
         model.put("statusChoices", choices);
+        model.put("completionHolds", holds);
         if (entity == HistoryEntity.ISSUE || entity == HistoryEntity.TASK) {
             RuleCheckStatus ruleStatus = transitions.rulesCheckStatus(entity.token(), id);
             if (ruleStatus.hasMissing()) {

@@ -46,7 +46,7 @@ public class TestStandingReads {
                 .limit(limit + 1L).toList();
         Page<GapRow> page = TestViewPages.page(cursors, unmet, limit, filter, caseRows.gapRows(project, unmet), Map.Entry::getKey);
         return new View("gaps", project, milestone.id(), TestTally.of(all.values()), null, null, null, null, null,
-                page.items(), page.truncated(), page.nextCursor(), null, null);
+                page.items(), page.truncated(), page.nextCursor(), null, null, null, null, null);
     }
 
     View links(String project, @Nullable String id, int limit, @Nullable String cursor) {
@@ -58,7 +58,7 @@ public class TestStandingReads {
         String milestoneId = row.milestoneId();
         if (milestoneId == null) {
             return new View("links", project, null, TestTally.EMPTY, null, null, null, null, null, List.of(),
-                    false, null, row, null);
+                    false, null, row, null, null, null, null);
         }
         TestViewPages.Filter filter = TestViewPages.Filter.of(project, milestoneId, "links", row.id(), false);
         String after = cursors.decode(cursor, PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
@@ -69,6 +69,6 @@ public class TestStandingReads {
         Page<GapRow> page = TestViewPages.page(cursors, rows, limit, filter, caseRows.gapRows(project, rows), Map.Entry::getKey);
         return new View("links", project, milestoneId,
                 TestTally.of(inScope.values()), null, null, null, null, null,
-                page.items(), page.truncated(), page.nextCursor(), row, null);
+                page.items(), page.truncated(), page.nextCursor(), row, null, null, null, null);
     }
 }

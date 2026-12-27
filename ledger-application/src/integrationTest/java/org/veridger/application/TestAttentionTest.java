@@ -68,7 +68,7 @@ class TestAttentionTest {
         later(s);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR)));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
     }
 
     /** The owner completes an issue or task whose cases are not met, for the reason {@link #WAIVER}. */

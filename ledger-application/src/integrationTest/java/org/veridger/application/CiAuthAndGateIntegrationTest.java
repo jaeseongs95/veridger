@@ -170,14 +170,14 @@ class CiAuthAndGateIntegrationTest {
         TransitionService transitions = s.bean(TransitionService.class);
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 taskId, s.task(taskId).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null)), TransitionCode.TESTS_INCOMPLETE);
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null)), TransitionCode.TESTS_INCOMPLETE);
 
         // Flip test_ci_gate=Y -> CI PASS now satisfies TestStandings and TestGate!
         attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_ci_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         assertThat(standings.of(s.projectId(), ms1).values().iterator().next().satisfied()).isTrue();
         var completed = transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 taskId, s.task(taskId).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
-                s.archivedAttachment(Scenario.AUTHOR), null, null));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
         assertThat(completed.to()).isEqualTo("COMPLETED");
 
         // Flip test_ci_gate back to N -> standings exclude CI run again immediately

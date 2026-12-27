@@ -150,7 +150,7 @@ class HiddenHistoryIdsTest {
         TransitionService transitions = s.bean(TransitionService.class);
         for (List<String> merge : List.of(List.of(source, there), List.of(local, here))) {
             transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", merge.get(0), 1L, "MERGED",
-                    Scenario.REASON, null, null, merge.get(1)));
+                    Scenario.REASON, null, null, merge.get(1), null, null, null, null, null, null));
         }
 
         assertThat(ids(w.rows(w.insider(), "issue", source).getLast())).contains(there);

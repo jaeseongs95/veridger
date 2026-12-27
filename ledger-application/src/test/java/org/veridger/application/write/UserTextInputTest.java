@@ -105,7 +105,8 @@ class UserTextInputTest {
     }
 
     private static TransitionCommand transition(@Nullable String mergedInto) {
-        return new TransitionCommand("op", "issue", "P-I-0001", 1L, "RESOLVED", REASON, null, null, mergedInto, null, null, null);
+        return new TransitionCommand("op", "issue", "P-I-0001", 1L, "RESOLVED", REASON, null, null, mergedInto, null, null, null,
+                null, null, null);
     }
 
     private static RecordCaseCommand caseAt(@Nullable String observedAt) {

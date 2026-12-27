@@ -543,13 +543,14 @@ class VerifyRulesTest {
 
         Expect.fails(() -> s.bean(TransitionService.class).transition(p1Only,
                 s.withEvidence(p1Only, new org.veridger.application.write.TransitionCommand(Scenario.uuid(), "issue", source.id(), 1L,
-                        "MERGED", Scenario.REASON, null, null, target.id()))),
+                        "MERGED", Scenario.REASON, null, null, target.id(), null, null, null, null, null, null))),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.OPEN);
 
         assertThat(s.bean(TransitionService.class).transition(p2Author,
                 s.withEvidence(p2Author, new org.veridger.application.write.TransitionCommand(Scenario.uuid(), "issue", source.id(), 1L,
-                        "MERGED", Scenario.REASON, null, null, target.id()))).to()).isEqualTo("MERGED");
+                        "MERGED", Scenario.REASON, null, null, target.id(),
+                        null, null, null, null, null, null))).to()).isEqualTo("MERGED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8843")

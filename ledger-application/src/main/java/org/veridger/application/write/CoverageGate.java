@@ -36,20 +36,30 @@ class CoverageGate {
     record Waived(String milestoneId, TestTally tally) {
     }
 
+    /** A milestone of a record that does not check it, and how the record stands there. */
+    record Unchecked(MilestoneRepository.Stored milestone, RecordChecks.Row row) {
+    }
+
+    /** The milestones of the record that do not check it; none while the gate of its project is off. */
+    List<Unchecked> unchecked(HistoryEntity entity, String id, ProjectId project) {
+        if (!attributes.of(project.value()).coverageGate()) {
+            return List.of();
+        }
+        return milestones.milestonesForItem(project.value(), entity, id).stream()
+                .map(m -> new Unchecked(m, checks.standing(project.value(), m.id(), entity, id)))
+                .filter(u -> !RecordChecks.passes(u.row().standing()))
+                .toList();
+    }
+
     /**
      * Refuses the completion of the record unless it is checked in each of its milestones, or waived; answers what a reason let
      * through, or null when nothing was.
      */
     @Nullable Waived waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, @Nullable String reason) {
-        if (!attributes.of(project.value()).coverageGate()) {
-            return null;
-        }
-        Waived waived = null;
-        for (MilestoneRepository.Stored milestone : milestones.milestonesForItem(project.value(), entity, id)) {
-            RecordChecks.Row row = checks.standing(project.value(), milestone.id(), entity, id);
-            if (RecordChecks.passes(row.standing())) {
-                continue;
-            }
+        List<Unchecked> unchecked = unchecked(entity, id, project);
+        for (Unchecked u : unchecked) {
+            MilestoneRepository.Stored milestone = u.milestone();
+            RecordChecks.Row row = u.row();
             boolean counts = reason != null && (row.standing() == RecordChecks.Standing.NO_CASE || ctx.session().console());
             if (!counts) {
                 throw new TransitionException(TransitionCode.COVERAGE_INCOMPLETE,
@@ -58,11 +68,11 @@ class CoverageGate {
                         Map.of("target", List.of(entity.token(), id), "milestone", List.of(milestone.id()),
                                 "standing", List.of(row.standing().name())));
             }
-            if (waived == null) {
-                waived = new Waived(milestone.id(),
-                        TestTally.of(checks.caseStandings(project.value(), milestone.id(), entity, id).values()));
-            }
         }
-        return waived;
+        if (unchecked.isEmpty()) {
+            return null;
+        }
+        String first = unchecked.getFirst().milestone().id();
+        return new Waived(first, TestTally.of(checks.caseStandings(project.value(), first, entity, id).values()));
     }
 }

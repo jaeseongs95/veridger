@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -115,7 +116,7 @@ class TestScopeReviewTest {
 
     private static TestReadService.View view(Scenario s, String view, @Nullable String id) {
         return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, view, id, null,
-                null, null, null));
+                null, null, null), Set.of());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8746")
@@ -199,7 +200,7 @@ class TestScopeReviewTest {
         assertThat(view(s, "links", task).gaps()).isEmpty();
         assertThat(Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null)),
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null)),
                 TransitionCode.TESTS_INCOMPLETE).args()).anyMatch(arg -> arg.contains("members=0"));
     }
 
@@ -334,11 +335,11 @@ class TestScopeReviewTest {
         TransitionResult completed = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
                         Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
-                        null));
+                        null, null, null, null));
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         TransitionResult returned = s.bean(ReviewService.class).review(Scenario.REVIEWER,
                 new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "ACTIVE", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null, null, null, null));
         assertThat(returned.to()).isEqualTo("ACTIVE");
         return returned;
     }
@@ -364,7 +365,7 @@ class TestScopeReviewTest {
 
         TransitionResult verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
                 new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "VERIFIED", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null, null, null, null));
         assertThat(verified.to()).isEqualTo("VERIFIED");
         TestLinkResult afterVerify = scope(s, exclude(s, task, "c::two"));
         assertThat(afterVerify.members()).isEqualTo(1);
@@ -504,7 +505,7 @@ class TestScopeReviewTest {
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         TransitionResult cancelled = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "task", task, returned.version(), "CANCELLED", Scenario.REASON,
-                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null));
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
         assertThat(cancelled.to()).isEqualTo("CANCELLED");
 
         scope(s, exclude(s, task, "r::two"));
@@ -526,7 +527,7 @@ class TestScopeReviewTest {
         TransitionResult closed = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "issue", issue, s.issue(issue).version(), "NOT_AN_ISSUE",
                         Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
-                        null));
+                        null, null, null, null));
         assertThat(closed.to()).isEqualTo("NOT_AN_ISSUE");
 
         String two = TestRuns.caseId(s, "n::two");

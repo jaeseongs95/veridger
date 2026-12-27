@@ -53,9 +53,14 @@ public class WorkRuleApplyService {
     public AppliedRule applyRule(String setCode, DraftInput input, long expectedDraftRev, @Nullable String rawReason,
             OwnerIdentity actor, Runnable requireGlobalReauth) {
         mut.lockSentinel();
-        String ruleId = drafts.saveDraftAsOwner(setCode, input, expectedDraftRev, actor).ruleId();
         String reason = reasonOr(rawReason, input.action() == WorkRuleDraftAction.RETIRE ? RETIRED : WRITTEN);
-        return new AppliedRule(ruleId, publish.publishRuleAsOwner(setCode, ruleId, reason, actor, requireGlobalReauth));
+        // a new rule, or one that is a draft still, is stored and published; a published rule keeps the draft that waits for it
+        if (input.action() == WorkRuleDraftAction.ADD) {
+            String ruleId = drafts.saveDraftAsOwner(setCode, input, expectedDraftRev, actor).ruleId();
+            return new AppliedRule(ruleId, publish.publishRuleAsOwner(setCode, ruleId, reason, actor, requireGlobalReauth));
+        }
+        DraftRow change = drafts.unstoredDraftAsOwner(setCode, input, expectedDraftRev, actor);
+        return new AppliedRule(change.ruleId(), publish.publishUnstoredAsOwner(change, reason, actor, requireGlobalReauth));
     }
 
     /**

@@ -62,11 +62,12 @@ class TransitionLinkDeliverableEdgeTest {
 
         // Malformed IDs across all 4 entities
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                "not-an-issue", 1L, "OPEN", Scenario.REASON, null, null, null)), "issue_id",
+                "not-an-issue", 1L, "OPEN", Scenario.REASON, null, null, null, null, null, null, null, null, null)), "issue_id",
                 ValidationReason.ISSUE_ID_FORMAT);
         for (String entity : List.of("spec", "task")) {
             Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), entity,
-                    "   ", 1L, "OPEN", Scenario.REASON, null, null, null)), entity + "_id", ValidationReason.MUST_BE_ID,
+                    "   ", 1L, "OPEN", Scenario.REASON, null, null, null,
+                    null, null, null, null, null, null)), entity + "_id", ValidationReason.MUST_BE_ID,
                     String.valueOf(EntityId.MAX_LENGTH));
         }
 
@@ -87,35 +88,38 @@ class TransitionLinkDeliverableEdgeTest {
         // Missing expected_version fails REQUIRED
         ValidationException missingVer = (ValidationException) Expect.failure(() -> transitions.transition(
                 Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", issue1.id(), null, "DISPUTED",
-                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR))),
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR),
+                        null, null, null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(missingVer).satisfies(refusal("expected_version", ValidationReason.REQUIRED));
 
         // Blank mergedInto normalizes to null (-> MERGE_TARGET_INVALID); malformed mergedInto fails validation
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "   ", null)),
+                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "   ", null, null, null, null, null, null)),
                 TransitionCode.MERGE_TARGET_INVALID);
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "bad-target", null)), "issue_id",
+                issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "bad-target", null,
+                null, null, null, null, null)), "issue_id",
                 ValidationReason.ISSUE_ID_FORMAT);
 
         // Valid 64-hex evidence_sha256 without uri/attachment fails EVIDENCE_REQUIRED; uri+sha without attachment fails attachment guard; with attachment succeeds
         String sha = "a".repeat(64);
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "DISPUTED", Scenario.REASON, null, sha, null, null)),
+                issue1.id(), 1L, "DISPUTED", Scenario.REASON, null, sha, null, null, null, null, null, null, null)),
                 TransitionCode.EVIDENCE_REQUIRED);
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
-                issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null, null)), "attachment_id",
+                issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null, null,
+                null, null, null, null, null)), "attachment_id",
                 ValidationReason.REQUIRED);
         TransitionResult disputed = transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
                 "issue", issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null,
-                s.archivedAttachment(Scenario.AUTHOR)));
+                s.archivedAttachment(Scenario.AUTHOR), null, null, null, null, null));
         assertThat(disputed.to()).isEqualTo("DISPUTED");
         assertThat(Objects.requireNonNull(s.historyRow(disputed.historyId()).evidenceSha256()).hex()).isEqualTo(sha);
 
         // Reverse merge order (issue2 > issue1) locks target before source, and replay of MERGED uses targetsAnswered
         TransitionCommand reverseMerge = new TransitionCommand(Scenario.uuid(), "issue", issue2.id(), 1L, "MERGED",
-                Scenario.REASON, null, null, issue1.id(), null);
+                Scenario.REASON, null, null, issue1.id(), null, null, null, null, null, null);
         TransitionResult merged = transitions.transition(Scenario.AUTHOR, reverseMerge);
         assertThat(merged.to()).isEqualTo("MERGED");
         assertThat(Objects.requireNonNull(s.issue(issue2.id()).mergedInto()).value()).isEqualTo(issue1.id());

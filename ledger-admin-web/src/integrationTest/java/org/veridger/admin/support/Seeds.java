@@ -286,7 +286,7 @@ public class Seeds {
     /** Moves an OPEN issue (version 1) to DISPUTED, with the given evidence text in the history row. */
     public void dispute(String issue, String evidence) {
         transitions.transition(AUTHOR, new TransitionCommand(UUID.randomUUID().toString(),
-                "issue", issue, 1L, "DISPUTED", REASON, evidence, null, null, archivedAttachment()));
+                "issue", issue, 1L, "DISPUTED", REASON, evidence, null, null, archivedAttachment(), null, null, null, null, null));
     }
 
     /** One file in a bundle seed upload. */
@@ -327,7 +327,7 @@ public class Seeds {
     public void disputeWithAttachment(String issue, String attachmentId) {
         transitions.transition(AUTHOR, new TransitionCommand(UUID.randomUUID().toString(),
                 "issue", issue, 1L, "DISPUTED", REASON, "https://ci.example.org/runs/1", "a".repeat(64), null,
-                attachmentId));
+                attachmentId, null, null, null, null, null));
     }
 
     /** Records an observation of an issue with the given evidence text. */

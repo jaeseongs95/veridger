@@ -96,9 +96,9 @@ class ReadGateIsolationRegressionTest {
 
         // Cross-project merge (A1 -> B1), same-project merge (A4 -> A3), cross-project link (A2 <-> B-T1), local link (A3 <-> A-T1)
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", issueA1, 1L,
-                "MERGED", Scenario.REASON, null, null, issueB1));
+                "MERGED", Scenario.REASON, null, null, issueB1, null, null, null, null, null, null));
         transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue", issueA4, 1L,
-                "MERGED", Scenario.REASON, null, null, issueA3));
+                "MERGED", Scenario.REASON, null, null, issueA3, null, null, null, null, null, null));
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issueA2, taskB1,
                 Scenario.REASON, false));
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issueA3, taskA1,

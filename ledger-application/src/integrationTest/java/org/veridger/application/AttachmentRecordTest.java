@@ -80,7 +80,7 @@ class AttachmentRecordTest {
 
     private static TransitionCommand dispute(String issueId, @Nullable String attachmentId, String operationKey) {
         return new TransitionCommand(operationKey, "issue", issueId, 1L, "DISPUTED", Scenario.REASON,
-                Scenario.EVIDENCE, null, null, attachmentId);
+                Scenario.EVIDENCE, null, null, attachmentId, null, null, null, null, null);
     }
 
     private static RecordDeliverableCommand deliverable(String issueId, @Nullable String attachmentId,
@@ -105,19 +105,19 @@ class AttachmentRecordTest {
                     SaveResult i = s.resolvedIssue("i");
                     return new Prepared(i.id(), (att, rid) -> s.bean(ReviewService.class).review(Scenario.REVIEWER,
                             new TransitionCommand(rid, "issue", i.id(), 2L, "VERIFIED", Scenario.REASON,
-                                    Scenario.EVIDENCE, null, null, att)));
+                                    Scenario.EVIDENCE, null, null, att, null, null, null, null, null)));
                 }),
                 reviewer("ledger_review_correct", s -> {
                     SaveResult i = s.resolvedIssue("i");
                     TransitionResult verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
                             s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
                     return new Prepared(i.id(), (att, rid) -> s.bean(ReviewService.class).reviewCorrect(
-                            Scenario.REVIEWER, new CorrectCommand(rid, verified.historyId(), Scenario.REASON, att)));
+                            Scenario.REVIEWER, new CorrectCommand(rid, verified.historyId(), Scenario.REASON, att, null)));
                 }),
                 author("ledger_correct", s -> {
                     SaveResult i = s.newIssue("i");
                     return new Prepared(i.id(), (att, rid) -> s.bean(CorrectService.class).correct(Scenario.AUTHOR,
-                            new CorrectCommand(rid, i.historyId(), Scenario.REASON, att)));
+                            new CorrectCommand(rid, i.historyId(), Scenario.REASON, att, null)));
                 }),
                 author("ledger_record_deliverable", s -> {
                     SaveResult i = s.newIssue("i");

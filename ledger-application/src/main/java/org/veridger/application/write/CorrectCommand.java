@@ -16,15 +16,9 @@ public record CorrectCommand(String operationKey, @Nullable Long historyId, @Nul
         @Nullable String attachmentId, @Nullable List<@Nullable String> cases)
         implements WriteCommand {
 
-    /** A correction of the whole entry. */
-    public CorrectCommand(String operationKey, @Nullable Long historyId, @Nullable String reason,
-            @Nullable String attachmentId) {
-        this(operationKey, historyId, reason, attachmentId, null);
-    }
-
     /** A correction without an attachment. */
     public CorrectCommand(String operationKey, @Nullable Long historyId, @Nullable String reason) {
-        this(operationKey, historyId, reason, null);
+        this(operationKey, historyId, reason, null, null);
     }
 
     /**

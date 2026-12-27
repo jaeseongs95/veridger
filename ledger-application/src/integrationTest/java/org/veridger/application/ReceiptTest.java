@@ -271,7 +271,7 @@ class ReceiptTest {
         String id = Scenario.uuid();
         SaveResult i = s.newIssue("i");
         TransitionCommand dispute = new TransitionCommand(id, "issue", i.id(), 1L, "DISPUTED", Scenario.REASON,
-                Scenario.EVIDENCE, null, null);
+                Scenario.EVIDENCE, null, null, null, null, null, null, null, null);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute));
         Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute)),
                 ConflictCode.OPERATION_CONFLICT);
@@ -331,11 +331,13 @@ class ReceiptTest {
         SaveResult i = s.newIssue("i");
         String id = Scenario.uuid();
         Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id,
-                "issue", s.issueId(77), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))),
+                "issue", s.issueId(77), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                null, null, null, null, null, null))),
                 LookupCode.NOT_FOUND);
         assertThat(receipts(s, id)).isZero();
         assertThat(s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id, "issue",
-                i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))).to()).isEqualTo("DISPUTED");
+                i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                null, null, null, null, null, null))).to()).isEqualTo("DISPUTED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8639")
@@ -431,7 +433,7 @@ class ReceiptTest {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                             s.withEvidence(Scenario.AUTHOR, new TransitionCommand(key, "issue", i.id(), 1L, "DISPUTED", reason, Scenario.EVIDENCE,
-                                    null, null)));
+                                    null, null, null, null, null, null, null, null)));
                 }),
                 new KeyedWrite("record_deliverable", s -> {
                     SaveResult i = s.newIssue("i");
@@ -459,7 +461,7 @@ class ReceiptTest {
                     SaveResult i = s.newIssue("i");
                     return (key, reason) -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
                             s.withEvidence(Scenario.AUTHOR, new TransitionCommand(key, "issue", i.id(), 1L, "DISPUTED", reason, Scenario.EVIDENCE,
-                                    null, null)));
+                                    null, null, null, null, null, null, null, null)));
                 }),
                 new KeyedWrite("review_correct", s -> {
                     SaveResult i = s.verifiedIssue("i");

@@ -177,7 +177,8 @@ class CorrectTest {
         long relationRow = s.bean(LinkService.class).link(both, new LinkCommand(Scenario.uuid(), "blocks",
                 i1.id(), i2.id(), Scenario.REASON, null)).historyId();
         long mergeRow = s.bean(TransitionService.class).transition(both, new TransitionCommand(Scenario.uuid(),
-                "issue", i1.id(), 1L, "MERGED", Scenario.REASON, null, null, i2.id())).historyId();
+                "issue", i1.id(), 1L, "MERGED", Scenario.REASON, null, null, i2.id(),
+                null, null, null, null, null, null)).historyId();
         long mergedCorrectionRow = s.bean(CorrectService.class).correct(both, new CorrectCommand(Scenario.uuid(),
                 mergeRow, Scenario.REASON)).historyId();
 

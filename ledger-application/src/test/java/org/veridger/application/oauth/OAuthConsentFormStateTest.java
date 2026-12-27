@@ -17,7 +17,7 @@ class OAuthConsentFormStateTest {
 
     private static ConsentFormState holding(Set<String> projectScopes) {
         return new ConsentFormState("oc_1", "http://127.0.0.1:1/cb", "code", "st", "c", "S256", "r", "mcp:tools",
-                "oauth:agent", projectScopes, "");
+                "oauth:agent", projectScopes, "", "");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0859")

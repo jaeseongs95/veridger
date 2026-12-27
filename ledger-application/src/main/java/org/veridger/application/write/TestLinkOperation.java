@@ -33,7 +33,9 @@ import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.CanonicalPayload;
+import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.PurposeId;
 import org.veridger.domain.value.SpecId;
@@ -90,6 +92,12 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         this.subjects = subjects;
         this.newLinks = newLinks;
         this.scopeChange = scopeChange;
+    }
+
+    /** Runs a link from the authenticated owner console, recording who the owner signed in as in the history. */
+    void runAsConsole(OwnerIdentity owner, TestLinkCommand command) {
+        ScopedValue.where(TestCaseLinks.CONSOLE_EVIDENCE, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value())
+                .run(() -> runAsConsole(command));
     }
 
     /** The records that test cases are linked to. */
@@ -218,7 +226,9 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
                 .with("link", change.adds() ? null : describe(touched), change.adds() ? describe(touched) : null)
                 .withIfChanged("item", change.adds() ? null : touched.itemText(), change.adds() ? touched.itemText() : null)
                 .with("reason", null, reason);
-        long historyId = append(ctx, entry(subject, changes));
+        Evidence evidence = TestCaseLinks.consoleEvidence(ctx);
+        HistoryWriter.Entry entry = entry(subject, changes);
+        long historyId = append(ctx, evidence == null ? entry : entry.withEvidence(evidence));
         return result(ctx, subject, null, change, touched.linkNo(), 0, 0, historyId);
     }
 

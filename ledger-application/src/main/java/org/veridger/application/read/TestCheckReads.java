@@ -37,14 +37,14 @@ public class TestCheckReads {
             List<PurposeRow> rows = purposeChecks.ofProject(project).stream().map(p -> new PurposeRow(p.id(), p.text(),
                     p.state().name(), p.proposedText(), p.version(), null, List.of(), List.of())).toList();
             return new View("purposes", project, null, null, null, null, null, null, null, null, false, null, null, null, null,
-                    rows);
+                    rows, null);
         }
         String milestoneId = milestones.milestone(project, q.milestoneId(), q.milestone()).id();
         List<PurposeRow> rows = purposeChecks.ofMilestone(project, milestoneId).stream().map(c -> new PurposeRow(
                 c.purpose().id(), c.purpose().text(), c.purpose().state().name(), c.purpose().proposedText(),
                 c.purpose().version(), c.standing().name(), purposeCases(c.endToEnd()), purposeCases(c.reference()))).toList();
         return new View("purposes", project, milestoneId, null, null, null, null, null, null, null, false, null, null, null, null,
-                rows);
+                rows, null);
     }
 
     /**

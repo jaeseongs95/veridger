@@ -37,7 +37,7 @@ class BatchOperations {
             case BatchOpInput.Transition t -> transition.run(actor, boundKey, Channel.AUTHOR,
                     new TransitionCommand(id, t.entity(), t.id(), t.expectedVersion(), t.to(), t.reason(),
                             t.evidenceUri(), t.evidenceSha256(), t.mergedInto(), t.attachmentId(),
-                            null, t.testsWaivedReason()), batch);
+                            null, t.testsWaivedReason(), null, null, null), batch);
             case BatchOpInput.RecordDeliverable d -> recordDeliverable.run(actor, boundKey, Channel.AUTHOR,
                     new RecordDeliverableCommand(id, d.targetEntity(), d.targetId(), d.kind(), d.deliverableRef(),
                             d.reason(), d.location(), d.summary(), d.checkRef(), d.checkResult(), d.checkedAt(),
@@ -48,7 +48,7 @@ class BatchOperations {
             case BatchOpInput.Link l -> link.run(actor, boundKey, Channel.AUTHOR,
                     new LinkCommand(id, l.kind(), l.a(), l.b(), l.reason(), l.remove()), batch);
             case BatchOpInput.Correct c -> correct.run(actor, boundKey, Channel.AUTHOR,
-                    new CorrectCommand(id, c.historyId(), c.reason(), c.attachmentId()), batch);
+                    new CorrectCommand(id, c.historyId(), c.reason(), c.attachmentId(), null), batch);
             case BatchOpInput.Milestone m -> milestone.run(author, m, OperationKey.parse(id), batch);
             case BatchOpInput.RecordVerification v -> recordVerification.run(actor, boundKey, Channel.AUTHOR,
                     new RecordVerificationCommand(id, v.projectId(), v.targets(), v.methodSummary(), v.items(), v.result(),

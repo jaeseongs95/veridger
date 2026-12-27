@@ -233,6 +233,22 @@ class ConsoleTestServiceTest {
         assertThat(runRepo.summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(3);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h1-4")
+    @Test
+    @DisplayName("linking a case to a specification and taking it away at the console record who the owner signed in as")
+    void specificationLinksOfTheConsoleRecordTheOwner(Scenario s) {
+        TestRuns.enable(s, "M1");
+        String caseId = TestRuns.newCase(s, "console::spec").id();
+        String spec = s.newSpec("linked at the console").id();
+        ConsoleTestService console = s.bean(ConsoleTestService.class);
+
+        console.changeCaseSpec(TestOwners.OWNER, caseId, spec, null, false, Scenario.uuid());
+        console.changeCaseSpec(TestOwners.OWNER, caseId, spec, 1, true, Scenario.uuid());
+
+        assertThat(s.history(HistoryEntity.TEST_SCOPE, spec)).hasSize(2).extracting(HistoryEntry::evidenceUri)
+                .containsOnly(ConsoleTransitionService.EVIDENCE_PREFIX + TestOwners.OWNER.value());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9595")
     @Test
     @DisplayName("Console reactivation resets linked_seq, and clears the state")

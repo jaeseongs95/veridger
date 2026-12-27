@@ -62,7 +62,7 @@ class ReviewPagesTest {
 
     private void review(String issue, String to, String reason) {
         reviews.review(REVIEWER, new TransitionCommand(UUID.randomUUID().toString(), "issue", issue, version(issue), to, reason,
-                null, null, null, seeds.archivedAttachment(REVIEWER), null, null, null));
+                null, null, null, seeds.archivedAttachment(REVIEWER), null, null, null, null, null));
     }
 
     private static String page(Browser browser, String uri) throws Exception {

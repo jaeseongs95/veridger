@@ -69,6 +69,18 @@ public class ConsoleTransitionService {
             @Nullable String reopen) {
     }
 
+    /** What can hold a completion that the owner lets through with the reason why the tests are waived. */
+    public enum Held {
+        /** Items that a reviewer asked back and that the text lacks, or that have no test case for them. */
+        ITEMS,
+        /** Milestones of the record that do not check it under the coverage gate. */
+        COVERAGE
+    }
+
+    /** One thing that holds a completion, with the items or the milestones it names. */
+    public record Hold(Held held, String names) {
+    }
+
     /** A move and the required work rules that this very call went past with it: none when it was sent before. */
     public record Moved(TransitionResult result, List<MissingRule> waivedRules) {
     }
@@ -79,6 +91,7 @@ public class ConsoleTransitionService {
     private final ReviewReversals reversals;
     private final WorkRuleCheckGate workRuleCheckGate;
     private final OwnerAuditWriter audit;
+    private final CompletionGates gates;
 
     /** The required work rules that the verification of an issue or task has not checked; its completion needs a reason. */
     @Transactional(readOnly = true)
@@ -95,6 +108,19 @@ public class ConsoleTransitionService {
             return workRuleCheckGate.status(kind, id, project);
         }
         return new RuleCheckStatus(false, 0L, List.of());
+    }
+
+    /** What holds the completion of the record besides the test gate ({@link CompletionGates#holds}). */
+    @Transactional(readOnly = true)
+    public List<Hold> completionHolds(String entity, String id) {
+        HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
+        ProjectId project = switch (kind) {
+            case ISSUE -> IssueId.parse(id).flatMap(rows::findIssue).orElseThrow(() -> notFound(kind, id)).projectId();
+            case SPEC -> SpecId.parse(id).flatMap(rows::findSpec).orElseThrow(() -> notFound(kind, id)).projectId();
+            case TASK -> TaskId.parse(id).flatMap(rows::findTask).orElseThrow(() -> notFound(kind, id)).projectId();
+            default -> throw new IllegalStateException("STATEFUL has no such entity");
+        };
+        return gates.holds(kind, id, project);
     }
 
     /**
@@ -217,7 +243,7 @@ public class ConsoleTransitionService {
         }
         WriteOperation.Answer<TransitionResult> answer = operation.answerAsConsole(new TransitionCommand(operationKey, entity, id,
                 version, to, reason, EVIDENCE_PREFIX + owner.value(), null, null, null, verificationWaivedReason, testsWaivedReason,
-                rulesWaivedReason));
+                rulesWaivedReason, null, null));
         // the waiver was decided while the move held the row; a move that needed none (all rules checked, a return undone) has none
         Optional<WaiverRow> waiver = answer.replayed() ? Optional.empty() : workRuleCheckGate.waiver(answer.result().historyId());
         waiver.ifPresent(row -> audit.record(owner, OwnerAction.RULE_GATE_OVERRIDE, id, "entity=" + entity + ", to=" + to

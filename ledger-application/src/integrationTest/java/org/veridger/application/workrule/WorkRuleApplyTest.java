@@ -105,6 +105,22 @@ class WorkRuleApplyTest {
         assertThat(titles(s, s.projectId())).containsExactly("Waiting");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h1-5")
+    @Test
+    @DisplayName("a change or the retirement of a rule that takes effect at once leaves the draft that waits for the same rule")
+    void aDraftOfTheSameRuleWaitsOn(Scenario s) {
+        String written = apply(s, s.code(), rule(null, WorkRuleDraftAction.ADD, "Written"), null);
+        s.stageDraft(s.code(), rule(written, WorkRuleDraftAction.CHANGE, "Gathered"));
+
+        apply(s, s.code(), rule(written, WorkRuleDraftAction.CHANGE, "At once"), null);
+        assertThat(titles(s, s.projectId())).containsExactly("At once");
+        assertThat(drafts(s, s.code())).containsExactly("Gathered");
+
+        apply(s, s.code(), rule(written, WorkRuleDraftAction.RETIRE, "At once"), null);
+        assertThat(titles(s, s.projectId())).isEmpty();
+        assertThat(drafts(s, s.code())).containsExactly("Gathered");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10360")
     @Test
     @DisplayName("an approved proposal takes effect in one step, with the reason of the proposal unless the owner gives another, and the history keeps the decision and the rule; when the rule has a draft or nothing changes, nothing is written")
