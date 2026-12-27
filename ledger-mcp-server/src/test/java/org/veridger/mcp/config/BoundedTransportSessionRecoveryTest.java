@@ -934,6 +934,7 @@ class BoundedTransportSessionRecoveryTest {
         when(session.getId()).thenReturn(id);
         when(session.accept(any(McpSchema.JSONRPCNotification.class))).thenReturn(Mono.empty());
         when(session.closeGracefully()).thenReturn(Mono.empty());
+        when(session.delete()).thenReturn(Mono.empty());
         return session;
     }
 

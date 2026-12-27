@@ -110,17 +110,28 @@ public class ConsoleTransitionService {
         return new RuleCheckStatus(false, 0L, List.of());
     }
 
-    /** What holds the completion of the record besides the test gate ({@link CompletionGates#holds}). */
+    /**
+     * What holds the completion of the record besides the test gate ({@link CompletionGates#holds}). Nothing while a return of a
+     * reviewer stands: moving the record back to its reported state then undoes the return, which no gate holds.
+     */
     @Transactional(readOnly = true)
     public List<Hold> completionHolds(String entity, String id) {
         HistoryEntity kind = Tokens.parse("entity", entity, STATEFUL);
-        ProjectId project = switch (kind) {
-            case ISSUE -> IssueId.parse(id).flatMap(rows::findIssue).orElseThrow(() -> notFound(kind, id)).projectId();
-            case SPEC -> SpecId.parse(id).flatMap(rows::findSpec).orElseThrow(() -> notFound(kind, id)).projectId();
-            case TASK -> TaskId.parse(id).flatMap(rows::findTask).orElseThrow(() -> notFound(kind, id)).projectId();
+        record Located(ProjectId project, LifecycleState state) {
+        }
+        Located located = switch (kind) {
+            case ISSUE -> IssueId.parse(id).flatMap(rows::findIssue).map(row -> new Located(row.projectId(), row.status()))
+                    .orElseThrow(() -> notFound(kind, id));
+            case SPEC -> SpecId.parse(id).flatMap(rows::findSpec).map(row -> new Located(row.projectId(), row.status()))
+                    .orElseThrow(() -> notFound(kind, id));
+            case TASK -> TaskId.parse(id).flatMap(rows::findTask).map(row -> new Located(row.projectId(), row.state()))
+                    .orElseThrow(() -> notFound(kind, id));
             default -> throw new IllegalStateException("STATEFUL has no such entity");
         };
-        return gates.holds(kind, id, project);
+        if (reversals.standingReturn(kind, id, located.state()).isPresent()) {
+            return List.of();
+        }
+        return gates.holds(kind, id, located.project());
     }
 
     /**

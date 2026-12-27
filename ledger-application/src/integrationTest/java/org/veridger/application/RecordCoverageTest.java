@@ -287,6 +287,9 @@ class RecordCoverageTest {
         edit(s, spec, "1. Pays\n");
         completeSpec(s, spec);
         s.bean(ReviewService.class).review(Scenario.REVIEWER, ret(s, spec, s.spec(spec).version(), keyOf("Ships")));
+        // while the return stands, completing undoes it and nothing holds; after the author worked on the text again it is held
+        assertThat(page(s, spec).get("completionHolds")).isEqualTo(List.of());
+        edit(s, spec, "1. Pays\n2. Logs\n");
         String why = "The second item is not needed any more.";
 
         assertThat(page(s, spec)).satisfies(model -> {
