@@ -150,18 +150,23 @@ class TestScopes {
 
     /**
      * Incrementally updates membership of one single case, which carries the tags of the codes {@code tags}, across all owners
-     * targeting {@code milestone} in O(selectors) without loading every case of the milestone.
+     * targeting {@code milestone} in O(selectors) without loading every case of the milestone. The owners that hold the case are
+     * read once, and only an owner whose membership changes is written.
      */
     void updateCaseInMilestone(String project, String milestone, TestCaseRepository.Case c, Set<String> tags,
             boolean enabledInMilestone) {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> all = scopes.linksOfMilestone(project,
                 milestone);
         boolean activeAndEnabled = enabledInMilestone && c.state() == TestCaseState.ACTIVE;
+        Set<TestScopeRepository.Owner> holders = all.isEmpty() ? Set.of() : scopes.holdersOfCase(project, c.id());
         for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : all.entrySet()) {
-            if (activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags)) {
-                scopes.addMember(e.getKey(), project, milestone, c.id());
-            } else {
-                scopes.removeMember(e.getKey(), c.id());
+            boolean wanted = activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags);
+            if (wanted != holders.contains(e.getKey())) {
+                if (wanted) {
+                    scopes.addMember(e.getKey(), project, milestone, c.id());
+                } else {
+                    scopes.removeMember(e.getKey(), c.id());
+                }
             }
         }
         drops.deleteReturned(milestone, List.of(c.id()));

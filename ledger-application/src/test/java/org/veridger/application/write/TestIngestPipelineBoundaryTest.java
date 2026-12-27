@@ -559,6 +559,34 @@ class TestIngestPipelineBoundaryTest {
         verify(store).remove(freeOrphan);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d26-2")
+    @Test
+    @DisplayName("a chunk file that was found to have a row is not looked up again, and a run without another old file asks nothing")
+    void theReaperAsksOnceAboutAChunkFileThatHasARow() {
+        TestIngestSteps steps = mock(TestIngestSteps.class);
+        TestIngestStore store = mock(TestIngestStore.class);
+        TestIngestReaper reaper = new TestIngestReaper(steps, store, TestIngestProperties.defaults(), CLOCK);
+        String kept = "a".repeat(32);
+        String later = "b".repeat(32);
+        Instant old = NOW.minus(TestIngestProperties.defaults().abandonAfter()).minusSeconds(1);
+        AttachmentStore.StoredFile keptFile = new AttachmentStore.StoredFile(StorageKey.of(kept), old);
+        when(steps.due(NOW, TestIngestReaper.BATCH)).thenReturn(List.of());
+        when(store.list()).thenReturn(List.of(keptFile)).thenReturn(List.of(keptFile))
+                .thenReturn(List.of(keptFile, new AttachmentStore.StoredFile(StorageKey.of(later), old)));
+        when(steps.unrecorded(List.of(kept))).thenReturn(List.of());
+        when(steps.unrecorded(List.of(later))).thenReturn(List.of(later));
+
+        reaper.reap();
+        reaper.reap();
+        reaper.reap();
+
+        verify(steps).unrecorded(List.of(kept));
+        verify(steps).unrecorded(List.of(later));
+        verify(steps, times(2)).unrecorded(any());
+        verify(store).remove(later);
+        verify(store, never()).remove(kept);
+    }
+
     private static TestIngestRepository.Ingest read(String id) {
         return ingest(id, null, TestIngestFormat.MANIFEST_NDJSON, TestIngestState.PARSED, 10, Sha256.ofText(id).hex(),
                 CI_AUTHOR.value(), NOW);
