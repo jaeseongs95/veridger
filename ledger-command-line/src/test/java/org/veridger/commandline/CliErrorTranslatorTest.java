@@ -5,6 +5,7 @@ package org.veridger.commandline;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -14,6 +15,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.EnglishMessages;
+import org.veridger.domain.error.ErrorPhrase;
 
 /**
  * M1X-009 (review C1): the failure analyzer asks for the translator after a failed start, possibly while a bean is still being
@@ -147,5 +149,19 @@ class CliErrorTranslatorTest {
         assertThat(report.status()).isEqualTo(ExitStatus.USAGE);
         assertThat(Objects.requireNonNull(report.action()).lines().toList()).hasSize(2);
         assertThat(report.action()).startsWith("Usage: java -jar ledger-cli.jar").contains("tests-migrate");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d1-4")
+    @Test
+    @DisplayName("a refusal of a command shows the words that the product put into it in the language of the reader, and keeps "
+            + "a path as it is")
+    void theWordsOfAnArgumentAreInTheLanguageOfTheReader() {
+        CliErrorTranslator translator = new CommandLineConfiguration()
+                .cliErrorTranslator(messages().in(Locale.KOREAN), new UntouchedCommands());
+
+        CliErrorTranslator.Report report = translator.translate(new FailureException(ErrorCode.TESTS_MIGRATE_FILE_INVALID,
+                "plan.json", ErrorPhrase.NOT_A_JSON_OBJECT.text()));
+
+        assertThat(report.description()).contains("plan.json", "JSON 객체가 아님").doesNotContain("it is not");
     }
 }

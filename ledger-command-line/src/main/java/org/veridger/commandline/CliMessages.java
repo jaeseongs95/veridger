@@ -10,10 +10,14 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.veridger.domain.error.ErrorPhrase;
 
 /** Every user-visible text comes from the one MessageSource. */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class CliMessages {
+
+    /** The texts of the words that the product puts into an argument ({@link ErrorPhrase}). */
+    private static final MessageSource PHRASES = of(List.of("messages/ledger-subjects")).messageSource;
 
     private final MessageSource messageSource;
     /** The language of the texts; none for the one of the process and its thread. */
@@ -40,6 +44,20 @@ public class CliMessages {
     }
 
     public String get(String key, String... arguments) {
-        return messageSource.getMessage(key, arguments, language == null ? LocaleContextHolder.getLocale() : language);
+        return messageSource.getMessage(key, arguments, locale());
+    }
+
+    private Locale locale() {
+        return language == null ? LocaleContextHolder.getLocale() : language;
+    }
+
+    /**
+     * An argument of the text of the refusal {@code code} as the reader gets it: the words of the product in the language of
+     * the texts, any other value as it is.
+     */
+    public String argument(String code, String argument) {
+        return ErrorPhrase.match(code, argument)
+                .map(phrase -> PHRASES.getMessage(phrase.messageKey(), phrase.arguments().toArray(), locale()))
+                .orElse(argument);
     }
 }

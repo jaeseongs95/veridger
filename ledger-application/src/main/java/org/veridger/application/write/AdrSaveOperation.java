@@ -27,6 +27,7 @@ import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.AdrRepository.LinkKind;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -234,7 +235,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 : AdrId.of(c.supersededBy());
         if (!supersedes.isEmpty() && status != null && status != AdrStatus.ACCEPTED) {
             throw ValidationException.invalid("supersedes", ValidationReason.EXISTS_ONLY_FOR,
-                    "status " + AdrStatus.ACCEPTED.name());
+                    ErrorPhrase.STATUS_IS.text(AdrStatus.ACCEPTED.name()));
         }
         return new Input(id, create ? null : expected, project, title, text(c.context(), TextRule.CONTEXT),
                 text(c.decision(), TextRule.DECISION), text(c.alternatives(), TextRule.ALTERNATIVES),

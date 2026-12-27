@@ -32,6 +32,7 @@ import org.veridger.database.repository.OAuthTokenRepository.FamilyFilter;
 import org.veridger.database.repository.OwnerAuditQueryRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -298,7 +299,7 @@ public class OAuthAdminService {
                 .filter(row -> row.revokedAt() == null)
                 .orElseThrow(() -> noLive("oauth_client", trimmedId));
         if (existing.registrationKind() != OAuthRegistrationKind.MANUAL) {
-            throw ValidationException.invalid("client_id", ValidationReason.CANNOT_BE_SAVED, "DCR oauth_client");
+            throw ValidationException.invalid("client_id", ValidationReason.CANNOT_BE_SAVED, ErrorPhrase.DCR_CLIENT.text());
         }
         JsonDocument redirectsJson = json.write(redirects);
         OAuthClient updated = audit.recordFirst(actor, OwnerAction.OAUTH_CLIENT_EDITED, existing.clientId(), () -> {

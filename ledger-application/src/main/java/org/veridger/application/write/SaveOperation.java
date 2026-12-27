@@ -24,6 +24,7 @@ import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
@@ -126,10 +127,11 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         String milestone = TextRule.MILESTONE_NAME.optional(c.milestone());
         String milestoneId = MilestoneIds.optional(c.milestoneId());
         if (milestone != null && !create) {
-            throw ValidationException.invalid("milestone", ValidationReason.EXISTS_ONLY_FOR, "create");
+            throw ValidationException.invalid("milestone", ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_CREATE.text());
         }
         if (milestoneId != null && !create) {
-            throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.EXISTS_ONLY_FOR, "create");
+            throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.EXISTS_ONLY_FOR,
+                    ErrorPhrase.ACTION_CREATE.text());
         }
         EntityFields fields = editors.parse(entity, c.fields());
         if (create) {

@@ -19,6 +19,7 @@ import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.database.repository.TestRunCoverageRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.testformat.IngestFormatException;
 import org.veridger.testformat.IngestLimits;
@@ -147,7 +148,7 @@ class TestIngestSteps {
         }
         if (received.bytes() + length > file.byteSize()) {
             throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH,
-                    List.of("size " + (received.bytes() + length) + ", declared " + file.byteSize()));
+                    List.of(ErrorPhrase.SIZE_DECLARED.text(received.bytes() + length, file.byteSize())));
         }
         return progress(file, received);
     }

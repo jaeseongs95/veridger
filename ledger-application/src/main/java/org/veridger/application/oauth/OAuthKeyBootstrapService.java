@@ -20,6 +20,7 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthKeyRequestRepository;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
@@ -113,7 +114,7 @@ public class OAuthKeyBootstrapService {
             // no key on disk may sign: a key that stopped signing never signs again, so the startup refuses it rather
             // than bring it back (the startup leaves such keys out of the keys it loads and makes a new one)
             throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE,
-                    List.of("no oauth signing key on disk may sign"));
+                    List.of(ErrorPhrase.NO_SIGNING_KEY.text()));
         }
         if (forcingRotation) {
             keyRequests.fulfillAllPending(now, chosenActive.keyId());

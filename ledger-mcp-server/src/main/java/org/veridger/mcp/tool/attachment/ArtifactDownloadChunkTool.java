@@ -8,6 +8,7 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.ConditionalOnAttachments;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.mcp.tool.AttachmentOutputs;
@@ -42,7 +43,7 @@ public class ArtifactDownloadChunkTool implements ToolAdapter {
     private AttachmentFlow.TicketedRead ticketedRead(String downloadTicket) {
         var claims = downloads.verify(downloadTicket)
                 .orElseThrow(() -> ValidationException.invalid("downloadTicket", ValidationReason.MUST_MATCH,
-                        "a live download ticket"));
+                        ErrorPhrase.LIVE_DOWNLOAD_TICKET.text()));
         return new AttachmentFlow.TicketedRead(claims.author(), claims.attachmentId(), claims.seq());
     }
 }

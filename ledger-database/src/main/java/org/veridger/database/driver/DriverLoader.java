@@ -25,6 +25,7 @@ import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
@@ -116,10 +117,11 @@ public class DriverLoader {
                             + "register a driver with the driver-register command"));
         }
         if (jar == null || className == null || className.isBlank()) {
-            throw invalid((hasJar ? "ledger.jdbc.driver.class-name" : "ledger.jdbc.driver.jar") + " is missing");
+            throw invalid(ErrorPhrase.DRIVER_SETTING_MISSING
+                    .text(hasJar ? "ledger.jdbc.driver.class-name" : "ledger.jdbc.driver.jar"));
         }
         if (sha256 == null) {
-            throw invalid("ledger.jdbc.driver.sha256 is missing");
+            throw invalid(ErrorPhrase.DRIVER_SETTING_MISSING.text("ledger.jdbc.driver.sha256"));
         }
         return open(jar, className, sha256).driver();
     }
@@ -148,8 +150,7 @@ public class DriverLoader {
             copyJar(jar, copy);
             Sha256 actual = digestOf(copy);
             if (expectedDigest != null && !Objects.equals(actual.hex(), expectedDigest)) {
-                throw invalid("digest mismatch for " + jar + ": registered " + expectedDigest + " but the file is "
-                        + actual.hex());
+                throw invalid(ErrorPhrase.DRIVER_DIGEST_MISMATCH.text(jar, expectedDigest, actual.hex()));
             }
             RegisteredDriver driver = instantiate(copy, jar, className);
             handedOver = true;
@@ -163,23 +164,22 @@ public class DriverLoader {
 
     private static void requireUsablePath(Path jar) {
         if (!jar.isAbsolute()) {
-            throw invalid("the jar path must be absolute: " + jar);
+            throw invalid(ErrorPhrase.DRIVER_PATH_NOT_ABSOLUTE.text(jar));
         }
         if (!Objects.equals(jar, jar.normalize())) {
-            throw invalid("the jar path must not contain '..' or '.' segments: " + jar);
+            throw invalid(ErrorPhrase.DRIVER_PATH_DOT_SEGMENTS.text(jar));
         }
         if (jar.toString().contains(PLACEHOLDER_START)) {
-            throw invalid("the jar path must not contain '" + PLACEHOLDER_START
-                    + "' (a configuration placeholder would be resolved when the registration is read): " + jar);
+            throw invalid(ErrorPhrase.DRIVER_PATH_PLACEHOLDER.text(jar));
         }
         if (Files.isDirectory(jar)) {
-            throw invalid("the jar path is a directory: " + jar);
+            throw invalid(ErrorPhrase.DRIVER_PATH_IS_DIRECTORY.text(jar));
         }
         if (!Files.isRegularFile(jar)) {
-            throw invalid("the jar does not exist: " + jar);
+            throw invalid(ErrorPhrase.DRIVER_JAR_MISSING.text(jar));
         }
         if (!Files.isReadable(jar)) {
-            throw invalid("the jar is not readable: " + jar);
+            throw invalid(ErrorPhrase.DRIVER_JAR_UNREADABLE.text(jar));
         }
     }
 
@@ -197,7 +197,7 @@ public class DriverLoader {
         try (SeekableByteChannel channel = Files.newByteChannel(jar, StandardOpenOption.READ)) {
             BasicFileAttributes opened = Files.readAttributes(jar, BasicFileAttributes.class);
             if (!opened.isRegularFile()) {
-                throw invalid("the jar is not a regular file: " + jar);
+                throw invalid(ErrorPhrase.DRIVER_JAR_NOT_REGULAR.text(jar));
             }
             long length = 0;
             byte[] piece = new byte[8192];
@@ -211,10 +211,11 @@ public class DriverLoader {
             boolean same = Objects.equals(opened.fileKey(), after.fileKey()) && opened.size() == after.size()
                     && length == after.size() && Objects.equals(opened.lastModifiedTime(), after.lastModifiedTime());
             if (!same) {
-                throw invalid("the jar changed while it was read: " + jar);
+                throw invalid(ErrorPhrase.DRIVER_JAR_CHANGED.text(jar));
             }
         } catch (IOException e) {
-            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of("cannot read " + jar), e);
+            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
+                    List.of(ErrorPhrase.DRIVER_CANNOT_READ.text(jar)), e);
         }
     }
 
@@ -235,7 +236,7 @@ public class DriverLoader {
             return PinnedDirectory.real(copy);
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("cannot make a private copy of the jar"), e);
+                    List.of(ErrorPhrase.DRIVER_COPY_NOT_MADE.text()), e);
         }
     }
 
@@ -262,7 +263,7 @@ public class DriverLoader {
 
     private static InfrastructureException notWritten(IOException cause) {
         return new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                List.of("cannot write the private copy of the jar"), cause);
+                List.of(ErrorPhrase.DRIVER_COPY_NOT_WRITTEN.text()), cause);
     }
 
     private static Sha256 digestOf(Path copy) {
@@ -270,7 +271,7 @@ public class DriverLoader {
             return Sha256.ofStream(in);
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("cannot read the private copy of the jar"), e);
+                    List.of(ErrorPhrase.DRIVER_COPY_NOT_READ.text()), e);
         }
     }
 
@@ -278,14 +279,14 @@ public class DriverLoader {
     private static RegisteredDriver instantiate(Path copy, Path registered, String className) {
         try (ZipFile archive = new ZipFile(copy.toFile())) {
             if (archive.size() == 0) {
-                throw invalid("the file is an empty archive: " + registered);
+                throw invalid(ErrorPhrase.DRIVER_ARCHIVE_EMPTY.text(registered));
             }
         } catch (ZipException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("the file is not a jar archive: " + registered), e);
+                    List.of(ErrorPhrase.DRIVER_NOT_ARCHIVE.text(registered)), e);
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("cannot read " + registered), e);
+                    List.of(ErrorPhrase.DRIVER_CANNOT_READ.text(registered)), e);
         }
         URLClassLoader loader = null;
         try {
@@ -295,23 +296,23 @@ public class DriverLoader {
             loader = new URLClassLoader(new URL[] {url}, ClassLoader.getPlatformClassLoader());
             Class<?> type = Class.forName(className, false, loader);
             if (!Driver.class.isAssignableFrom(type)) {
-                throw invalid("class " + className + " does not implement java.sql.Driver");
+                throw invalid(ErrorPhrase.DRIVER_CLASS_NOT_DRIVER.text(className));
             }
             Constructor<?> constructor = type.getConstructor();
             return new RegisteredDriver((Driver) constructor.newInstance(), loader, copy);
         } catch (ClassNotFoundException e) {
             closeQuietly(loader);
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("class " + className + " is not in " + registered), e);
+                    List.of(ErrorPhrase.DRIVER_CLASS_NOT_IN_JAR.text(className, registered)), e);
         } catch (NoSuchMethodException e) {
             closeQuietly(loader);
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("class " + className + " has no public no-argument constructor"), e);
+                    List.of(ErrorPhrase.DRIVER_CLASS_NO_CONSTRUCTOR.text(className)), e);
         } catch (InvocationTargetException | InstantiationException | IllegalAccessException
                 | LinkageError | MalformedURLException e) {
             closeQuietly(loader);
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("class " + className + " cannot be instantiated: " + e), e);
+                    List.of(ErrorPhrase.DRIVER_CLASS_NOT_INSTANTIABLE.text(className, e)), e);
         } catch (InfrastructureException e) {
             closeQuietly(loader);
             throw e;

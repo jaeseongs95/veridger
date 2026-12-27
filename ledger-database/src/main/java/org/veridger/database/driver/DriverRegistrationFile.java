@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.NewFile;
@@ -136,11 +137,11 @@ public final class DriverRegistrationFile {
             driver = values.isObject() ? Optional.of(YAML.treeToValue(values, Document.Driver.class)) : Optional.empty();
         } catch (JacksonException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("the registration file " + file + " cannot be read"), e);
+                    List.of(ErrorPhrase.REGISTRATION_UNREADABLE.text(file)), e);
         }
         return Optional.of(driver.flatMap(DriverRegistrationFile::entry)
-                .orElseThrow(() -> new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of("the registration file "
-                        + file + " does not name the jar, the class-name, the sha256 and the registered-at of a driver"))));
+                .orElseThrow(() -> new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of(
+                        ErrorPhrase.REGISTRATION_INCOMPLETE.text(file)))));
     }
 
     /** The values of the driver, or none when one of them is missing. */
