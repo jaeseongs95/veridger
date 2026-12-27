@@ -17,6 +17,7 @@
 <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="drafts" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.DraftItemView>"*/-->
 <!--/*@thymesVar id="filter" type="org.veridger.application.admin.WorkRuleScreens.RuleFilter"*/-->
+<!--/*@thymesVar id="limits" type="org.veridger.admin.console.InputLimits"*/-->
 <!--/*@thymesVar id="linkSetForm" type="org.veridger.admin.console.WorkRulesController.LinkSetForm"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="formOutdated" type="java.lang.Boolean"*/-->
@@ -147,7 +148,7 @@
       </div>
     </section>
 
-    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, addKey=${addDraftKey}, draftRev=${draftRev}, draft=${addDraft}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/projects/{id}/rules/drafts(id=${project.id()})}, addKey=${addDraftKey}, draftRev=${draftRev}, draft=${addDraft}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, limits=${limits})}"></th:block>
     <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, draftRev=${draftRev}, deleteAction=@{/projects/{id}/rules/drafts/delete(id=${project.id()})}, publishTabHref=@{/projects/{id}/rules(id=${project.id()},tab='publish')})}"></th:block>
 
     <section class="card">

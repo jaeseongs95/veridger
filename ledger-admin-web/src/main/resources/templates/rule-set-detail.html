@@ -170,7 +170,7 @@
     </section>
 
     <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
-      <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, addKey=${addDraftKey}, draftRev=${draftRev}, draft=${addDraft}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
+      <th:block th:replace="~{rule-fragments :: addDraftCard(draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, addKey=${addDraftKey}, draftRev=${draftRev}, draft=${addDraft}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds}, limits=${limits})}"></th:block>
       <th:block th:replace="~{rule-fragments :: draftsCard(drafts=${drafts}, draftRev=${draftRev}, deleteAction=@{/rule-sets/{code}/drafts/delete(code=${ruleSet.setCode()})}, publishTabHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='publish')})}"></th:block>
     </th:block>
   </th:block>
