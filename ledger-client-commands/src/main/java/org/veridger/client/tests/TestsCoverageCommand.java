@@ -74,12 +74,7 @@ public class TestsCoverageCommand implements Command {
         if (!CodeCoverage.COMMIT.matcher(commit).matches()) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        String resultsOption = CliOptions.valueOrNull(arguments, RESULTS);
-        String outOption = CliOptions.valueOrNull(arguments, OUT);
-        if ((resultsOption == null) != (outOption == null)) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
-        }
-        Path target = outOption == null ? null : NewTarget.checked(call, outOption);
+        Placement placement = placement(arguments, call);
         List<Path> reports = TestFileSet.expand(call, operands);
 
         CoverageReports measured = new CoverageReports();
@@ -87,13 +82,28 @@ public class TestsCoverageCommand implements Command {
             read(report, call.messages(), () -> TestFileSet.readContent(report, content -> measured.add(content, name -> placed(report, name))));
         }
         CodeCoverage coverage = total(measured, commit, reports.getFirst(), call.messages());
-        if (resultsOption != null && target != null) {
-            Path results = call.input(resultsOption, ClientErrorCode.TESTS_NO_FILES);
-            write(target, results, coverage, call.messages());
+        if (placement != null) {
+            write(placement.target(), call.input(placement.results(), ClientErrorCode.TESTS_NO_FILES), coverage, call.messages());
         }
         call.output().info(json.writeValueAsString(new Summary(reports.size(), measured.files(), commit,
                 coverage.lines().total(), coverage.lines().covered(), coverage.branches().total(), coverage.branches().covered(),
-                target == null ? null : target.toString())));
+                placement == null ? null : placement.target().toString())));
+    }
+
+    /** The result file to copy with the coverage and the new file to write: both options or neither. */
+    private record Placement(String results, Path target) {
+    }
+
+    private static @Nullable Placement placement(ApplicationArguments arguments, CommandCall call) {
+        String results = CliOptions.valueOrNull(arguments, RESULTS);
+        String out = CliOptions.valueOrNull(arguments, OUT);
+        if (results == null && out == null) {
+            return null;
+        }
+        if (results == null || out == null) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        return new Placement(results, NewTarget.checked(call, out));
     }
 
     /**

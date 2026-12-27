@@ -51,11 +51,10 @@ public record CodeCoverage(String commit, Part lines, Part branches) {
         }
     }
 
-    /** The name of a commit in full, or the failure of the field {@code commit}. */
-    public static String requireCommit(@Nullable String commit) {
+    /** Fails the field {@code commit} unless it names a commit in full. */
+    private static void requireCommit(@Nullable String commit) {
         if (commit == null || !COMMIT.matcher(commit).matches()) {
             throw ValidationException.invalid("commit", ValidationReason.MUST_MATCH, COMMIT.pattern());
         }
-        return commit;
     }
 }

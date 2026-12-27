@@ -19,7 +19,6 @@ public class McpDetailReadService {
 
     private final ReadGate readGate;
     private final VerifiedDetailService verifiedDetails;
-    private final DetailService details;
     private final GetWithDetailsService get;
     private final AdrReadService adrs;
     private final ReviewGuidelineNotices notices;

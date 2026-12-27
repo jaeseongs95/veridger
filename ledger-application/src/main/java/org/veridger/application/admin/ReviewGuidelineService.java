@@ -46,7 +46,7 @@ public class ReviewGuidelineService {
     public void save(@Nullable String raw, long expectedVersion, OwnerIdentity actor) {
         String given = VisibleText.text("guidelines", raw, true, false, ReviewGuidelines.MAX_LENGTH);
         // a text of white space only would tell reviewers to read nothing: it is no guidelines
-        String text = given != null && VisibleText.hasVisibleGlyph(given) ? given : "";
+        String text = VisibleText.hasVisibleGlyph(given) ? given : "";
         // the number of the audit row is the first write: two savings at the same moment take turns, and the second reads the first
         audit.recordFirstIf(actor, OwnerAction.REVIEW_GUIDE_SET, SUBJECT, () -> {
             ReviewGuidelines current = guidelines.newest().orElse(null);
