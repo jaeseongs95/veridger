@@ -80,6 +80,13 @@ public class TestJobRepository {
                 .param("author", key.authorId()).param("key", key.operationKey()).update() == 1;
     }
 
+    /** Notes that a call is still being carried out, so that nobody takes it for cut off. */
+    public void touch(Key key, Instant now) {
+        jdbc.sql("UPDATE test_job SET changed_at = :now " + OF_KEY + " AND state = :running")
+                .param("now", UtcTime.toDb(now)).param("running", TestJobState.RUNNING.token())
+                .param("author", key.authorId()).param("key", key.operationKey()).update();
+    }
+
     /** Ends a call that is being carried out with its answer or refusal. */
     public void end(Key key, TestJobState state, String answer, Instant now) {
         jdbc.sql("UPDATE test_job SET state = :state, answer = :answer, changed_at = :now " + OF_KEY + " AND state = :running")

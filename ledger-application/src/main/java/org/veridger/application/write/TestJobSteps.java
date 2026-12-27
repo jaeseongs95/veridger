@@ -48,7 +48,10 @@ import org.veridger.domain.value.Reason;
 @RequiredArgsConstructor
 class TestJobSteps {
 
-    /** A call that was begun this long ago and never ended was cut off: the longest call measured took under a minute. */
+    /**
+     * A call that nobody has noted as running for this long was cut off. A server that carries a call out notes it every time it
+     * looks for the calls that were left ({@link TestJobs#left}), which is far more often than this.
+     */
     static final Duration LOST_AFTER = Duration.ofMinutes(10);
 
     /** A call that waits this long was accepted by a server that stopped before it began it. */
@@ -136,6 +139,11 @@ class TestJobSteps {
             return Optional.empty();
         }
         return Optional.of(begun);
+    }
+
+    /** Notes that the call is still being carried out. */
+    public void stillRunning(Key key) {
+        jobs.touch(key, now());
     }
 
     public void end(Key key, TestJobState state, String answer) {

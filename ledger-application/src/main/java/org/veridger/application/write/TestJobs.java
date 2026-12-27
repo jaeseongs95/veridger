@@ -3,6 +3,8 @@
 package org.veridger.application.write;
 
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +41,9 @@ public class TestJobs {
     private final TestIngestService results;
     private final LedgerJson json;
     private final ApplicationEventPublisher events;
+
+    /** The calls that threads of this server carry out now. */
+    private final Set<Key> carried = ConcurrentHashMap.newKeySet();
 
     /** A call was accepted and stored: its work is to be carried out, on a thread of whoever hears this. */
     public record Begun(Key key) {
@@ -95,11 +100,14 @@ public class TestJobs {
     /** Does the work of the call and keeps its answer or its refusal; nothing when it is over or somebody else does it. */
     public void carryOut(Key key) {
         steps.begin(key).ifPresent(job -> {
+            carried.add(key);
             try {
                 WriteResult answer = work(job);
                 steps.end(key, TestJobState.DONE, json.write(answer).text());
             } catch (LedgerException refused) {
                 steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(refused)).text());
+            } finally {
+                carried.remove(key);
             }
         });
     }
@@ -112,8 +120,12 @@ public class TestJobs {
                 : manifests.syncAccepted(author, json.readStored(job.request(), TestSyncCommand.class, row));
     }
 
-    /** The calls that were accepted and that nobody carries out, as after a stop of the server. */
+    /**
+     * The calls that were accepted and that nobody carries out, as after a stop of the server. The calls that this server carries
+     * out are noted as running first, so that work which takes long is not begun a second time.
+     */
     public List<Key> left() {
+        carried.forEach(steps::stillRunning);
         return steps.left();
     }
 
