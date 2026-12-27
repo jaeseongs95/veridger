@@ -578,8 +578,8 @@ class PinnedDirectoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7224")
     @Test
-    @DisplayName("another file that takes the place of the new one while it is written never gets the name: the host refuses to "
-            + "replace an open file, or the write is refused")
+    @DisplayName("another file that takes the place of the new one while it is written never gets the name and is not deleted: "
+            + "the host refuses to replace an open file, or the write is refused")
     void aSwappedNewFileNeverGetsTheName(@TempDir Path temp) throws IOException {
         Path root = Files.createDirectory(temp.resolve("pinned"));
         Path file = Files.writeString(root.resolve("data.bin"), "old");
@@ -602,7 +602,15 @@ class PinnedDirectoryTest {
                 assertThat(changed).hasMessageContaining("changed while it was written");
                 refused = true;
             }
-            assertThat(pinned.listNames()).containsExactly("data.bin");
+            if (swapped.get()) {
+                // the file that took the name of the new one is not ours to delete
+                List<String> names = pinned.listNames();
+                assertThat(names).hasSize(2).contains("data.bin");
+                assertThat(root.resolve(names.stream().filter(name -> !"data.bin".equals(name)).findFirst().orElseThrow()))
+                        .hasContent("another");
+            } else {
+                assertThat(pinned.listNames()).containsExactly("data.bin");
+            }
         }
         assertThat(file).hasContent(swapped.get() ? "old" : "new");
         assertThat(refused).as("refused exactly when it was swapped").isEqualTo(swapped.get());

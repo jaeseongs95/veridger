@@ -124,16 +124,11 @@ class TestIngestRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7466")
     @Test
-    @DisplayName("the staged files are counted per project while they have not expired")
-    void stagedFilesAreCounted() {
-        manifest("m-1", null, null, false, "claude:alice", T0);
-        manifest("m-2", null, null, false, "codex:bob", T0);
-        manifest("m-3", null, null, false, "claude:alice", T0.minus(Duration.ofHours(2)));
+    @DisplayName("a file that failed keeps its line, its problem and the reader that found it")
+    void aFailedFileIsKept() {
         results("r-1", runIds.getFirst(), T0, 10);
         ingests.markFailed("r-1", "junit-2", T0.plusSeconds(60), 7L, "not XML");
 
-        assertThat(ingests.stagedInProject(project, T0.plusSeconds(1))).isEqualTo(2);
-        assertThat(ingests.stagedInProject(project, T0.plus(Duration.ofHours(1)))).isZero();
         assertThat(ingests.find("r-1").orElseThrow()).extracting(Ingest::state, Ingest::errorLine, Ingest::errorText,
                 Ingest::parserVersion).containsExactly(TestIngestState.FAILED, 7L, "not XML", "junit-2");
     }

@@ -31,28 +31,26 @@ class TestIngestPropertiesTest {
         DataSize one = DataSize.ofBytes(1);
         Duration zero = Duration.ZERO;
         Duration oneHour = Duration.ofHours(1);
-        assertThat(new TestIngestProperties(one, zero, oneHour, 1, 100_000).retention()).isZero();
-        assertThatThrownBy(() -> new TestIngestProperties(DataSize.ofBytes(0), zero, oneHour, 1, 1))
+        assertThat(new TestIngestProperties(one, zero, oneHour, 100_000).retention()).isZero();
+        assertThatThrownBy(() -> new TestIngestProperties(DataSize.ofBytes(0), zero, oneHour, 1))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, Duration.ofSeconds(-1), oneHour, 1, 1))
+        assertThatThrownBy(() -> new TestIngestProperties(one, Duration.ofSeconds(-1), oneHour, 1))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, zero, 1, 1))
+        assertThatThrownBy(() -> new TestIngestProperties(one, zero, zero, 1))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 0, 1))
+        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 0))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 0))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(LIMITS);
-        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 100_001))
+        assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 100_001))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(LIMITS);
 
-        // the deprecated setting of the files of one author is still accepted, whatever it holds, and changes nothing
+        // the deprecated settings of the numbers of staged files are still accepted, whatever it holds, and changes nothing
         Binder old = new Binder(new MapConfigurationPropertySource(Map.of("ledger.tests.ingest.staged-per-author", "0",
+                "ledger.tests.ingest.staged-per-project", "0",
                 "ledger.tests.ingest.shard-rows", "7")));
         assertThat(old.bindOrCreate("ledger.tests.ingest", TestIngestProperties.class).shardRows()).isEqualTo(7);
     }

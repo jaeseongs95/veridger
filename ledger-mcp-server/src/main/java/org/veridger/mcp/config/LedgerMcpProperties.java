@@ -30,7 +30,6 @@ import org.veridger.web.RequestBodyLimit;
  * @param maxRequestSize     the largest request body
  * @param codePollInterval   how often the common-code revision is read to notice changes made by another process
  * @param sessionIdleTimeout how long an inactive Streamable HTTP MCP session may stay in memory before eviction
- * @param maxSessions        maximum number of concurrent Streamable HTTP MCP sessions held in memory
  * @param keepAliveInterval  interval for Streamable HTTP SSE keep-alive pings to detect dead client connections
  * @param oauth              optional standard OAuth 2.1 authorization server settings ({@code ledger.mcp.oauth.*})
  */
@@ -41,7 +40,6 @@ public record LedgerMcpProperties(@Nullable String token,
         @DefaultValue List<String> allowedOrigins, @DefaultValue("1MB") @NotNull DataSize maxRequestSize,
         @DefaultValue("5s") @NotNull Duration codePollInterval,
         @DefaultValue("30m") @NotNull Duration sessionIdleTimeout,
-        @DefaultValue("1000") long maxSessions,
         @DefaultValue("30s") @NotNull Duration keepAliveInterval,
         @DefaultValue OAuth oauth) {
 
@@ -107,12 +105,6 @@ public record LedgerMcpProperties(@Nullable String token,
         return isPositive(sessionIdleTimeout);
     }
 
-    /** The Streamable HTTP session cap must be at least 1 and bounded to prevent unbounded heap retention. */
-    @AssertTrue(message = "ledger.mcp.max-sessions must be between 1 and 100000")
-    public boolean isMaxSessionsUsable() {
-        return maxSessions >= 1L && maxSessions <= 100_000L;
-    }
-
     /** The Streamable HTTP keep-alive interval must be zero (disabled) or strictly positive. */
     @AssertTrue(message = "ledger.mcp.keep-alive-interval must be zero (disabled) or positive")
     public boolean isKeepAliveIntervalUsable() {
@@ -175,7 +167,7 @@ public record LedgerMcpProperties(@Nullable String token,
     public String toString() {
         return "LedgerMcpProperties[token=<hidden>, allowedHosts=" + allowedHosts + ", allowedOrigins="
                 + allowedOrigins + ", maxRequestSize=" + maxRequestSize + ", codePollInterval=" + codePollInterval
-                + ", sessionIdleTimeout=" + sessionIdleTimeout + ", maxSessions=" + maxSessions
+                + ", sessionIdleTimeout=" + sessionIdleTimeout
                 + ", keepAliveInterval=" + keepAliveInterval + ", oauthEnabled=" + oauth.enabled() + "]";
     }
 }

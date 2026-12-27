@@ -32,10 +32,11 @@ the same fields and the ones about exceeded projects in the preview of the manag
 error codes `RULES_LIMIT`, `GRANT_PRESET_LIMIT` and `TESTS_TOO_MANY_FILES`, which nothing answers any more. The problem
 `TOO_MANY_CASES` of a refused test file is gone with the limit it told of. An empty list where an entry is needed is refused with
 the reason that the argument is required, no longer with a range of counts. The numbers that are left bound a size or a form, or
-belong to what anybody can reach without signing in (the dynamic registration of OAuth clients) or to what a server holds at
-once (the setting `ledger.mcp.max-sessions` and the staged test files of one project). The number of staged test files of one
-author and the number of MCP sessions of one caller have no limit of their own either: the setting
-`ledger.tests.ingest.staged-per-author` is still accepted, is not read any more and is deprecated.
+belong to what anybody can reach without signing in (the dynamic registration of OAuth clients). The limit of one staged test
+file per project and the limit of 1000 MCP sessions of the server are gone as well, as is any limit on the number of staged test
+files of one author and of MCP sessions of one caller: the settings `ledger.tests.ingest.staged-per-author`,
+`ledger.tests.ingest.staged-per-project` and `ledger.mcp.max-sessions` are still accepted, are not read any more and are
+deprecated.
 
 18.2.0 also replaces the old ways of linking test cases, by a decision of the owner: the link kind `test_case_spec` of `ledger_link`,
 `spec_ids` of `ledger_test_case_save` and `op=test_case_save`, the batch operation `op=test_scope` and the view `scope` of `ledger_tests`

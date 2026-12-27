@@ -153,7 +153,9 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * the rename; Windows also renames without the right to replace, elsewhere a file that comes in between is replaced.
      *
      * <p>{@code content} is not held in memory. When it fails, for example because it finds that what it copied is not what it
-     * should be, its failure is passed on, the temporary file is deleted and {@code name} stays as it was.
+     * should be, its failure is passed on, the temporary file is deleted and {@code name} stays as it was. A file that took the
+     * name of the temporary file meanwhile is left where it is; where the host deletes by name only, a file that takes that name
+     * in the very moment of the deletion cannot be told apart.
      */
     void writeAtomic(String name, NewFile file, Content content) throws IOException;
 

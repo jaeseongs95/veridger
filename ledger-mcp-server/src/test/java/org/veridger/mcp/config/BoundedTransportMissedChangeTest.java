@@ -77,7 +77,7 @@ class BoundedTransportMissedChangeTest {
     private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
     private final BoundedStreamableServerTransportProvider transport = fixture.create(false, null,
-            Duration.ofSeconds(30), 4L, CLOCK);
+            Duration.ofSeconds(30), CLOCK);
     private @Nullable String lastIssuedSessionId;
 
     @AfterEach

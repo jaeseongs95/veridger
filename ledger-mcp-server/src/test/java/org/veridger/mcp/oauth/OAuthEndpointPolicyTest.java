@@ -74,7 +74,7 @@ class OAuthEndpointPolicyTest {
 
     private static LedgerMcpProperties properties(LedgerMcpProperties.OAuth oauth) {
         return new LedgerMcpProperties("secret-bearer-token-0123456789", List.of("127.0.0.1"), List.of(),
-                DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30),
+                DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(30), Duration.ofSeconds(30),
                 oauth);
     }
 

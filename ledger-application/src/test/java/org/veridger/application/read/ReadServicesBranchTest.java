@@ -540,6 +540,26 @@ class ReadServicesBranchTest {
         verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(lastWeek, oldestFirst, null);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-2")
+    @Test
+    @DisplayName("a blank criterion of the history filters nothing")
+    void blankHistoryCriteriaFilterNothing() {
+        HistoryQueryRepository queries = mock(HistoryQueryRepository.class);
+        HistoryService history = new HistoryService(queries, mock(HistoryRepository.class), new Cursors(),
+                mock(MilestoneRepository.class), mock(HistoryRedaction.class),
+                java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC));
+        HistoryQueryRepository.Filter lastWeek = HistoryQueryRepository.Filter.NONE
+                .since(T1.minus(HistoryService.DEFAULT_PERIOD));
+        DateQuery oldestFirst = new DateQuery(null, null, null, DateQuery.Column.OCCURRED, true);
+        when(queries.positions(eq(lastWeek), any(), eq(oldestFirst), isNull(), isNull()))
+                .thenReturn(new KeysetPage<>(List.of(), false));
+
+        assertThat(history.history(new HistoryQuery(null, null, null, " ", " ", " ", " ", " ", " ", " ", null, 10, null, " ",
+                " ")).items()).isEmpty();
+
+        verify(queries).positions(eq(lastWeek), any(), eq(oldestFirst), isNull(), isNull());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1291")
     @Test
     @DisplayName("GetService and ListService fail closed on null-project targets and return matchingCount=0 on disallowed taskId")

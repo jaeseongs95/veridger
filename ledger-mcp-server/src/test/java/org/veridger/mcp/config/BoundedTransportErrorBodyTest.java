@@ -3,13 +3,9 @@
 package org.veridger.mcp.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
-import io.modelcontextprotocol.spec.McpStreamableServerSession;
-import io.modelcontextprotocol.spec.ProtocolVersions;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -33,7 +29,6 @@ import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import reactor.core.publisher.Mono;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -57,15 +52,15 @@ class BoundedTransportErrorBodyTest {
     private final ServerResponse.Context context = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
 
-    private BoundedStreamableServerTransportProvider transportFor(long maxSessions) {
-        return fixture.create(false, null, Duration.ofSeconds(30), maxSessions, clock);
+    private BoundedStreamableServerTransportProvider newTransport() {
+        return fixture.create(false, null, Duration.ofSeconds(30), clock);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6677")
     @Test
     @DisplayName("ERR-BODY-01 a request with a session id that no session has (as after a restart) is 404 with a JSON-RPC error body, for POST, GET and DELETE")
     void unknownSessionIsJsonRpcNotFound() throws Exception {
-        BoundedStreamableServerTransportProvider transport = transportFor(2L);
+        BoundedStreamableServerTransportProvider transport = newTransport();
 
         assertJsonRpcError(send(transport, postRequest(TOOLS_LIST, UNKNOWN_SESSION)), HttpStatus.NOT_FOUND,
                 McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
@@ -89,7 +84,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-02 a malformed message, a missing session id and a wrong Accept header are 400 with a JSON-RPC error body")
     void malformedRequestsAreJsonRpcBadRequest() throws Exception {
-        BoundedStreamableServerTransportProvider transport = transportFor(2L);
+        BoundedStreamableServerTransportProvider transport = newTransport();
 
         assertJsonRpcError(send(transport, postRequest("{not json", null)), HttpStatus.BAD_REQUEST,
                 McpSchema.ErrorCodes.PARSE_ERROR, "Invalid message format");
@@ -120,7 +115,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("an Accept header that names both types with parameters is accepted, and a type with q=0 counts as not accepted")
     void theAcceptHeaderIsReadWithItsParameters() throws Exception {
-        BoundedStreamableServerTransportProvider transport = transportFor(2L);
+        BoundedStreamableServerTransportProvider transport = newTransport();
 
         assertJsonRpcError(send(transport, postAccepting("application/json;q=0.9, text/event-stream;charset=utf-8")),
                 HttpStatus.NOT_FOUND, McpSchema.ErrorCodes.INVALID_REQUEST, "Session not found");
@@ -147,36 +142,15 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-03 an initialize that cannot be served (no session factory yet) is 503 with a JSON-RPC internal error body")
     void initializeWithoutFactoryIsJsonRpcServiceUnavailable() throws Exception {
-        assertJsonRpcError(send(transportFor(2L), postRequest(INITIALIZE, null)), HttpStatus.SERVICE_UNAVAILABLE,
+        assertJsonRpcError(send(newTransport(), postRequest(INITIALIZE, null)), HttpStatus.SERVICE_UNAVAILABLE,
                 McpSchema.ErrorCodes.INTERNAL_ERROR, "Session factory not initialized");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6680")
-    @Test
-    @DisplayName("ERR-BODY-04 an initialize when every session slot is in use and none can be reclaimed is 503 with a JSON-RPC internal error body; the first one was served")
-    void initializeAtCapacityIsJsonRpcServiceUnavailable() throws Exception {
-        BoundedStreamableServerTransportProvider transport = transportFor(1L);
-        McpStreamableServerSession session = mock(McpStreamableServerSession.class);
-        when(session.getId()).thenReturn("session-one");
-        when(session.closeGracefully()).thenReturn(Mono.empty());
-        transport.setSessionFactory(_ -> new McpStreamableServerSession.McpStreamableServerSessionInit(session,
-                Mono.just(McpSchema.InitializeResult.builder(ProtocolVersions.MCP_2025_03_26,
-                        McpSchema.ServerCapabilities.builder().tools(true).build(),
-                        McpSchema.Implementation.builder("veridger-test", "1.0.0").build()).build())));
-
-        Answer first = send(transport, postRequest(INITIALIZE, null));
-        assertThat(first.status()).isEqualTo(HttpStatus.OK);
-        assertThat(first.body()).contains("\"result\"");
-
-        assertJsonRpcError(send(transport, postRequest(INITIALIZE, null)), HttpStatus.SERVICE_UNAVAILABLE,
-                McpSchema.ErrorCodes.INTERNAL_ERROR, "Maximum number of concurrent sessions reached");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6681")
     @Test
     @DisplayName("ERR-BODY-05 an initialize that the session factory refuses is 400 with a JSON-RPC invalid params error body")
     void initializeRefusedByTheFactoryIsJsonRpcBadRequest() throws Exception {
-        BoundedStreamableServerTransportProvider transport = transportFor(2L);
+        BoundedStreamableServerTransportProvider transport = newTransport();
         transport.setSessionFactory(_ -> {
             throw new IllegalArgumentException("refused");
         });
@@ -189,7 +163,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-06 requests received after shutdown starts return 503 with a JSON-RPC error body")
     void requestsDuringShutdownReturnJsonRpcServiceUnavailable() throws Exception {
-        BoundedStreamableServerTransportProvider transport = transportFor(2L);
+        BoundedStreamableServerTransportProvider transport = newTransport();
         transport.closeGracefully().block();
 
         assertJsonRpcError(send(transport, postRequest(INITIALIZE, null)), HttpStatus.SERVICE_UNAVAILABLE,

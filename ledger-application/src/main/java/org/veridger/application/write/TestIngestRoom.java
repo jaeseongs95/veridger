@@ -54,7 +54,7 @@ class TestIngestRoom {
     /** Keeps the place of a file that the author is about to send, when there is room for it. */
     TestIngestRepository.Ingest stage(String project, String author, TestResultsOperation.Upload upload, Destination destination,
             Instant now) {
-        requireRoom(project, upload.size(), now);
+        requireRoom(upload.size());
         TestIngestRepository.Ingest file = new TestIngestRepository.Ingest(UUID.randomUUID().toString(), project,
                 destination.milestoneId(), destination.runId(), upload.sha256().hex(), upload.size(), upload.format(),
                 IngestLimits.PARSER_VERSION, TestIngestState.STAGED, null, null, author, now, now.plus(limits.abandonAfter()),
@@ -95,16 +95,13 @@ class TestIngestRoom {
     }
 
     /**
-     * Refuses a new staged file over the limit of open files of the project, or over the budget. The budget spans the whole
-     * server, so the lock of the project does not keep two requests from counting the same room: the counts are read after the
-     * row of the upload quota gate is locked, which every request that stages a test file takes until its commit. The attachment steps that lock that row lock no project, so the order project,
-     * then gate never waits on itself.
+     * Refuses a new staged file over the budget. The budget spans the whole server, so the lock of the project does not keep
+     * two requests from counting the same room: the count is read after the row of the upload quota gate is locked, which every
+     * request that stages a test file takes until its commit. The attachment steps that lock that row lock no project, so the
+     * order project, then gate never waits on itself.
      */
-    private void requireRoom(String project, long size, Instant now) {
+    private void requireRoom(long size) {
         gateRow.lockQuotaGate();
-        if (ingests.stagedInProject(project, now) >= limits.stagedPerProject()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of(ErrorPhrase.TEST_INGEST_PROJECT.text()));
-        }
         if (ingests.keptBytes() + size > limits.budgetBytes().toBytes()) {
             throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of(ErrorPhrase.TEST_INGEST_BUDGET.text()));
         }

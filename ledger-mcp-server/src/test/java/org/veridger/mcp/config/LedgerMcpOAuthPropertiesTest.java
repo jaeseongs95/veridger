@@ -47,7 +47,7 @@ class LedgerMcpOAuthPropertiesTest {
 
     private static LedgerMcpProperties with(OAuth oauth) {
         return new LedgerMcpProperties("token", List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
-                Duration.ofSeconds(5), Duration.ofMinutes(30), 1000L, Duration.ofSeconds(30), oauth);
+                Duration.ofSeconds(5), Duration.ofMinutes(30), Duration.ofSeconds(30), oauth);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6718")

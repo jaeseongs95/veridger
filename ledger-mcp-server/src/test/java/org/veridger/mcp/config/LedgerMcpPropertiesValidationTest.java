@@ -42,10 +42,12 @@ class LedgerMcpPropertiesValidationTest {
         assertThat(bound.maxRequestSize()).isEqualTo(DataSize.ofMegabytes(1));
         assertThat(bound.codePollInterval()).isEqualTo(Duration.ofSeconds(5));
         assertThat(bound.sessionIdleTimeout()).isEqualTo(TestMcpProperties.SESSION_IDLE_TIMEOUT);
-        assertThat(bound.maxSessions()).isEqualTo(TestMcpProperties.MAX_SESSIONS);
         assertThat(bound.keepAliveInterval()).isEqualTo(TestMcpProperties.KEEP_ALIVE_INTERVAL);
         assertThat(bound.oauth()).isEqualTo(TestMcpProperties.oauthOff());
         assertThat(bound.oauth().dcrMaxClients()).isEqualTo(100);
+
+        // the deprecated limit of the sessions is still accepted, whatever it holds, and changes nothing
+        assertThat(TestMcpProperties.bound(Map.of("token", TOKEN, "max-sessions", "0"))).hasToString(bound.toString());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6892")
@@ -73,7 +75,6 @@ class LedgerMcpPropertiesValidationTest {
                 .contains("token=<hidden>")
                 .contains("allowedHosts=[127.0.0.1, localhost]")
                 .contains("allowedOrigins=[http://localhost:3000]")
-                .contains("maxSessions=1000")
                 .doesNotContain(TOKEN);
     }
 
@@ -101,32 +102,21 @@ class LedgerMcpPropertiesValidationTest {
     @Test
     @DisplayName("isSessionIdleTimeoutUsable requires a strictly positive duration")
     void sessionIdleTimeoutBoundaries() {
-        assertThat(withSessionSettings(Duration.ofSeconds(-1), 10L, Duration.ZERO).isSessionIdleTimeoutUsable())
+        assertThat(withSessionSettings(Duration.ofSeconds(-1), Duration.ZERO).isSessionIdleTimeoutUsable())
                 .isFalse();
-        assertThat(withSessionSettings(Duration.ZERO, 10L, Duration.ZERO).isSessionIdleTimeoutUsable()).isFalse();
-        assertThat(withSessionSettings(Duration.ofMillis(1), 10L, Duration.ZERO).isSessionIdleTimeoutUsable())
+        assertThat(withSessionSettings(Duration.ZERO, Duration.ZERO).isSessionIdleTimeoutUsable()).isFalse();
+        assertThat(withSessionSettings(Duration.ofMillis(1), Duration.ZERO).isSessionIdleTimeoutUsable())
                 .isTrue();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6724")
-    @Test
-    @DisplayName("isMaxSessionsUsable enforces inclusive range 1 to 100000")
-    void maxSessionsBoundaries() {
-        assertThat(withSessionSettings(Duration.ofMinutes(5), -1L, Duration.ZERO).isMaxSessionsUsable()).isFalse();
-        assertThat(withSessionSettings(Duration.ofMinutes(5), 0L, Duration.ZERO).isMaxSessionsUsable()).isFalse();
-        assertThat(withSessionSettings(Duration.ofMinutes(5), 1L, Duration.ZERO).isMaxSessionsUsable()).isTrue();
-        assertThat(withSessionSettings(Duration.ofMinutes(5), 100_000L, Duration.ZERO).isMaxSessionsUsable()).isTrue();
-        assertThat(withSessionSettings(Duration.ofMinutes(5), 100_001L, Duration.ZERO).isMaxSessionsUsable()).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6725")
     @Test
     @DisplayName("isKeepAliveIntervalUsable allows zero or positive and rejects negative")
     void keepAliveIntervalBoundaries() {
-        assertThat(withSessionSettings(Duration.ofMinutes(5), 10L, Duration.ofMillis(-1)).isKeepAliveIntervalUsable())
+        assertThat(withSessionSettings(Duration.ofMinutes(5), Duration.ofMillis(-1)).isKeepAliveIntervalUsable())
                 .isFalse();
-        assertThat(withSessionSettings(Duration.ofMinutes(5), 10L, Duration.ZERO).isKeepAliveIntervalUsable()).isTrue();
-        assertThat(withSessionSettings(Duration.ofMinutes(5), 10L, Duration.ofMillis(1)).isKeepAliveIntervalUsable())
+        assertThat(withSessionSettings(Duration.ofMinutes(5), Duration.ZERO).isKeepAliveIntervalUsable()).isTrue();
+        assertThat(withSessionSettings(Duration.ofMinutes(5), Duration.ofMillis(1)).isKeepAliveIntervalUsable())
                 .isTrue();
     }
 
@@ -134,13 +124,13 @@ class LedgerMcpPropertiesValidationTest {
     @Test
     @DisplayName("isSessionIdleTimeoutLongerThanKeepAlive handles zero opt-out, equal, shorter, and longer durations")
     void sessionIdleTimeoutVersusKeepAliveBoundaries() {
-        assertThat(withSessionSettings(Duration.ofMillis(1), 10L, Duration.ZERO)
+        assertThat(withSessionSettings(Duration.ofMillis(1), Duration.ZERO)
                 .isSessionIdleTimeoutLongerThanKeepAlive()).isTrue();
-        assertThat(withSessionSettings(Duration.ofSeconds(11), 10L, Duration.ofSeconds(10))
+        assertThat(withSessionSettings(Duration.ofSeconds(11), Duration.ofSeconds(10))
                 .isSessionIdleTimeoutLongerThanKeepAlive()).isTrue();
-        assertThat(withSessionSettings(Duration.ofSeconds(10), 10L, Duration.ofSeconds(10))
+        assertThat(withSessionSettings(Duration.ofSeconds(10), Duration.ofSeconds(10))
                 .isSessionIdleTimeoutLongerThanKeepAlive()).isFalse();
-        assertThat(withSessionSettings(Duration.ofSeconds(9), 10L, Duration.ofSeconds(10))
+        assertThat(withSessionSettings(Duration.ofSeconds(9), Duration.ofSeconds(10))
                 .isSessionIdleTimeoutLongerThanKeepAlive()).isFalse();
     }
 
@@ -200,22 +190,21 @@ class LedgerMcpPropertiesValidationTest {
                 AUTHORIZATION_URL, KEYS, true, dcrMaxClients,
                 defaults.accessTokenTtl(), defaults.refreshTokenTtl(), defaults.pruneInterval(), pruneRetention);
         return new LedgerMcpProperties(TOKEN, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
-                Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30), oauth);
+                Duration.ofSeconds(5), Duration.ofMinutes(30), Duration.ofSeconds(30), oauth);
     }
 
     private static LedgerMcpProperties withMaxRequestSize(DataSize maxRequestSize) {
         return TestMcpProperties.of(TOKEN, List.of("127.0.0.1"), List.of(), maxRequestSize,
-                Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30));
+                Duration.ofSeconds(5), Duration.ofMinutes(30), Duration.ofSeconds(30));
     }
 
     private static LedgerMcpProperties withCodePollInterval(Duration pollInterval) {
         return TestMcpProperties.of(TOKEN, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
-                pollInterval, Duration.ofMinutes(30), 100L, Duration.ofSeconds(30));
+                pollInterval, Duration.ofMinutes(30), Duration.ofSeconds(30));
     }
 
-    private static LedgerMcpProperties withSessionSettings(Duration idleTimeout, long maxSessions,
-            Duration keepAlive) {
+    private static LedgerMcpProperties withSessionSettings(Duration idleTimeout, Duration keepAlive) {
         return TestMcpProperties.of(TOKEN, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
-                Duration.ofSeconds(5), idleTimeout, maxSessions, keepAlive);
+                Duration.ofSeconds(5), idleTimeout, keepAlive);
     }
 }

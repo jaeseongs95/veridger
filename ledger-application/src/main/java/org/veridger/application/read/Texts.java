@@ -2,6 +2,7 @@
 
 package org.veridger.application.read;
 
+import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -28,6 +29,12 @@ final class Texts {
      */
     static @Nullable String nullIfBlank(@Nullable String text) {
         return VisibleText.token(text).isEmpty() ? null : text;
+    }
+
+    /** The filter that the text of a field gives, or null when the text is null or blank: the field then filters nothing. */
+    static <T> @Nullable T given(@Nullable String raw, Function<String, T> filter) {
+        String text = nullIfBlank(raw);
+        return text == null ? null : filter.apply(text);
     }
 
     /** The project that a read is of, or a validation failure when none is given. */

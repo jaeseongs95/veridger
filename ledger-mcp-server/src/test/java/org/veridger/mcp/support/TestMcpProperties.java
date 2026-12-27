@@ -24,8 +24,6 @@ public final class TestMcpProperties {
 
     /** The default of {@code ledger.mcp.session-idle-timeout}. */
     public static final Duration SESSION_IDLE_TIMEOUT = Duration.ofMinutes(30);
-    /** The default of {@code ledger.mcp.max-sessions}. */
-    public static final long MAX_SESSIONS = 1000L;
     /** The default of {@code ledger.mcp.keep-alive-interval}. */
     public static final Duration KEEP_ALIVE_INTERVAL = Duration.ofSeconds(30);
 
@@ -54,14 +52,14 @@ public final class TestMcpProperties {
     public static LedgerMcpProperties of(@Nullable String token, List<String> allowedHosts, List<String> allowedOrigins,
             DataSize maxRequestSize, Duration codePollInterval) {
         return of(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval, SESSION_IDLE_TIMEOUT,
-                MAX_SESSIONS, KEEP_ALIVE_INTERVAL);
+                KEEP_ALIVE_INTERVAL);
     }
 
     /** The settings with OAuth off. */
     public static LedgerMcpProperties of(@Nullable String token, List<String> allowedHosts, List<String> allowedOrigins,
-            DataSize maxRequestSize, Duration codePollInterval, Duration sessionIdleTimeout, long maxSessions,
+            DataSize maxRequestSize, Duration codePollInterval, Duration sessionIdleTimeout,
             Duration keepAliveInterval) {
         return new LedgerMcpProperties(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval,
-                sessionIdleTimeout, maxSessions, keepAliveInterval, oauthOff());
+                sessionIdleTimeout, keepAliveInterval, oauthOff());
     }
 }

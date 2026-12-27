@@ -185,7 +185,7 @@ class TestIngestCoreTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8735")
     @Test
-    @DisplayName("TCM-UPL-02: a file is published only whole and by its author; a chunk past the declared size, a second staged file of the project and an ingest id given with results are refused")
+    @DisplayName("TCM-UPL-02: a file is published only whole and by its author; a chunk past the declared size and an ingest id given with results are refused, and a second staged file of the project is taken")
     void refusalsBeforeTheFileIsRead(Scenario s) {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
@@ -199,7 +199,7 @@ class TestIngestCoreTest {
         Expect.fails(() -> publish(s, stranger, ingestId), LookupCode.NOT_FOUND);
         Expect.fails(() -> send(s, stranger, ingestId, 1, Arrays.copyOfRange(bytes, 10, bytes.length)),
                 LookupCode.NOT_FOUND);
-        Expect.fails(() -> stage(s, actor, "ci-3", bytes), ConflictCode.ARTIFACT_LIMIT);
+        assertThat(stage(s, actor, "ci-3", bytes).upload()).isNotNull();
         var both = Expect.failure(() -> s.bean(TestResultsFlow.class).record(actor, new TestResultsCommand(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null,
                 List.of(TestRuns.result(s, "acme::one", "PASS")), null,

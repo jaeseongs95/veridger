@@ -63,13 +63,7 @@ public class HistoryService {
             @Nullable String milestone, @Nullable String milestoneId) {
 
         public HistoryQuery {
-            entity = Texts.nullIfBlank(entity);
-            entityId = Texts.nullIfBlank(entityId);
             project = Texts.nullIfBlank(project);
-            op = Texts.nullIfBlank(op);
-            authorId = Texts.nullIfBlank(authorId);
-            atFrom = Texts.nullIfBlank(atFrom);
-            atTo = Texts.nullIfBlank(atTo);
             milestone = TextRule.MILESTONE_NAME.optional(milestone);
             milestoneId = MilestoneIds.optional(milestoneId);
         }
@@ -182,13 +176,13 @@ public class HistoryService {
             }
         }
         HistoryQueryRepository.Filter given = new HistoryQueryRepository.Filter(filteredIds, q.idFrom(), q.idTo(),
-                q.entity() == null ? null : Tokens.parse("entity", q.entity(), HistoryEntity.values()),
-                q.entityId(),
-                q.project() == null ? null : ProjectId.of(q.project()),
-                q.op() == null ? null : Tokens.parse("op", q.op(), HistoryOp.values()),
-                q.authorId(),
-                q.atFrom() == null ? null : UtcInstant.parse("at_from", q.atFrom()).value(),
-                q.atTo() == null ? null : UtcInstant.parse("at_to", q.atTo()).value(),
+                Texts.given(q.entity(), raw -> Tokens.parse("entity", raw, HistoryEntity.values())),
+                Texts.nullIfBlank(q.entityId()),
+                Texts.given(q.project(), ProjectId::of),
+                Texts.given(q.op(), raw -> Tokens.parse("op", raw, HistoryOp.values())),
+                Texts.nullIfBlank(q.authorId()),
+                Texts.given(q.atFrom(), raw -> UtcInstant.parse("at_from", raw).value()),
+                Texts.given(q.atTo(), raw -> UtcInstant.parse("at_to", raw).value()),
                 allowedProjects);
         MaxRows maxRows = cursors.maxRows(q.maxRows());
         String rawMilestone = Texts.nullIfBlank(milestoneOverride) != null ? milestoneOverride : q.milestone();
@@ -226,12 +220,13 @@ public class HistoryService {
         boolean withBefore = q.includeBefore() != null && q.includeBefore();
         // the id of an entity is compared exactly (preserving canonical id <-> prior_id equivalence for TEST_CASE)
         Set<String> allowedEntityIds = null;
-        if (q.entityId() != null) {
+        String entityId = filter.entityId();
+        if (entityId != null) {
             if (filter.entity() == null || filter.entity() == HistoryEntity.TEST_CASE) {
-                Set<String> eq = queries.equivalentTestCaseIds(q.entityId());
-                allowedEntityIds = eq.isEmpty() ? Set.of(q.entityId()) : eq;
+                Set<String> eq = queries.equivalentTestCaseIds(entityId);
+                allowedEntityIds = eq.isEmpty() ? Set.of(entityId) : eq;
             } else {
-                allowedEntityIds = Set.of(q.entityId());
+                allowedEntityIds = Set.of(entityId);
             }
         }
         Set<String> exactIds = allowedEntityIds;
