@@ -370,7 +370,7 @@ class TestRunRepositoryTest {
         assertThat(stateOf(cases.get(2))).hasSize(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-g3-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10448")
     @Test
     @DisplayName("a run with more results than one list of ids holds gives every case its state and replaces every state that "
             + "is older, and the counts of the milestone take each of them")
