@@ -239,7 +239,8 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(refused).as("the one alert that all pages share tells the refused link")
                 .containsOnlyOnce("role=\"alert\" data-refusal").contains("<div class=\"alert-title\">Could not save the form</div>")
-                .doesNotContain("role=\"alert\">");
+                .doesNotContain("role=\"alert\">")
+                .containsPattern("<dialog id=\"card-milestones\"[^>]*data-open-on-load=\"true\"");
         assertThat(refused.indexOf("data-refusal")).as("the milestones of the item tell it")
                 .isGreaterThan(refused.indexOf("id=\"project-milestones\""));
 

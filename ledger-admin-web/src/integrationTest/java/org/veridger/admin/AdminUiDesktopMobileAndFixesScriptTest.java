@@ -315,6 +315,15 @@ class AdminUiDesktopMobileAndFixesScriptTest {
 
             // 6. Verify issue detail '최근 변경' <details> expands cleanly without overlapping or clipping header/rows
             browser.open(base + "/issues/" + longIssue);
+            // the recent changes are one tab of the page; the grid draws its rows when its panel is shown
+            browser.evaluate("""
+                    (async () => {
+                      document.getElementById("issue-recent-tab").click();
+                      while (!document.querySelector("#issue-recent .tabulator-row")) {
+                        await new Promise((resolve) => { setTimeout(resolve, 20); });
+                      }
+                    })()""");
+            browser.settle();
             JsonNode detailHist = browser.evaluate("""
                     (() => {
                       const details = document.querySelector(".veridger-grid .table-text-preview");

@@ -159,6 +159,8 @@ class AdrScreenScriptTest {
         String r6 = accepted(project, "R6", List.of(r5));
         JsonNode result = run("/adrs/" + r3, 1280, 800, """
                 const adr = window.adr;
+                // the chain is one tab of the page
+                adr.q("#adr-chain-tab").click();
                 const summary = adr.q("#adr-chain details summary");
                 const tabs = adr.tabbable().map((element) => element.getAttribute("href") || element.tagName);
                 summary.focus();

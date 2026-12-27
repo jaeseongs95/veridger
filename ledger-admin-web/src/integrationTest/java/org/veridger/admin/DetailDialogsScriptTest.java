@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -26,6 +27,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.AdminServerTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.DevToolsBrowser;
 import org.veridger.admin.support.DevToolsBrowser.Key;
 import org.veridger.admin.support.Seeds;
@@ -34,6 +36,8 @@ import org.veridger.admin.support.TestBrowser;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.write.AdrSaveCommand;
+import org.veridger.application.write.AdrService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.domain.model.ProjectAttrInput;
@@ -56,6 +60,7 @@ class DetailDialogsScriptTest {
     private final GrantService grants;
     private final MilestoneService milestones;
     private final BatchService batch;
+    private final AdrService adrs;
 
     /** The browser of the tests. */
     @RegisterExtension
@@ -288,7 +293,8 @@ class DetailDialogsScriptTest {
         Seeded project = testsProject();
         Browser owner = Browser.signedIn(mvc);
         for (String page : List.of("/tasks/detail?id=" + seeds.task(project, "Plain task"),
-                "/specs/detail?id=" + seeds.spec(project, "Plain spec"))) {
+                "/specs/detail?id=" + seeds.spec(project, "Plain spec"),
+                "/issues/" + seeds.issue(project, "Plain issue"))) {
             String html = owner.perform(owner.get(page).header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
 
@@ -303,6 +309,87 @@ class DetailDialogsScriptTest {
         }
         assertThat(componentStyles()).containsPattern("@media \\(scripting: none\\) \\{\\s*\\.card-button,")
                 .containsPattern("main dialog\\.modal-dialog\\.card-dialog \\{\\s*display: block;");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-3")
+    @Test
+    @DisplayName("the header of an issue page has a button for each card in the one order, each opens its card in a dialog, and "
+            + "Escape gives the focus back")
+    void theButtonsOfAnIssueOpenItsCards() throws Exception {
+        String issue = seeds.issue(testsProject(), "Issue with cards");
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
+            signIn(browser);
+            browser.open(address("/issues/" + issue));
+
+            assertThat(headerButtons(browser)).containsExactly("card-verification-open", "status-open-sheet",
+                    "card-tests-open", "card-details-open", "card-milestones-open");
+            assertThat(browser.evaluate("document.querySelectorAll('.detail-aside').length").asInt()).isZero();
+            for (String card : List.of("verification", "tests", "details", "milestones")) {
+                focus(browser, "card-" + card + "-open");
+                browser.press(Key.ENTER);
+                assertThat(texts(state(browser).get("open"))).containsExactly("card-" + card);
+                browser.press(Key.ESCAPE);
+                assertThat(state(browser).get("focus").asString()).isEqualTo("card-" + card + "-open");
+            }
+            focus(browser, "status-open-sheet");
+            browser.press(Key.ENTER);
+            assertThat(texts(state(browser).get("open"))).containsExactly("modal-status-change");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-4")
+    @Test
+    @DisplayName("a decision record page has the buttons of its state and its details; the state button opens the card of a "
+            + "superseded record, which has no state to move to")
+    void theButtonsOfADecisionRecordOpenItsCards() throws Exception {
+        String superseded = supersededAdr(seeds.project());
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
+            signIn(browser);
+            browser.open(address("/adrs/" + superseded));
+
+            assertThat(headerButtons(browser)).containsExactly("status-open-sheet", "card-details-open");
+            for (String[] card : List.of(new String[] {"status-open-sheet", "card-state"},
+                    new String[] {"card-details-open", "card-details"})) {
+                focus(browser, card[0]);
+                browser.press(Key.ENTER);
+                assertThat(texts(state(browser).get("open"))).containsExactly(card[1]);
+                browser.press(Key.ESCAPE);
+                assertThat(state(browser).get("focus").asString()).isEqualTo(card[0]);
+            }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-5")
+    @Test
+    @DisplayName("a refused state change of a decision record without a state to move to opens the card of the state, which "
+            + "says why")
+    void aRefusalWithoutASheetOpensTheStateCard() throws Exception {
+        String page = "/adrs/" + supersededAdr(seeds.project());
+        Browser owner = Browser.signedIn(mvc);
+
+        String refused = owner.perform(owner.form(page + "/status", Form.of("version", "2", "to", "DEPRECATED", "reason",
+                Seeds.REASON, "operationKey", UUID.randomUUID().toString()), owner.csrfOf(page)))
+                .andExpect(status().is4xxClientError()).andReturn().getResponse().getContentAsString();
+
+        assertThat(refused).containsPattern("<dialog id=\"card-state\"[^>]*data-open-on-load=\"true\"")
+                .containsOnlyOnce("data-refusal");
+    }
+
+    /** A decision record that a newer one superseded. */
+    private String supersededAdr(Seeded project) {
+        String old = adr(project, "Old decision", null);
+        adr(project, "New decision", List.of(old));
+        return old;
+    }
+
+    private String adr(Seeded project, String title, @Nullable List<String> supersedes) {
+        return adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(), title,
+                "the context", "the decision", null, null, null, null, "ACCEPTED", supersedes, null, null, Seeds.REASON)).id();
+    }
+
+    private static List<String> headerButtons(DevToolsBrowser browser) {
+        return texts(browser.evaluate(
+                "[...document.querySelectorAll('.page-header-actions [data-modal-open]')].map((button) => button.id)"));
     }
 
     private static String componentStyles() throws IOException {

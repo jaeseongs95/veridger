@@ -24,6 +24,8 @@
       </div>
     </div>
     <div class="page-header-actions">
+      <th:block th:replace="~{record-cards :: stateButton(${statusChoices})}"></th:block>
+      <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
       <a class="button secondary btn-sm" th:href="@{/history(project=${adr.projectId()}, entity='adr', entityId=${adr.id()})}" th:text="#{item.fullHistory}">Full history</a>
     </div>
   </div>
@@ -37,42 +39,18 @@
     </span>
   </div>
 
-  <div class="detail-layout" data-parts>
-    <aside class="detail-aside">
-      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
-
-      <section class="card">
-        <h2 th:text="#{item.metadata}">Details</h2>
-        <dl class="facts">
-          <dt th:text="#{common.project}">Project</dt>
-          <dd><a th:href="@{/adrs(project=${adr.projectId()})}" th:text="${@choices.projectName(adr.projectId())}">p1</a></dd>
-          <dt th:text="#{common.status}">Status</dt>
-          <dd><span class="badge" th:data-state="${adr.status()}" th:text="${@labels.adrStatus(adr.status())}">Accepted</span></dd>
-          <dt th:text="#{adr.decidedAt}">Decided</dt>
-          <dd class="num">
-            <time th:replace="~{fragments :: time(${adr.decidedAt()})}">t</time>
-            <span th:if="${adr.decidedAt() == null}" class="muted" th:text="#{adr.notDecided}">Not decided</span>
-          </dd>
-          <dt th:text="#{common.owner}">Owner</dt>
-          <dd th:text="${adr.ownerActorId() != null} ? ${@sessionNames.label(adr.ownerActorId())} : #{common.noneValue}">owner</dd>
-          <dt th:text="#{item.createdBy}">Created by</dt>
-          <dd th:text="${@sessionNames.label(adr.createdBy(), adr.createdAt())}">author</dd>
-          <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${adr.version()}">1</dd>
-          <dt th:text="#{col.updated}">Updated</dt><dd class="num"><time th:replace="~{fragments :: time(${adr.updatedAt()})}">t</time></dd>
-        </dl>
-      </section>
-    </aside>
-
-    <div class="detail-main" data-parts>
+  <div class="record-detail" data-parts>
+    <div class="detail-main" data-parts th:attr="data-tabs=#{detail.sections}">
       <p class="hint adr-read-only" th:text="#{adr.readOnly}">This record is read-only here.</p>
       <section class="card" th:each="part : ${#strings.arraySplit('context,decision,alternatives,consequences', ',')}"
+               th:id="'adr-' + ${part}" th:attr="data-tab-label=${@labels.adrPart(part)}"
                th:with="text=${part == 'context'} ? ${adr.context()} : (${part == 'decision'} ? ${adr.decision()} : (${part == 'alternatives'} ? ${adr.alternatives()} : ${adr.consequences()}))">
         <h2 th:text="${@labels.adrPart(part)}">Context</h2>
         <div th:if="${!#strings.isEmpty(text)}" class="md-prose" th:utext="${markdown.render(text)}">text</div>
         <p th:if="${#strings.isEmpty(text)}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
-      <section class="card" id="adr-chain">
+      <section class="card" id="adr-chain" th:attr="data-tab-label=#{adr.chain}">
         <h2 th:text="#{adr.chain}">Supersede chain</h2>
         <p th:if="${adr.chain().entries().size() == 1}" class="hint" th:text="#{adr.chainNone}">No chain.</p>
         <ol th:if="${adr.chain().entries().size() > 1}" class="adr-chain">
@@ -104,25 +82,59 @@
         </th:block>
       </section>
 
-      <details class="disclosure" open th:if="${!#lists.isEmpty(adr.links()) or !#lists.isEmpty(adr.milestones())}">
-        <summary th:text="#{adr.links}">Related records</summary>
-        <div class="disclosure-body">
-          <ul class="link-list">
-            <li th:each="l : ${adr.links()}">
-              <span class="badge" th:text="${@labels.entity(l.kind())}">Issue</span>
-              <a class="code" th:with="page=${@links.itemPage(l.kind())}" th:href="@{${page}(id=${l.id()})}" th:text="${l.id()}">ID</a>
-              <span class="badge" th:data-state="${l.state()}" th:text="${@labels.historyState(l.kind(), l.state())}">Open</span>
-              <span class="cell-title" th:text="${l.title()}">Title</span>
-            </li>
-            <li th:each="m : ${adr.milestones()}">
-              <span class="badge" th:text="#{adr.milestones}">Milestone</span>
-              <a th:href="@{/milestones(project=${adr.projectId()})}" th:text="${m.name()}">Milestone</a>
-            </li>
-          </ul>
-        </div>
-      </details>
+      <section th:if="${!#lists.isEmpty(adr.links()) or !#lists.isEmpty(adr.milestones())}" id="adr-links"
+               th:attr="data-tab-label=#{adr.links}">
+        <details class="disclosure" open>
+          <summary th:text="#{adr.links}">Related records</summary>
+          <div class="disclosure-body">
+            <ul class="link-list">
+              <li th:each="l : ${adr.links()}">
+                <span class="badge" th:text="${@labels.entity(l.kind())}">Issue</span>
+                <a class="code" th:with="page=${@links.itemPage(l.kind())}" th:href="@{${page}(id=${l.id()})}" th:text="${l.id()}">ID</a>
+                <span class="badge" th:data-state="${l.state()}" th:text="${@labels.historyState(l.kind(), l.state())}">Open</span>
+                <span class="cell-title" th:text="${l.title()}">Title</span>
+              </li>
+              <li th:each="m : ${adr.milestones()}">
+                <span class="badge" th:text="#{adr.milestones}">Milestone</span>
+                <a th:href="@{/milestones(project=${adr.projectId()})}" th:text="${m.name()}">Milestone</a>
+              </li>
+            </ul>
+          </div>
+        </details>
+      </section>
 
-      <section th:replace="~{fragments :: recentChanges(changes=${adr.recentChanges()}, historyHref=@{/history(project=${adr.projectId()}, entity='adr', entityId=${adr.id()})})}"></section>
+      <div id="adr-recent" th:attr="data-tab-label=#{item.recent}">
+        <section th:replace="~{fragments :: recentChanges(changes=${adr.recentChanges()}, historyHref=@{/history(project=${adr.projectId()}, entity='adr', entityId=${adr.id()})})}"></section>
+      </div>
+    </div>
+
+    <div class="record-cards" data-parts>
+      <th:block th:replace="~{status-panel :: cards(${statusChoices})}"></th:block>
+      <dialog id="card-details" class="modal-dialog card-dialog" aria-labelledby="card-details-title">
+        <div th:replace="~{record-cards :: cardHeader('card-details-title', #{item.metadata})}"></div>
+        <div class="modal-body">
+          <section class="card">
+            <h2 th:text="#{item.metadata}">Details</h2>
+            <dl class="facts">
+              <dt th:text="#{common.project}">Project</dt>
+              <dd><a th:href="@{/adrs(project=${adr.projectId()})}" th:text="${@choices.projectName(adr.projectId())}">p1</a></dd>
+              <dt th:text="#{common.status}">Status</dt>
+              <dd><span class="badge" th:data-state="${adr.status()}" th:text="${@labels.adrStatus(adr.status())}">Accepted</span></dd>
+              <dt th:text="#{adr.decidedAt}">Decided</dt>
+              <dd class="num">
+                <time th:replace="~{fragments :: time(${adr.decidedAt()})}">t</time>
+                <span th:if="${adr.decidedAt() == null}" class="muted" th:text="#{adr.notDecided}">Not decided</span>
+              </dd>
+              <dt th:text="#{common.owner}">Owner</dt>
+              <dd th:text="${adr.ownerActorId() != null} ? ${@sessionNames.label(adr.ownerActorId())} : #{common.noneValue}">owner</dd>
+              <dt th:text="#{item.createdBy}">Created by</dt>
+              <dd th:text="${@sessionNames.label(adr.createdBy(), adr.createdAt())}">author</dd>
+              <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${adr.version()}">1</dd>
+              <dt th:text="#{col.updated}">Updated</dt><dd class="num"><time th:replace="~{fragments :: time(${adr.updatedAt()})}">t</time></dd>
+            </dl>
+          </section>
+        </div>
+      </dialog>
     </div>
   </div>
 </main>
