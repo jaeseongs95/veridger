@@ -130,14 +130,14 @@ class GrantTemplateTest {
             Map.entry(Set.of("SELECT", "INSERT", "DELETE"),
                     Set.of("adr_link", "grant_preset_scope", "issue_relation", "issue_rule_link", "issue_spec",
                     "issue_task", "milestone_item", "project_attr", "spec_task", "test_case_tag",
-                    "test_ingest_file", "test_oidc_jti", "test_result_part", "test_scope_drop", "test_scope_member",
-                    "test_case_demand", "test_item_drop", "test_item_demand")),
-            // working state and what the retention removes
+                    "test_ingest_file", "test_oidc_jti", "test_result_part", "test_scope_member",
+                    "test_item_drop", "test_item_demand")),
+            // working state and what the retention removes; the drops and requests of a case move to its new number
             Map.entry(Set.of("SELECT", "INSERT", "UPDATE", "DELETE"),
                     Set.of("admin_session_family", "admin_session_token", "grant_preset", "oauth_auth_code", "oauth_client",
                     "oauth_pending_consent", "oauth_refresh_token", "oauth_token_family", "test_case_milestone",
                     "test_case_state", "test_case_test", "test_ci_exchange", "test_job", "test_link", "upload_staging", "work_rule_draft",
-                    "work_rule_set_project")));
+                    "work_rule_set_project", "test_scope_drop", "test_case_demand")));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0289")
     @Test

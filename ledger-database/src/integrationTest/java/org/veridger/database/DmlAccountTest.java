@@ -138,6 +138,18 @@ class DmlAccountTest {
         refused(shared.app(), sql);
     }
 
+    /** PostgreSQL checks the right of an UPDATE also when no row matches, so this changes nothing and needs no seed. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h3-1")
+    @DisplayName("the application account may move the scope drops and the requests to have a case back to a new case number")
+    @ParameterizedTest
+    @ValueSource(strings = {"UPDATE test_scope_drop SET case_id = case_id WHERE 1 = 0",
+            "UPDATE test_case_demand SET case_id = case_id WHERE 1 = 0"})
+    void theApplicationAccountMovesDropsAndDemandsToANewCaseNumber(String sql) throws SQLException {
+        try (Connection c = shared.app().getConnection(); Statement s = c.createStatement()) {
+            assertThat(s.executeUpdate(sql)).isZero();
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0439")
     @Test
     void theWholeWorkflowRunsOnTheRestrictedAccount() {

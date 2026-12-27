@@ -348,6 +348,73 @@ class SqlRulesTest {
         assertThat(problems).isEmpty();
     }
 
+    private static final Pattern GRANT = Pattern.compile("GRANT ([A-Z, ]+?) ON (\\w+) TO");
+    private static final Pattern KEYED_INSERT_CALL = Pattern.compile("\\bgenerateInsertUnlessKey ?\\( ?\"(\\w+)\"");
+
+    /**
+     * The statements of the main code that the application account may not run: an INSERT, UPDATE or DELETE on a table of which
+     * the template does not grant that right. A table that the template does not name at all is not judged here.
+     */
+    static List<String> missingRights(String source, Map<String, Set<String>> rights) {
+        List<String> missing = new ArrayList<>();
+        for (String verb : List.of("UPDATE", "DELETE")) {
+            Set<String> without = new LinkedHashSet<>();
+            rights.forEach((table, held) -> {
+                if (!held.contains(verb)) {
+                    without.add(table);
+                }
+            });
+            for (Mutation mutation : findAppendOnlyMutations(source, without)) {
+                // an upsert also changes a row
+                boolean asked = verb.equals(mutation.verb()) || "UPDATE".equals(verb) && "UPSERT".equals(mutation.verb());
+                if (asked && without.contains(mutation.table())) {
+                    missing.add(verb + " on " + mutation.table());
+                }
+            }
+        }
+        String text = sqlText(source);
+        for (Pattern insert : List.of(INSERT, KEYED_INSERT_CALL)) {
+            Matcher into = insert.matcher(text);
+            while (into.find()) {
+                String table = into.group(1);
+                if (table != null && rights.containsKey(table.toLowerCase(Locale.ROOT))
+                        && !rights.get(table.toLowerCase(Locale.ROOT)).contains("INSERT")) {
+                    missing.add("INSERT on " + table);
+                }
+            }
+        }
+        return missing;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-h3-2")
+    @Test
+    @DisplayName("every INSERT, UPDATE and DELETE of the main code is on a table of which dml-grants.sql grants that right")
+    void everyWriteOfTheMainCodeIsGranted() throws IOException {
+        Path root = BuildScriptRulesTest.repoRoot();
+        Map<String, Set<String>> rights = new HashMap<>();
+        Matcher grant = GRANT.matcher(withoutSqlComments(Files.readString(root.resolve(DML_GRANTS_PATH))));
+        while (grant.find()) {
+            rights.computeIfAbsent(grant.group(2), _ -> new HashSet<>()).addAll(List.of(grant.group(1).split(", ")));
+        }
+        assertThat(rights).containsKeys("test_scope_drop", "history");
+
+        List<String> problems = new ArrayList<>();
+        for (String module : parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")))) {
+            Path sources = root.resolve(module).resolve("src/main/java");
+            if (!Files.isDirectory(sources)) {
+                continue;
+            }
+            for (Path file : SourceRules.javaFiles(sources)) {
+                String relative = root.relativize(file).toString().replace('\\', '/');
+                // the history of the schema is written by migrate, which runs as the owner of the schema
+                if (!SCHEMA_HISTORY_REPO.equals(relative)) {
+                    missingRights(Files.readString(file), rights).forEach(right -> problems.add(relative + ": " + right));
+                }
+            }
+        }
+        assertThat(problems).isEmpty();
+    }
+
     /** The files of each module that may catch a broad type, tests and fixtures included; each names its reason at the catch. */
     private static final Map<String, Set<String>> BROAD_BOUNDARIES = Map.of(
             "ledger-admin-web", Set.of("UpdateService.java"),
