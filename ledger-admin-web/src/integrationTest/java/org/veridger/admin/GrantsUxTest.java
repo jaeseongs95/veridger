@@ -348,6 +348,7 @@ class GrantsUxTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9755")
     @Test
+    @DisplayName("taking one permission away leaves the other with its id, note and times")
     void takingAwayOnePermissionKeepsTheOtherWithItsMetadata() throws Exception {
         Seeded project = seeds.project();
         String session = author("split");

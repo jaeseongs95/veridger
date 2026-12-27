@@ -273,7 +273,7 @@ class InstallWorkflowTest {
                 null, "jaeseongs95/veridger", null, null, null, root, false, true);
         InstallPlan plan = InstallOptions.buildPlan(options);
         releaseCli(plan.stagedCliJar(), "new", 1);
-        releaseCli(plan.installedCliJar(), "old", 1);
+        byte[] previousCli = Files.readAllBytes(releaseCli(plan.installedCliJar(), "old", 1));
 
         List<String> events = new ArrayList<>();
         InstallWorkflow workflow = workflow(platformWhoseMetadataFails(events), new RecordingSteps(events));
@@ -287,6 +287,7 @@ class InstallWorkflowTest {
                 });
 
         assertThat(events).contains("removeUpdaterRegistration", "restoreServices:[veridger]");
+        assertThat(plan.installedCliJar()).hasBinaryContent(previousCli);
     }
 
     private static RecordingPlatform platformWhoseMetadataFails(List<String> events) {

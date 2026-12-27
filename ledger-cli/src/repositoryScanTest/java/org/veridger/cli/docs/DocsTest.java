@@ -567,6 +567,9 @@ class DocsTest {
         assertThat(readme).doesNotContain("token-generate ledger.admin.token --print").doesNotContain(language == Language.EN
                 ? "Generate the admin token again" : "관리 토큰을 다시 만듭니다");
         assertThat(readme).doesNotContain(language == Language.EN ? "the admin token is 256 bits from" : "관리 토큰은 `SecureRandom` 256비트");
+        assertThat(Repository.read("docs/administration" + (language == Language.KO ? ".ko.md" : ".md")))
+                .contains(language == Language.EN ? "made by `token-generate` (256 bits from `SecureRandom`)"
+                        : "`token-generate`가 만든 토큰(`SecureRandom` 256비트)");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6132")

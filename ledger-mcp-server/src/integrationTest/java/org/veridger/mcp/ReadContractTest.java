@@ -673,6 +673,7 @@ class ReadContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9662")
     @Test
+    @DisplayName("chosen fields of the details of several kinds halve the answer, and a page of one row goes on at its cursor")
     void mixedDetailSelectionAndPaginationAvoidLargeResponses(McpSession session, SharedSeed shared) {
         Seed seed = shared.data();
         var ids = List.of(seed.issue(), seed.spec(), seed.task());

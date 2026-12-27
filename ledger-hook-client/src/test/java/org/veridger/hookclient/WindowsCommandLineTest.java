@@ -17,7 +17,7 @@ class WindowsCommandLineTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7290")
     @Test
-    @DisplayName("Windows command line formatter refuses empty and NUL-bearing arguments")
+    @DisplayName("the Windows command line is refused for a command without arguments and for an argument with a NUL character")
     void refusesInvalidCommandArguments() {
         assertThatThrownBy(() -> WindowsCommandLine.of(List.of()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("empty");

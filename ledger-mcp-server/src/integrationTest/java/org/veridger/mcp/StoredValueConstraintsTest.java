@@ -28,7 +28,7 @@ class StoredValueConstraintsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9667")
     @ParameterizedTest
     @ValueSource(ints = {0, -1})
-    @DisplayName("a wrong value is refused at the repository of the server before a statement runs")
+    @DisplayName("a shard number below 1 is refused by the repository of the running server with the name of its field, before the database refuses the run that does not exist")
     void aWrongValueIsRefused(int shardNo) {
         ValidationException refused = catchThrowableOfType(ValidationException.class,
                 () -> runs.insertShard("no-run", shardNo, "a".repeat(64), 0, "user:owner", Instant.EPOCH));

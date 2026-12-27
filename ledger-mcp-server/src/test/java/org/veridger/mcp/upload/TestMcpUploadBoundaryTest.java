@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -36,6 +37,7 @@ class TestMcpUploadBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6919")
     @Test
+    @DisplayName("the text form of an ingest ticket holds its expiry and not its value")
     void testIngestTicketToStringRedactsToken() {
         TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build(), new SecureRandom());
         TestIngestTickets.Ticket issued = tickets.issue("codex:a", "ing-1", 10L, SHA, NOW.plusSeconds(60));

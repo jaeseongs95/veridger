@@ -481,6 +481,9 @@ class HostUpdateApplyServiceTest {
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
         assertThat(fixture.events).containsExactly("stop", "backup", "migrate", "start");
+        assertThat(fixture.markedDuringMigration).as("the marker while the schema changes").isTrue();
+        assertThat(fixture.lib.resolve(DeployLayout.CLI_JAR)).hasBinaryContent(NEW_CLI);
+        assertThat(fixture.mcpProbes).as("health checks").hasPositiveValue();
         assertThat(Files.exists(fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE))).isFalse();
         assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.SUCCEEDED);
     }
@@ -746,6 +749,7 @@ class HostUpdateApplyServiceTest {
         boolean healthyAfterRollback;
         boolean rollbackAlwaysFailsStart;
         boolean inRollback;
+        boolean markedDuringMigration;
         int sleeps;
         Instant now = START_TIME;
 
@@ -805,6 +809,7 @@ class HostUpdateApplyServiceTest {
                 @Override
                 public void migrate(Path l, Path candidate, Path backup) throws IOException {
                     events.add("migrate");
+                    markedDuringMigration = Files.exists(lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE));
                     if (migrateFailure != null) {
                         throw migrateFailure;
                     }

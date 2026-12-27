@@ -287,9 +287,10 @@ class HookInstallWorkflowTest {
                 CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), launchd,
                 new RecordingResident(new ArrayList<>(), 0, 0),
                 (client, _, eventJson, _) -> smokeOk(client, eventJson));
-        HookInstallWorkflow.execute(
-                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--no-cli", "--hosts=claude")),
+        InstallResult withoutCli = HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + seedJars(true), "--no-cli", "--hosts=claude")),
                 launchdEnv, new RecordingOutput());
+        assertThat(withoutCli.cliWrapper()).as("the JAR of the CLI is there, but it is not wanted").isNull();
         assertThat(launchd.registered).hasSize(1);
         assertThat(launchd.registered.getFirst().name()).isEqualTo(HookAutostartFiles.AUTOSTART_LABEL);
         assertThat(launchd.registered.getFirst().definitionFile()).exists();

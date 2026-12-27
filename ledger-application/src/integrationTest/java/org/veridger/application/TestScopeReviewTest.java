@@ -459,7 +459,7 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10015")
     @Test
-    @DisplayName("a case that leaves an issue its author closed as no issue is shown as dropped, as the author can reopen it")
+    @DisplayName("a case that leaves an issue which its author closed as no issue is still shown as dropped")
     void aCaseThatLeavesAnIssueClosedByItsAuthorIsShown(Scenario s) {
         enable(s);
         gate(s);

@@ -47,7 +47,7 @@ class SystemHookAutostartProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1474")
     @Test
-    @DisplayName("a command that ends without reading a large input leaves nothing behind that still waits to give it")
+    @DisplayName("a command that ends without reading a large input is reported with its success")
     void unreadInputIsNotWaitedFor() throws Exception {
         SmokeResult result = SystemHookAutostart.runSmokeCommand(
                 child(SucceedsUnread.class), "x".repeat(4 * 1024 * 1024), LONG);

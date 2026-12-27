@@ -9,6 +9,7 @@ import java.io.StringReader;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Properties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -84,7 +85,7 @@ class HostUpdateRequestStatusTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7407")
     @Test
-    @DisplayName("request parser rejects mismatched tagName, missing digest, invalid UTF-8, and oversized payload")
+    @DisplayName("request parser rejects mismatched tagName, a missing digest, one that is no digest, invalid UTF-8, and oversized payload")
     void rejectsMalformedRequests() {
         String mismatchedTag = "targetVersion=17.1.2\n"
                 + "tagName=v17.1.1\n"
@@ -95,13 +96,15 @@ class HostUpdateRequestStatusTest {
         assertThatThrownBy(() -> HostUpdateRequest.parse(mismatchedTag.getBytes(StandardCharsets.UTF_8)))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        String missingDigest = "targetVersion=17.1.2\n"
-                + "sha256.ledger-cli.jar=" + CLI_HASH + "\n"
-                + "sha256.ledger-mcp-server.jar=nothex\n"
-                + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
-                + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
-        assertThatThrownBy(() -> HostUpdateRequest.parse(missingDigest.getBytes(StandardCharsets.UTF_8)))
-                .isInstanceOf(IllegalArgumentException.class);
+        for (String digestOfTheServer : List.of("", "sha256.ledger-mcp-server.jar=nothex\n")) {
+            String withoutDigest = "targetVersion=17.1.2\n"
+                    + "sha256.ledger-cli.jar=" + CLI_HASH + "\n"
+                    + digestOfTheServer
+                    + "sha256.ledger-admin-web.jar=" + ADMIN_HASH + "\n"
+                    + "sha256.ledger-server-tool.jar=" + TOOL_HASH + "\n";
+            assertThatThrownBy(() -> HostUpdateRequest.parse(withoutDigest.getBytes(StandardCharsets.UTF_8)))
+                    .as("digest line [%s]", digestOfTheServer).isInstanceOf(IllegalArgumentException.class);
+        }
 
         assertThatThrownBy(() -> HostUpdateRequest.parse(new byte[] {(byte) 0xFF, (byte) 0xFE}))
                 .isInstanceOf(IllegalArgumentException.class);

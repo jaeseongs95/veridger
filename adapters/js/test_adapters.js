@@ -594,7 +594,7 @@ test('one name stands for tests of one kind, and a kind that was refused is told
   assert.throws(collect('INT'), /the number SHOP-TC-UNIT-0001 is of the kind UNIT, but the file declares the kind INT/);
 }));
 
-test('safe atomic writer rejects UNC, mixed-slash UNC, reserved device names, and directory junctions/symlinks', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6818', () => {
+test('a path that leads to another computer, a device, a stream or through a link is refused when a manifest is written, a source is read and files are discovered', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6818', () => {
   assert.throws(() => manifest.validateOutputPath(''));
   assert.throws(() => manifest.validateOutputPath('\\\\host\\share\\out.ndjson'));
   assert.throws(() => manifest.validateOutputPath('\\/host/share/out.ndjson'));
@@ -2631,7 +2631,7 @@ test('an object literal is the options of a test only when it is the whole argum
   }
 }));
 
-test('--files0-from reads NUL-ended paths exactly as written', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6856', () => {
+test('--files0-from reads NUL-ended paths exactly as written, a blank --tool gives the default name, and an option that is unknown or given twice is refused', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6856', () => {
   const root = newProject('files0');
   const srcDir = newProject('files0/src');
   const written = [];

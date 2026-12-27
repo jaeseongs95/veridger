@@ -160,7 +160,12 @@ class TestsScanCommandBoundaryUnitTest {
             "--ci --project=P --oidc-token-file=t.jwt --operation-key=k", "--project=P"})
     @DisplayName("options that are wrong or do not go together are refused before a file is read")
     void optionsThatAreRefused(String options) {
-        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> command(10).run(List.of(tmp.toString()),
+        TestsScanCommand withoutFiles = new TestsScanCommand(ciClient, json, 10, new ScanConfiguration().languageDiscovery(),
+                new SourceFiles(folder -> {
+                    throw new AssertionError("the folder is read: " + folder);
+                }));
+
+        assertRefused(ErrorCode.INVALID_OPTION_VALUE, () -> withoutFiles.run(List.of(tmp.toString()),
                 new DefaultApplicationArguments(options.split("(?<=\\S) (?=--)")), call()));
     }
 
@@ -262,8 +267,8 @@ class TestsScanCommandBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7696")
     @Test
-    @DisplayName("a discoverer work folder that cannot be deleted is logged as a warning with the failure, not swallowed")
-    void aDiscovererWorkFolderThatCannotBeDeletedIsLoggedWithItsFailure() {
+    @DisplayName("a discoverer work folder that cannot be listed to delete it is logged as a warning with the failure, not swallowed")
+    void aDiscovererWorkFolderThatCannotBeListedIsLoggedWithItsFailure() {
         Path missing = tmp.resolve("definitely-does-not-exist");
 
         assertWarned(logOf(LanguageDiscovery.class, () -> LanguageDiscovery.deleteQuietly(missing)), missing,
