@@ -490,7 +490,7 @@ When you upgrade a server whose clients still send the plain `<vendor>:<session-
 one row to `SUCCEEDED`; if the file fails, the attempt is rolled back, the row stays `FAILED`, and the next run tries the version again as
 the next attempt without changing or deleting the earlier rows. Two `migrate` runs at the same time are safe: the second waits in the
 database for the first and then skips what the first has applied. A file that was changed after it was applied stops `migrate` before it
-applies anything, and every process at start; no row is added for it. The database must be PostgreSQL and use the encoding UTF-8:
+applies anything, and every process at start; no row is added for it. For now the database must be PostgreSQL, and it must use the encoding UTF-8:
 `migrate` checks the product name and the version of the connection and proves the encoding with a probe query before it changes anything.
 
 The ledger does not use Flyway: it records each attempt and its digest itself, as described above. And the ledger migrates by this explicit command and not when a server

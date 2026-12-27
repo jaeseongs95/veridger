@@ -25,8 +25,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Builds the SQL that the repositories do not write as one fixed text: the row limit, the long text column type, the probe that
- * proves the encoding of the database, the write lock of a table and the insert of a row whose key another row may hold. PostgreSQL
- * 18 or later is the one database the ledger supports and tests (docs/compatibility.md), so every text here is PostgreSQL's, and the
+ * proves the encoding of the database, the write lock of a table and the insert of a row whose key another row may hold. So far the
+ * ledger runs on PostgreSQL 18 or later only (docs/compatibility.md), so every text here is PostgreSQL's, and the
  * builder refuses a database that is not PostgreSQL ({@code DATABASE_PRODUCT_UNSUPPORTED}) before it gives the first text. The
  * schema migrator asks for the same check ({@link #requirePostgreSql()}) before it applies a file, so a migration never starts on
  * another product. Every value stays a bind parameter; the builder only joins fixed fragments and the names of tables and columns

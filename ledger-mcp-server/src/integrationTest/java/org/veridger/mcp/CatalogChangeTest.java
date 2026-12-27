@@ -163,7 +163,7 @@ class CatalogChangeTest {
         assertThat(announced).extracting(Tool::name).containsAll(ToolNames.all());
         assertThat(category.allowed()).isEmpty();
         assertThat(category.description()).contains(context.getMessage("catalog.empty", new Object[] {"ISSUE_CATEGORY"},
-                Locale.ENGLISH)).contains("ledger-cli code-set ISSUE_CATEGORY");
+                Locale.ENGLISH)).contains("ledger-server-tool code-set ISSUE_CATEGORY");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0774")
