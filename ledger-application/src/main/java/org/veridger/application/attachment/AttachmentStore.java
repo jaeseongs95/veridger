@@ -361,6 +361,23 @@ public class AttachmentStore {
         }
     }
 
+    /**
+     * The plain bytes of the recorded chunk number {@code sequence} of an unfinished upload, whose segment begins at
+     * {@code position} of the {@code storedBytes} that the database records. Reads only.
+     *
+     * @throws InfrastructureException ARTIFACT_CORRUPTED when the file is missing or the segment does not hold
+     */
+    public byte[] recordedChunk(StorageKey key, String keyId, long position, long storedBytes, long sequence) {
+        AttachmentKeys.Key aes = keys.byId(keyId);
+        Path file = pathOf(key);
+        requireStored(file);
+        try (FileChannel channel = files.openRead(file)) {
+            return cipher.open(aes, key, sequence, false, readBody(channel, position, storedBytes));
+        } catch (IOException failure) {
+            throw failed(failure);
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ finish
 
     /**

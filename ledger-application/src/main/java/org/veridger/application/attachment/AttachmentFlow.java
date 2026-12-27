@@ -44,6 +44,7 @@ import org.veridger.domain.model.UploadStaging;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.StorageKey;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
@@ -125,49 +126,55 @@ public class AttachmentFlow {
     /**
      * Stores the whole file of a verified upload ticket from one request body, and seals the bundle when this was its last file. The
      * body is the file from its first byte: a request that follows a broken one sends it again, and the bytes that are held already
-     * are passed over. A body of another size or SHA-256 is refused before its last chunk is stored, so that the upload stays
-     * incomplete, and a file that is stored already is refused.
+     * are compared with it and not stored a second time. A body of another size or SHA-256 is refused before its last chunk is
+     * stored, so that the upload stays incomplete, and the chunks that the request stored are given up with those held before. A
+     * held part that differs from a body with the declared SHA-256 is given up too, and the file is to be sent again. A file that
+     * is stored already is refused.
      *
      * @param contentLength the length that the request declares, or a negative number when it declares none
      */
     public Stored ticketFile(AuthorId owner, TicketBinding binding, String uploadId, long contentLength, InputStream body)
             throws IOException {
-        Status held = service.ticketUploadStatus(owner, binding, uploadId);
+        UploadStaging held = service.ticketUpload(owner, binding, uploadId);
         long size = binding.size();
-        long received = Objects.requireNonNull(held.received());
-        if (!Objects.equals(held.state(), UploadState.STAGING.name()) || size > 0 && received == size) {
+        long received = held.receivedBytes();
+        if (held.state() != UploadState.STAGING || size > 0 && received == size) {
             throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of("The file is stored already"));
         }
         if (contentLength >= 0 && contentLength != size) {
             throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of(ErrorPhrase.SIZE.text()));
         }
-        long first = Objects.requireNonNull(held.sequence());
-        List<byte[]> last = new ArrayList<>(1);
+        long first = held.nextSequence();
+        WholeFile sent = new WholeFile();
         String sha256 = Sha256Hex.stream(sink -> {
-            long sequence = first;
-            long position = 0;
+            sent.heldDiffers = differsFromHeld(held, body, sink);
+            long position = received;
             while (position < size) {
-                int wanted = Math.toIntExact(
-                        Math.min((position < received ? received : size) - position, AttachmentProperties.CHUNK_BYTES));
-                byte[] part = body.readNBytes(wanted);
-                if (part.length < wanted) {
-                    throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(uploadId));
-                }
-                sink.update(part, 0, wanted);
+                int wanted = Math.toIntExact(Math.min(size - position, AttachmentProperties.CHUNK_BYTES));
+                byte[] part = readPart(body, wanted, uploadId, sink);
                 position += wanted;
                 if (position == size) {
-                    last.add(part);
-                } else if (position > received) {
-                    ticketChunk(owner, binding, uploadId, sequence++, part, Sha256.ofBytes(part).hex());
+                    sent.last = part;
+                } else if (!sent.heldDiffers) {
+                    ticketChunk(owner, binding, uploadId, first + sent.stored, part, Sha256.ofBytes(part).hex());
+                    sent.stored++;
                 }
             }
         });
         if (body.read() >= 0 || !Objects.equals(sha256, binding.sha256())) {
+            if (sent.stored > 0) {
+                restart(held, owner, binding, first + sent.stored);
+            }
             throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of("SHA-256"));
         }
-        for (byte[] part : last) {
-            ticketChunk(owner, binding, uploadId, first + (size - received - 1) / AttachmentProperties.CHUNK_BYTES, part,
-                    Sha256.ofBytes(part).hex());
+        if (sent.heldDiffers) {
+            restart(held, owner, binding, first);
+            throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT,
+                    List.of("The stored part differed from the file and was discarded: send the file again"));
+        }
+        byte[] last = sent.last;
+        if (last != null) {
+            ticketChunk(owner, binding, uploadId, first + sent.stored, last, Sha256.ofBytes(last).hex());
         }
         boolean sealed = service.planTicketFinish(owner, binding.attachmentId()).map(plan -> {
             if (plan instanceof FinishPlan.Close(List<UploadStaging> rows)) {
@@ -176,6 +183,43 @@ public class AttachmentFlow {
             return true;
         }).orElse(false);
         return new Stored(binding.attachmentId(), uploadId, size, binding.sha256(), sealed);
+    }
+
+    /** What one request with a whole file has done so far. */
+    private static final class WholeFile {
+
+        private boolean heldDiffers;
+        /** The chunks that the request stored. */
+        private long stored;
+        private byte @Nullable [] last;
+    }
+
+    /** Reads the bytes of the body that the upload holds already and answers whether any of them differs from what is held. */
+    private boolean differsFromHeld(UploadStaging held, InputStream body, Sha256Hex.ChunkSink sink) throws IOException {
+        AttachmentStore target = store.at(held.storageDirectory());
+        boolean differs = false;
+        long position = 0;
+        for (long sequence = 0; sequence < held.nextSequence(); sequence++) {
+            byte[] kept = target.recordedChunk(held.storageKey(), held.keyId(), position, held.storedBytes(), sequence);
+            differs |= !Arrays.equals(kept, readPart(body, kept.length, held.id(), sink));
+            position += (long) kept.length + SegmentCipher.OVERHEAD;
+        }
+        return differs;
+    }
+
+    private static byte[] readPart(InputStream body, int wanted, String uploadId, Sha256Hex.ChunkSink sink) throws IOException {
+        byte[] part = body.readNBytes(wanted);
+        if (part.length < wanted) {
+            throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(uploadId));
+        }
+        sink.update(part, 0, wanted);
+        return part;
+    }
+
+    /** Gives up every chunk of the upload and removes the file that held them. */
+    private void restart(UploadStaging held, AuthorId owner, TicketBinding binding, long nextSequence) {
+        StorageKey dropped = service.restartTicketUpload(owner, binding, held.id(), nextSequence);
+        store.at(held.storageDirectory()).remove(dropped);
     }
 
     /**
