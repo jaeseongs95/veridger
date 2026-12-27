@@ -960,6 +960,23 @@ class ResponsiveViewportMatrixScriptTest {
         assertAll("lists of a full project", lists);
     }
 
+    /** The numbers of the rows that take more than one line, and the times (a date and a time of day) that take more than two. */
+    private static final String LINES_OF_IDS_AND_TIMES_SCRIPT = """
+            (() => {
+              const lines = (element) => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+              };
+              const shown = (selector) =>
+                [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length > 0);
+              const ids = shown(".tabulator-row .cell-id a");
+              const times = shown(".tabulator-row time[datetime]");
+              return { ids: ids.length,
+                broken: [...ids.filter((id) => lines(id) > 1), ...times.filter((time) => lines(time) > 2)]
+                  .map((element) => element.textContent.trim()) };
+            })()""";
+
     private static void auditFullLists(DevToolsBrowser browser, String base, String query, String milestone, Viewport vp) {
         List<String> failures = new ArrayList<>();
         browser.setViewport(vp.width(), vp.height(), vp.mobile());
@@ -973,13 +990,18 @@ class ResponsiveViewportMatrixScriptTest {
             assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label)
                     .isGreaterThanOrEqualTo(Paging.DEFAULT_LIMIT);
             assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
-            if ("/issues".equals(list) && vp.width() >= LAPTOP.width()) {
+            if (!"/history".equals(list) && vp.width() >= LAPTOP.width()) {
                 List<Integer> widths = new ArrayList<>();
                 browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
                         .forEach(width -> widths.add(width.asInt()));
                 // the number comes first and the title after it
                 assertThat(widths.get(1)).as("%s: the title is the widest column of %s", label, widths)
                         .isGreaterThan(Collections.max(widths.subList(2, widths.size()))).isGreaterThan(widths.getFirst());
+                JsonNode lines = browser.evaluate(LINES_OF_IDS_AND_TIMES_SCRIPT);
+                assertThat(lines.path("ids").asInt()).as("%s: numbers in the rows", label).isPositive();
+                for (JsonNode broken : lines.path("broken")) {
+                    failures.add(label + ": a number on two lines or a time on more than two: " + broken.asString());
+                }
             }
             for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
                 failures.add(label + ": " + problem.asString());

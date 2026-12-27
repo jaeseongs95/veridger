@@ -377,8 +377,13 @@ class MilestoneWorkspaceTest {
         assertThat(html(browser, "/history?project=" + project.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("0 shown · 0 matching");
 
-        assertThat(html(browser, "/history?project=" + external.project() + "&entity=deliverable&milestone=" + MILESTONE))
-                .contains("1 shown · 1 matching", longer);
+        String shown = html(browser, "/history?project=" + external.project() + "&entity=deliverable&milestone=" + MILESTONE);
+        assertThat(shown).contains("1 shown · 1 matching", longer);
+        // the entry names its record and links to the page of the longer id, not to the one that the shorter id begins
+        assertThat(shown)
+                .containsPattern("<a class=\"code\" href=\"/" + kind.token() + "s/detail\\?id=[^\"]*extension\"[^>]* title=\"[^\"]*"
+                        + Pattern.quote(kind.token() + ":" + longer + "@code_change:evidence-ref") + "\"[^>]*>#\\d+</a>")
+                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\" title=\"deliverable\"[^>]*>");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7762")
