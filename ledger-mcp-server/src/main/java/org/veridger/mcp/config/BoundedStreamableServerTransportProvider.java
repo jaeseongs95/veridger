@@ -145,9 +145,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                         if (sessions.isClosing()) {
                             return Flux.empty();
                         }
-                        releaseRevokedStreams();
-                        return Flux.fromIterable(sessions.all())
-                                .filter(entry -> entry.session.hasListeningStream())
+                        // only the streams that this round checked: one that opens during the check waits for the next round
+                        return Flux.fromIterable(releaseRevokedStreams())
                                 .map(entry -> entry.session)
                                 .cast(McpSession.class);
                     })
@@ -371,55 +370,69 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     /**
-     * Closes the listening streams whose OAuth token family is no longer live. It runs before every notification and every
-     * round of keep-alive pings (with the pings off, at every idle sweep) and asks the database about the families of all
-     * streams at once. A stream opened with the static token has no family and stays. A failure of the check closes the
-     * streams that it asked about (a client opens its stream again with a token that the filter checks).
+     * Closes the listening streams whose OAuth token family is no longer live, and returns the sessions whose listening
+     * stream stays. It runs before every notification and every round of keep-alive pings (with the pings off, at every
+     * idle sweep) and asks the database about the families of all streams at once. A stream opened with the static token
+     * has no family and stays. A failure of the check closes the streams that it asked about (a client opens its stream
+     * again with a token that the filter checks). A stream that opens while the check runs is not among the returned ones.
      */
-    private void releaseRevokedStreams() {
+    private List<McpSessionEntry> releaseRevokedStreams() {
+        List<McpSessionEntry> staying = new ArrayList<>();
         List<CheckedStream> checked = new ArrayList<>();
         Set<String> families = new LinkedHashSet<>();
         for (McpSessionEntry entry : sessions.all()) {
-            McpSessionEntry.ListeningOpening opening = entry.listening;
-            if (opening == null || !entry.session.hasListeningStream()) {
+            // the stream is looked at before its opening, which is written before the stream is attached
+            if (!entry.session.hasListeningStream()) {
                 continue;
             }
-            String family = opening.family();
-            if (family != null) {
+            McpSessionEntry.ListeningOpening opening = entry.listening;
+            String family = opening == null ? null : opening.family();
+            if (family == null) {
+                staying.add(entry);
+            } else {
                 checked.add(new CheckedStream(entry, opening, family));
                 families.add(family);
             }
         }
         if (checked.isEmpty()) {
-            return;
+            return staying;
         }
-        Set<String> live;
-        try {
-            live = endpointPolicy.effectiveState() == OAuthOperationalState.OFF ? Set.of()
-                    : oauthTokens.liveFamilies(families, endpointPolicy.existingTokenRetentionWindow());
-        } catch (RuntimeException failure) {
-            LOG.debug("token family check failed for {} SSE streams: {}", checked.size(), failure.getMessage());
-            live = Set.of();
-        }
+        Set<String> live = liveOf(families);
         for (CheckedStream stream : checked) {
-            if (!live.contains(stream.family())) {
-                release(stream);
+            if (live.contains(stream.family()) || !release(stream)) {
+                staying.add(stream.entry());
             }
+        }
+        return staying;
+    }
+
+    /** The families that are live: none with OAuth {@code OFF}, and none when the check fails. */
+    private Set<String> liveOf(Set<String> families) {
+        if (endpointPolicy.effectiveState() == OAuthOperationalState.OFF) {
+            return Set.of();
+        }
+        try {
+            return oauthTokens.liveFamilies(families, endpointPolicy.existingTokenRetentionWindow());
+        } catch (RuntimeException failure) {
+            LOG.debug("token family check failed for SSE streams of {} families: {}", families.size(), failure.getMessage());
+            return Set.of();
         }
     }
 
-    private void release(CheckedStream stream) {
+    /** Releases the stream unless another one was opened since it was checked, and answers whether it released it. */
+    private boolean release(CheckedStream stream) {
         McpSessionEntry entry = stream.entry();
         entry.streamLock.lock();
         try {
             if (!Objects.equals(stream.opening(), entry.listening)) {
                 // the client opened another stream meanwhile, authenticated when it opened: that one has its own check
-                return;
+                return false;
             }
             LOG.debug("token family of the SSE stream of session {} is no longer live; releasing stream",
                     redactSessionId(entry.session.getId()));
             entry.listening = null;
             entry.session.releaseListeningStream();
+            return true;
         } finally {
             entry.streamLock.unlock();
         }
