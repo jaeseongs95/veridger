@@ -169,7 +169,7 @@ class BoundedTransportOAuthStreamTest {
         verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-c1-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8369")
     @Test
     @DisplayName("OAP-10: a stream that opens while a keep-alive round checks the families is not pinged before its own family is checked")
     void aStreamOpenedDuringAKeepAliveRoundIsNotPingedUnchecked() throws Exception {
