@@ -125,7 +125,7 @@ public final class HostDatabaseUpdate {
         DriverRegistration driver = new DriverRegistration(config.directory().resolve(DRIVER_JAR), POSTGRES_DRIVER,
                 config.driverHash(), null);
         LedgerJdbcProperties account = new LedgerJdbcProperties(config.database().url(), config.owner(), ownerPassword(config), 1,
-                driver);
+                driver, 30_000L, 600_000L, 0L, null);
         try (RegisteredDriver registered = new DriverLoader().load(driver)) {
             // the pool that migrate makes, for the checks it makes with it
             DriverDataSources.create(registered, account, config.database().schema()).close();
