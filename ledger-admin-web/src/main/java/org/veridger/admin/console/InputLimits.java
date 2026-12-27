@@ -2,47 +2,28 @@
 
 package org.veridger.admin.console;
 
-import org.springframework.stereotype.Component;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.workrule.WorkRuleText;
 
 /**
- * The longest text of the inputs of the pages, read by the templates ({@code ${@inputLimits.ruleSetName()}}): each is the limit that
- * the server enforces on the same field. A browser counts UTF-16 units and the server characters, so an input never takes more than
- * the server does.
+ * The longest text of the inputs of the pages, which every page reads as {@code limits} ({@link Pages}): each is the limit that the
+ * server enforces on the same field. A browser counts UTF-16 units and the server characters, so an input never takes more than the
+ * server does.
+ *
+ * @param ciTokenLabel    the label of a CI upload token
+ * @param oidcLabel       the label of an OIDC trust policy
+ * @param oidcClaimName   the name of a claim whose value an upload keeps
+ * @param ruleSetName     the name of a work rule set
+ * @param ruleSourceQuote the source quote of a work rule
+ * @param milestoneName   the name of a milestone
  */
-@Component("inputLimits")
-public class InputLimits {
+public record InputLimits(int ciTokenLabel, int oidcLabel, int oidcClaimName, int ruleSetName, int ruleSourceQuote,
+        int milestoneName) {
 
-    /** The label of a CI upload token. */
-    public int ciTokenLabel() {
-        return CiTokenService.MAX_LABEL_LENGTH;
-    }
-
-    /** The label of an OIDC trust policy. */
-    public int oidcLabel() {
-        return OidcTrustService.MAX_LABEL_LENGTH;
-    }
-
-    /** The name of a claim whose value an upload keeps. */
-    public int oidcClaimName() {
-        return OidcTrustService.MAX_CLAIM_NAME_LENGTH;
-    }
-
-    /** The name of a work rule set. */
-    public int ruleSetName() {
-        return WorkRuleText.MAX_SET_NAME;
-    }
-
-    /** The source quote of a work rule. */
-    public int ruleSourceQuote() {
-        return WorkRuleText.MAX_SOURCE_QUOTE;
-    }
-
-    /** The name of a milestone. */
-    public int milestoneName() {
-        return TextRule.MILESTONE_NAME.max();
-    }
+    /** The limits of this server. */
+    static final InputLimits OF_THE_SERVER = new InputLimits(CiTokenService.MAX_LABEL_LENGTH, OidcTrustService.MAX_LABEL_LENGTH,
+            OidcTrustService.MAX_CLAIM_NAME_LENGTH, WorkRuleText.MAX_SET_NAME, WorkRuleText.MAX_SOURCE_QUOTE,
+            TextRule.MILESTONE_NAME.max());
 }

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="limits" type="org.veridger.admin.console.InputLimits"*/-->
 <!--/*@thymesVar id="publishedRules" type="java.util.Map<java.lang.String,org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
 <!--/*@thymesVar id="addDraftKey" type="java.lang.String"*/-->
@@ -74,7 +75,7 @@
       <form method="post" th:action="@{/rule-sets/{code}/rename(code=${ruleSet.setCode()})}" class="form-wide">
         <div class="form-field">
           <label for="rename-set-name" th:text="#{rules.sets.name}">Set name</label>
-          <input id="rename-set-name" name="name" type="text" required th:maxlength="${@inputLimits.ruleSetName()}" th:value="${renameSetForm.name()}"
+          <input id="rename-set-name" name="name" type="text" required th:maxlength="${limits.ruleSetName()}" th:value="${renameSetForm.name()}"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('setName')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('setName')} ? 'rename-set-name-error'">
           <p th:replace="~{fragments :: inputError('setName', 'rename-set-name-error')}">Not valid.</p>
