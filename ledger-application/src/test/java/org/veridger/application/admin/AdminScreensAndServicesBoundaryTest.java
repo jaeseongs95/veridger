@@ -35,6 +35,7 @@ import org.veridger.application.read.DetailService;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.tests.PurposeChecks;
 import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordTexts;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
@@ -149,8 +150,9 @@ class AdminScreensAndServicesBoundaryTest {
 
         DetailScreens screens = new DetailScreens(details, milestones, transitions, pageSessions, attachmentPanels,
                 verifications, new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), testCases,
-                        testCompletionWaivers, testGate, milestoneRepo, mock(TestItemRepository.class), mock(SpecRepository.class), mock(TaskRepository.class),
-                        mock(RecordChecks.class)), mock(ConsoleRetractionService.class));
+                        testCompletionWaivers, testGate, milestoneRepo, new TestsCardItems(mock(TestItemRepository.class),
+                        new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
+                mock(ConsoleRetractionService.class));
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);
@@ -306,8 +308,9 @@ class AdminScreensAndServicesBoundaryTest {
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
         MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones,
                 new MilestoneCasesTab(attributes, testStandings, mock(TestScopeDropRepository.class), new Cursors()),
-                mock(PageSessions.class), runScreens, workRules, mock(org.veridger.application.write.ConsoleTestService.class),
-                new Cursors(), mock(PurposeChecks.class), mock(RecordChecks.class));
+                mock(PageSessions.class), runScreens,
+                new MilestoneReleaseChecks(workRules, mock(PurposeChecks.class), mock(RecordChecks.class)),
+                mock(org.veridger.application.write.ConsoleTestService.class), new Cursors());
 
         // a project without tests has no tab of them: an address of one shows the issues
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));
