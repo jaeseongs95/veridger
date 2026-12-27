@@ -65,7 +65,7 @@ repository that reads several states at once is named without a method. A schema
 | `test_ci_exchange` | `ix_test_ci_exchange_trust` | Live CI tokens of a trust policy | `CiExchangeTokenRepository.revokeByTrustId` | `trust_id`, `revoked_at` | - |
 | `test_ci_token` | `ix_test_ci_token_proj` | CI tokens of a project | `CiTokenRepository.listByProject` | `project_id` | `created_at` (order) |
 | `test_completion_waiver` | `ix_tcwv_target` | Completions of a record without its tests | `TestCompletionWaiverRepository.ofTarget`, `AttentionQueryRepository` | `target_entity`, `target_id` | `history_id` (order) |
-| `test_ingest` | `ix_ting_project` | Uploaded files of a project | `TestIngestRepository.stagedInProject` | `project_id`, `state` | - |
+| `test_ingest` | `ix_ting_project` | Uploaded files of a project | `TestIngestRepository.ofRun`, `TestIngestRepository.latestOfRuns`, `TestIngestRepository.stagedManifest` | `project_id`, `state` | - |
 | `test_ingest` | `ix_ting_purge` | Kept files whose time is over, and their size | `TestIngestRepository.due`, `TestIngestRepository.keptBytes` | `state` | `purge_after` (range) |
 | `test_job` | `ix_tjob_state` | Accepted calls that nobody carries out, and ended ones to clean up | `TestJobRepository.left`, `TestJobRepository.deleteEnded` | `state` | `changed_at` (range) |
 | `test_oidc_jti` | `ix_test_oidc_jti_exp` | Used CI identities to clean up | `OidcJtiRepository.pruneExpired` | - | `expires_at` (range, order) |

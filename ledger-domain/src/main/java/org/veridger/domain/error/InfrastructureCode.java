@@ -62,6 +62,8 @@ public enum InfrastructureCode implements ErrorCode {
      * whose migrate finishes them.
      */
     SCHEMA_UPGRADE_UNFINISHED("error.SCHEMA_UPGRADE_UNFINISHED"),
+    /** A pending schema file adds a project attribute whose name an attribute of the ledger holds; nothing was changed. */
+    SCHEMA_ATTRIBUTE_NAME_TAKEN("error.SCHEMA_ATTRIBUTE_NAME_TAKEN"),
     /** The database does not store UTF-8 (the probe of the encoding failed); {0} = what the database reports. */
     SCHEMA_ENCODING_NOT_UTF8("error.SCHEMA_ENCODING_NOT_UTF8"),
     /** The grants cannot be applied to the account. */

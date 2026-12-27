@@ -29,6 +29,9 @@ public final class Deprecations {
             "attachments-check", "attachments-rekey", "attachments-key-create", "rules-publish", "rules-export",
             "rules-import", "rule-set", "render-deploy", "prepare-host", "install-default", "install", "host-update");
 
+    /** The replacement of a setting of a limit that is gone: nothing replaces it. */
+    public static final String NO_LIMIT = "none (no limit)";
+
     /** The deprecations of this release. {@code tests-migrate} only brings the sources of 17.x over, so it goes with 18.x. */
     public static final Deprecations PRODUCT = new Deprecations(Stream.concat(
             Stream.of(new Deprecation(Kind.CLI_COMMAND, "tests-migrate", "18.0.0", "@VeridgerCase, @VeridgerKind")),
@@ -38,7 +41,7 @@ public final class Deprecations {
                     // still accepted in the configuration and no longer read
                     Stream.of("ledger.tests.ingest.staged-per-author", "ledger.tests.ingest.staged-per-project",
                                     "ledger.mcp.max-sessions", "ledger.attachments.max-open-per-owner")
-                            .map(setting -> new Deprecation(Kind.SETTING, setting, "18.2.0", "none (no limit)")))).toList());
+                            .map(setting -> new Deprecation(Kind.SETTING, setting, "18.2.0", NO_LIMIT)))).toList());
 
     private final List<Deprecation> entries;
 

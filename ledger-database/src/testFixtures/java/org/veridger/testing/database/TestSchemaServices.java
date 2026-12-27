@@ -81,7 +81,8 @@ public final class TestSchemaServices {
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
         SchemaFileApplier applier = (SchemaFileApplier) proxy.getProxy(TestSchemaServices.class.getClassLoader());
         return new SchemaMigrator(history, applier, placement(dataSource), new PathMatchingResourcePatternResolver(), properties,
-                clock, sqlBuilder, encodings(dataSource, sqlBuilder));
+                clock, sqlBuilder, encodings(dataSource, sqlBuilder),
+                new MigrationDataCheckRepository(JdbcClient.create(dataSource), sqlBuilder));
     }
 
     /** The schema placement service over the data source, called through Spring's transaction interceptor. */

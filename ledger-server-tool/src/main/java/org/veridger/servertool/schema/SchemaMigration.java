@@ -105,12 +105,15 @@ public class SchemaMigration {
             UtcSessionCheck.verifyJvmZone();
             applied = target.migrate();
         } catch (InfrastructureException failed) {
-            // nothing was changed in either case: the operator is told the release to upgrade to, or to finish with, first
+            // nothing was changed in any of these cases: the operator is told what to do first
             if (failed.code() == InfrastructureCode.SCHEMA_UPGRADE_PATH) {
                 throw new FailureException(ServerErrorCode.UPGRADE_PATH_REFUSED, failed, failed.args().toArray(String[]::new));
             }
             if (failed.code() == InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED) {
                 throw new FailureException(ServerErrorCode.UPGRADE_UNFINISHED, failed, failed.args().toArray(String[]::new));
+            }
+            if (failed.code() == InfrastructureCode.SCHEMA_ATTRIBUTE_NAME_TAKEN) {
+                throw new FailureException(ServerErrorCode.ATTRIBUTE_NAMES_TAKEN, failed, failed.args().toArray(String[]::new));
             }
             throw new FailureException(ServerErrorCode.MIGRATION_FAILED, failed, failed.getMessage());
         } catch (DataAccessException failure) {

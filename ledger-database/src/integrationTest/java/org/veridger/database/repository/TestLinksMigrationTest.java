@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -21,6 +22,8 @@ import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.TestSql;
 
@@ -237,5 +240,32 @@ class TestLinksMigrationTest {
                 .containsExactly("purpose", "test_item_demand", "test_item_drop", "test_link");
         assertThat(texts("SELECT default_val FROM project_attr_def WHERE attr_name = 'coverage_gate'")).containsExactly("N");
         assertThat(texts("SELECT CAST(next_purpose_no AS VARCHAR(20)) FROM project")).containsExactly("0");
+    }
+
+    /** An attribute that the owner added, of a name that the files after V71 add themselves. */
+    private static void ownerAttribute(JdbcClient jdbc, String name) {
+        jdbc.sql("INSERT INTO project_attr_def (attr_name, name_ko, name_en, val_type, multi_use, main_use, required_flag, "
+                + "system_flag, max_count, sort_order, state, version, created_by) VALUES (:name, 'mine', 'mine', 'TEXT', 0, 0, "
+                + "0, 0, 1, 90, 'ACTIVE', 0, 'user:owner')").param("name", name).update();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEW-h3-4")
+    @Test
+    @DisplayName("a ledger of 18.1.x that holds attributes of the names that V78 and V80 add is refused before its first file, "
+            + "naming them")
+    void attributesOfTheAddedNamesRefuseTheUpgradeBeforeItsFirstFile(Databases databases) {
+        DataSource owner = Databases.tablesOf(databases.newDatabaseAt(71));
+        JdbcClient before = TestSql.client(owner);
+        String schema = before.sql("SELECT current_schema()").query(String.class).single();
+        ownerAttribute(before, "coverage_gate");
+        ownerAttribute(before, "coverage_line_min");
+        SchemaMigrator upgrade = SchemaFiles.migrator(owner, schema,
+                SchemaFiles.shippedUpTo(temp.resolve("all"), 80).toUri().toString(), T0);
+
+        assertThatThrownBy(upgrade::migrate).isInstanceOfSatisfying(InfrastructureException.class, refused -> {
+            assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_ATTRIBUTE_NAME_TAKEN);
+            assertThat(refused.args()).containsExactly("coverage_gate, coverage_line_min");
+        });
+        assertThat(before.sql("SELECT MAX(version) FROM schema_history").query(Integer.class).single()).isEqualTo(71);
     }
 }

@@ -7,7 +7,8 @@
 -- the write-once test tables (aliases, shards, and completion waivers), or schema_history.
 -- It gets UPDATE but no DELETE on test_result: the files of one open run that hold the same case are merged into one result.
 -- It gets DELETE only on link tables, project_attr (attribute values are replaced), test_case_milestone, test_case_state,
--- the tests of a case, the parts of a test result, test case selectors and scope members, stored test upload chunks,
+-- the tests of a case, the parts of a test result, test case selectors, scope members, scope drops and requests to have a case back
+-- (these last two also UPDATE: a renumbering of the cases moves them to the new number), stored test upload chunks,
 -- upload_staging, retention-pruned session and OAuth tables, and owner-managed grant preset tables.
 -- It gets MAINTAIN, a right of PostgreSQL and the one here that ANSI does not name, only on test_case, test_case_milestone and
 -- test_case_state: a large sync refreshes the planner statistics of these tables (ANALYZE) in its own transaction, and
@@ -90,8 +91,8 @@ GRANT SELECT, INSERT, DELETE ON test_item_drop TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_item_demand TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON purpose TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_scope_member TO ${dml_account};
-GRANT SELECT, INSERT, DELETE ON test_scope_drop TO ${dml_account};
-GRANT SELECT, INSERT, DELETE ON test_case_demand TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, DELETE ON test_scope_drop TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, DELETE ON test_case_demand TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_run TO ${dml_account};
 GRANT SELECT, INSERT ON test_run_coverage TO ${dml_account};
 GRANT SELECT, INSERT ON test_run_shard TO ${dml_account};
