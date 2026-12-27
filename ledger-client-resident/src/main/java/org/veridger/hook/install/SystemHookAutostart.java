@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -244,14 +246,15 @@ public final class SystemHookAutostart implements HookAutostart {
     /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
     public static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson,
             Duration timeout) throws IOException, InterruptedException {
-        Objects.requireNonNull(command, "command");
-        Objects.requireNonNull(eventJson, "eventJson");
-        Objects.requireNonNull(timeout, "timeout");
         return runSmokeCommand(command, eventJson, timeout, RunResources.OF_THE_PROGRAM);
     }
 
+    /** As {@link #runSmokeCommand(List, String, Duration)}, with what the run takes of this program. */
     static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson, Duration timeout,
             RunResources resources) throws IOException, InterruptedException {
+        Objects.requireNonNull(command, "command");
+        Objects.requireNonNull(eventJson, "eventJson");
+        Objects.requireNonNull(timeout, "timeout");
         return ProcessCommandRunner.runSeparate(command, eventJson, timeout, resources);
     }
 
@@ -306,7 +309,22 @@ public final class SystemHookAutostart implements HookAutostart {
                 Files.writeString(input, stdinText, StandardOpenOption.CREATE_NEW);
                 return capture(builder.redirectInput(input.toFile()), timeout, resources.readers());
             } finally {
+                empty(input);
                 delete(input, folder);
+            }
+        }
+
+        /**
+         * Empties the input of an ended command. A process that outlives the command may keep the file open, so that Windows
+         * does not let it be deleted: it then stays behind without the text.
+         */
+        private static void empty(Path input) {
+            try {
+                Files.write(input, new byte[0], StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+            } catch (NoSuchFileException neverWritten) {
+                LOG.debug("there is no input of a command to empty: {}", input, neverWritten);
+            } catch (IOException refused) {
+                LOG.warn("the input of an ended command cannot be emptied: {}", input, refused);
             }
         }
 

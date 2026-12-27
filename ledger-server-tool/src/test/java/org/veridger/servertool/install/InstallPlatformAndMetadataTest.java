@@ -5,8 +5,10 @@ package org.veridger.servertool.install;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.BindException;
@@ -16,6 +18,11 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
@@ -52,6 +59,7 @@ import org.veridger.files.FileModes;
 import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
+import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServiceFileText;
 import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerCommand;
@@ -197,7 +205,8 @@ class InstallPlatformAndMetadataTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7495")
     @Test
-    @DisplayName("a folder that the updater script would refuse at run time is refused before the task is registered")
+    @DisplayName("a folder that the updater script would refuse at run time is refused before the script is copied and the task "
+            + "is registered")
     void refusesAFolderThatTheUpdaterScriptRefuses() throws IOException {
         Path updater = createFile(tempDir.resolve("veridger-updater.cmd"), "@echo off\n");
         createFile(tempDir.resolve("sys32").resolve("schtasks.exe"), "schtasks");
@@ -214,8 +223,66 @@ class InstallPlatformAndMetadataTest {
             assertThatThrownBy(() -> platform.installUpdater(plan, updater)).as(character)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageStartingWith("the updater script refuses the --lib path " + windowsForm(plan.lib()));
+            assertThat(plan.lib().resolve("veridger-updater.cmd")).as(character).doesNotExist();
         }
         assertThat(calls).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-4")
+    @Test
+    @DisplayName("a value that a unit of the Linux updater refuses is refused before the updater script is copied")
+    void refusesAValueThatAUnitRefusesBeforeTheCopy() throws IOException {
+        Path updater = createFile(tempDir.resolve("veridger-updater.sh"), "#!/bin/sh\n");
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "acme", InstallPlatform.Kind.LINUX, null, "/opt/jdk\u0001/bin/java",
+                Files.createDirectories(tempDir.resolve("jars")), null, createFile(tempDir.resolve("pg.jar"), "drv"),
+                "org.postgresql.Driver", "ledger_owner", "ledger_app",
+                "jdbc:postgresql://127.0.0.1:5432/acme", null, 9123, 9223, null, null,
+                null, "jaeseongs95/veridger", null, null, null,
+                Files.createDirectories(tempDir.resolve("root")), false, true));
+        Files.createDirectories(plan.etc());
+
+        assertThatThrownBy(() -> linuxPlatform(_ -> ok("")).installUpdater(plan, updater))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a value of a service file must not contain a control character or half of a surrogate pair");
+        assertThat(plan.lib().resolve("veridger-updater.sh")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-5")
+    @Test
+    @DisplayName("updater metadata in a folder that the system lets nothing be written into is a failure with its cause, and the "
+            + "earlier files stay")
+    void reportsAFolderThatRefusesToBeWritten() throws IOException {
+        InstallPlan plan = windowsPlan();
+        SystemInstallPlatform platform = windowsPlatform(_ -> ok(""));
+        Files.createDirectories(plan.lib());
+        platform.writeUpdaterMetadata(plan, "18.0.0");
+
+        try (Closeable _ = refusingWrites(plan.lib())) {
+            assumeFalse(Files.isWritable(plan.lib()), "the process writes there anyway (a privileged user)");
+
+            assertThatThrownBy(() -> platform.writeUpdaterMetadata(plan, "18.0.1")).isInstanceOf(IOException.class)
+                    .hasMessage("failed to write updater metadata (.updater-java / .installed-version)")
+                    .cause().isInstanceOf(IOException.class);
+        }
+        assertThat(plan.lib().resolve(".installed-version")).hasContent("18.0.0\n");
+    }
+
+    /** Takes the right to create files in the folder away, by its POSIX mode or else its ACL, until closed. */
+    private static Closeable refusingWrites(Path folder) throws IOException {
+        if (FileKind.of(folder) == FileKind.POSIX) {
+            Set<PosixFilePermission> before = Files.getPosixFilePermissions(folder);
+            Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
+            return () -> Files.setPosixFilePermissions(folder, before);
+        }
+        AclFileAttributeView acl = Objects.requireNonNull(Files.getFileAttributeView(folder, AclFileAttributeView.class));
+        List<AclEntry> before = acl.getAcl();
+        List<AclEntry> denied = new ArrayList<>(before);
+        denied.addFirst(AclEntry.newBuilder().setType(AclEntryType.DENY)
+                .setPrincipal(ProcessAccount.principal(folder.getFileSystem()))
+                .setPermissions(AclEntryPermission.ADD_FILE, AclEntryPermission.ADD_SUBDIRECTORY).build());
+        acl.setAcl(denied);
+        return () -> acl.setAcl(before);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7496")

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.files.PrivateTemp;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
 import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
 import org.veridger.hook.install.SystemHookAutostart.RunResources;
@@ -131,7 +133,8 @@ class SystemHookAutostartProcessTest {
             if (deletesOpenFiles()) {
                 assertThat(folders.getFirst()).doesNotExist();
             } else {
-                assertThat(input).hasContent("input");
+                // the input was emptied when the command ended, so only an empty file is left
+                assertThat(input).isEmptyFile();
                 assertThat(log.list).filteredOn(event -> event.getLevel() == Level.WARN)
                         .extracting(ILoggingEvent::getFormattedMessage).anyMatch(message -> message.endsWith(input.toString()));
             }
@@ -141,6 +144,35 @@ class SystemHookAutostartProcessTest {
             for (Path folder : folders) {
                 Files.deleteIfExists(folder.resolve("stdin"));
                 Files.deleteIfExists(folder);
+            }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d11-2")
+    @Test
+    @DisplayName("the input of a command is emptied when it ends, also while a descendant keeps the file open")
+    void theInputDoesNotOutliveTheCommand() throws Exception {
+        Path inputs = Files.createDirectory(temp.resolve("inputs"));
+        Path go = temp.resolve("go");
+        Path read = temp.resolve("read");
+        Path pidFile = temp.resolve("pid");
+        try {
+            SmokeResult result = SystemHookAutostart.runSmokeCommand(
+                    child(LeavesReader.class, pidFile.toString(),
+                            go.toString(), read.toString()), "secret", LONG, inputsIn(inputs));
+            assertThat(result.exitCode()).isZero();
+
+            Files.createFile(go);
+            ProcessHandle.of(pid(pidFile)).ifPresent(reader -> reader.onExit().join());
+
+            assertThat(read).hasContent("0");
+            // Windows keeps the file that the descendant held; no other system keeps one
+            try (Stream<Path> left = Files.walk(inputs)) {
+                assertThat(left.filter(Files::isRegularFile)).allSatisfy(file -> assertThat(file).isEmptyFile());
+            }
+        } finally {
+            if (Files.exists(pidFile)) {
+                ProcessHandle.of(pid(pidFile)).ifPresent(ProcessHandle::destroyForcibly);
             }
         }
     }
@@ -270,6 +302,12 @@ class SystemHookAutostartProcessTest {
         }
     }
 
+    /** The boundary of the system, but with the input folders below {@code folder}. */
+    private static RunResources inputsIn(Path folder) {
+        return new RunResources(() -> PrivateTemp.directory(folder.toRealPath(), "veridger-hook-"),
+                RunResources.OF_THE_PROGRAM.readers());
+    }
+
     private List<String> child(Class<?> main, String... arguments) throws IOException {
         return ChildJvm.of(temp, main, List.of(), arguments).command();
     }
@@ -339,6 +377,31 @@ class SystemHookAutostartProcessTest {
             if ("wait".equals(args[1])) {
                 descendant.waitFor();
             }
+        }
+    }
+
+    /** Starts a process that inherits the input alone, and ends without waiting for it. */
+    static final class LeavesReader {
+        static void main(String[] args) throws IOException {
+            Process reader = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                    System.getProperty("java.class.path"), ReadsLater.class.getName(), args[1], args[2])
+                    .redirectInput(ProcessBuilder.Redirect.INHERIT).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            Files.writeString(Path.of(args[0]), Long.toString(reader.pid()), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Reads its input only once it is told to, and writes down how much there was. */
+    static final class ReadsLater {
+        static void main(String[] args) throws IOException, InterruptedException {
+            Path go = Path.of(args[0]);
+            CountDownLatch never = new CountDownLatch(1);
+            while (!Files.exists(go)) {
+                if (never.await(10, TimeUnit.MILLISECONDS)) {
+                    throw new IllegalStateException("nothing opens this latch");
+                }
+            }
+            Files.writeString(Path.of(args[1]), Integer.toString(System.in.readAllBytes().length), StandardCharsets.UTF_8);
         }
     }
 

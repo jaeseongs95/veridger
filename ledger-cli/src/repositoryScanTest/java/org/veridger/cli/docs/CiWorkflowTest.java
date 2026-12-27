@@ -371,6 +371,18 @@ class CiWorkflowTest {
                 "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-9")
+    @Test
+    @DisplayName("the core group on Windows tests the build logic and checks its test cases, which no check of a module reaches")
+    void theWindowsChecksTestTheBuildLogic() {
+        String script = steps(REPOSITORY_CHECKS, "windows-group").stream().map(step -> text(step, "run"))
+                .filter(run -> run.contains("--no-daemon")).findFirst().orElseThrow();
+
+        assertThat(script.lines().map(String::strip))
+                .contains("if ($env:GROUP -eq 'core') "
+                        + "{ $tasks += 'spotlessCheck', ':build-logic:check', 'verifyBuildLogicTestCases' }");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6072")
     @Test
     @DisplayName("release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs")

@@ -7,15 +7,16 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.abort;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.IOException;
-import java.lang.ref.Reference;
 import java.io.Serial;
 import java.io.UncheckedIOException;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.ref.Reference;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -30,6 +31,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -62,13 +64,15 @@ import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.TagFilter;
+import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
+import org.junit.platform.launcher.core.LauncherConfig;
 import org.junit.platform.launcher.core.LauncherFactory;
 import org.veridger.adapter.junit5.VeridgerTestExecutionListener.Config;
-import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.testformat.TestRecord.TestLine;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 
@@ -760,6 +764,46 @@ class VeridgerTestExecutionListenerTest {
         assertThat(again.attempts()).isEqualTo(1);
     }
 
+    /** The tear-down fails in the first plan of a thread; in the next one a row of a method fails and one of another is aborted. */
+    @Tag("veridger-fixture")
+    static class RowsOfARerunTestCase {
+        @ParameterizedTest(name = "row {0}")
+        @ValueSource(ints = { 1, 2 })
+        @VeridgerCase("SHOP-TC-UNIT-0161")
+        void oneRowFails(int row) {
+            assertThat(row == 2 && TRIES.get().get() > 0).as("the second row in the second plan").isFalse();
+        }
+
+        @ParameterizedTest(name = "row {0}")
+        @ValueSource(ints = { 1, 2 })
+        @VeridgerCase("SHOP-TC-UNIT-0162")
+        void oneRowIsAborted(int row) {
+            assumeFalse(row == 2 && TRIES.get().get() > 0, "no environment for the second row");
+        }
+
+        @AfterAll
+        static void tearDown() {
+            if (nextTry() == 1) {
+                throw new IllegalStateException("tear-down exploded once");
+            }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-7")
+    @Test
+    @DisplayName("A rerun takes back the failure around the rows of a method only when no row fails in it; an aborted row is no "
+            + "failure")
+    void aRerunWithARowThatFailsKeepsTheFailureAround() throws IOException {
+        TRIES.get().set(0);
+
+        Map<String, TestCaseResult> byCase = resultsOf(2, RowsOfARerunTestCase.class);
+
+        assertThat(partsOf(byCase.get("SHOP-TC-UNIT-0161"))).contains("(outside the test) ERROR", "row 2 FAIL");
+        assertThat(byCase.get("SHOP-TC-UNIT-0161").flaky()).isFalse();
+        assertThat(partsOf(byCase.get("SHOP-TC-UNIT-0162"))).contains("(outside the test) PASS", "row 1 PASS");
+        assertThat(byCase.get("SHOP-TC-UNIT-0162").outcome()).isEqualTo(TestOutcome.PASS);
+    }
+
     /** Runs the template it extends twice. */
     static final class TwoInvocations implements TestTemplateInvocationContextProvider {
         @Override
@@ -839,6 +883,46 @@ class VeridgerTestExecutionListenerTest {
         });
         assertResult(byCase.get("SHOP-TC-UNIT-0144"), TestOutcome.FAIL, "fails every time");
         assertThat(byCase.get("SHOP-TC-UNIT-0144").attempts()).isEqualTo(2);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-8")
+    @Test
+    @DisplayName("Whether a run passed is told by its try that finished last, also when the tries finish in another order than the "
+            + "plan lists them")
+    void theTryThatFinishedLastTellsWhetherARunPassed() throws IOException {
+        Path results = tmp.resolve("results.ndjson");
+        AtomicReference<TestPlan> captured = new AtomicReference<>();
+        PASSED.get().clear();
+        // a run without the listener of the adapter, so that the plan holds the invocations and nothing is recorded yet
+        LauncherFactory.create(LauncherConfig.builder().enableTestExecutionListenerAutoRegistration(false).build())
+                .execute(ListenerRuns.request(ListenerRuns.settings(tmp, results), RetryTemplateTestCase.class),
+                        new TestExecutionListener() {
+                            @Override
+                            public void testPlanExecutionStarted(TestPlan testPlan) {
+                                captured.set(testPlan);
+                            }
+                        });
+        TestPlan plan = captured.get();
+        TestIdentifier method = testContainer(plan, "failsEveryTime()");
+        List<TestIdentifier> tries = List.copyOf(plan.getChildren(method));
+        TestIdentifier suite = plan.getParent(method).orElseThrow();
+        VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener();
+
+        listener.testPlanExecutionStarted(plan);
+        listener.executionFinished(suite, TestExecutionResult.failed(new IllegalStateException("set-up exploded")));
+        listener.testPlanExecutionFinished(plan);
+        listener.testPlanExecutionStarted(plan);
+        listener.executionFinished(tries.getLast(), TestExecutionResult.failed(new AssertionError("the first to finish")));
+        listener.executionFinished(tries.getFirst(), TestExecutionResult.successful());
+        listener.executionFinished(suite, TestExecutionResult.successful());
+        listener.testPlanExecutionFinished(plan);
+
+        assertThat(partsOf(ManifestFiles.results(results).get("SHOP-TC-UNIT-0144"))).contains("(outside the test) PASS");
+    }
+
+    private static TestIdentifier testContainer(TestPlan plan, String name) {
+        return plan.getRoots().stream().flatMap(root -> plan.getDescendants(root).stream())
+                .filter(id -> Objects.equals(id.getDisplayName(), name)).findFirst().orElseThrow();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7376")

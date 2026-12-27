@@ -889,6 +889,19 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-3")
+    @Test
+    @DisplayName("the move of a milestone, which only a batch makes, declares the two places that it can name")
+    void theMoveOfAMilestoneIsAClosedSet() {
+        RecordComponent moveTo = Arrays.stream(BatchOp.Milestone.class.getRecordComponents())
+                .filter(component -> "moveTo".equals(component.getName())).findFirst().orElseThrow();
+
+        Choice choice = moveTo.getAnnotation(Choice.class);
+
+        assertThat(choice.fixed()).containsExactly("first", "last");
+        assertThat(choice.readByTheTool()).isFalse();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6879")
     @Test
     @DisplayName("both languages say the same about a decision made on create, the milestone of a test scope "

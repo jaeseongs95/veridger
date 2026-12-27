@@ -1774,6 +1774,7 @@ def test_the_reader_for_the_migration_takes_the_paths_as_the_discovery_does_and_
     root, files, out = f"--root={project}", f"--files0-from={listing}", project / "out.json"
     refusals = (
         (("badarg",), "unknown option: 'badarg'"), ((root, files, f"--out={out}", "--sdk=x"), "unknown option: '--sdk=x'"),
+        ((root, files, f"--out={out}", root), f"an option given twice: {root!r}"),
         ((), "--root=<path> is required"), ((root, f"--out={out}"), "--files0-from=<path> is required"),
         ((root, files), "--out=<path> is required"), ((root, files, "--out"), "--out=<path> is required"),
         ((root, files, f"--out={linked / 'out.json'}"), "symlink or reparse point"),
@@ -2086,11 +2087,12 @@ def test_a_worker_hands_over_the_files_of_a_folder_that_it_could_not_collect(tmp
     folder: Any = Folder.__new__(Folder)
     folder.path = tmp_path / "sub"
     folder.config = SimpleNamespace(pluginmanager=pytest.PytestPluginManager())
-    report = SimpleNamespace(nodeid="sub", failed=True, skipped=False, longreprtext="E   ImportError: missing dep")
+    report: Any = pytest.CollectReport("sub", "failed", "E   ImportError: missing dep", None)
     worker, controller = _plugin(tmp_path, is_xdist_worker=True), _plugin(tmp_path)
     worker.pytest_collectstart(folder)
     worker.pytest_collectreport(report)
-    sent = SimpleNamespace(**json.loads(json.dumps(vars(report))))
+    # the way of pytest-xdist: the report as builtin values, sent as JSON and made a report again
+    sent = pytest.CollectReport._from_json(json.loads(json.dumps(report._to_json())))
     for _ in range(2):
         controller.pytest_collectreport(sent)
     assert _finish(controller) == 0
@@ -2276,6 +2278,37 @@ def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python
         "TestOuter.test_above": True, "TestOuter.test_slow": False, "TestOuter.test_fast": True,
         "TestOuter.TestInner.test_slow": True, "TestOuter.TestInner.test_fast": False, "TestOwnName.test_fast": False,
         "TestMarked.test_one": False, "TestDecorated.test_one": True}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-NEW-d11-1")
+def test_static_discovery_takes_case_for_the_module_of_unittest_only_where_it_is_that_module(tmp_path: Path) -> None:
+    own = ("class Own:\n    def skip(self, reason):\n        return lambda test: test\n\n\n")
+    local = _write(tmp_path, "test_local.py", f"{UNIT_MODULE}{own}case = Own()\n\n\n@case.skip('r')\ndef test_one():\n    pass\n")
+    shadowed = _write(tmp_path, "test_shadowed.py",
+                      f"from unittest import case\n{UNIT_MODULE}{own}@case.skip('r')\ndef test_module():\n    pass\n\n\n"
+                      "class TestOwn:\n    case = Own()\n\n    @case.skip('r')\n    def test_own(self):\n        pass\n")
+    runtime, static = _collect_runtime_and_static(tmp_path, local, shadowed)
+    assert static == runtime
+    assert {name: row.get("disabled", False) for name, row in static.items()} == {
+        "test_local.test_one": False, "test_shadowed.test_module": True, "test_shadowed.TestOwn.test_own": False}
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-NEW-d11-2")
+def test_static_discovery_refuses_a_mark_that_reads_its_own_name_before_it_has_a_value(tmp_path: Path) -> None:
+    test = "@off\ndef test_one():\n    pass\n"
+    in_module = _write(tmp_path, "test_module.py",
+                       f"import pytest\n{UNIT_MODULE}off = pytest.mark.skipif(off, reason='r')\n\n\n{test}")
+    in_class = _write(tmp_path, "test_class.py", f"import pytest\n{UNIT_MODULE}class TestOne:\n"
+                      "    off = pytest.mark.skipif(off, reason='r')\n\n    @off\n    def test_one(self):\n        pass\n")
+    for suite in (in_module, in_class):
+        with pytest.raises(vd.DiscoveryError, match=rf"^{suite.name}:\d+: off is used in its own definition"):
+            _static_tests(tmp_path, suite)
+        proc = _run_pytest(tmp_path, "--collect-only", "-q", str(suite))
+        assert proc.returncode == 2 and "NameError: name 'off' is not defined" in proc.stdout, proc.stdout + proc.stderr
+    # in a class the name in the value is that of the module, which has one
+    outer = _write(tmp_path, "test_outer.py", f"import pytest\n{UNIT_MODULE}off = True\n\n\nclass TestOne:\n"
+                   "    off = pytest.mark.skipif(off, reason='r')\n\n    @off\n    def test_one(self):\n        pass\n")
+    assert list(_static_tests(tmp_path, outer)) == ["test_outer.TestOne.test_one"]
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-8136")

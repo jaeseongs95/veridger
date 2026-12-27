@@ -466,6 +466,9 @@ final class SystemInstallPlatform implements InstallPlatform {
         Path updateDir = plan.etc().resolve("update");
         PathGuards.readPlainIfPresent(updateDir);
         Path target = plan.lib().resolve(plan.platformKind().updaterFileName());
+        // the units are made before anything is written: a value that they refuse leaves the installation as it was
+        byte[] serviceUnit = formatSystemdServiceUnit(plan).getBytes(StandardCharsets.UTF_8);
+        byte[] pathUnit = formatSystemdPathUnit(plan).getBytes(StandardCharsets.UTF_8);
         InstallFiles.copyAtomic(updaterSource, target, NewFileMode.WORLD_EXECUTABLE);
         Files.createDirectories(updateDir);
         PathGuards.requirePlainDirectories(updateDir, true);
@@ -476,18 +479,17 @@ final class SystemInstallPlatform implements InstallPlatform {
             PosixAccess.give(updateDir, PRIVATE_DIR_MODE, owner, group);
         }
         Path unitDir = Objects.requireNonNull(plan.unitDirectory(), "unitDirectory");
-        InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".service"),
-                formatSystemdServiceUnit(plan).getBytes(StandardCharsets.UTF_8));
-        InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".path"),
-                formatSystemdPathUnit(plan).getBytes(StandardCharsets.UTF_8));
+        InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".service"), serviceUnit);
+        InstallFiles.writeAtomic(unitDir.resolve(plan.updaterName() + ".path"), pathUnit);
     }
 
     private void installWindowsUpdater(InstallPlan plan, Path updaterSource)
             throws IOException, InterruptedException {
         Path target = plan.lib().resolve(plan.platformKind().updaterFileName());
-        InstallFiles.copyAtomic(updaterSource, target, NewFileMode.WORLD_READABLE);
+        // checked before anything is written: a folder that the updater script refuses leaves the installation as it was
         Path schtasks = requireWindowsTool("schtasks.exe");
         String taskXml = formatWindowsTaskXml(plan);
+        InstallFiles.copyAtomic(updaterSource, target, NewFileMode.WORLD_READABLE);
         try (TemporaryFile xmlFile = new TemporaryFile(PrivateTemp.file(plan.lib(), ".veridger-task-", ".xml"))) {
             xmlFile.writeDurably(encodeUtf16LeWithBom(taskXml));
             requireSuccess(runTool(plan, List.of(

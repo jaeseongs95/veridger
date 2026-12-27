@@ -619,8 +619,8 @@ jobs:
           $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
           $testTmpSlash = ($testTmp -replace '\\', '/')
           $tasks = @()
-          # Spotless runs once, in the core group
-          if ($env:GROUP -eq 'core') { $tasks += 'spotlessCheck' }
+          # Spotless and the tests of the build logic, which no module check reaches, run once, in the core group
+          if ($env:GROUP -eq 'core') { $tasks += 'spotlessCheck', ':build-logic:check', 'verifyBuildLogicTestCases' }
           if ($env:TASKS) {
             $tasks += ($env:TASKS -split ' ')
           } else {
