@@ -320,7 +320,7 @@ These endpoints do what the `rules-publish`, `rules-export`, `rules-import` and 
 | `PUT /api/rule-sets/{setCode}/all-projects` (**re-authentication required**) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
 | `POST /api/projects/{projectId}/rule-sets` | `rule-set link` | `setCode`, `sortOrder` (optional) | `201` `affectedProject` |
 | `DELETE /api/projects/{projectId}/rule-sets/{setCode}` | `rule-set unlink` | none | `200` `affectedProject` |
-| `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, limits per project |
+| `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, the number and the size of the rules per project |
 | `POST /api/rule-sets/{setCode}/publications` (**re-authentication required** for a set of every project) | `rules-publish` | `expectedDraftRev`, `reason`, `confirm` (set of every project only) | `201` `setRevNo`, `setSha256`, `newVersions`, `affectedProjects` |
 | `GET /api/projects/{projectId}/rules/export?lang=` | `rules-export` | – | `200` `rulesRev`, `rulesSha256`, `lang`, `content` |
 | `POST /api/projects/{projectId}/rules/export/check` | `rules-export --check` | `content`, `lang` (optional) | `200` `matches`, `firstDifferentLine`, `lang` |
@@ -333,7 +333,7 @@ project code.
 **Publish.** Read the preview, then publish what it showed:
 
 1. `GET /api/rule-sets/{setCode}/publications/preview` answers `draftRev`, the rules that the drafts add, change and retire, and
-   whether a project would exceed its limit.
+   how many rules each project has afterwards.
 2. `POST /api/rule-sets/{setCode}/publications` with that `draftRev`:
 
    ```json

@@ -5,7 +5,6 @@
 <!--/*@thymesVar id="consentPreset" type="org.veridger.application.oauth.OAuthConsentScreens.ConsentPreset"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
-<!--/*@thymesVar id="presetLimit" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
 <!--/*@thymesVar id="projects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
 <!--/*@thymesVar id="redirectHost" type="java.lang.String"*/-->
@@ -106,7 +105,7 @@
                 <button type="button" class="ghost btn-sm" data-scope-preset="all" th:text="#{grants.preset.all}">Select all</button>
                 <button type="button" class="ghost btn-sm" data-scope-preset="none" th:text="#{grants.preset.none}">Clear all</button>
                 <button type="button" class="secondary btn-sm" data-modal-open="modal-consent-preset"
-                        th:data-preset-project="${p.id()}" th:disabled="${#lists.size(presets) >= presetLimit}"
+                        th:data-preset-project="${p.id()}"
                         th:text="#{grants.presets.saveCurrent}">Save current selection as preset</button>
               </div>
               <div class="scope-chip-grid oauth-scope-grid">

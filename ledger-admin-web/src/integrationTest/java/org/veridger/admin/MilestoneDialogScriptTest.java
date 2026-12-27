@@ -224,10 +224,10 @@ class MilestoneDialogScriptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7750")
     @Test
-    @DisplayName("AWM-14: in the browser, the quick selection checks at most the cap of the page and says so; a box checked beyond the cap is unchecked again with the same message")
-    void awm14_quickSelectionStopsAtTheCap() throws Exception {
+    @DisplayName("AWM-14: in the browser, the quick selection checks every milestone that it names, more than fifty as well, and the count follows a box that is unchecked")
+    void awm14_quickSelectionChecksThemAll() throws Exception {
         var project = seeds.project();
-        for (int i = 0; i <= MilestoneService.MAX_BULK_STATUS; i++) {
+        for (int i = 0; i < 60; i++) {
             milestones.add(project.project(), "empty-" + i, null);
         }
 
@@ -237,25 +237,14 @@ class MilestoneDialogScriptTest {
                 awm.q("[data-milestone-select='EMPTY']").click();
                 r.selected = awm.checked().length;
                 r.count = awm.q("[data-milestone-selected-count]").textContent.trim();
-                r.limitAfterQuickSelect = awm.q("[data-milestone-limit]").textContent;
-                const left = [...document.querySelectorAll("input.milestone-select-box")].find((box) => !box.checked);
-                if (left) { left.click(); }
-                r.leftChecked = left ? left.checked : null;
-                r.selectedAfterClick = awm.checked().length;
-                r.limitAfterClick = awm.q("[data-milestone-limit]").textContent;
                 [...document.querySelectorAll("input.milestone-select-box")].find((box) => box.checked).click();
-                r.limitAfterFewer = awm.q("[data-milestone-limit]").textContent;
+                r.countAfterFewer = awm.q("[data-milestone-selected-count]").textContent.trim();
                 awm.done(r);
                 """);
 
-        assertThat(result.get("selected").asInt()).isEqualTo(MilestoneService.MAX_BULK_STATUS);
-        assertThat(result.get("count").asString()).isEqualTo("50 selected");
-        String limit = "Up to 50 milestones can be changed at once, so no more were selected.";
-        assertThat(result.get("limitAfterQuickSelect").asString()).isEqualTo(limit);
-        assertThat(result.get("leftChecked").asBoolean()).isFalse();
-        assertThat(result.get("selectedAfterClick").asInt()).isEqualTo(MilestoneService.MAX_BULK_STATUS);
-        assertThat(result.get("limitAfterClick").asString()).isEqualTo(limit);
-        assertThat(result.get("limitAfterFewer").asString()).isEmpty();
+        assertThat(result.get("selected").asInt()).isEqualTo(60);
+        assertThat(result.get("count").asString()).isEqualTo("60 selected");
+        assertThat(result.get("countAfterFewer").asString()).isEqualTo("59 selected");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7751")

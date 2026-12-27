@@ -24,8 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
-import org.veridger.application.workrule.WorkRulePlanner.Limits;
+import org.veridger.application.workrule.WorkRulePlanner.ProjectComposition;
 import org.veridger.application.workrule.WorkRulePlanner.PublishPlan;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.DraftRow;
@@ -104,7 +103,7 @@ class WorkRulePlannerBatchQueryTest {
 
         PublishPlan plan = planner.planPublish(CHANGED, List.of(added), false);
 
-        assertThat(plan.limits().statuses()).extracting(ProjectLimitStatus::projectId, ProjectLimitStatus::totalRules)
+        assertThat(plan.compositions()).extracting(ProjectComposition::projectId, ProjectComposition::totalRules)
                 .containsExactly(tuple("p1", 7), tuple("p2", 7), tuple("p3", 5));
         readEachSetOnce();
     }
@@ -114,12 +113,11 @@ class WorkRulePlannerBatchQueryTest {
     @DisplayName("a set that is made one of every project is in each project once, also in one that it was linked to, "
             + "and each set is read once")
     void aToggleReadsEachSetOnce() {
-        Limits limits = planner.limitsOf(read.allProjectIds(), planner.globalSetsAfter("LINKED", true), true, new HashMap<>());
+        List<ProjectComposition> after = planner.compositionsOf(read.allProjectIds(), planner.globalSetsAfter("LINKED", true),
+                new HashMap<>());
 
-        assertThat(limits.statuses()).extracting(ProjectLimitStatus::projectId, ProjectLimitStatus::totalRules)
+        assertThat(after).extracting(ProjectComposition::projectId, ProjectComposition::totalRules)
                 .containsExactly(tuple("p1", 6), tuple("p2", 6), tuple("p3", 6));
-        assertThat(limits.exceeded()).isEmpty();
-        assertThat(limits.maxObservedBytes()).isEqualTo(limits.statuses().getFirst().canonicalBytes());
         readEachSetOnce();
     }
 }

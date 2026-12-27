@@ -15,7 +15,7 @@ class ScanConfiguration {
 
     @Bean
     SourceFiles sourceFiles() {
-        return new SourceFiles(TestFileSet.MAX_FILES, Files::list);
+        return new SourceFiles(Files::list);
     }
 
     @Bean

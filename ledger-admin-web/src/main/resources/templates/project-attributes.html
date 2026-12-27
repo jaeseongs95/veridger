@@ -159,7 +159,7 @@
           </div>
           <div class="form-field">
             <label for="attr-def-maxCount" th:text="#{attrs.maxCount}">Most values</label>
-            <input id="attr-def-maxCount" name="maxCount" type="number" inputmode="numeric" min="1" max="50"
+            <input id="attr-def-maxCount" name="maxCount" type="number" inputmode="numeric" min="1"
                    th:value="${attrForm != null} ? ${attrForm.maxCount()}"
                    th:aria-describedby="${attrErrors != null and #maps.containsKey(attrErrors, 'maxCount')} ? 'attr-def-maxCount-error'"
                    th:aria-invalid="${attrErrors != null and #maps.containsKey(attrErrors, 'maxCount')} ? 'true'">

@@ -32,7 +32,6 @@ import org.veridger.application.oauth.OAuthConsentService.ValidatedAuthorizeRequ
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.rule.ProvidedPreset;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
@@ -255,7 +254,6 @@ public class OAuthConsentScreens {
         model.put("scopes", Scope.assignable());
         model.put("providedPresets", List.of(ProvidedPreset.values()));
         model.put("presets", grantPresetService.list());
-        model.put("presetLimit", GrantPreset.MAX_PRESETS);
         model.put("consentForm", form);
         return model;
     }

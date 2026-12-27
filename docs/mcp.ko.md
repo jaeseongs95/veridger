@@ -183,9 +183,9 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 ## 검증 기록
 
 검증 기록은 작업을 어떻게 점검했는지 남깁니다. 코드, 원고, 영상 어느 분야에도 맞는 형식입니다. `method_summary`(방법),
-번호가 매겨지는 점검 항목 1~200개(`what`, `how`, `expected`, `actual`, `outcome` `PASS`·`FAIL`·`NA`), `result`(`PASS` 또는
-`FAIL`), 점검 시각(`performed_at`, 기본값 지금), `environment`(환경), 본인이 올린 확정 증빙 첨부 최대 20개(`attachment_ids`)를
-담습니다. 기록 하나는 한 프로젝트의 이슈·명세·작업 최대 50개(`targets`)에 대한 것일 수 있습니다. 실패한 항목이 있으면
+번호가 매겨지는 점검 항목 하나 이상(`what`, `how`, `expected`, `actual`, `outcome` `PASS`·`FAIL`·`NA`), `result`(`PASS` 또는
+`FAIL`), 점검 시각(`performed_at`, 기본값 지금), `environment`(환경), 본인이 올린 확정 증빙 첨부(`attachment_ids`)를
+담습니다. 기록 하나는 한 프로젝트의 이슈·명세·작업 여러 개(`targets`)에 대한 것일 수 있습니다. 실패한 항목이 있으면
 `result` `PASS`는 거절됩니다(`VERDICT_CONTRADICTS_ITEMS`). 통과한 항목만 있어도 `FAIL`은 쓸 수 있습니다. ID는
 `<PROJECT_CODE>-VER-NNNN`입니다.
 
@@ -309,7 +309,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   - `ACK`: 세션이 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출할 때까지 다른 작성자 쓰기가 `RULES_NOT_ACKNOWLEDGED`로 거부됩니다(오래된 개정이나 해시는 `RULES_REV_MISMATCH`).
   - `CHECK`: `verification_required`가 켜져 있어야 합니다(`verification_required`가 꺼진 상태에서는 `CHECK`를 켤 수 없고, `CHECK`가 켜진 상태에서는 `verification_required`를 끌 수 없습니다). `ACK`에 더해 이슈 해결이나 작업 완료 시 유효한 통과 `ledger_record_verification`의 점검 항목이 적용 대상 `MUST` / `BEFORE_COMPLETE` 규칙의 최신 버전을 `rule_id`와 `rule_ver_no`로 점검했어야 합니다(아니면 `RULES_UNCHECKED`). 해당하지 않는 규칙은 결과를 `NA`로 하고 이유를 `actual`에 적습니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다.
 - **위반 연결과 클라이언트 훅 버전.** `ledger_link`의 연결 종류 `issue_rule`로 `a`에 이슈, `b`에 그 이슈의 프로젝트에 유효한 규칙 ID를 주어(아니면 `b`에 대한 `VALIDATION_FAILED`) 이슈와 그 이슈가 위반한 규칙을 연결합니다. 작업 규칙 도구, `ACK`·`CHECK` 프로젝트, 프로젝트별 조회 도구에는 서버와 주 버전이 같은 `18.0.0` 이상의 클라이언트 훅이 필요합니다(이전 훅은 `CLIENT_VERSION_UNSUPPORTED`).
-- **위임 게시(`rule_publish`).** `rule_publish`를 부여받은 세션은 `ledger_reviewer` 채널에서 초안 조회(`ledger_rule_drafts`, `operationKey`가 없는 서명 읽기로 규칙 본문과 제안에 `untrusted_content=true`를 표시), 제안 결정(`ledger_rule_decide`), 초안 게시(`ledger_rules_publish`, 낙관적 `expected_draft_rev` 필요, 변경 없는 스냅샷은 `NO_CHANGE`, 한도 초과는 `RULES_LIMIT`)를 수행합니다.
+- **위임 게시(`rule_publish`).** `rule_publish`를 부여받은 세션은 `ledger_reviewer` 채널에서 초안 조회(`ledger_rule_drafts`, `operationKey`가 없는 서명 읽기로 규칙 본문과 제안에 `untrusted_content=true`를 표시), 제안 결정(`ledger_rule_decide`), 초안 게시(`ledger_rules_publish`, 낙관적 `expected_draft_rev` 필요, 변경 없는 스냅샷은 `NO_CHANGE`)를 수행합니다.
   - **범위와 단독 부여.** `rule_publish`는 프로젝트 자체 규칙 세트에만 적용되며 공유 세트나 전체 프로젝트 세트는 관리하거나 게시할 수 없습니다. 일반 작성자 세션에 묶기보다 전담 검토 세션에 단독으로 부여하는 것을 권장합니다.
   - **자기 승인 차단과 한계.** 자기 승인 차단(`SAME_SESSION`)은 세션 단위입니다. 한 세션은 자신이 올린 제안을 결정하거나 자신이 제안한 초안이 포함된 묶음을 게시할 수 없으며, 위임 세션은 `overrides_rule_id`가 다른 세트의 규칙을 가리키는 제안도 결정할 수 없습니다(`SESSION_NOT_GRANTED`, 소유자만 결정). 다만 같은 사람이 운영하는 서로 다른 두 세션 사이의 승인은 막지 않으며, 소유자가 직접 작성하거나 수정한 초안(수정 시 기존 제안 출처가 지워짐)은 위임된 `rule_publish` 세션이 게시할 수 있습니다. `rule_publish` 권한을 회수하면 이후 위임 동작은 즉시 멈추지만 이미 게시된 불변 개정은 이력에 그대로 남습니다.
 
@@ -343,7 +343,6 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `RULES_REV_MISMATCH` | 새 작업 규칙 개정이 게시되었습니다. `ledger_rules`로 최신 개정을 다시 읽고 새 `rules_rev`와 `rules_sha256`을 확인합니다. |
 | `RULES_UNCHECKED` | 누락된 `MUST` / `BEFORE_COMPLETE` 규칙(`rule_id`와 `rule_ver_no`)을 점검 항목에 포함한 통과 검증 기록(`ledger_record_verification`)을 남깁니다. 해당하지 않는 규칙은 결과를 `NA`로 하고 이유를 적습니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다. |
 | `DRAFT_EXISTS` | 제안한 규칙에 게시 대기 초안이 이미 있어 수락하면 그 초안이 사라집니다. 초안과 제안은 그대로 남습니다. 초안을 게시하거나(`ledger_rules_publish`) 소유자가 관리 웹에서 버린 뒤 다시 결정합니다. 초안을 게시하기 전에 만든 제안은 규칙의 옛 판을 바탕으로 하므로 새 제안을 요청합니다. |
-| `RULES_LIMIT` | 게시하거나 세트를 연결하기 전에 세트당 활성 규칙 수(200건) 또는 프로젝트당 정규 적용 크기(65,536바이트) 이하로 줄입니다. |
 | `NO_CHANGE` | 초안이 최신 개정과 동일한 정규 규칙 세트 해시를 만듭니다. 초안을 수정한 뒤 다시 게시합니다. |
 
 ### 백그라운드 작업

@@ -905,8 +905,7 @@ class AdminPageScriptsTest {
             + "focus, forwards or backwards, on a laptop, on a phone and at a zoom of 200%")
     void theBarOfTheChosenMilestonesHidesNoFocus() throws Exception {
         String body = """
-                <main id="main"><div class="milestone-page" data-milestone-list data-max-bulk="20" data-selected-pattern="{0} selected"
-                    data-limit-pattern="Only the first {0} milestones of this list were selected.">
+                <main id="main"><div class="milestone-page" data-milestone-list data-selected-pattern="{0} selected">
                 <div class="card milestone-selection" data-milestone-selection hidden>
                   <strong role="status" data-milestone-selected-count></strong>
                   <button type="button" class="secondary btn-sm" data-milestone-bulk-action="CLOSED">Close</button>
@@ -914,7 +913,6 @@ class AdminPageScriptsTest {
                   <button type="button" class="secondary btn-sm" data-milestone-bulk-action="ACTIVE">Activate again</button>
                   <button type="button" class="secondary btn-sm milestone-selection-clear" data-milestone-select="CLEAR">Clear
                     selection</button>
-                  <p class="hint" role="status" data-milestone-limit></p>
                 </div>
                 <section class="card">
                   <button type="button" id="all" data-milestone-select="ALL">All in this list</button>

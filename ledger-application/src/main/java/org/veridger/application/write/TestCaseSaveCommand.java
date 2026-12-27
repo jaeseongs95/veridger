@@ -25,8 +25,6 @@ public record TestCaseSaveCommand(String operationKey, @Nullable String projectI
         @Nullable List<@Nullable String> specIds, @Nullable String reason)
         implements WriteCommand {
 
-    public static final int MAX_MILESTONES = 50;
-
     public TestCaseSaveCommand {
         // the lists come from the wire as sent: a null element reaches the validation, which List.copyOf would refuse
         tags = tags == null ? null : Collections.unmodifiableList(new ArrayList<>(tags));

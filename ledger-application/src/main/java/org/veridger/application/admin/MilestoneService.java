@@ -62,20 +62,6 @@ import org.veridger.domain.value.VisibleText;
 @RequiredArgsConstructor
 public class MilestoneService {
 
-    /**
-     * Maximum number of milestones accepted in a single bulk status transition.
-     *
-     * <p>What the limit guarantees against the request size limit of the admin web (64 KB by default): a milestone
-     * identifier is either a UUID (every milestone made by the console or by an author) or a composite that the schema
-     * migration of the milestones made from a project ({@code [A-Za-z0-9_-]}, at most 64 characters) and the name of an
-     * older milestone record (at most 100 characters), {@code msc:<project>:<name>}. Percent-encoded as a browser sends a
-     * form, the widest such identifier, with a name of 100 four-byte characters, is 1,273 bytes, and 50 of them, each
-     * with its version, and the other fields of the form take about 65,200 of the 65,536 bytes, so the widest selection fits the
-     * default limit. The 200-character check of an identifier is not that budget: an identifier of 200 four-byte characters
-     * would take 2,400 bytes encoded, so 50 of them would not fit, but no stored milestone has one (such a request is refused
-     * as too large, as any request above the limit is). An owner who sets a smaller request limit narrows this guarantee.
-     */
-    public static final int MAX_BULK_STATUS = 50;
 
     /** The most items that a refused change of status names; the rest is told as a number. */
     private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
@@ -417,7 +403,7 @@ public class MilestoneService {
     }
 
     /**
-     * Atomically transitions up to {@value #MAX_BULK_STATUS} milestones in one project under a single Tier-1 project
+     * Atomically transitions milestones of one project under a single Tier-1 project
      * pin, recording one {@code owner_audit} row per milestone whose status actually changed. When one of them changed since
      * the owner read it, none is changed.
      *
@@ -432,9 +418,8 @@ public class MilestoneService {
         Objects.requireNonNull(target);
         Objects.requireNonNull(actor);
         ProjectId project = ProjectId.of(rawProject);
-        if (read == null || read.isEmpty() || read.size() > MAX_BULK_STATUS) {
-            throw ValidationException.invalid("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    String.valueOf(MAX_BULK_STATUS));
+        if (read == null || read.isEmpty()) {
+            throw ValidationException.invalid("milestone_ids", ValidationReason.REQUIRED);
         }
         Map<String, Set<@Nullable Long>> versionsById = new TreeMap<>();
         for (ReadMilestone milestone : read) {

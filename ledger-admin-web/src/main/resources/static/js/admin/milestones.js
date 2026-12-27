@@ -132,37 +132,30 @@ export function connectMilestoneLifecycle(signal) {
 
 /** Connects the selection of the milestone list ([data-milestone-list]) with the bar of its actions. */
 export function connectMilestoneSelection(root, signal) {
-  const max = Number(root.dataset.maxBulk);
   const bar = root.querySelector("[data-milestone-selection]");
   const count = root.querySelector("[data-milestone-selected-count]");
-  const limit = root.querySelector("[data-milestone-limit]");
-  if (!bar || !count || !limit) { return; }
+  if (!bar || !count) { return; }
   const boxes = Array.from(root.querySelectorAll("input.milestone-select-box"));
   const actions = Array.from(root.querySelectorAll("[data-milestone-bulk-action]"));
   const selected = () => boxes.filter((box) => box.checked).map(milestoneOf).filter(Boolean);
 
-  const sync = (capped) => {
+  const sync = () => {
     const milestones = selected();
     bar.hidden = milestones.length === 0;
     count.textContent = milestones.length > 0 ? fill(root.dataset.selectedPattern, milestones.length) : "";
-    limit.textContent = capped ? fill(root.dataset.limitPattern, max) : "";
     actions.forEach((button) => {
       button.disabled = milestones.every((milestone) => milestone.status === button.dataset.milestoneBulkAction);
     });
   };
 
   root.addEventListener("change", (event) => {
-    if (!event.target.matches("input.milestone-select-box")) { return; }
-    const capped = event.target.checked && selected().length > max;
-    if (capped) { event.target.checked = false; }
-    sync(capped);
+    if (event.target.matches("input.milestone-select-box")) { sync(); }
   }, { signal });
   root.addEventListener("click", (event) => {
     const choice = event.target.closest("[data-milestone-select]")?.dataset.milestoneSelect;
     if (choice) {
-      const matching = boxes.filter((box) => choice === SELECT.ALL || milestoneOf(box)?.state === choice);
-      boxes.forEach((box) => { box.checked = matching.indexOf(box) >= 0 && matching.indexOf(box) < max; });
-      sync(matching.length > max);
+      boxes.forEach((box) => { box.checked = choice === SELECT.ALL || milestoneOf(box)?.state === choice; });
+      sync();
       // the bar goes with the button that was pressed
       if (choice === SELECT.CLEAR) { root.querySelector('[popovertarget="milestone-select-menu"]').focus(); }
       return;
@@ -176,7 +169,7 @@ export function connectMilestoneSelection(root, signal) {
       { skipped: all.length - changing.length, trigger: button });
   }, { signal });
   // the browser keeps the ticks of a page that it shows again
-  sync(false);
+  sync();
 }
 
 /** Fills the edit dialog of a milestone from the row or the page that the pressed button is in. */

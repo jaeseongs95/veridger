@@ -81,7 +81,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 WorkRuleOutputs.Proposal.class).phases()).isEmpty();
 
         WorkRuleOutputs.RuleDrafts emptyDrafts = MAPPER.readValue("{\"draft_rev\":0,\"active_rule_count\":0,"
-                + "\"max_active_rules\":200,\"project_canonical_bytes\":0,\"max_canonical_bytes\":65536,"
+                + "\"project_canonical_bytes\":0,"
                 + "\"untrusted_content\":true}", WorkRuleOutputs.RuleDrafts.class);
         assertThat(emptyDrafts.items()).isEmpty();
         assertThat(emptyDrafts.pendingProposals()).isEmpty();
@@ -146,7 +146,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 null, 0L);
         return new WorkRuleModels.RuleDraftsView("p1", "S", 1L,
                 List.of(fullDraft, retiringDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
-                200, 0, 65536, List.of(retireProp), true);
+                0, List.of(retireProp), true);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6769")

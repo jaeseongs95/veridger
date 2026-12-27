@@ -12,7 +12,7 @@ import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.VisibleText;
 
 /**
- * Normalization (CRLF/CR to LF, Unicode NFC) and character-count bounds of work rule fields and limits. The characters follow the
+ * Normalization (CRLF/CR to LF, Unicode NFC) and character-count bounds of work rule fields. The characters follow the
  * one policy of human-entered text ({@link VisibleText#text}): no field holds a control, format (bidirectional), unassigned or
  * private-use character, a value without a visible glyph is blank, and a title, a set name and an ADR reference are one line.
  */
@@ -24,12 +24,6 @@ public final class WorkRuleText {
     public static final int MAX_SOURCE_QUOTE = 4000;
     public static final int MAX_ADR_REF = 64;
     public static final int MAX_SET_NAME = 100;
-
-    /** Maximum number of active rules in one published rule set. */
-    public static final int MAX_ACTIVE_RULES_PER_SET = 200;
-
-    /** Maximum canonical size in UTF-8 bytes of one effective project ruleset. */
-    public static final int MAX_CANONICAL_BYTES = 65_536;
 
     /** Minimum client hook release required for work-rule acknowledgement and delegated rule tools (derived from build major version). */
     public static final String MIN_HOOK_VERSION = ProductVersion.current().major() + ".0.0";

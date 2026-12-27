@@ -124,6 +124,7 @@ public class AdminProblems {
             ValidationReason.MUST_BE_CHARS_RANGE.name(), "form.error.MUST_BE_CHARS_RANGE",
             ValidationReason.NOT_AN_INTEGER.name(), "form.error.NOT_AN_INTEGER",
             ValidationReason.OUT_OF_RANGE.name(), "form.error.OUT_OF_RANGE",
+            ValidationReason.MUST_BE_POSITIVE.name(), "form.error.MUST_BE_POSITIVE",
             ValidationReason.UNKNOWN_VALUE.name(), "form.error.UNKNOWN_VALUE");
 
     private static final Set<ConflictCode> OUTDATED = EnumSet.of(ConflictCode.VERSION_CONFLICT,

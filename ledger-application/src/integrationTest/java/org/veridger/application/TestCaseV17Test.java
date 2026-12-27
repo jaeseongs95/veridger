@@ -11,6 +11,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.IntStream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -431,9 +432,6 @@ class TestCaseV17Test {
         Expect.refused(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), failing.id(),
                 0L, null, "T", null, "P", null, null, null, null, null, null, null, null, null, List.of(ms1Id), null, null,
                 Scenario.REASON)), "milestone_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
-        Expect.refused(() -> save(s, unitCase(s, null, null, null,
-                Collections.nCopies(TestCaseSaveCommand.MAX_MILESTONES + 1, ms1Id))), "milestone_ids",
-                ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
 
         // A blank tag is refused, never skipped
         Expect.refused(() -> save(s, unitCase(s, null, Arrays.asList(" ", "", null), null, null)), "tags[0]",
@@ -602,22 +600,34 @@ class TestCaseV17Test {
                 List.of(new TestInput("cap::c1", "UNIT", null, null, null, null)), null, Scenario.REASON);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10351")
+    @Test
+    @DisplayName("V17-08: a case is made with 51 milestones, and a sync has 51 milestones as its targets")
+    void moreThanFiftyMilestones(Scenario s) {
+        enable(s);
+        List<String> names = IntStream.rangeClosed(1, 51).mapToObj(i -> "many-" + i).toList();
+        names.forEach(s::ensureMilestone);
+        List<String> ids = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
+                .filter(m -> names.contains(m.name())).map(MilestoneService.Milestone::id).toList();
+
+        assertThat(save(s, unitCase(s, null, null, null, List.copyOf(ids))).milestoneIds()).containsExactlyInAnyOrderElementsOf(ids);
+        assertThat(s.bean(TestSyncService.class).sync(Scenario.AUTHOR, syncFor(s, Scenario.uuid(), names)).milestoneIds())
+                .containsExactlyInAnyOrderElementsOf(ids);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9996")
     @Test
-    @DisplayName("V17-08: test_sync caps target milestones at 50 and list receipts are canonicalized unambiguously; tags are kept, cleared or replaced, a disabled link may be taken out, and a missing summary row heals")
-    void syncMilestoneCapAndReceiptCanonicalization(Scenario s) {
+    @DisplayName("V17-08: list receipts of test_sync are canonicalized unambiguously; tags are kept, cleared or replaced, a disabled link may be taken out, and a missing summary row heals")
+    void syncReceiptCanonicalization(Scenario s) {
         enable(s);
         TestSyncService sync = s.bean(TestSyncService.class);
         s.ensureMilestone("a,b");
         s.ensureMilestone("a");
         s.ensureMilestone("b");
 
-        // 51 milestone entries (even duplicates) are refused before DB lookup with VALIDATION_FAILED on milestone_ids
-        var tooMany = Expect.failure(() -> sync.sync(Scenario.AUTHOR,
-                syncFor(s, Scenario.uuid(), Collections.nCopies(51, MS1))), ValidationCode.VALIDATION_FAILED);
-        assertThat(tooMany).satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "0", "50"));
-        var atCap = sync.sync(Scenario.AUTHOR, syncFor(s, Scenario.uuid(), Collections.nCopies(50, MS1)));
-        assertThat(atCap.milestoneIds()).containsExactly(milestoneId(s, MS1));
+        // a milestone that is named twice is one target
+        var repeated = sync.sync(Scenario.AUTHOR, syncFor(s, Scenario.uuid(), Collections.nCopies(2, MS1)));
+        assertThat(repeated.milestoneIds()).containsExactly(milestoneId(s, MS1));
 
         // Unambiguous receipt canonicalization: one name that holds a comma and two names, under the same operation key, are
         // different requests: OPERATION_CONFLICT

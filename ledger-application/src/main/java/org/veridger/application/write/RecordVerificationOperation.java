@@ -62,13 +62,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class RecordVerificationOperation extends WriteOperation<RecordVerificationCommand, RecordVerificationResult> {
 
-    /** The most targets of one record. */
-    public static final int MAX_TARGETS = 50;
-    /** The most check items of one record. */
-    public static final int MAX_ITEMS = 200;
-    /** The most evidence attachments of one record. */
-    public static final int MAX_ATTACHMENTS = 20;
-
     private final IdAllocator ids;
     private final VerificationRepository verifications;
     private final WorkRuleReadRepository workRules;
@@ -190,9 +183,8 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     }
 
     private static List<TargetRef> targets(@Nullable List<RecordVerificationCommand.@Nullable TargetInput> input) {
-        if (input == null || input.isEmpty() || input.size() > MAX_TARGETS) {
-            throw ValidationException.invalid("targets", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_TARGETS));
+        if (input == null || input.isEmpty()) {
+            throw ValidationException.invalid("targets", ValidationReason.REQUIRED);
         }
         List<TargetRef> out = new ArrayList<>(input.size());
         Set<String> seen = new HashSet<>();
@@ -225,8 +217,8 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
 
     private static List<VerificationRepository.Item> items(
             @Nullable List<RecordVerificationCommand.@Nullable ItemInput> input) {
-        if (input == null || input.isEmpty() || input.size() > MAX_ITEMS) {
-            throw ValidationException.invalid("items", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(MAX_ITEMS));
+        if (input == null || input.isEmpty()) {
+            throw ValidationException.invalid("items", ValidationReason.REQUIRED);
         }
         List<VerificationRepository.Item> out = new ArrayList<>(input.size());
         for (int i = 0; i < input.size(); i++) {
@@ -288,10 +280,6 @@ public class RecordVerificationOperation extends WriteOperation<RecordVerificati
     private static List<String> attachmentIds(@Nullable List<@Nullable String> input) {
         if (input == null || input.isEmpty()) {
             return List.of();
-        }
-        if (input.size() > MAX_ATTACHMENTS) {
-            throw ValidationException.invalid("attachment_ids", ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(MAX_ATTACHMENTS));
         }
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < input.size(); i++) {

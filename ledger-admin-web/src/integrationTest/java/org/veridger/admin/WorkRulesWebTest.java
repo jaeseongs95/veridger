@@ -340,7 +340,7 @@ class WorkRulesWebTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7938")
     @Test
-    @DisplayName("AC5, AC6, AC10: shared set lifecycle, linked projects read-only view, shared-set proposals, and passkey re-auth for global toggle/publish + RULES_LIMIT")
+    @DisplayName("AC5, AC6, AC10: shared set lifecycle, linked projects read-only view, shared-set proposals, and passkey re-auth for global toggle/publish")
     void ac5_6_10_sharedSetsAndGlobalPasskeyReauth() throws Exception {
         Seeded p1 = seeds.project();
         Seeded p2 = seeds.project();

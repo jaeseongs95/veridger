@@ -6,12 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -100,13 +101,9 @@ class AdrInputTest {
                 new Cmd(filler, null, s.projectId(), "T", null, null, null, filler, null).command()).id()).isNotEmpty();
     }
 
-    private static List<String> tooManySupersedes(String value) {
-        return new ArrayList<>(Collections.nCopies(AdrSaveCommand.MAX_SUPERSEDES + 1, value));
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7986")
     @Test
-    @DisplayName("ADR-41: a create without a project, a version without an id, a change without or with a negative version, too many or repeated records to supersede, the record itself, a malformed or missing entry, too many links and a link without kind, id or entry are refused with the path and reason, and nothing is written")
+    @DisplayName("ADR-41: a create without a project, a version without an id, a change without or with a negative version, repeated records to supersede, the record itself, a malformed or missing entry and a link without kind, id or entry are refused with the path and reason, and nothing is written")
     void theInputIsCheckedFirst(Scenario s) {
         AdrResult a = accepted(s);
         String self = a.id();
@@ -123,8 +120,6 @@ class AdrInputTest {
                 ValidationReason.REQUIRED_TO_EDIT);
         assertInvalid(s, new Cmd(self, -1L, null, null, null, "DEPRECATED", null, null, null), "expected_version",
                 ValidationReason.MUST_NOT_BE_NEGATIVE);
-        assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, "ACCEPTED",
-                tooManySupersedes(self), null, null), "supersedes", ValidationReason.MUST_HOLD_ITEMS);
         assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, "ACCEPTED", List.of(self, self), null, null),
                 "supersedes", ValidationReason.MUST_DIFFER_FROM);
         assertInvalid(s, new Cmd(self, 2L, null, null, null, null, List.of(self), null, null), "supersedes",
@@ -133,12 +128,6 @@ class AdrInputTest {
                 "adr_id", ValidationReason.ADR_ID_FORMAT);
         assertInvalid(s, new Cmd(null, null, s.projectId(), "T", null, "ACCEPTED", Collections.singletonList(null), null,
                 null), "adr_id", ValidationReason.ADR_ID_FORMAT);
-        List<LinkInput> tooMany = new ArrayList<>();
-        for (int i = 0; i <= AdrSaveCommand.MAX_LINKS; i++) {
-            tooMany.add(new LinkInput("milestone", "M" + i, null));
-        }
-        assertInvalid(s, new Cmd(self, 2L, null, null, null, null, null, null, tooMany), "links",
-                ValidationReason.MUST_HOLD_ITEMS);
         for (List<LinkInput> bad : List.of(Collections.singletonList((LinkInput) null), List.of(new LinkInput(null, "M", null)),
                 List.of(new LinkInput("milestone", null, null)), List.of(new LinkInput("milestone", " ", null)))) {
             assertInvalid(s, new Cmd(self, 2L, null, null, null, null, null, null, bad), "links", ValidationReason.REQUIRED);
@@ -147,6 +136,21 @@ class AdrInputTest {
         assertThat(s.bean(AdrRepository.class).count(new AdrRepository.Filter(ProjectId.of(s.projectId()),
                 Set.of(), null))).isEqualTo(before);
         assertThat(s.bean(AdrRepository.class).findById(AdrId.of(self)).orElseThrow().version()).isEqualTo(2);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10350")
+    @Test
+    @DisplayName("ADR-41: one record replaces 21 records and is linked to 51 milestones in one call")
+    void aRecordReplacesAndLinksMany(Scenario s) {
+        List<String> replaced = Stream.generate(() -> accepted(s).id()).limit(21).toList();
+        List<LinkInput> links = IntStream.rangeClosed(1, 51).mapToObj(i -> "M" + i).peek(s::ensureMilestone)
+                .map(name -> new LinkInput("milestone", name, null)).toList();
+
+        AdrResult saved = s.bean(AdrService.class).save(Scenario.AUTHOR,
+                new Cmd(null, null, s.projectId(), "One for all", null, "ACCEPTED", replaced, null, links).command());
+
+        assertThat(saved.superseded()).containsExactlyInAnyOrderElementsOf(replaced);
+        assertThat(s.bean(AdrReadService.class).detail(saved.id()).milestones()).hasSize(51);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7987")

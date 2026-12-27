@@ -201,8 +201,19 @@ class AnsiRulesTest {
     void standardSyntaxIsNotCalledVendorSyntax() {
         assertThat(new SqlText("x", "MERGE INTO t USING s ON t.a = s.a").findings(Group.VENDOR_SYNTAX)).isEmpty();
         assertThat(Stream.of(Banned.values()).filter(banned -> banned.group() == Group.UNUSED_STANDARD_SYNTAX)).containsExactly(
-                Banned.MERGE, Banned.WITH_RECURSIVE, Banned.NULLS_NOT_DISTINCT, Banned.ROW_VALUE_COMPARISON,
-                Banned.TIMESTAMP_LITERAL);
+                Banned.MERGE, Banned.NULLS_NOT_DISTINCT, Banned.TIMESTAMP_LITERAL);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8301")
+    @Test
+    @DisplayName("ANSI-001: a recursive query and a comparison of row values, which are standard, are allowed; a partial index is not")
+    void standardQueriesAreAllowed() {
+        for (String standard : List.of("WITH RECURSIVE r (id) AS (SELECT t.id FROM t UNION ALL SELECT t.id FROM t JOIN r ON t.up = r.id) "
+                + "SELECT r.id FROM r", "SELECT t.a FROM t WHERE (t.a, t.b) > (:a, :b)")) {
+            assertThat(new SqlText("x", standard).findings(Set.of(Group.values()))).as(standard).isEmpty();
+        }
+        assertThat(new SqlText("x", "CREATE INDEX i ON t (a) WHERE a > 1").findings(Group.VENDOR_SYNTAX))
+                .containsExactly(Banned.PARTIAL_INDEX);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6453")
@@ -429,7 +440,6 @@ class AnsiRulesTest {
                 new Corpus(Banned.MERGE, "MERGE INTO t USING s ON t.a = s.a"),
                 new Corpus(Banned.ON_DUPLICATE_KEY, "INSERT INTO t VALUES (1) ON DUPLICATE KEY UPDATE a = 1"),
                 new Corpus(Banned.FOR_UPDATE_OR_SHARE, "SELECT 1 FROM t FOR UPDATE"),
-                new Corpus(Banned.WITH_RECURSIVE, "WITH RECURSIVE r AS (SELECT 1 FROM t) SELECT * FROM r"),
                 new Corpus(Banned.JSON_FUNCTION, "SELECT json_agg(a) FROM t"),
                 new Corpus(Banned.ARRAY_FUNCTION, "SELECT unnest(a) FROM t"),
                 new Corpus(Banned.NOW_FUNCTION, "SELECT now() FROM t"),
@@ -437,7 +447,6 @@ class AnsiRulesTest {
                 new Corpus(Banned.ADVISORY_LOCK, "SELECT pg_advisory_lock(1) FROM t"),
                 new Corpus(Banned.SEQUENCE_CALL, "SELECT nextval(s) FROM t"),
                 new Corpus(Banned.NULLS_NOT_DISTINCT, "CREATE UNIQUE INDEX i ON t (a) NULLS NOT DISTINCT"),
-                new Corpus(Banned.ROW_VALUE_COMPARISON, "SELECT 1 FROM t WHERE (a, b) < (1, 2)"),
                 new Corpus(Banned.PARTIAL_INDEX, "CREATE INDEX i ON t (a) WHERE a > 1"),
                 new Corpus(Banned.TIMESTAMP_LITERAL, "SELECT TIMESTAMP '1970-01-01 00:00:00' FROM t"),
                 new Corpus(Banned.SELECT_WITHOUT_FROM, "INSERT INTO t (a) SELECT :a WHERE NOT EXISTS (SELECT 1 FROM t)"),

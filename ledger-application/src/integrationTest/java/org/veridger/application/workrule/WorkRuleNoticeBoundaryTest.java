@@ -286,9 +286,8 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(diff.changed()).isEmpty();
         assertThat(diff.retired()).isEmpty();
 
-        PublishPreview preview = new PublishPreview("S", 0L, true, 0, 200, 65536, 0, false, diff, null, null);
+        PublishPreview preview = new PublishPreview("S", 0L, true, 0, diff, null);
         assertThat(preview.affectedProjects()).isEmpty();
-        assertThat(preview.exceededProjects()).isEmpty();
 
         PublishResult pub = new PublishResult("S", 1L, "sha", null, null);
         assertThat(pub.affectedProjects()).isEmpty();
@@ -297,7 +296,7 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(new RuleViolationView("R-1", "S", "T", null).issueIds()).isEmpty();
         assertThat(new RuleViolationView("R-1", "S", "T", List.of("I-1")).issueIds()).containsExactly("I-1");
 
-        RuleDraftsView draftsView = new RuleDraftsView("p1", "S", 0L, null, diff, 0, 200, 0, 65536, null, true);
+        RuleDraftsView draftsView = new RuleDraftsView("p1", "S", 0L, null, diff, 0, 0, null, true);
         assertThat(draftsView.items()).isEmpty();
         assertThat(draftsView.pendingProposals()).isEmpty();
 
@@ -310,9 +309,7 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(new RuleCheckStatus(false, 1L, List.of(new MissingRule("R-1", 1L, "T"))).hasMissing()).isFalse();
         assertThat(new RuleCheckStatus(true, 1L, List.of(new MissingRule("R-1", 1L, "T"))).hasMissing()).isTrue();
 
-        WorkRuleSetService.TogglePreview toggle = new WorkRuleSetService.TogglePreview("S", true, 0, false, 0, null,
-                null);
-        assertThat(toggle.exceededProjects()).isEmpty();
+        WorkRuleSetService.TogglePreview toggle = new WorkRuleSetService.TogglePreview("S", true, null);
         assertThat(toggle.projects()).isEmpty();
     }
 }

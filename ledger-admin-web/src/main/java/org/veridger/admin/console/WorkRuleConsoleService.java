@@ -26,7 +26,6 @@ import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.domain.workrule.WorkRuleText;
 
 /**
  * Console screen coordinator for project work rules ({@code /projects/{id}/rules}) and shared rule sets
@@ -202,7 +201,7 @@ public class WorkRuleConsoleService {
     private PageModel detailWithReauth(PageModel page, HttpServletRequest request, String setCode) {
         String returnTo = UriComponentsBuilder.fromPath(SETS + "/{code}").queryParam("tab", "{tab}").encode()
                 .buildAndExpand(setCode, String.valueOf(page.attributes().get("activeTab"))).toUriString();
-        return withReauthModel(with(page, Map.of("maxCanonicalBytes", WorkRuleText.MAX_CANONICAL_BYTES)), request, returnTo);
+        return withReauthModel(page, request, returnTo);
     }
 
     private PageModel withReauthModel(PageModel base, HttpServletRequest request, String returnTo) {

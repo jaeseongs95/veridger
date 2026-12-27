@@ -20,7 +20,6 @@
 <!--/*@thymesVar id="levels" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
 <!--/*@thymesVar id="linkedProjects" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
-<!--/*@thymesVar id="maxCanonicalBytes" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="pendingProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="phases" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
 <!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
@@ -99,14 +98,8 @@
         </h2>
         <dl class="facts">
           <dt th:text="#{rules.publish.affectedCount}">Affected projects</dt>
-          <dd class="num" th:text="${togglePreview.affectedProjectCount()}">0</dd>
-          <dt th:text="#{rules.publish.byteUsage}">Max canonical bytes</dt>
-          <dd class="num" th:text="${togglePreview.maxObservedBytes()} + ' / ' + ${maxCanonicalBytes} + ' B'">0 / 65536 B</dd>
+          <dd class="num" th:text="${togglePreview.projects().size()}">0</dd>
         </dl>
-        <p th:if="${togglePreview.limitExceeded()}" class="alert alert-danger"
-           th:text="#{rules.publish.limitExceeded(${#strings.listJoin(togglePreview.exceededProjects(), ', ')})}">
-          Limit exceeded on projects.
-        </p>
 
         <form method="post" th:action="@{/rule-sets/{code}/all-projects(code=${ruleSet.setCode()})}" class="form-wide">
           <input type="hidden" name="allProjects" th:value="${!ruleSet.allProjects()}">
@@ -123,7 +116,6 @@
           </div>
           <div class="form-actions">
             <button type="submit" class="danger"
-                    th:disabled="${togglePreview.limitExceeded()}"
                     th:text="${ruleSet.allProjects()} ? #{rules.sets.disableGlobalBtn} : #{rules.sets.enableGlobalBtn}">
               Toggle all-projects scope
             </button>

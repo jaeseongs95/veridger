@@ -650,10 +650,6 @@ class ToolDescriptionsTest {
                     .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_ENVIRONMENT));
             assertThat(bundle.getString("param.sync_tests"))
                     .contains(Integer.toString(org.veridger.testformat.TestNames.MAX_BYTES), "UTF-8");
-            assertThat(bundle.getString("param.tc_milestone_ids"))
-                    .contains(Integer.toString(org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES));
-            assertThat(bundle.getString("param.sync_milestone_ids"))
-                    .contains(Integer.toString(org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES));
             assertThat(bundle.getString("param.tc_priority_filter")).doesNotContain("\"\"");
         }
     }
@@ -662,7 +658,7 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCC-029: the limits that the test case texts quote are the constants of the code in both languages: "
             + "framework, path, the number of tests, of their case numbers and of the parts of a result, the name of a "
-            + "suite, the milestones of a sync, and the view chosen without one")
+            + "suite, and the view chosen without one")
     void testCaseLimitsAreTheConstantsOfTheCode() {
         int framework = org.veridger.domain.value.TestCaseText.MAX_FRAMEWORK;
         int path = org.veridger.domain.value.TestCaseText.MAX_PATH;
@@ -671,7 +667,6 @@ class ToolDescriptionsTest {
         int parts = org.veridger.domain.rule.TestCaseResult.MAX_PARTS;
         int partMessage = org.veridger.testformat.ResultMessage.MAX_PART_CHARS;
         int suite = org.veridger.testformat.TestNames.MAX_LABEL;
-        int milestones = org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES;
 
         assertThat(en("param.sync_tests")).contains("1.." + tests, "checks, 0.." + caseIds,
                 "framework (<=" + framework + " chars)", "path (its source file, <=" + path + " chars)");
@@ -681,11 +676,6 @@ class ToolDescriptionsTest {
         assertThat(ko("param.test_results")).contains("parts(0.." + parts + "개)", "앞 " + partMessage + "자");
         assertThat(en("param.sync_suite")).contains("1.." + suite + " letters");
         assertThat(ko("param.sync_suite")).contains("1.." + suite + "자");
-        for (String key : List.of("param.tc_milestones", "param.sync_milestone_id", "param.sync_milestone",
-                "param.sync_milestones")) {
-            assertThat(en(key)).as(key).contains("0.." + milestones);
-            assertThat(ko(key)).as(key).contains("0.." + milestones);
-        }
         // the four milestone arguments of a sync add up: each one names the union, none wins over another
         for (String key : List.of("param.sync_milestone_id", "param.sync_milestone")) {
             assertThat(en(key)).as(key).contains("union").doesNotContain("wins over", "when milestone_id is omitted");

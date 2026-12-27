@@ -376,13 +376,9 @@ class AdminServicesBranchTest {
 
         // Lifecycle transitions: changeStatus & changeStatuses validation, readiness guard, and bulk audit
         assertThatThrownBy(() -> service.changeStatuses("p1", null, MilestoneStatus.CLOSED, false, OWNER))
-                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
+                .satisfies(refusal("milestone_ids", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.changeStatuses("p1", List.of(), MilestoneStatus.CLOSED, false, OWNER))
-                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
-        List<ReadMilestone> overCap = java.util.stream.IntStream.rangeClosed(1, MilestoneService.MAX_BULK_STATUS + 1)
-                .mapToObj(i -> read("mid-" + i)).toList();
-        assertThatThrownBy(() -> service.changeStatuses("p1", overCap, MilestoneStatus.CLOSED, false, OWNER))
-                .satisfies(refusal("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "1", String.valueOf(MilestoneService.MAX_BULK_STATUS)));
+                .satisfies(refusal("milestone_ids", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.changeStatus("p1", read(null), MilestoneStatus.CLOSED, false, OWNER))
                 .satisfies(refusal("milestone_id", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.changeStatus("p1", read("x".repeat(201)), MilestoneStatus.CLOSED, false, OWNER))

@@ -23,7 +23,6 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.support.WorkRuleContext;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
-import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
@@ -482,7 +481,7 @@ class WorkRuleDraftAndSetBoundaryTest {
                 spentOnNothing::incrementAndGet)).isEmpty();
         assertThat(spentOnNothing).as("a request that changes nothing keeps the re-authentication").hasValue(0);
 
-        // 64 KiB canonical byte limit across two shared sets -> previewAllProjectsToggle and setAllProjects/linkSharedSet refuse RULES_LIMIT
+        // two large shared sets of about 39 KiB each
         String big1 = "BG1" + s.code();
         String big2 = "BG2" + s.code();
         sets.addSharedSet(big1, "Big Global 1", TestOwners.OWNER);
@@ -495,46 +494,28 @@ class WorkRuleDraftAndSetBoundaryTest {
         publish.publishAsOwner(big1, PUBLISH_REASON, null, TestOwners.OWNER);
         publish.publishAsOwner(big2, PUBLISH_REASON, null, TestOwners.OWNER);
 
-        // Make big1 global (~39 KiB, fits cleanly)
         sets.setAllProjects(big1, true, "enable first large global set", TestOwners.OWNER);
         try {
-            // Staging >64 KiB directly inside global set big1 triggers globalLimitExceeded during planPublish / publishAsOwner
+            // a set and a project may grow past the 64 KiB that were once the most
             for (int i = 10; i < 20; i++) {
                 s.stageDraft(big1, addInput("Big1Extra-" + i, chunk, i * 10));
             }
-            assertThat(publish.previewPublish(big1).limitExceeded()).isTrue();
-            assertThat(publish.previewPublish(big1).exceededProjects()).contains("ALL_PROJECTS");
-            assertThatThrownBy(() -> publish.publishAsOwner(big1, "exceed global set bytes on publish", null,
-                    TestOwners.OWNER))
-                    .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
-            for (DraftItemView d : s.bean(WorkRuleReadService.class).draftsOfSet(big1)) {
-                s.discardDraft(big1, d.ruleId());
-            }
+            publish.publishAsOwner(big1, "publish a large set for all projects", null, TestOwners.OWNER);
 
-            // Preview making big2 global too (~78 KiB > 65,536) -> limitExceeded with ALL_PROJECTS
-            TogglePreview overPreview = sets.previewAllProjectsToggle(big2, true);
-            assertThat(overPreview.limitExceeded()).isTrue();
-            assertThat(overPreview.exceededProjects()).contains("ALL_PROJECTS");
+            // the preview counts the rules, not the sets, of the project with the ten rules of the second set
             WorkRuleReadRepository rows = s.bean(WorkRuleReadRepository.class);
             int rulesNow = rows.compositionOf(s.projectId(), rows.findHead(s.projectId()).orElseThrow().revNo()).stream()
                     .mapToInt(set -> rows.rulesOfSetRev(set.setCode(), set.setRevNo()).size()).sum();
-            assertThat(overPreview.projects()).filteredOn(project -> project.projectId().equals(s.projectId()))
-                    .singleElement().extracting(ProjectLimitStatus::totalRules)
-                    .as("the rules, not the sets, of the project with the ten rules of the second set").isEqualTo(rulesNow + 10);
-            assertThat(overPreview.maxObservedBytes()).isEqualTo(overPreview.projects().stream()
-                    .mapToInt(ProjectLimitStatus::canonicalBytes).max().orElseThrow());
-            AtomicInteger spent = new AtomicInteger();
-            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", null, TestOwners.OWNER,
-                    spent::incrementAndGet))
-                    .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
-            assertThat(spent).as("a refused change keeps the re-authentication").hasValue(0);
-
-            // Linking big2 directly to project (while big1 is already global) exceeds 64 KiB composition limit -> RULES_LIMIT
-            assertThatThrownBy(() -> sets.linkSharedSet(s.projectId(), big2, 50, TestOwners.OWNER))
-                    .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
+            TogglePreview preview = sets.previewAllProjectsToggle(big2, true);
+            assertThat(preview.projects()).filteredOn(project -> project.projectId().equals(s.projectId())).singleElement()
+                    .satisfies(project -> {
+                        assertThat(project.totalRules()).isEqualTo(rulesNow + 10);
+                        assertThat(project.canonicalBytes()).isGreaterThan(100_000);
+                    });
+            assertThat(sets.linkSharedSet(s.projectId(), big2, 50, TestOwners.OWNER)).isPresent();
         } finally {
             // Clean up global set big1 so other tests in shared context are unaffected
-            sets.setAllProjects(big1, false, "disable global set after limit test", TestOwners.OWNER);
+            sets.setAllProjects(big1, false, "disable global set after the test", TestOwners.OWNER);
         }
     }
 

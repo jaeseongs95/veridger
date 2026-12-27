@@ -254,10 +254,6 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     private static List<AdrId> supersedes(AdrSaveCommand c, @Nullable AdrId self) {
-        if (c.supersedes().size() > AdrSaveCommand.MAX_SUPERSEDES) {
-            throw ValidationException.invalid("supersedes", ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(AdrSaveCommand.MAX_SUPERSEDES));
-        }
         List<AdrId> out = new ArrayList<>();
         for (String raw : c.supersedes()) {
             AdrId other = AdrId.parse(raw).orElseThrow(AdrId::malformed);
@@ -274,10 +270,6 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     private static List<LinkChange> links(List<AdrSaveCommand.@Nullable LinkInput> raw) {
-        if (raw.size() > AdrSaveCommand.MAX_LINKS) {
-            throw ValidationException.invalid("links", ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(AdrSaveCommand.MAX_LINKS));
-        }
         Map<String, LinkChange> out = new LinkedHashMap<>();
         for (AdrSaveCommand.LinkInput link : raw) {
             if (link == null || link.kind() == null || link.id() == null || VisibleText.isBlank("links.id", link.id())) {

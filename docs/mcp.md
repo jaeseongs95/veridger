@@ -203,9 +203,9 @@ marker follows the build, and only the tools whose fingerprint test fails need a
 ## Verification records
 
 A verification record says how work was checked, in a form that fits any field: code, a manuscript, a video. It holds a
-`method_summary`, 1 to 200 numbered check items (`what`, `how`, `expected`, `actual`, `outcome` `PASS`, `FAIL` or `NA`),
-the `result` (`PASS` or `FAIL`), when it was done (`performed_at`, default now), the `environment`, and up to 20 sealed
-evidence attachments of your own (`attachment_ids`). One record may be about up to 50 issues, specifications and tasks of
+`method_summary`, one or more numbered check items (`what`, `how`, `expected`, `actual`, `outcome` `PASS`, `FAIL` or `NA`),
+the `result` (`PASS` or `FAIL`), when it was done (`performed_at`, default now), the `environment`, and sealed
+evidence attachments of your own (`attachment_ids`). One record may be about several issues, specifications and tasks of
 one project (`targets`). `result` `PASS` is refused when an item failed (`VERDICT_CONTRADICTS_ITEMS`); `FAIL` may stand over
 passing items. Its ID is `<PROJECT_CODE>-VER-NNNN`.
 
@@ -331,7 +331,7 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
   - `ACK`: author writes (other than `ledger_rules_ack`) fail with `RULES_NOT_ACKNOWLEDGED` until the session calls `ledger_rules_ack` with the current `rules_rev` and `rules_sha256` (a stale revision or hash returns `RULES_REV_MISMATCH`).
   - `CHECK`: requires `verification_required` to stay on (`CHECK` cannot be enabled while `verification_required` is off, and `verification_required` cannot be turned off while `CHECK` is active). In addition to `ACK`, resolving an issue or completing a task requires every applicable `MUST` / `BEFORE_COMPLETE` rule at its current version to be checked via `rule_id` and `rule_ver_no` on check items of the standing passing `ledger_record_verification` (otherwise `RULES_UNCHECKED`). A rule that does not apply gets the outcome `NA` with the reason in `actual`. Only the owner can complete without the checks, in the admin web and with a reason.
 - **Violation links and client hook version.** Use `ledger_link` with link kind `issue_rule`, `a` the issue and `b` the ID of a rule in effect in the issue's project (otherwise `VALIDATION_FAILED` on `b`), to link an issue to the rule it violates. Work-rule tools, projects using `ACK` or `CHECK`, and project-scoped read tools require a client hook of the server's major version, `18.0.0` or later (`CLIENT_VERSION_UNSUPPORTED` on older hooks).
-- **Delegated publishing (`rule_publish`).** A session granted `rule_publish` uses the `ledger_reviewer` channel to inspect drafts (`ledger_rule_drafts`, a signed read with no `operationKey` that marks rule text and proposals with `untrusted_content=true`), decide proposals (`ledger_rule_decide`), and publish staged drafts (`ledger_rules_publish` with optimistic `expected_draft_rev`, refusing unchanged snapshots with `NO_CHANGE` and over-budget snapshots with `RULES_LIMIT`).
+- **Delegated publishing (`rule_publish`).** A session granted `rule_publish` uses the `ledger_reviewer` channel to inspect drafts (`ledger_rule_drafts`, a signed read with no `operationKey` that marks rule text and proposals with `untrusted_content=true`), decide proposals (`ledger_rule_decide`), and publish staged drafts (`ledger_rules_publish` with optimistic `expected_draft_rev`, refusing unchanged snapshots with `NO_CHANGE`).
   - **Scope and standalone grant.** `rule_publish` applies strictly to the project's own rule set and cannot manage or publish shared sets or all-project sets. Grant `rule_publish` standalone to dedicated review sessions rather than routine author sessions.
   - **Self-approval checks and limits.** Self-approval enforcement (`SAME_SESSION`) is session-level: a session cannot decide its own proposal or publish a batch containing drafts that originated from itself, and a delegated session cannot decide a proposal whose `overrides_rule_id` names a rule of another set (`SESSION_NOT_GRANTED`; only the owner decides it). Two separate sessions operated by the same person are not blocked from approving each other; drafts authored or edited by the owner (which clears prior proposal provenance) can be published by a delegated `rule_publish` session; and revoking `rule_publish` stops future delegated actions while keeping already-published immutable revisions in history.
 
@@ -365,7 +365,6 @@ A project's effective work rules merge its linked global (`all-projects`) sets, 
 | `RULES_REV_MISMATCH` | A newer work-rule revision was published; fetch the latest revision with `ledger_rules` and acknowledge the new `rules_rev` and `rules_sha256`. |
 | `RULES_UNCHECKED` | Record a passing verification (`ledger_record_verification`) whose check items cover each missing `MUST` / `BEFORE_COMPLETE` rule (`rule_id` and `rule_ver_no`), with the outcome `NA` and the reason for a rule that does not apply. Only the owner can complete without the checks, in the admin web and with a reason. |
 | `DRAFT_EXISTS` | The rule of the proposal already has a staged draft, which accepting would replace; the draft and the proposal stay as they are. Publish the draft (`ledger_rules_publish`) or have the owner discard it in the admin web, then decide again. A proposal made before the draft was published is based on an older version of the rule: ask for a new one. |
-| `RULES_LIMIT` | Reduce the active rule count (200 per set) or canonical effective size (65,536 bytes per project) before publishing or linking sets. |
 | `NO_CHANGE` | Staged drafts produce the same canonical ruleset hash as the latest revision; edit a draft before publishing. |
 
 ### Work in the background

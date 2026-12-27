@@ -12,7 +12,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
-import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
+import org.veridger.application.workrule.WorkRuleModels.ProjectRulesSize;
 import org.veridger.application.workrule.WorkRuleModels.PublishPreview;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRulePublishService;
@@ -75,14 +75,10 @@ public class RulesPublishCommand implements Command {
                     Integer.toString(preview.diff().changed().size()),
                     Integer.toString(preview.diff().retired().size()),
                     Integer.toString(preview.activeRuleCount()),
-                    Integer.toString(preview.maxActiveRules()),
-                    Integer.toString(preview.maxObservedBytes()),
-                    Integer.toString(preview.maxCanonicalBytes()),
-                    preview.noChange() ? "NO_CHANGE" : (preview.limitExceeded() ? "LIMIT_EXCEEDED" : "READY")));
-            for (ProjectLimitStatus status : preview.affectedProjects()) {
-                output.info(messages.get("rules-publish.dry-run-project", status.projectId(),
-                        Integer.toString(status.totalRules()), Integer.toString(status.canonicalBytes()),
-                        Boolean.toString(status.exceeded())));
+                    preview.noChange() ? "NO_CHANGE" : "READY"));
+            for (ProjectRulesSize project : preview.affectedProjects()) {
+                output.info(messages.get("rules-publish.dry-run-project", project.projectId(),
+                        Integer.toString(project.totalRules()), Integer.toString(project.canonicalBytes())));
             }
             return;
         }

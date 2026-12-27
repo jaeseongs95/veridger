@@ -74,7 +74,7 @@ final class LanguageDiscovery {
     private static final int MAX_ERROR_CHARS = 500;
     /**
      * The most bytes of the output or the errors of a run that are read. A refusal names every file with a problem in a line of
-     * about a hundred bytes, and a command reads at most {@link TestFileSet#MAX_FILES} files.
+     * about a hundred bytes; what is cut off is marked ({@link Run#errorText}).
      */
     static final int MAX_STREAM_BYTES = 1024 * 1024;
     /** The exit code of a discoverer that refuses what the sources declare. */

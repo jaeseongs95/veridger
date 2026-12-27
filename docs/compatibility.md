@@ -25,6 +25,11 @@ One removal was made in a minor version, by a decision of the owner of the produ
 three tools, their two permissions, the entity `criterion` of the other tools and the command `criterion-version-links`. No release
 marked them as deprecated before. The milestone itself shows what is left before a release.
 
+18.2.0 also drops limits on how many entries a call may hold, by a decision of the owner. What was accepted before still is. With the
+limits of the work rules went the parts that told them: the fields `max_active_rules` and `max_canonical_bytes` of `ledger_rule_drafts`,
+the same fields and the ones about exceeded projects in the preview of the management API and of `rules-publish --dry-run`, and the
+error codes `RULES_LIMIT`, `GRANT_PRESET_LIMIT` and `TESTS_TOO_MANY_FILES`, which nothing answers any more.
+
 ## Upgrade path
 
 An installation upgrades to a new major version only from the **last release of the previous major version**. 18.x upgrades from

@@ -67,7 +67,6 @@ final class SourceFiles {
     record Found(List<SourceFile> files, int tooLarge) {
     }
 
-    private final int maxFiles;
     private final DirectoryLister lister;
 
     /** The files that {@code operands} name, as far as {@code --lang} and {@code --exclude} let them through. */
@@ -169,9 +168,6 @@ final class SourceFiles {
             } else {
                 throw new UsageException(ClientErrorCode.TESTS_NO_FILES, rawOperand);
             }
-            if (found.size() > maxFiles) {
-                throw new UsageException(ClientErrorCode.TESTS_TOO_MANY_FILES, Integer.toString(maxFiles));
-            }
         }
         List<SourceFile> ordered = new ArrayList<>(found.size());
         found.entrySet().stream()
@@ -203,17 +199,11 @@ final class SourceFiles {
             if (attrs.isDirectory()) {
                 if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && passesExcludes(child, projectRoot, excludes)) {
                     walkDirectory(call, child, projectRoot, languages, excludes, found, depth + 1);
-                    if (found.size() > maxFiles) {
-                        return;
-                    }
                 }
             } else if (attrs.isRegularFile()) {
                 SourceScanLanguage lang = languageOfWalkedFile(fileName, languages);
                 if (lang != null && passesExcludes(child, projectRoot, excludes)) {
                     found.putIfAbsent(child, lang);
-                    if (found.size() > maxFiles) {
-                        return;
-                    }
                 }
             }
         }

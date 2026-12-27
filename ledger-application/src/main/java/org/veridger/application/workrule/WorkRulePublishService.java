@@ -127,7 +127,6 @@ public class WorkRulePublishService {
         if (plan.noChange()) {
             throw new TransitionException(TransitionCode.NO_CHANGE, List.of(code.value()));
         }
-        planner.requireWithinLimits(plan);
         if (set.allProjects()) {
             requireGlobalReauth.run();
         }
@@ -198,7 +197,6 @@ public class WorkRulePublishService {
         if (plan.noChange()) {
             throw new TransitionException(TransitionCode.NO_CHANGE, List.of(setCode));
         }
-        planner.requireWithinLimits(plan);
 
         Instant now = clock.instant();
         List<PublishedRuleVer> newVersions = persistSetRevision(plan, publisherAuthorId, reason, true, now);
@@ -287,8 +285,8 @@ public class WorkRulePublishService {
     }
 
     private List<AffectedProjectRev> advanceAllAffectedHeads(PublishPlan plan, boolean headAlreadyLocked, Instant now) {
-        List<AffectedProjectRev> affected = new ArrayList<>(plan.limits().compositions().size());
-        for (ProjectComposition comp : plan.limits().compositions()) {
+        List<AffectedProjectRev> affected = new ArrayList<>(plan.compositions().size());
+        for (ProjectComposition comp : plan.compositions()) {
             if (!headAlreadyLocked) {
                 mut.lockHead(comp.projectId());
             }

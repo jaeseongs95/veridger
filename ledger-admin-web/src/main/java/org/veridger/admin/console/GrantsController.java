@@ -122,7 +122,7 @@ public class GrantsController {
             "scopes", "syncScopes");
     static final Map<String, String> ALIAS_INPUTS = Map.of("session_alias", "alias");
     static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName", "description",
-            "presetDescription", "defaultExpiryDays", "presetExpiryDays", "scopes", "presetScopes",
+            "presetDescription", "default_expiry_days", "presetExpiryDays", "scopes", "presetScopes",
             AdminHttpExceptionAdvice.TAKEN_VALUE, "presetName");
 
     private final GrantScreens grants;

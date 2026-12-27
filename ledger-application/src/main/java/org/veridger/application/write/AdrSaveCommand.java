@@ -25,12 +25,6 @@ public record AdrSaveCommand(String operationKey, @Nullable String id, @Nullable
         @Nullable String supersededBy, List<@Nullable LinkInput> links,
         String reason) implements WriteCommand {
 
-    /** The most links one call may add or remove. */
-    public static final int MAX_LINKS = 50;
-
-    /** The most records one call may supersede. */
-    public static final int MAX_SUPERSEDES = 20;
-
     /**
      * One link to add, or to remove when {@code remove} is true.
      *

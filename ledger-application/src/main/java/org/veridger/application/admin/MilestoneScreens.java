@@ -115,7 +115,6 @@ public class MilestoneScreens {
             model.put("closedCount", closedCount);
             model.put("archivedCount", archivedCount);
         }
-        model.put("maxBulkStatus", MilestoneService.MAX_BULK_STATUS);
         return model;
     }
 

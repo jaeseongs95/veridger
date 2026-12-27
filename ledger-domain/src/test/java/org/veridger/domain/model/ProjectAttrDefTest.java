@@ -138,17 +138,17 @@ class ProjectAttrDefTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5884")
     @Test
-    @DisplayName("a multi-use attribute holds 1 to 50 values; multiple values are for codes only; a definition may not show only when it "
+    @DisplayName("a multi-use attribute holds as many values as its definition says, at least one; multiple values are for codes only; a definition may not show only when it "
             + "is set itself; a flag is 0 or 1")
     void theShapeOfADefinition() {
-        assertThat(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false, false, 50, null, null).maxCount()).isEqualTo(50);
+        assertThat(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false, false, 51, null, null).maxCount()).isEqualTo(51);
         assertThat(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false, false, 1, null, null).maxCount()).isEqualTo(1);
-        for (int outside : new int[] {0, 51}) {
-            ValidationIssue issue = Expect.brokenRules(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false,
-                    false, outside, null, null)).getFirst();
-            assertThat(issue.path()).isEqualTo("max_count");
-            assertThat(issue.reasonArgs()).containsExactly("1", "50");
-        }
+        assertThat(Expect.brokenRules(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false, false, 51, null,
+                null))).isEmpty();
+        ValidationIssue none = Expect.brokenRules(def("kind", AttributeFormat.CODE, CodeGroup.PROJECT_KIND, true, false, false,
+                false, 0, null, null)).getFirst();
+        assertThat(none.path()).isEqualTo("max_count");
+        assertThat(none.reason()).isEqualTo(ValidationReason.MUST_BE_POSITIVE);
         assertThat(Expect.brokenRules(def("memo", AttributeFormat.TEXT, null, true, false, false, false, 2, null, null)))
                 .extracting(ValidationIssue::path).containsExactly("multi_use");
         assertThat(refusal(() -> def("memo", AttributeFormat.TEXT, null, false, false, false, false, 1, "memo", null)).reason())

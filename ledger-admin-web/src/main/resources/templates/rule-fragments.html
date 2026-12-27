@@ -300,16 +300,10 @@
   <p th:if="${hasLiveDelegated}" class="alert alert-warning" role="status" th:text="#{rules.publish.delegatedNotice}">
     This project currently has a live delegated rule_publish session that can also publish staged drafts.
   </p>
-  <p th:if="${preview.limitExceeded()}" class="alert alert-danger"
-     th:text="#{rules.publish.limitExceeded(${#strings.listJoin(preview.exceededProjects(), ', ')})}">
-    Size or rule count limit exceeded.
-  </p>
 
   <dl class="facts">
     <dt th:text="#{rules.publish.ruleUsage}">Rules in set</dt>
-    <dd class="num" th:text="${preview.activeRuleCount()} + ' / ' + ${preview.maxActiveRules()}">0 / 200</dd>
-    <dt th:text="#{rules.publish.byteUsage}">Max canonical rulebook size</dt>
-    <dd class="num" th:text="${preview.maxObservedBytes()} + ' / ' + ${preview.maxCanonicalBytes()} + ' B'">0 / 65536 B</dd>
+    <dd class="num" th:text="${preview.activeRuleCount()}">0</dd>
     <dt th:text="#{rules.publish.affectedCount}">Affected projects</dt>
     <dd class="num" th:text="${preview.affectedProjects().size()}">1</dd>
   </dl>
@@ -320,19 +314,13 @@
       <thead role="rowgroup">
         <tr role="row">
           <th scope="col" role="columnheader" class="col-p1" th:text="#{common.project}">Project</th>
-          <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
           <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.publish.byteUsage}">Canonical bytes</th>
         </tr>
       </thead>
       <tbody role="rowgroup">
         <tr th:each="ap : ${preview.affectedProjects()}" role="row">
           <td class="col-p1" role="cell" th:title="${ap.projectId()}"><span class="cell-label" th:text="#{common.project}">Project</span><span th:text="${projectNames != null ? projectNames.getOrDefault(ap.projectId(), ap.projectId()) : ap.projectId()}">p1</span></td>
-          <td class="col-p1" role="cell">
-            <span class="cell-label" th:text="#{common.status}">Status</span>
-            <span th:class="${ap.exceeded()} ? 'badge badge-FAIL' : 'badge badge-PASS'"
-                  th:text="${ap.exceeded()} ? #{rules.limit.exceeded} : #{rules.limit.ok}">OK</span>
-          </td>
-          <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{rules.publish.byteUsage}">Canonical bytes</span><span th:text="${ap.canonicalBytes()} + ' / ' + ${preview.maxCanonicalBytes()}">0 / 65536</span></td>
+          <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{rules.publish.byteUsage}">Canonical bytes</span><span th:text="${ap.canonicalBytes()}">0</span></td>
         </tr>
       </tbody>
     </table>
@@ -396,7 +384,7 @@
     </div>
     <div class="form-actions">
       <button type="submit" id="rules-publish-submit"
-              th:disabled="${preview.noChange() or preview.limitExceeded()}"
+              th:disabled="${preview.noChange()}"
               th:text="#{rules.publish.submit}">Publish revision</button>
     </div>
   </form>

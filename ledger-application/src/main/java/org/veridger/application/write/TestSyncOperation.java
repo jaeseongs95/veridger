@@ -120,14 +120,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             throw ValidationException.invalid("suite", ValidationReason.EXISTS_ONLY_FOR, SuiteTests.FIELD);
         }
         String sourceRef = VisibleText.text("source_ref", c.sourceRef(), false, true, MAX_SOURCE_REF);
-        int requestedMilestones = (VisibleText.isBlank("milestone_id", c.milestoneId()) ? 0 : 1)
-                + (VisibleText.isBlank("milestone", c.milestone()) ? 0 : 1)
-                + (c.milestoneIds() == null ? 0 : c.milestoneIds().size())
-                + (c.milestones() == null ? 0 : c.milestones().size());
-        if (requestedMilestones > TestCaseSaveCommand.MAX_MILESTONES) {
-            throw ValidationException.invalid("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
-        }
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", project.value())
                 .text("milestone_id", c.milestoneId())

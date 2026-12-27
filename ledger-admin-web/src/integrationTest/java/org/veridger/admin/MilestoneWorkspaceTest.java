@@ -495,14 +495,14 @@ class MilestoneWorkspaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7764")
     @Test
-    @DisplayName("AWM-09: a bulk change of the most milestones a selection holds, each with the widest identifier a milestone can have (a migrated composite of a 64-character project and a 100-character legacy name of four-byte characters, percent-encoded as a browser sends it), fits the default request limit and is applied")
+    @DisplayName("AWM-09: a bulk change of fifty milestones, each with the widest identifier a milestone can have (a migrated composite of a 64-character project and a 100-character legacy name of four-byte characters, percent-encoded as a browser sends it), fits the default request limit and is applied")
     void awm09_widestBulkSelectionFitsTheRequestLimit() throws Exception {
         String suffix = UUID.randomUUID().toString().replace("-", "");
         String project = ("awm-" + suffix + "-" + suffix).substring(0, 64);
         projects.add(new ProjectCommand(project, "AWM" + suffix.substring(0, 8).toUpperCase(Locale.ROOT),
                 "Widest identifiers"), TestOwners.OWNER);
         List<String> ids = new ArrayList<>();
-        for (int i = 0; i < MilestoneService.MAX_BULK_STATUS; i++) {
+        for (int i = 0; i < 50; i++) {
             String name = Character.toString(0x1F600 + i).repeat(100);
             String id = "msc:" + project + ":" + name;
             jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
@@ -522,7 +522,7 @@ class MilestoneWorkspaceTest {
         browser.perform(browser.form("/milestones/status/bulk", Form.of(), null).content(bytes))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "milestones.bulkStatusSaved.ARCHIVED"));
-        assertThat(milestones.list(project, true)).hasSize(MilestoneService.MAX_BULK_STATUS)
+        assertThat(milestones.list(project, true)).hasSize(50)
                 .allMatch(m -> m.status() == MilestoneStatus.ARCHIVED);
     }
 

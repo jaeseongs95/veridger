@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -24,9 +23,8 @@ import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.admin.Shown;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
-import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
+import org.veridger.application.workrule.WorkRuleModels.ProjectRulesSize;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
-import org.veridger.application.workrule.WorkRulePlanner.Limits;
 import org.veridger.application.workrule.WorkRulePlanner.ProjectComposition;
 import org.veridger.application.workrule.WorkRulePlanner.SetSnapshot;
 import org.veridger.database.repository.ProjectRepository;
@@ -64,19 +62,11 @@ import org.veridger.domain.workrule.WorkRuleText;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class WorkRuleSetService {
 
-    public record TogglePreview(String setCode, boolean targetAllProjects, int affectedProjectCount,
-            boolean limitExceeded, int maxObservedBytes, List<String> exceededProjects,
-            List<ProjectLimitStatus> projects) {
+    public record TogglePreview(String setCode, boolean targetAllProjects, List<ProjectRulesSize> projects) {
 
-        public TogglePreview(String setCode, boolean targetAllProjects, int affectedProjectCount,
-                boolean limitExceeded, int maxObservedBytes, @Nullable List<String> exceededProjects,
-                @Nullable List<ProjectLimitStatus> projects) {
+        public TogglePreview(String setCode, boolean targetAllProjects, @Nullable List<ProjectRulesSize> projects) {
             this.setCode = setCode;
             this.targetAllProjects = targetAllProjects;
-            this.affectedProjectCount = affectedProjectCount;
-            this.limitExceeded = limitExceeded;
-            this.maxObservedBytes = maxObservedBytes;
-            this.exceededProjects = exceededProjects == null ? List.of() : List.copyOf(exceededProjects);
             this.projects = projects == null ? List.of() : List.copyOf(projects);
         }
     }
@@ -106,7 +96,6 @@ public class WorkRuleSetService {
             mut.insertHead(projectId.value(), new RulesRevision(0L, null));
             return;
         }
-        planner.requireCompositionWithinLimit(initial);
         Instant now = clock.instant();
         mut.insertProjectRev(projectId.value(), 1L, initial.sha256(), now);
         List<SetSnapshot> sets = initial.sets();
@@ -211,7 +200,6 @@ public class WorkRuleSetService {
         Optional<AffectedProjectRev> bumped = Optional.empty();
         if (read.latestSetRev(code.value()).isPresent()) {
             ProjectComposition after = planner.computeProjectComposition(projectId.value());
-            planner.requireCompositionWithinLimit(after);
             bumped = Optional.of(advanceHead(projectId.value(), after, clock.instant()));
         }
         audit.record(actor, OwnerAction.RULE_SET_LINK, projectId.value() + "|" + code.value(),
@@ -298,7 +286,7 @@ public class WorkRuleSetService {
         return bumped;
     }
 
-    /** Previews the affected projects and byte-limit impact of toggling {@code all_projects} on a shared set. */
+    /** Previews the affected projects and the size of their rules after toggling {@code all_projects} on a shared set. */
     @Transactional(readOnly = true)
     public TogglePreview previewAllProjectsToggle(String rawSetCode, boolean targetAllProjects) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
@@ -307,17 +295,14 @@ public class WorkRuleSetService {
         if (set.kind() != WorkRuleSetKind.SHARED || set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
-        List<String> projectIds = read.allProjectIds();
-        Limits limits = planner.limitsOf(projectIds, planner.globalSetsAfter(code.value(), targetAllProjects),
-                targetAllProjects, new HashMap<>());
-        return new TogglePreview(code.value(), targetAllProjects, projectIds.size(), !limits.exceeded().isEmpty(),
-                limits.maxObservedBytes(), limits.exceeded(), limits.statuses());
+        List<ProjectComposition> after = planner.compositionsOf(read.allProjectIds(),
+                planner.globalSetsAfter(code.value(), targetAllProjects), new HashMap<>());
+        return new TogglePreview(code.value(), targetAllProjects, after.stream().map(ProjectComposition::size).toList());
     }
 
     /**
      * Toggles {@code all_projects} on an active {@code SHARED} set. Switching 0 -> 1 removes explicit project links of
-     * that set (so it enters each composition once), checks canonical byte limits across all projects and the
-     * global-only set even when 0 projects exist, and bumps every affected project head when the set is published.
+     * that set (so it enters each composition once) and bumps every affected project head when the set is published.
      */
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor) {
@@ -352,19 +337,7 @@ public class WorkRuleSetService {
         boolean published = read.latestSetRev(code.value()).isPresent();
         List<String> projectIds = read.allProjectIds();
         SortedSet<String> globalSets = planner.globalSetsAfter(code.value(), allProjects);
-        Map<String, Optional<SetSnapshot>> snapshots = new HashMap<>();
-        if (allProjects) {
-            int globalBytes = planner.globalBytes(globalSets, snapshots);
-            if (globalBytes > WorkRuleText.MAX_CANONICAL_BYTES) {
-                throw new ConflictException(ConflictCode.RULES_LIMIT,
-                        List.of(code.value(), Integer.toString(globalBytes),
-                                Integer.toString(WorkRuleText.MAX_CANONICAL_BYTES)));
-            }
-        }
-        List<ProjectComposition> after = planner.compositionsOf(projectIds, globalSets, snapshots);
-        if (allProjects) {
-            after.forEach(planner::requireCompositionWithinLimit);
-        }
+        List<ProjectComposition> after = planner.compositionsOf(projectIds, globalSets, new HashMap<>());
 
         reauthentication.run();
         if (allProjects) {

@@ -150,13 +150,6 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         String environment = TestCaseText.optionalMultiLine(c.environment(), "environment", TestCaseText.MAX_ENVIRONMENT);
         TestCasePriority priority = TestCaseText.optionalPriority(c.priority(), "priority");
         Set<String> tagCodes = Objects.requireNonNullElse(TestCaseText.tagCodes("tags", c.tags()), Set.of());
-        int msTotal = (c.milestoneIds() == null ? 0 : c.milestoneIds().size())
-                + (c.milestones() == null ? 0 : c.milestones().size());
-        if (msTotal > TestCaseSaveCommand.MAX_MILESTONES) {
-            throw ValidationException.invalid("milestone_ids", ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
-        }
-
         List<SpecId> specIds = TestCaseSpecs.ids(c.specIds());
 
         ctx.pinProject(rows(), project);
