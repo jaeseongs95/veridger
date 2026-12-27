@@ -2733,7 +2733,6 @@
     display: inline-flex;
     align-items: center;
     margin-inline-start: auto;
-    padding-inline-start: var(--space-1);
     flex-shrink: 0;
   }
 
@@ -2897,9 +2896,9 @@
     overflow-wrap: anywhere;
   }
 
-  /* the number of a record stays on one line: grid.js gives its column that width in every step */
   .results-table .veridger-grid [data-vg-cell].cell-id > a {
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   [data-vg-cell].cell-title > a {
