@@ -86,7 +86,7 @@ class AdrPagesTest {
                 .contains("class=\"adrs-table adaptive-table\" role=\"table\"")
                 .doesNotContain("class=\"adr-cards\"");
         // each record shows when it was registered, under its own column header
-        assertThat(html).containsPattern("<th scope=\"col\" role=\"columnheader\" class=\"[^\"]*\">Registered</th>");
+        assertThat(html).containsPattern("<th [^>]*>Registered</th>");
         assertThat(html.split("<span class=\"cell-label\">Registered</span>", -1)).as("one registered time per record")
                 .hasSize(3);
 

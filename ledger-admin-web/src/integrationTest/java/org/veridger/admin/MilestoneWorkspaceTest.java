@@ -327,7 +327,7 @@ class MilestoneWorkspaceTest {
         String path = "/history?project=" + project.project() + "&entity=issue_case&milestone=" + MILESTONE;
         assertThat(html(browser, path)).contains(linked + "|", "1 shown · 1 matching")
                 .doesNotContain(unlinked + "|", outside + "|")
-                .containsPattern("<a class=\"code\"[^>]* href=\"/issues/" + linked + "\"[^>]* title=\"[^\"]* " + linked + "\\|[^>]*>#\\d+</a>")
+                .containsPattern("<a [^>]* href=\"/issues/" + linked + "\"[^>]* title=\"[^\"]* " + linked + "\\|[^>]*>#\\d+</a>")
                 .contains("only the last 7 days up to the end date (or now) are shown")
                 .containsPattern("<span class=\"hint\">Milestones at the time</span>\\s*<div class=\"version-tags\">\\s*"
                         + "<span class=\"version-tag\">" + Pattern.quote(MILESTONE) + "</span>");

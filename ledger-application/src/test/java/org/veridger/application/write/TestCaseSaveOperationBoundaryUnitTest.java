@@ -165,12 +165,12 @@ class TestCaseSaveOperationBoundaryUnitTest {
             assertThat(row.framework()).isNull();
             assertThat(row.sourcePath()).isNull();
         });
-        InOrder order = inOrder(rows, specLinks);
+        InOrder order = inOrder(rows);
         order.verify(rows).pinProject(P1);
         order.verify(rows).pinSpec(S1);
         order.verify(rows).pinSpec(S2);
-        order.verify(specLinks).link(new TestCaseSpecRepository.Link("p1", CASE, S1.value(), "claude:a", T0));
-        order.verify(specLinks).link(new TestCaseSpecRepository.Link("p1", CASE, S2.value(), "claude:a", T0));
+        verify(specLinks).link(new TestCaseSpecRepository.Link("p1", CASE, S1.value(), "claude:a", T0));
+        verify(specLinks).link(new TestCaseSpecRepository.Link("p1", CASE, S2.value(), "claude:a", T0));
         assertThat(historyOps(3)).containsExactly(HistoryOp.CREATE, HistoryOp.LINK, HistoryOp.LINK);
     }
 

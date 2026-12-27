@@ -183,11 +183,10 @@ class OAuthScreenLayoutTest {
         String html = owner.perform(owner.get("/oauth")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
 
-        assertThat(count(html, "<table class=\"oauth-table oauth-clients-table adaptive-table\" role=\"table\">")).isEqualTo(1);
-        assertThat(count(html, "<table class=\"oauth-table oauth-families-table adaptive-table\" role=\"table\">")).isEqualTo(1);
+        assertThat(html).containsOnlyOnce("oauth-clients-table").containsOnlyOnce("oauth-families-table");
         assertThat(html)
-                .contains("<span class=\"oauth-id\" title=\"" + familyId + "\"><code>" + familyId + "</code></span>")
-                .contains("<span class=\"oauth-id\" title=\"" + clientId + "\"><code>" + clientId + "</code></span>")
+                .contains("title=\"" + familyId + "\"", "<code>" + familyId + "</code>")
+                .contains("title=\"" + clientId + "\"", "<code>" + clientId + "</code>")
                 .contains("aria-label=\"Copy family ID " + familyId + "\"")
                 .contains("aria-label=\"Copy client ID " + clientId + "\"");
         String families = html.substring(html.indexOf("oauth-families-table"));

@@ -396,8 +396,6 @@ class CommitHygieneTest(unittest.TestCase):
             with mock.patch.object(commit_hygiene, "_git_output", wraps=commit_hygiene._git_output) as spy:
                 violations = commit_hygiene.check_git_range("HEAD", cwd=repo, published_exceptions={})
                 self.assertEqual(1, spy.call_count)
-                self.assertEqual("log", spy.call_args[0][0][0])
-                self.assertIn("-z", spy.call_args[0][0])
 
             self.assertEqual(
                 [

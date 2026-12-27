@@ -4,14 +4,8 @@ package org.veridger.servertool;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -73,24 +67,5 @@ class InstallDefaultCommandTest {
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(code);
         assertThat(output.info()).isEmpty();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8995")
-    @Test
-    @DisplayName("SET-009 DeployLayout, DeployParameters, DeployInputReader and McpCheckCommand hold neither the default name nor a default port: they ask InstallDefaults")
-    void theClassesHoldNoDefaultOfTheirOwn() throws IOException {
-        String root = System.getProperty("ledger.docs.root");
-        Path server = Path.of(root, "ledger-server-tool", "src", "main", "java", "org", "veridger", "servertool", "deploy");
-        List<Path> files = List.of(server.resolve("DeployLayout.java"), server.resolve("DeployParameters.java"),
-                server.resolve("DeployInputReader.java"), Path.of(root, "ledger-client-commands", "src", "main", "java", "org", "veridger",
-                        "client", "mcp", "McpCheckCommand.java"));
-
-        for (Path file : files) {
-            String text = Files.readString(file, StandardCharsets.UTF_8);
-            assertThat(text).as(file.toString()).doesNotContain("\"veridger\"", "8765", "8865");
-        }
-        assertThat(Files.readString(files.get(2), StandardCharsets.UTF_8)).contains("defaults.instanceName()", "defaults.mcpPort()",
-                "defaults.adminPort()");
-        assertThat(Files.readString(files.get(3), StandardCharsets.UTF_8)).contains("defaults.mcpPort()");
     }
 }

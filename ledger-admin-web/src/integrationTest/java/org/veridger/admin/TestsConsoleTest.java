@@ -526,7 +526,7 @@ class TestsConsoleTest {
         String testCaseHistoryHtml = owner.perform(owner.get("/history?project=" + project.project() + "&entity=test_case"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(testCaseHistoryHtml)
-                .containsPattern("<a class=\"code\"[^>]* href=\"/tests/" + Pattern.quote(canonicalId) + "\"[^>]*>#\\d+</a>");
+                .containsPattern("<a [^>]* href=\"/tests/" + Pattern.quote(canonicalId) + "\"[^>]*>#\\d+</a>");
 
         // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND the expectedVersion that it sent
         String editCsrf = owner.csrfOf(caseLocation);
@@ -550,7 +550,7 @@ class TestsConsoleTest {
         assertThat(conflictHtml).contains("data-open-on-load=\"true\"")
                 .contains("Stale edit preserving user text")
                 .contains("name=\"expectedVersion\" value=\"0\"").doesNotContain("name=\"expectedVersion\" value=\"1\"")
-                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(caseLocation)
+                .containsPattern("<a [^>]*href=\"" + Pattern.quote(caseLocation)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
         // The form that came back, sent once more, does not undo the first edit either
         owner.perform(owner.form(caseLocation + "/edit", staleEdit, editCsrf)).andExpect(status().isConflict());

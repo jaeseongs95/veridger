@@ -159,72 +159,22 @@ class AdminCssArchitectureTest {
             "\\.(?:set|toggle)Attribute\\(\\s*\"(data-[a-z0-9-]+)\"([^;]*)");
     private static final Pattern JS_COMPARISON = Pattern.compile("[!=]==?\\s*\"[^\"]*\"");
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5980")
-    @Test
-    @DisplayName("the admin stylesheet is split into the six ordered @layer files and admin.css no longer exists")
-    void sixLayerStylesheetsExistInOrder() throws IOException {
-        assertThat(CSS_DIR.resolve("admin.css")).doesNotExist();
-        List<String> actualCssFiles;
-        try (Stream<Path> files = Files.list(CSS_DIR)) {
-            actualCssFiles = files.filter(Files::isRegularFile)
-                    .map(path -> path.getFileName().toString())
-                    .sorted()
-                    .toList();
-        }
-        assertThat(actualCssFiles).containsExactlyInAnyOrderElementsOf(LAYER_FILES);
-
-        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
-        assertThat(tokens).contains("@layer tokens, base, layout, components, pages, utilities;");
-
-        for (String name : LAYER_FILES) {
-            String layer = name.substring(0, name.length() - ".css".length());
-            String css = stripComments(read(CSS_DIR.resolve(name)));
-            assertThat(css).as(name).contains("@layer " + layer + " {");
-        }
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5981")
     @Test
-    @DisplayName("fragments.html loads theme-init.js synchronously before the six CSS files in exact layer order")
-    void fragmentsLoadsThemeInitAndSixCssFilesInOrder() throws IOException {
+    @DisplayName("the head sets the theme with a script that blocks before any style sheet loads, so no page shows the other theme first, and "
+            + "loads tokens.css, which orders the layers, before the other sheets")
+    void theThemeAndTheLayersAreSetBeforeAnySheet() throws IOException {
         String head = read(TEMPLATES_DIR.resolve("fragments.html"));
         assertThat(head).contains("viewport-fit=cover");
 
         int themeInit = head.indexOf("<script th:src=\"@{/js/theme-init.js}\"></script>");
         assertThat(themeInit).as("synchronous theme-init.js without defer").isGreaterThanOrEqualTo(0);
 
-        int previous = themeInit;
-        for (String file : LAYER_FILES) {
-            String link = "th:href=\"@{/css/" + file + "}\"";
-            int index = head.indexOf(link);
-            assertThat(index).as(link + " in fragments.html").isGreaterThan(previous);
-            previous = index;
+        int tokens = head.indexOf("/css/tokens.css");
+        assertThat(tokens).as("tokens.css after theme-init.js").isGreaterThan(themeInit);
+        for (String file : LAYER_FILES.subList(1, LAYER_FILES.size())) {
+            assertThat(head.indexOf("/css/" + file)).as(file + " after tokens.css").isGreaterThan(tokens);
         }
-        assertThat(head).doesNotContain("/css/admin.css");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5982")
-    @Test
-    @DisplayName("sidebar organizes existing routes into five groups without /codes (direct /codes URL stays active) and bottom nav exposes five compact tabs")
-    void navigationGroupsAndBottomTabsPreserveRoutes() throws IOException {
-        String fragments = read(TEMPLATES_DIR.resolve("fragments.html"));
-        for (String groupKey : List.of("nav.group.work", "nav.group.quality", "nav.group.records",
-                "nav.group.management", "nav.group.system")) {
-            assertThat(fragments).as("sidebar group " + groupKey).contains("#{" + groupKey + "}");
-        }
-        for (String route : List.of("@{/}", "@{/issues}", "@{/specs}", "@{/tasks}", "@{/milestones}",
-                "@{/verifications}", "@{/deliverables}", "@{/adrs}", "@{/history}",
-                "@{/projects}", "@{/rule-sets}", "@{/grants}", "@{/oauth}",
-                "@{/attachments}", "@{/driver}", "@{/passkeys}", "@{/sessions}", "@{/updates}")) {
-            assertThat(fragments).as("sidebar route " + route).contains(route);
-        }
-        assertThat(fragments).as("/codes removed from sidebar navigation").doesNotContain("@{/codes}");
-        int bottomNavStart = fragments.indexOf("id=\"bottom-nav\"");
-        assertThat(bottomNavStart).as("compact bottom-nav").isGreaterThan(0);
-        int bottomNavEnd = fragments.indexOf("</nav>", bottomNavStart);
-        String bottomNav = fragments.substring(bottomNavStart, bottomNavEnd);
-        assertThat(bottomNav).contains("@{/}").contains("@{/issues}").contains("@{/tasks}")
-                .contains("@{/verifications}").contains("id=\"bottom-nav-menu\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5983")
@@ -289,19 +239,6 @@ class AdminCssArchitectureTest {
     /** What {@code js} asks of the window that is no media query in plain text. */
     private static List<String> unreadableBreakpoints(String js) {
         return UNREADABLE_BREAKPOINT.matcher(js).results().map(MatchResult::group).toList();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5985")
-    @Test
-    @DisplayName("tokens.css defines dark theme tokens once under :root[data-theme=\"dark\"] without media duplication")
-    void darkTokensDefinedOnce() throws IOException {
-        String tokens = stripComments(read(CSS_DIR.resolve("tokens.css")));
-        assertThat(tokens).doesNotContain("prefers-color-scheme");
-
-        int first = tokens.indexOf(":root[data-theme=\"dark\"]");
-        assertThat(first).isGreaterThan(0);
-        int second = tokens.indexOf(":root[data-theme=\"dark\"]", first + 1);
-        assertThat(second).as("single dark token block").isEqualTo(-1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5986")

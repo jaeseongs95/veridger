@@ -129,7 +129,7 @@ class WorkRuleDraftConflictWebTest {
         assertThat(refused).contains("publish".equals(tab)
                 ? "The drafts changed after you opened this preview, so nothing was published."
                 : "The content changed after you opened this page, so nothing was saved.")
-                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(set.page())
+                .containsPattern("<a [^>]*href=\"" + Pattern.quote(set.page())
                         + "\\?tab=" + tab + "\" data-spa-bypass=\"true\">Load latest</a>");
         owner.perform(owner.form(address, with(with(form, "expectedDraftRev", shownRevs(refused).getFirst()), "operationKey",
                 UUID.randomUUID().toString()), csrf)).andExpect(status().isConflict());
@@ -361,7 +361,7 @@ class WorkRuleDraftConflictWebTest {
 
         assertThat(shownRevs(refused)).as("what the forms that came back send").containsExactly(shown);
         assertThat(refused).contains("The content changed after you opened this page, so nothing was saved.")
-                .containsPattern("<a class=\"button secondary btn-sm\" href=\"" + Pattern.quote(proposals)
+                .containsPattern("<a [^>]*href=\"" + Pattern.quote(proposals)
                         + "\" data-spa-bypass=\"true\">Load latest</a>");
         owner.perform(owner.form(decide, ACCEPT, csrf)).andExpect(status().isBadRequest());
         assertThat(draftTitles(set)).isEmpty();

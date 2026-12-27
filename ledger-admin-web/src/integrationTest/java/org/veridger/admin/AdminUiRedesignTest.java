@@ -298,7 +298,7 @@ class AdminUiRedesignTest {
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(historyKo)
-                .contains("<th scope=\"col\" role=\"columnheader\" class=\"col-p2\">프로젝트</th>")
+                .containsPattern("<th [^>]*>프로젝트</th>")
                 .contains("<option value=\"issue\">이슈</option>")
                 .contains("<option value=\"CREATE\">생성</option>")
                 .contains("href=\"/history?project=" + project.project() + "\"")
@@ -395,7 +395,7 @@ class AdminUiRedesignTest {
         String historyHtml = browser.perform(browser.get("/history?project=" + project.project()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(historyHtml)
-                .contains("<th scope=\"col\" role=\"columnheader\" class=\"col-p2\">Project</th>")
+                .containsPattern("<th [^>]*>Project</th>")
                 .contains("href=\"/history?project=" + project.project() + "\"")
                 .contains("id=\"modal-history-json\"")
                 .contains("id=\"history-json-pre\"")

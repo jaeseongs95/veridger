@@ -11,7 +11,6 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayOutputStream;
@@ -20,16 +19,13 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
-import java.nio.file.spi.FileSystemProvider;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +47,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.files.FileKind;
+import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /**
@@ -376,15 +373,10 @@ class AttachmentStoreBranchTest {
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
 
-        // Mocked Path whose provider throws IOException on readAttributes -> ARTIFACT_STORAGE_IO_ERROR
-        Path badIoPath = mock(Path.class);
-        FileSystem badIoFs = mock(FileSystem.class);
-        FileSystemProvider badIoProvider = mock(FileSystemProvider.class);
-        when(badIoPath.getFileSystem()).thenReturn(badIoFs);
-        when(badIoFs.provider()).thenReturn(badIoProvider);
-        doThrow(new IOException("stat failure")).when(badIoProvider)
-                .readAttributes(badIoPath, BasicFileAttributes.class);
-        assertThatThrownBy(() -> pf.requireFile(badIoPath))
+        // a file whose attributes cannot be read -> ARTIFACT_STORAGE_IO_ERROR
+        Path unreadable = new FaultFileSystem(regular.getFileSystem())
+                .failing(FaultFileSystem.Operation.READ_ATTRIBUTES, regular::equals).wrap(regular);
+        assertThatThrownBy(() -> pf.requireFile(unreadable))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
 
@@ -433,9 +425,6 @@ class AttachmentStoreBranchTest {
                 assertAccountLookupFailed(pf, aclPath, true);
             }
         }
-
-        // Verify mockFiles interaction from mock usage
-        verify(badIoProvider).readAttributes(badIoPath, BasicFileAttributes.class);
     }
 
     private static void assertAccountNotFound(PrivateFiles files, Path path, boolean directory) {

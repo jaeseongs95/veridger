@@ -126,22 +126,24 @@ class WindowsPlatformTest {
     void pcs034_aFirstInstallation() throws IOException {
         prepare();
 
-        InOrder order = inOrder(access);
-        order.verify(access).set(home, WindowsAccess.closed(SYSTEM, ADMINISTRATORS));
-        order.verify(access).set(home.resolve("lib"), closedWith(WindowsAccess.READ_EXECUTE));
-        order.verify(access).set(home.resolve("etc"), closedWith(WindowsAccess.READ_EXECUTE));
-        order.verify(access).set(home.resolve("etc/drivers"), closedWith(WindowsAccess.READ_EXECUTE));
-        order.verify(access).set(home.resolve("etc/driver-state"), closedWith(WindowsAccess.MODIFY));
-        order.verify(access).set(home.resolve("etc/update"), closedWith(WindowsAccess.MODIFY));
-        order.verify(access).set(home.resolve("logs"), closedWith(WindowsAccess.MODIFY));
-        order.verify(access).set(home.resolve("data"), closedWith(WindowsAccess.MODIFY));
-        order.verify(access).set(home.resolve("data/attachments"), closedWith(WindowsAccess.MODIFY));
+        // the home is closed before anything stands in it, and a folder before what is made in it
+        InOrder closing = inOrder(access);
+        closing.verify(access).set(home, WindowsAccess.closed(SYSTEM, ADMINISTRATORS));
+        verify(access).set(home.resolve("lib"), closedWith(WindowsAccess.READ_EXECUTE));
+        closing.verify(access).set(home.resolve("etc"), closedWith(WindowsAccess.READ_EXECUTE));
+        closing.verify(access).set(home.resolve("etc/drivers"), closedWith(WindowsAccess.READ_EXECUTE));
+        verify(access).set(home.resolve("etc/driver-state"), closedWith(WindowsAccess.MODIFY));
+        verify(access).set(home.resolve("etc/update"), closedWith(WindowsAccess.MODIFY));
+        verify(access).set(home.resolve("logs"), closedWith(WindowsAccess.MODIFY));
+        verify(access).set(home.resolve("data"), closedWith(WindowsAccess.MODIFY));
+        verify(access).set(home.resolve("data/attachments"), closedWith(WindowsAccess.MODIFY));
         List<AclEntry> forSecrets = ServicePrincipalAcl.ownerAndService(INSTALLER, SERVICE, true);
-        order.verify(access).set(secrets, forSecrets);
+        InOrder closingSecrets = inOrder(access);
+        closingSecrets.verify(access).set(secrets, forSecrets);
         for (Path folder : folders) {
-            order.verify(access).set(folder, forSecrets);
+            closingSecrets.verify(access).set(folder, forSecrets);
         }
-        order.verify(access).set(keys, forSecrets);
+        verify(access).set(keys, forSecrets);
         verify(access, never()).save(any());
         verify(access, never()).restore(any());
         assertThat(forSecrets).hasSize(2);

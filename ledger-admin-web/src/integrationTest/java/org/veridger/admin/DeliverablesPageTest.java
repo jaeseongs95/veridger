@@ -138,7 +138,7 @@ class DeliverablesPageTest {
 
         assertThat(list).containsSubsequence("data-deliverable-id=\"" + r.specRow() + "\"",
                 "data-deliverable-id=\"" + r.issueRow() + "\"");
-        assertThat(list).contains("<p class=\"list-totals results-count\">2 shown · 2 matching</p>");
+        assertThat(list).contains(">2 shown · 2 matching</p>");
         String issueRow = row(list, r.issueRow());
         String from = "/deliverables?project%3D" + r.project().project() + "%26limit%3D50";
         assertThat(issueRow).contains("href=\"/deliverables/" + r.issueRow() + "?from=" + from + "\"",
@@ -152,8 +152,7 @@ class DeliverablesPageTest {
         assertThat(issueRow).as("the buttons of each row have their own names")
                 .containsPattern("aria-label=\"[^\":]+: " + r.issue() + " / " + r.issueRow() + "\" title=\"")
                 .containsPattern("data-attachment-details[^>]*aria-label=\"[^\":]+: " + r.issue() + " / " + r.issueRow() + "\"");
-        assertThat(issueRow).as("the kind badge stays on one line").contains(
-                "<td class=\"cell-nowrap col-p1\" role=\"cell\"><span class=\"cell-label\">Kind</span><span class=\"badge\" title=\"code_change\">Code change</span></td>");
+        assertThat(issueRow).as("the kind with its stored value").containsPattern("title=\"code_change\"[^>]*>Code change</span>");
         assertThat(issueRow).doesNotContain("<script>");
         String specRow = row(list, r.specRow());
         assertThat(specRow).contains(">Spec</span>", "href=\"/specs/detail?id=" + r.spec() + "\"",

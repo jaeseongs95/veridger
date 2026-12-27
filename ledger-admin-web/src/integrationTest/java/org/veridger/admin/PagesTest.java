@@ -147,7 +147,7 @@ class PagesTest {
 
         for (String id : List.of(issue, spec, task, adr)) {
             assertThat(html).as("the link of the change of %s", id)
-                    .containsPattern("<a class=\"code\"[^>]* title=\"[^\"]+ " + Pattern.quote(id) + "\"[^>]*>#\\d+</a>")
+                    .containsPattern("<a [^>]* title=\"[^\"]+ " + Pattern.quote(id) + "\"[^>]*>#\\d+</a>")
                     .doesNotContain(">" + id + "<");
         }
     }
@@ -163,7 +163,7 @@ class PagesTest {
         String html = page(browser, "/history?entity=issue&entityId=" + issue);
 
         assertThat(html).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>Target</th>")
-                .containsPattern("<a class=\"code\"[^>]* href=\"/issues/" + Pattern.quote(issue) + "\"[^>]*>#\\d+</a>")
+                .containsPattern("<a [^>]* href=\"/issues/" + Pattern.quote(issue) + "\"[^>]*>#\\d+</a>")
                 .containsPattern("<a class=\"link-target\" href=\"/history\\?project=" + project.project() + "\">"
                         + Pattern.quote(project.code()) + "</a>");
     }
