@@ -241,7 +241,7 @@ class McpTokenOptimizationTest {
         assertThat(distinctTitle.path("milestones").get(0).path("version").asLong()).isEqualTo(7L);
 
         JsonNode begun = MAPPER.valueToTree(new AttachmentOutputs.Begun(
-                "att-1", List.of(), 262144L, Instant.parse("2026-12-04T00:00:00Z"), null));
+                "att-1", List.of(), 262144L, Instant.parse("2026-12-04T00:00:00Z"), null, false));
         assertThat(begun.has("transferUrl")).isFalse();
     }
 

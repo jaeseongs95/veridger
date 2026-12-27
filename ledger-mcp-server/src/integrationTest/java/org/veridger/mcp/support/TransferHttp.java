@@ -93,6 +93,12 @@ public final class TransferHttp {
         return send(chunk.on(withTicket(request(chunk.path()), TransferHeaders.UPLOAD, ticket)));
     }
 
+    /** Sends a whole file as the body of one plain request, as {@code curl -T} does: it names no client version. */
+    public HttpResponse<String> put(@Nullable String ticket, byte[] file) throws IOException, InterruptedException {
+        return send(withTicket(requestWithoutVersion(UPLOAD_PATH), TransferHeaders.UPLOAD, ticket)
+                .PUT(BodyPublishers.ofByteArray(file)));
+    }
+
     /** Asks for the progress of the upload of an attachment file. */
     public HttpResponse<String> uploadProgress(@Nullable String ticket, String uploadId)
             throws IOException, InterruptedException {

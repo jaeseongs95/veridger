@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.mcp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.http.HttpRequest.BodyPublishers;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.RevokeCommand;
+import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.mcp.support.AttachmentCalls.Begin;
+import org.veridger.mcp.support.AttachmentCalls.BeginFile;
+import org.veridger.mcp.support.AttachmentCalls.Read;
+import org.veridger.mcp.support.McpServerTest;
+import org.veridger.mcp.support.McpSession;
+import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.support.StagedUpload;
+import org.veridger.mcp.support.TransferHttp;
+import org.veridger.mcp.support.TransferHttp.Chunk;
+import org.veridger.mcp.tool.AttachmentOutputs;
+import org.veridger.mcp.upload.TransferHeaders;
+import org.veridger.testing.TestOwners;
+
+/** Evidence of an agent that has no {@code ledger-cli}: texts go with one MCP call, and files with one plain request each. */
+@VeridgerKind("INT")
+@McpServerTest
+class PlainUploadTest {
+
+    private static byte[] file(int length) {
+        return IntStream.range(0, length / 8 + 1).mapToObj("%07d "::formatted).collect(Collectors.joining()).substring(0, length)
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static byte[] stored(McpSession session, TransferHttp http, String author, String attachmentId, int seq)
+            throws Exception {
+        String ticket = session.ok("artifact_read", new Read(attachmentId, seq, author), AttachmentOutputs.Download.class)
+                .downloadTicket();
+        return http.download(ticket).body();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10365")
+    @Test
+    @DisplayName("artifact_begin with the text of each file answers a sealed attachment in one call, and the same call again answers it again; a file with both a text and a SHA-256, and an author without a write grant, are refused")
+    void aTextIsEvidenceAfterOneCall(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String author = scenario.actorWith("web-text", "issue");
+        // a text of more than one chunk, one of characters of several bytes, and an empty one
+        String large = "a line of the log\n".repeat(AttachmentProperties.CHUNK_BYTES / 16);
+        Begin call = Begin.ofBundle(UUID.randomUUID().toString(), List.of(BeginFile.ofText("log.txt", large),
+                BeginFile.ofText("report.md", "# 결과\n통과 ✓\n"), BeginFile.ofText("empty.txt", "")), author);
+
+        AttachmentOutputs.Begun begun = session.ok("artifact_begin", call, AttachmentOutputs.Begun.class);
+
+        assertThat(begun.sealed()).isTrue();
+        assertThat(stored(session, http, author, begun.attachmentId(), 0)).isEqualTo(large.getBytes(StandardCharsets.UTF_8));
+        assertThat(stored(session, http, author, begun.attachmentId(), 1))
+                .isEqualTo("# 결과\n통과 ✓\n".getBytes(StandardCharsets.UTF_8));
+        assertThat(stored(session, http, author, begun.attachmentId(), 2)).isEmpty();
+        AttachmentOutputs.Begun again = session.ok("artifact_begin", call, AttachmentOutputs.Begun.class);
+        assertThat(again.attachmentId()).isEqualTo(begun.attachmentId());
+        assertThat(again.sealed()).isTrue();
+
+        BeginFile both = new BeginFile("both.txt", "text/plain", 2L, "ab".repeat(32), "hi");
+        session.refused("artifact_begin", Begin.ofBundle(UUID.randomUUID().toString(), List.of(both), author), "files[0].text", "exactly one");
+        assertThat(session.failed("artifact_begin", Begin.ofBundle(UUID.randomUUID().toString(),
+                List.of(BeginFile.ofText("a.txt", "hi")), "claude:nobody-granted-this")).code())
+                .isEqualTo("SESSION_NOT_GRANTED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10366")
+    @Test
+    @DisplayName("a file is uploaded with one plain PUT and its ticket, and the bundle is sealed with its last file; a file of several chunks goes on after a broken transfer; a ticket whose file is stored, another size, another SHA-256, a missing ticket and a revoked grant are refused")
+    void aFileIsUploadedWithOneRequest(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String author = scenario.actorWith("web-file", "issue");
+        byte[] small = file(300);
+        byte[] large = file(2 * AttachmentProperties.CHUNK_BYTES + 100);
+        StagedUpload staged = StagedUpload.begin(session, author, small, large);
+        String ofSmall = staged.files().get(0).ticket();
+        String ofLarge = staged.files().get(1).ticket();
+
+        assertThat(http.put(null, small).statusCode()).isEqualTo(403);
+        assertThat(http.put(ofSmall + "x", small).statusCode()).isEqualTo(403);
+        assertThat(http.put(ofSmall, file(299)).body()).contains("ARTIFACT_HASH_MISMATCH");
+        byte[] other = small.clone();
+        other[0] = '#';
+        assertThat(http.put(ofSmall, other).body()).contains("ARTIFACT_HASH_MISMATCH");
+        // a refused body stored nothing, so the right one is still taken
+        assertThat(http.put(ofSmall, small).body()).contains("\"sealed\":false", staged.attachmentId());
+        assertThat(http.put(ofSmall, small).body()).contains("ARTIFACT_CHUNK_CONFLICT");
+
+        // the transfer broke off after the first chunk
+        assertThat(http.post(ofLarge, Chunk.ofUpload(staged.files().get(1).uploadId(), 0,
+                Arrays.copyOf(large, AttachmentProperties.CHUNK_BYTES))).statusCode()).isEqualTo(200);
+        assertThat(http.send(http.requestWithoutVersion(TransferHttp.UPLOAD_PATH).header(TransferHeaders.UPLOAD, ofLarge)
+                .PUT(BodyPublishers.fromPublisher(BodyPublishers.ofByteArray(large, 0, AttachmentProperties.CHUNK_BYTES + 5))))
+                .body()).contains("ARTIFACT_INCOMPLETE");
+        assertThat(http.put(ofLarge, large).body()).contains("\"sealed\":true");
+        assertThat(stored(session, http, author, staged.attachmentId(), 0)).isEqualTo(small);
+        assertThat(stored(session, http, author, staged.attachmentId(), 1)).isEqualTo(large);
+
+        String later = StagedUpload.begin(session, author, small).first().ticket();
+        scenario.bean(GrantService.class).revoke(new RevokeCommand(author, scenario.projectId(), null), TestOwners.OWNER);
+        assertThat(http.put(later, small).statusCode()).isEqualTo(403);
+    }
+}

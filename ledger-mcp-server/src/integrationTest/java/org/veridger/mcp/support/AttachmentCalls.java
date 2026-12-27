@@ -23,10 +23,16 @@ public final class AttachmentCalls {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record BeginFile(String fileName, String mediaType, Long size, String sha256) {
+    public record BeginFile(String fileName, String mediaType, @Nullable Long size, @Nullable String sha256,
+            @Nullable String text) {
 
         public static BeginFile of(String fileName, String mediaType, byte[] body) {
-            return new BeginFile(fileName, mediaType, (long) body.length, AttachmentCalls.sha256(body));
+            return new BeginFile(fileName, mediaType, (long) body.length, AttachmentCalls.sha256(body), null);
+        }
+
+        /** A file that comes with the call as its text. */
+        public static BeginFile ofText(String fileName, String text) {
+            return new BeginFile(fileName, "text/markdown", null, null, text);
         }
     }
 

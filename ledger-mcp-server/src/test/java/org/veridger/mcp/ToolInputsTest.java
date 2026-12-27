@@ -81,20 +81,16 @@ class ToolInputsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6642")
     @Test
     @DisplayName("the files of artifact_begin are each converted, a missing list and a missing entry stay missing, "
-            + "an empty list is empty, the operation key and the purpose are passed as given")
+            + "an empty list is empty")
     void beginCommand() {
-        BeginFileInput file = new BeginFileInput("a.txt", "text/plain", 5L, "ab".repeat(32));
+        BeginFileInput file = new BeginFileInput("a.txt", "text/plain", 5L, "ab".repeat(32), null);
+        BeginFileInput text = new BeginFileInput("b.md", "text/markdown", null, null, "words");
 
-        UploadCommands.Begin two = BeginFileInput.command("key-1", Arrays.asList(file, null), "evidence");
-
-        assertThat(two.operationKey()).isEqualTo("key-1");
-        assertThat(two.purpose()).isEqualTo("evidence");
-        assertThat(two.files()).containsExactly(new UploadCommands.BeginFile("a.txt", "text/plain", 5L, "ab".repeat(32)),
-                null);
-        UploadCommands.Begin none = BeginFileInput.command("key-2", null, null);
-        assertThat(none.files()).isNull();
-        assertThat(none.purpose()).isNull();
-        assertThat(BeginFileInput.command("key-3", List.of(), "x").files()).isEmpty();
+        assertThat(BeginFileInput.files(Arrays.asList(file, null, text))).containsExactly(
+                new UploadCommands.NewFile("a.txt", "text/plain", 5L, "ab".repeat(32), null), null,
+                new UploadCommands.NewFile("b.md", "text/markdown", null, null, "words"));
+        assertThat(BeginFileInput.files(null)).isNull();
+        assertThat(BeginFileInput.files(List.of())).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6883")

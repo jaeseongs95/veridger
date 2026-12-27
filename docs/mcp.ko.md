@@ -38,7 +38,7 @@
 
 | 도구 | 내용 |
 |---|---|
-| `artifact_begin` | 순서가 있는 파일 목록(`files`, 필수 `operationKey`, 선택 `purpose` = `evidence`) 업로드를 시작하고, `attachments-upload send`용으로 파일마다 서명된 `uploadTicket`을 돌려주고, 서버 소유자가 설정했다면 그 전송에 쓸 서버 주소를 `transferUrl`로 돌려줍니다 |
+| `artifact_begin` | 순서가 있는 파일 목록(`files`, 필수 `operationKey`, 선택 `purpose` = `evidence`) 업로드를 시작합니다. `text`를 준 파일은 이 호출로 저장되고, 글만 있는 번들은 봉인됩니다(`sealed`). `attachments-upload send`나 보통의 `PUT`에 쓸 파일마다 서명된 `uploadTicket`을 돌려주고, 서버 소유자가 설정했다면 그 전송에 쓸 서버 주소를 `transferUrl`로 돌려줍니다 |
 | `artifact_chunk` | MCP 전용 클라이언트를 위해 다음 청크(최대 262144바이트, base64)를 `chunkSha256`과 함께 보냅니다. `uploadId`, `sequence`, `chunkSha256`으로 멱등입니다(`operationKey` 없음). **기본값은 꺼짐입니다.** 서버 소유자가 `ledger.attachments.transfer.mcp-chunks`를 `true`로 설정하지 않으면 `ARTIFACT_MCP_CHUNK_DISABLED`로 거절하고 아무것도 저장하지 않습니다 |
 | `artifact_finish` | 선언한 파일 크기와 SHA-256을 모두 대조하고 첨부 번들을 봉인합니다. `attachmentId`로 멱등입니다(`operationKey` 없음) |
 | `artifact_status` | `uploadId`나 `attachmentId`의 상태, 크기, SHA-256, 만료, 진행률을 조회합니다(경로나 저장 키는 노출하지 않음) |
@@ -379,6 +379,14 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   관리자 페이지 **첨부 → 업로드 한도**에서 정규화한 JSON 파일 목록의 크기 한도를 변경할 수 있습니다. 기본값은 256 KiB입니다.
   전송이 끝날 때까지 `staging.json`은 비공개로 보관합니다. 업로드 티켓이 그 자격입니다.
   `attachments-send <file> --upload-id=<id> --upload-ticket-file=<file>`은 파일 하나를 같은 방식으로 전송합니다. 티켓은 파일의 첫 줄에서 읽고 파일이 `-`이면 표준 입력에서 읽으며, 프로세스 목록, 셸 기록, 도구 호출 기록에 남는 인자로는 받지 않습니다. 0바이트 파일은 청크 없이 보내며 `artifact_finish`가 봉인합니다. 청크에 `ARTIFACT_BUSY`가 돌아오면 3번(1, 2, 4초 간격) 다시 시도하고, 그래도 바쁘면 멈추며 같은 명령으로 이어서 보냅니다.
+- **글 증빙을 호출 한 번으로.** 보고서나 명령의 출력처럼 에이전트가 직접 가지고 있는 글은 `artifact_begin`의 파일마다 `size`와 `sha256` 대신 `text`를 줍니다. 서버가 글을 UTF-8로 저장하고 번들을 봉인하며, 응답의 `sealed`가 `true`이고 그 `attachmentId`를 바로 쓸 수 있습니다. 요청의 크기는 `ledger.mcp.max-request-size`를 따릅니다. 한 번들에 글과 파일을 섞을 수 있으며, 그때 파일은 아래처럼 보냅니다.
+- **`ledger-cli` 없이 파일 올리기.** 서버의 호스트에 닿을 수 있는 환경(예: 허용 목록에 그 호스트가 있는 웹 에이전트의 작업 환경)은 파일마다 보통의 요청 하나로 보냅니다. 파일의 크기와 SHA-256을 직접 구하고(`wc -c`, `sha256sum`) `artifact_begin`을 호출한 뒤 이렇게 보냅니다.
+
+  ```sh
+  curl -T report.pdf -H "X-Veridger-Upload: <uploadTicket>" https://mcp.example.com/attachments/upload-chunk
+  ```
+
+  본문은 파일 그대로입니다(`-T`를 쓰고 양식으로 보내지 않습니다). 응답은 `attachmentId`, `uploadId`, `size`, `sha256`, `sealed`를 줍니다. 번들의 마지막 파일이 번들을 봉인하므로 `artifact_finish`는 필요 없습니다. 티켓 하나는 파일을 한 번만 저장합니다. 같은 요청을 다시 보내면 `409 ARTIFACT_CHUNK_CONFLICT`입니다. 선언한 크기나 SHA-256과 다른 본문은 `409 ARTIFACT_HASH_MISMATCH`, 중간에 끊긴 본문은 `409 ARTIFACT_INCOMPLETE`입니다. 파일 전체를 다시 보내면 서버가 이미 가진 바이트는 건너뜁니다. 맞는 파일인데도 계속 거절되면 앞서 틀린 바이트가 저장된 것이므로 새 `operationKey`로 다시 시작합니다.
 - **서버 주소.** `--url`은 서버 주소 `scheme://host[:port]`입니다. `https://host/mcp` 같은 MCP 주소를 주면 `scheme://host[:port]`로 줄여 쓰므로 경로는 무시합니다.
   `--url`이 없으면 CLI는 `artifact_begin`이나 `artifact_read`가 준 data 객체의 `transferUrl`을 쓰고, 그것도 없으면 로컬 서버(`http://127.0.0.1:`과 설치한 MCP 포트)로 갑니다. `--url`이 항상 이깁니다.
   서버는 `ledger.attachments.transfer.url`로 자기 주소를 압니다(설치 프로그램은 `--mcp-host=<name>`이 있으면 `mcp.yaml`에 `https://<name>`을 씁니다.
@@ -392,9 +400,9 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   권한을 가진 인증된 MCP 호출)와 전송할 때마다(티켓 서명, 만료, 대상, 작성자의 활성 권한)입니다. 티켓이 없거나 위조, 만료, 다른 대상, 다른 종류이거나 헤더를 두 번 보내면 `403`이며 응답에 티켓을 되돌려 주지 않습니다. 업로드 세션은 청크마다 업로드 TTL(기본 10분)만큼 연장되고 유휴 세션은 `409 ARTIFACT_EXPIRED`이지만 티켓은 연장되지 않으므로, 티켓 만료를 넘기는 전송은 세션이 살아 있어도 `403`으로 멈춥니다. 같은 `operationKey`와 파일 목록으로 `artifact_begin`을 다시 호출하면 같은 uploadId에 새 업로드 티켓을 주고, 전송은 서버가 가진 위치부터 이어집니다. 서버는 티켓의 첨부, 크기, SHA-256이 업로드가 선언한 값과 같은지 확인합니다.
   `/mcp`와 다른 모든 경로는 베어러 토큰을 그대로 요구합니다.
 - **HTTP 거부.** 서버가 파일 전송이나 CI API(`/api/ci/*`) 호출을 장부의 이유로 거부하면, 응답은 오류 코드만 담은 JSON(`{"code":"..."}`, 캐시하지 않음)이며 한 코드는 어느 경로에서나 같은 상태입니다. 거부되거나 회수된 CI 자격 증명은 `401`, 횟수 제한에 걸린 OIDC 교환은 `429`, 그 밖의 신뢰·권한 거부는 `403`, 잘못된 입력은 `400`, 찾을 수 없는 대상은 `404`, 충돌이나 허용되지 않는 전이는 `409`, 서버 장애는 `503`입니다. 나중에 다시 보낼 가치가 있는 것은 `5xx`뿐입니다. CLI는 `5xx`를 받은 파일 청크를 바쁜 청크와 같은 짧은 대기 뒤에 다시 보내고, `4xx`는 그 코드와 함께 알립니다.
-- **리버스 프록시와 접근 게이트웨이.** `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`, `GET /tests/ingest-chunk`, `POST /tests/ingest-chunk`는 앞단 프록시나 게이트웨이의
+- **리버스 프록시와 접근 게이트웨이.** `GET /attachments/download`, `GET /attachments/upload-chunk`, `POST /attachments/upload-chunk`, `PUT /attachments/upload-chunk`, `GET /tests/ingest-chunk`, `POST /tests/ingest-chunk`는 앞단 프록시나 게이트웨이의
   사용자 로그인 없이 서버에 닿아야 합니다(그 접근 정책이 이 경로들을 통과시켜야 합니다). 헤더 `X-Veridger-Download` 또는 `X-Veridger-Upload`의 서명 티켓이 그 인증이기 때문입니다.
-  청크는 최대 약 272 KiB의 `multipart/form-data` 요청이므로 프록시가 이 본문 크기를 허용해야 합니다. `Host` 허용 목록과 `Origin` 규칙은 `/mcp`와 같고, CLI는 `Origin`을 보내지 않습니다.
+  청크는 최대 약 272 KiB의 `multipart/form-data` 요청이므로 프록시가 이 본문 크기를 허용해야 합니다. `PUT`은 파일 전체를 담으므로(`ledger.attachments.max-file-bytes`까지, 기본값 64 MiB) 에이전트가 `ledger-cli` 없이 파일을 보낸다면 이 경로에 그 크기를 허용합니다. `Host` 허용 목록과 `Origin` 규칙은 `/mcp`와 같고, CLI는 `Origin`을 보내지 않습니다.
 - **OAuth 인증 재사용.** `mcp-check`의 `--oauth`는 현재 사용자 홈의 `.veridger/oauth/`에 인증 정보를 비공개로 보관하고 공유합니다. 첨부 명령은 OAuth를 쓰지 않습니다.
   서버 주소는 `https`이며, 루프백 호스트(`localhost`, `127.0.0.0/8`, `::1`)에만 `http`를 허용합니다. 베어러 토큰이나 OAuth 인증 정보를 원격 호스트에 평문으로 보내지 않습니다.
   서버 OAuth 메타데이터의 모든 주소(리소스, 발급자, 인가·등록·토큰 엔드포인트)와 브라우저로 여는 주소에도 같은 규칙을 적용합니다.

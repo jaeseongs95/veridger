@@ -64,6 +64,8 @@ public class AttachmentTransferSecurityConfiguration {
                                 ticket(TransferHeaders.UPLOAD, upload)))
                         .requestMatchers(HttpMethod.POST, UPLOAD_PATH).access(AuthorizationManagers.allOf(origin,
                                 ticket(TransferHeaders.UPLOAD, upload)))
+                        .requestMatchers(HttpMethod.PUT, UPLOAD_PATH).access(AuthorizationManagers.allOf(origin,
+                                ticket(TransferHeaders.UPLOAD, upload)))
                         .requestMatchers(HttpMethod.GET, TEST_INGEST_PATH).access(AuthorizationManagers.allOf(origin,
                                 ticket(TransferHeaders.UPLOAD, testFile)))
                         .requestMatchers(HttpMethod.POST, TEST_INGEST_PATH).access(AuthorizationManagers.allOf(origin,
