@@ -7,7 +7,10 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.StandardProtocolFamily;
 import java.net.URISyntaxException;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -392,6 +395,24 @@ class MavenWrapperProcessTest {
             assertThat(run.mavenRan()).isFalse();
             assertThat(manifest).hasContent(STALE);
             assertThat(link).isDirectory();
+        }
+    }
+
+    /** A socket is a reparse point of Windows that is no symbolic link and no junction: PowerShell names no link type for it. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d11-1")
+    @Test
+    @DisplayName("an output below a reparse point that PowerShell names no link type for is refused as below a link")
+    void anOutputBelowAReparsePointWithoutALinkTypeIsRefused() throws Exception {
+        assumeTrue(HostShells.hasCmdExe(), "only Windows has reparse points");
+        Path socket = tmp.resolve("s");
+        try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            server.bind(UnixDomainSocketAddress.of(socket));
+
+            Run run = run(MavenWrapper.POWERSHELL, socket.resolve("manifest.ndjson"), tmp.resolve("results.ndjson"), true, 0);
+
+            assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isNotZero();
+            assertThat(run.output()).contains("goes through a link");
+            assertThat(run.mavenRan()).isFalse();
         }
     }
 

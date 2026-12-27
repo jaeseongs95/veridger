@@ -31,8 +31,10 @@ if ([string]::IsNullOrWhiteSpace($ManifestOut) -and [string]::IsNullOrWhiteSpace
     throw "veridger-maven: at least one of -ManifestOut or -ResultsOut is required"
 }
 
+# Every reparse point is a link here, as for the adapter, which refuses each one below the path: PowerShell names a LinkType only for
+# some of them (a symbolic link, a junction).
 function Test-Link([System.IO.FileSystemInfo]$Item) {
-    return [bool](($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and $Item.LinkType)
+    return [bool]($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
 }
 
 # Refuses the text of a path as the adapter does (givenPaths in adapters/contract/manifest-vectors.json).
