@@ -140,7 +140,7 @@
             </th:block>
             <p th:unless="${grp.projectOwned()}" class="hint">
               <span th:text="#{rules.set.editInSharedHint}">Edit in shared set:</span>
-              <a th:href="@{/rule-sets/{code}(code=${grp.setCode()})}" th:text="${grp.setCode()}">SHARED</a>
+              <a class="code" th:href="@{/rule-sets/{code}(code=${grp.setCode()})}" th:text="${grp.setCode()}">SHARED</a>
             </p>
           </article>
         </div>
