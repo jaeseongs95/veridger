@@ -426,7 +426,7 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8375")
     @Test
     @DisplayName("a write that is refused because another file took the name of the new one leaves that file, and deletes the new "
             + "one only while its name still leads to it")

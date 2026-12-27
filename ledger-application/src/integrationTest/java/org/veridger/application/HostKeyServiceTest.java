@@ -279,7 +279,7 @@ class HostKeyServiceTest {
                 .isEqualTo(new PresentedRegistration(label, fingerprint(pair), false, null));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10452")
     @ParameterizedTest
     @ValueSource(ints = {'\t', 0x0B, '\f', 0x1C, 0x1F})
     @DisplayName("SVC-HK-12 a control character before or after the fingerprint is refused and named, never trimmed away; nothing "
@@ -296,7 +296,7 @@ class HostKeyServiceTest {
         assertThat(keys.liveKeys()).extracting(HostKey::label).doesNotContain(label);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10453")
     @Test
     @DisplayName("SVC-HK-13 spaces and line breaks (CR, LF) that a paste leaves around the fingerprint do not matter")
     void acceptsSpacesAndLineBreaksAroundTheFingerprint(LedgerAppContext ctx) {

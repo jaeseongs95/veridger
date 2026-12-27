@@ -220,7 +220,7 @@ class AttachmentKeyTest {
 
     // ------------------------------------------------------------------------------------------------ restore of the key folder
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10454")
     @Test
     @DisplayName("a key folder that is restored from its backup into ledger.attachments.key-directory reads the attachment with the "
             + "same SHA-256; without it the read and the checks name the missing key id")

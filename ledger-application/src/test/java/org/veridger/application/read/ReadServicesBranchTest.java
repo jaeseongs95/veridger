@@ -540,7 +540,7 @@ class ReadServicesBranchTest {
         verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(lastWeek, oldestFirst, null);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8376")
     @Test
     @DisplayName("a blank criterion of the history filters nothing")
     void blankHistoryCriteriaFilterNothing() {

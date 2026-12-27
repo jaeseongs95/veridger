@@ -379,7 +379,7 @@ class DetailDialogsScriptTest {
                 .containsOnlyOnce("data-refusal");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10450")
     @Test
     @DisplayName("a test run page has the buttons of its shards and its details; each opens its card in a dialog that takes the "
             + "focus, and Escape gives the focus back")
@@ -409,7 +409,7 @@ class DetailDialogsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10451")
     @Test
     @DisplayName("without the script the cards of a test run follow its results in the order of the buttons, with their content "
             + "in the page")
