@@ -199,14 +199,13 @@ public class TestCaseRepository {
         return out;
     }
 
-    /** The cases of a project among {@code ids}, by id (looked up in chunks): a case of another project is left out like an unknown one. */
+    /**
+     * The cases of a project among {@code ids}, by id (looked up in chunks): a case of another project is left out like an unknown
+     * one. They are read by their primary key alone, as {@link #findCase(String, String)} reads one.
+     */
     public Map<String, Case> casesOfProject(String project, Collection<String> ids) {
-        Map<String, Case> out = new LinkedHashMap<>();
-        for (List<String> chunk : InLists.chunks(ids)) {
-            jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND id IN (:ids)")
-                    .param("project", project).param("ids", chunk).query((rs, _) -> caseRow(rs)).list()
-                    .forEach(c -> out.put(c.id(), c));
-        }
+        Map<String, Case> out = cases(ids);
+        out.values().removeIf(found -> !Objects.equals(found.projectId(), project));
         return out;
     }
 
