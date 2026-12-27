@@ -53,6 +53,7 @@ class JavaScannerParityTest {
                 import java.util.Map;
                 import java.util.stream.Stream;
                 import org.junit.jupiter.api.*;
+                import org.junit.jupiter.api.extension.*;
                 import org.junit.jupiter.params.ParameterizedTest;
                 import org.junit.jupiter.params.provider.*;
                 import org.veridger.adapter.junit5.VeridgerCase;
@@ -87,9 +88,37 @@ class JavaScannerParityTest {
                     void repeated() {
                     }
 
+                    // a node of a factory may name any source with its URI: the factory stays the test
                     @TestFactory
-                    Stream<DynamicTest> dynamic() {
-                        return Stream.of(DynamicTest.dynamicTest("one", () -> { }), DynamicTest.dynamicTest("two", () -> { }));
+                    Stream<DynamicNode> dynamic() {
+                        return Stream.of(DynamicTest.dynamicTest("one", () -> { }),
+                                DynamicTest.dynamicTest("of a method", java.net.URI.create("method:demo.Closes#closes()"),
+                                        () -> { }),
+                                DynamicContainer.dynamicContainer("group",
+                                        java.net.URI.create("classpath:/demo/elsewhere.txt"),
+                                        Stream.of(DynamicTest.dynamicTest("two", () -> { }),
+                                                DynamicContainer.dynamicContainer("inner",
+                                                        Stream.of(DynamicTest.dynamicTest("three",
+                                                                java.net.URI.create("class:demo.MemoryStoreTest"), () -> { }))))));
+                    }
+
+                    @TestTemplate
+                    @ExtendWith(Twice.class)
+                    @VeridgerCase("SHOP-TC-UNIT-0005")
+                    void templated() {
+                    }
+
+                    static class Twice implements TestTemplateInvocationContextProvider {
+                        @Override
+                        public boolean supportsTestTemplate(ExtensionContext context) {
+                            return true;
+                        }
+
+                        @Override
+                        public Stream<TestTemplateInvocationContext> provideTestTemplateInvocationContexts(
+                                ExtensionContext context) {
+                            return Stream.of(new TestTemplateInvocationContext() { }, new TestTemplateInvocationContext() { });
+                        }
                     }
 
                     @Test
@@ -221,7 +250,8 @@ class JavaScannerParityTest {
                 "demo.ShapesTest.takes(List, int[][], Entry, Color, String[])", "demo.ShapesTest$Inner$Deeper.isDeeper()",
                 "demo.ShapesTest$Own.standsAlone()", "demo.base.StoreContract.sorts(Comparable)",
                 "demo.base.StoreContract.counts(Number)", "demo.base.StoreContract$WhenEmpty.hasNothing()",
-                "demo.DiskStoreTest.isReplaced()", "demo.Closes.closes()").hasSize(15);
+                "demo.DiskStoreTest.isReplaced()", "demo.Closes.closes()", "demo.ShapesTest.dynamic()",
+                "demo.ShapesTest.templated()").hasSize(16);
         assertThat(tests(discovered)).as("discovery").containsExactlyInAnyOrderElementsOf(expected);
         assertThat(tests(manifest)).as("manifest of the run").containsExactlyInAnyOrderElementsOf(expected);
         Set<String> numbers = new TreeSet<>();

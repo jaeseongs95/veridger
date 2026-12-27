@@ -199,12 +199,20 @@ rc=0
 if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
-if [ -n "$MANIFEST_OUT" ] && [ ! -f "$MANIFEST_OUT" ]; then
-  echo "veridger-maven: expected manifest output was not created: $MANIFEST_OUT (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
-  exit 1
-fi
-if [ -n "$RESULTS_OUT" ] && [ ! -f "$RESULTS_OUT" ]; then
-  echo "veridger-maven: expected results output was not created: $RESULTS_OUT (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
-  exit 1
-fi
+# The run passes only with files of its own at the named paths: a link there stands for a file somewhere else.
+assert_written() {
+  if [ -z "$2" ]; then
+    return 0
+  fi
+  if [ -L "$2" ]; then
+    echo "veridger-maven: expected $1 output is a link, not a file: $2" >&2
+    exit 1
+  fi
+  if [ ! -f "$2" ]; then
+    echo "veridger-maven: expected $1 output was not created: $2 (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)" >&2
+    exit 1
+  fi
+}
+assert_written manifest "$MANIFEST_OUT"
+assert_written results "$RESULTS_OUT"
 exit 0

@@ -7,6 +7,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -15,10 +17,13 @@ import lombok.NoArgsConstructor;
  * Shared test helper for creating a directory link without skipping on unprivileged Windows hosts: always tries the standard
  * NIO {@link Files#createSymbolicLink(Path, Path, java.nio.file.attribute.FileAttribute[])} API first and falls back to an
  * NTFS directory junction ({@code cmd.exe /d /c mklink /J}) only when symlink creation fails and an executable {@code cmd.exe}
- * is available on the host.
+ * is available on the host. A path that cmd.exe would read as more than a path is refused before cmd.exe starts.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DirectoryLinks {
+
+    /** The characters that cmd.exe acts on in its command line. */
+    private static final Pattern CMD_METACHARACTER = Pattern.compile("[&|<>^%!]");
 
     /** Creates a directory link at {@code link} pointing to {@code target}. */
     public static void createDirectoryLink(Path link, Path target) throws IOException {
@@ -27,8 +32,7 @@ public final class DirectoryLinks {
         } catch (IOException | UnsupportedOperationException | SecurityException unavailable) {
             Path cmdExe = HostShells.findCmdExe().orElseThrow(
                     () -> unavailable instanceof IOException io ? io : new IOException(unavailable));
-            Process process = new ProcessBuilder(cmdExe.toString(), "/d", "/c", "mklink", "/J",
-                    link.toString(), target.toString())
+            Process process = new ProcessBuilder(junctionCommand(cmdExe, link, target))
                     .redirectErrorStream(true)
                     .start();
             try {
@@ -46,5 +50,15 @@ public final class DirectoryLinks {
                 throw new IOException("Interrupted while creating directory junction", interrupted);
             }
         }
+    }
+
+    /** The command that makes a junction at {@code link} to {@code target}. */
+    static List<String> junctionCommand(Path cmdExe, Path link, Path target) throws IOException {
+        for (Path path : List.of(link, target)) {
+            if (CMD_METACHARACTER.matcher(path.toString()).find()) {
+                throw new IOException("cmd.exe would not read this as a path, so no junction is made: " + path);
+            }
+        }
+        return List.of(cmdExe.toString(), "/d", "/c", "mklink", "/J", link.toString(), target.toString());
     }
 }

@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -49,6 +50,8 @@ class MavenWrapperProcessTest {
 
     private static final String FRESH = "fresh";
     private static final String STALE = "STALE-OLD";
+    /** What the stand-in for Maven leaves in the place of an output: a link to a file. */
+    private static final String LINK = "link";
 
     @TempDir
     Path tmp;
@@ -58,10 +61,15 @@ class MavenWrapperProcessTest {
     static final class FakeMaven {
         static void main(String[] args) throws IOException {
             Files.writeString(Path.of(System.getenv("VERIDGER_FAKE_LOG")), String.join("\n", args), StandardCharsets.UTF_8);
-            if ("1".equals(System.getenv("VERIDGER_FAKE_WRITE"))) {
-                for (String arg : args) {
-                    if (arg.startsWith("-Dveridger.manifest.out=") || arg.startsWith("-Dveridger.results.out=")) {
-                        Files.writeString(Path.of(arg.substring(arg.indexOf('=') + 1)), FRESH, StandardCharsets.UTF_8);
+            String write = System.getenv("VERIDGER_FAKE_WRITE");
+            for (String arg : args) {
+                if (arg.startsWith("-Dveridger.manifest.out=") || arg.startsWith("-Dveridger.results.out=")) {
+                    Path output = Path.of(arg.substring(arg.indexOf('=') + 1));
+                    if ("1".equals(write)) {
+                        Files.writeString(output, FRESH, StandardCharsets.UTF_8);
+                    } else if (LINK.equals(write)) {
+                        Path elsewhere = Files.writeString(Path.of(output + ".elsewhere"), FRESH, StandardCharsets.UTF_8);
+                        Files.createSymbolicLink(output, elsewhere);
                     }
                 }
             }
@@ -103,6 +111,30 @@ class MavenWrapperProcessTest {
         assertThat(results).hasContent(FRESH);
         assertThat(Files.readString(tmp.resolve("maven-args.txt"), StandardCharsets.UTF_8).lines())
                 .contains("test", "-Pveridger-tests", "-Dveridger.tool.name=veridger-maven-adapter");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d22-2")
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("a link to a file that stands at an output after the Maven run fails the wrapper")
+    void aLinkInPlaceOfAWrittenOutputFails(MavenWrapper wrapper) throws Exception {
+        assumeTrue(makesFileLinks(), "this account may not create a link to a file");
+
+        Run run = run(wrapper, tmp, wrapper.text(tmp.resolve("manifest.ndjson")), wrapper.text(tmp.resolve("results.ndjson")),
+                LINK, 0);
+
+        assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isNotZero();
+        assertThat(run.output()).contains("expected manifest output is a link");
+    }
+
+    private boolean makesFileLinks() throws IOException {
+        Path target = Files.writeString(tmp.resolve("probe-target"), "probe", StandardCharsets.UTF_8);
+        try {
+            Files.createSymbolicLink(tmp.resolve("probe-link"), target);
+            return true;
+        } catch (FileSystemException refused) {
+            return false;
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1607")
@@ -418,8 +450,13 @@ class MavenWrapperProcessTest {
     /** Runs the wrapper in {@code directory}, which PWD names as a shell that changed to it does. */
     private Run run(MavenWrapper wrapper, Path directory, String manifest, String results, boolean write, int exit)
             throws IOException, InterruptedException, URISyntaxException {
+        return run(wrapper, directory, manifest, results, write ? "1" : "0", exit);
+    }
+
+    private Run run(MavenWrapper wrapper, Path directory, String manifest, String results, String write, int exit)
+            throws IOException, InterruptedException, URISyntaxException {
         Path log = tmp.resolve("maven-args.txt");
-        Map<String, String> settings = Map.of("VERIDGER_FAKE_LOG", log.toString(), "VERIDGER_FAKE_WRITE", write ? "1" : "0",
+        Map<String, String> settings = Map.of("VERIDGER_FAKE_LOG", log.toString(), "VERIDGER_FAKE_WRITE", write,
                 "VERIDGER_FAKE_RC", Integer.toString(exit), "PWD", directory.toString());
         MavenWrapper.Run run = wrapper.run(directory, tmp.resolve("wrapper.out"), launcher(wrapper), manifest, results, settings,
                 "-Pveridger-tests");
