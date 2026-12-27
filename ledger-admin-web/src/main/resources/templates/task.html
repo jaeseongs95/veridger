@@ -59,41 +59,48 @@
       <th:block th:replace="~{fragments :: milestonePanel(${task.id()}, ${task.projectId()}, 'task', '/tasks/milestones')}"></th:block>
     </aside>
 
-    <div class="detail-main" data-parts>
-      <section class="card">
+    <div class="detail-main" data-parts th:attr="data-tabs=#{detail.sections}">
+      <section class="card" id="task-purpose" th:attr="data-tab-label=#{task.purpose}">
         <h2 th:text="#{task.purpose}">Purpose</h2>
         <div th:if="${task.purpose() != null and !#strings.isEmpty(task.purpose())}" class="md-prose" th:utext="${markdown.render(task.purpose())}">purpose</div>
         <p th:unless="${task.purpose() != null and !#strings.isEmpty(task.purpose())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
-      <section class="card">
+      <section class="card" id="task-success" th:attr="data-tab-label=#{task.successCondition}">
         <h2 th:text="#{task.successCondition}">Success criterion</h2>
         <div th:if="${task.successCondition() != null and !#strings.isEmpty(task.successCondition())}" class="md-prose" th:utext="${markdown.render(task.successCondition())}">criterion</div>
         <p th:unless="${task.successCondition() != null and !#strings.isEmpty(task.successCondition())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
-      <section class="card" th:if="${task.originRef() != null or task.originQuote() != null}">
+      <section class="card" th:if="${task.originRef() != null or task.originQuote() != null}" id="task-origin"
+               th:attr="data-tab-label=#{task.origin}">
         <h2 th:text="#{task.origin}">Origin</h2>
         <p th:if="${task.originRef() != null}"><th:block th:replace="~{fragments :: evidence(${task.originRef()})}"></th:block></p>
         <blockquote class="origin-quote prewrap" th:if="${task.originQuote() != null}" th:text="${task.originQuote()}">quote</blockquote>
       </section>
 
-      <section class="card" th:if="${!#lists.isEmpty(task.deliverables())}">
+      <section class="card" th:if="${!#lists.isEmpty(task.deliverables())}" id="task-deliverables"
+               th:attr="data-tab-label=#{deliverables.title}">
         <h2 th:text="#{deliverables.title}">Deliverables</h2>
         <th:block th:replace="~{fragments :: deliverables(items=${task.deliverables()})}"></th:block>
       </section>
 
-      <details class="disclosure" open th:if="${!#lists.isEmpty(task.issues()) or !#lists.isEmpty(task.specs())}">
-        <summary th:text="#{item.links}">Links</summary>
-        <div class="disclosure-body">
-          <ul class="link-list">
-            <li th:each="i : ${task.issues()}"><a class="code" th:href="@{/issues/{id}(id=${i})}" th:text="${i}">ID</a></li>
-            <li th:each="s : ${task.specs()}"><a class="code" th:href="@{/specs/detail(id=${s})}" th:text="${s}">spec</a></li>
-          </ul>
-        </div>
-      </details>
+      <section th:if="${!#lists.isEmpty(task.issues()) or !#lists.isEmpty(task.specs())}" id="task-links"
+               th:attr="data-tab-label=#{item.links}">
+        <details class="disclosure" open>
+          <summary th:text="#{item.links}">Links</summary>
+          <div class="disclosure-body">
+            <ul class="link-list">
+              <li th:each="i : ${task.issues()}"><a class="code" th:href="@{/issues/{id}(id=${i})}" th:text="${i}">ID</a></li>
+              <li th:each="s : ${task.specs()}"><a class="code" th:href="@{/specs/detail(id=${s})}" th:text="${s}">spec</a></li>
+            </ul>
+          </div>
+        </details>
+      </section>
 
-      <section th:replace="~{fragments :: recentChanges(changes=${recentChanges}, historyHref=@{/history(project=${task.projectId()}, entity='task', entityId=${task.id()})})}"></section>
+      <div id="task-recent" th:attr="data-tab-label=#{item.recent}">
+        <section th:replace="~{fragments :: recentChanges(changes=${recentChanges}, historyHref=@{/history(project=${task.projectId()}, entity='task', entityId=${task.id()})})}"></section>
+      </div>
     </div>
   </div>
   <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>

@@ -113,6 +113,12 @@ class DeliverableGridScriptTest extends AttachmentFolders {
                       await new Promise((resolve) => { setTimeout(resolve, 20); });
                     }
                     const grid = document.querySelector(".item-deliverables-table");
+                    // the deliverables are one tab of the page; the grid draws its rows when its panel is shown
+                    document.getElementById("task-deliverables-tab").click();
+                    while (grid.querySelectorAll(".tabulator-row").length === 0) {
+                      await new Promise((resolve) => { setTimeout(resolve, 20); });
+                    }
+                    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
                     result.grid = grid.classList.contains("veridger-grid");
                     result.rows = grid.querySelectorAll(".tabulator-row").length;
                     result.files = [...grid.querySelectorAll(".attached-file")]

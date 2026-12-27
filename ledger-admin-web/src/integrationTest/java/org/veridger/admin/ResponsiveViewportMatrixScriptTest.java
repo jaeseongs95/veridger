@@ -1877,10 +1877,29 @@ class ResponsiveViewportMatrixScriptTest {
             } else {
                 browser.setViewport(vp.width(), vp.height(), vp.mobile());
             }
-            JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
-            for (JsonNode problem : problems) {
-                failures.add(path + " @ " + vp.name() + ": " + problem.asString());
+            // a page whose parts are tabs is checked once with each of them shown
+            for (String tab : tabsOf(browser)) {
+                showTab(browser, tab);
+                JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
+                for (JsonNode problem : problems) {
+                    failures.add(path + " " + tab + " @ " + vp.name() + ": " + problem.asString());
+                }
             }
+        }
+    }
+
+    /** The tabs of the parts of the page; one empty name for a page without them, which is checked as it is. */
+    private static List<String> tabsOf(DevToolsBrowser browser) {
+        List<String> tabs = new ArrayList<>();
+        browser.evaluate("[...document.querySelectorAll('.section-tabs [role=tab]')].map((tab) => tab.id)")
+                .forEach(id -> tabs.add(id.asString()));
+        return tabs.isEmpty() ? List.of("") : tabs;
+    }
+
+    private static void showTab(DevToolsBrowser browser, String tab) {
+        if (!tab.isEmpty()) {
+            browser.evaluate("document.getElementById(%s).click()".formatted(quoted(tab)));
+            browser.settle();
         }
     }
 
@@ -2148,8 +2167,11 @@ class ResponsiveViewportMatrixScriptTest {
                 for (String size : List.of("100%", "200%")) {
                     browser.evaluate("document.documentElement.style.fontSize = " + quoted(size));
                     browser.settle();
-                    for (JsonNode problem : browser.evaluate(script)) {
-                        failures.add(path + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
+                    for (String tab : tabsOf(browser)) {
+                        showTab(browser, tab);
+                        for (JsonNode problem : browser.evaluate(script)) {
+                            failures.add(path + " " + tab + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
+                        }
                     }
                 }
             }

@@ -179,7 +179,8 @@
 
   /* The current page of a row of page links (sub-section tabs, version kinds): one look for both,
      with a bar under it that does not depend on color; as specific as a secondary button, which the links are */
-  :is(.tab-btn, .version-kinds .button)[aria-current="page"] {
+  :is(.tab-btn, .version-kinds .button)[aria-current="page"],
+  .tab-btn[aria-selected="true"] {
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--accent);
@@ -2194,9 +2195,18 @@
       color var(--dur-fast) var(--ease-standard);
   }
 
+  /* The tabs of the parts of one page (tabs.js): the group that holds them spaces the row, and a jump to a panel keeps it in sight */
+  .section-tabs {
+    margin-bottom: 0;
+  }
+
+  [role="tabpanel"] {
+    scroll-margin-top: calc(var(--topbar-height) + var(--space-8));
+  }
+
   /* Hover states restricted to fine pointers */
   @media (hover: hover) and (pointer: fine) {
-    .tab-btn:not([aria-current="page"]):hover {
+    .tab-btn:not([aria-current="page"], [aria-selected="true"]):hover {
       background: var(--bg-surface-subtle);
       border-color: var(--border-strong);
       color: var(--text-primary);
@@ -3157,7 +3167,8 @@
     /* every link has the color of a link here, so the chosen one is filled; the focus ring and the dot are drawn on that fill */
     .filter-pill[aria-pressed="true"],
     .count-pill[aria-current="true"],
-    :is(.tab-btn, .version-kinds .button)[aria-current="page"] {
+    :is(.tab-btn, .version-kinds .button)[aria-current="page"],
+    .tab-btn[aria-selected="true"] {
       forced-color-adjust: none;
       border-color: Highlight;
       background: Highlight;
@@ -3166,7 +3177,8 @@
 
     .filter-pill[aria-pressed="true"]:focus-visible,
     .count-pill[aria-current="true"]:focus-visible,
-    :is(.tab-btn, .version-kinds .button)[aria-current="page"]:focus-visible {
+    :is(.tab-btn, .version-kinds .button)[aria-current="page"]:focus-visible,
+    .tab-btn[aria-selected="true"]:focus-visible {
       outline-color: HighlightText;
       outline-offset: -5px;
     }
