@@ -283,7 +283,7 @@ class DriverBoundaryTest {
             TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(pool));
             // the file holds the statements in the order they run here: create, write, count, write, read
             List<String> kept = SchemaFiles.seedStatements("DriverBoundaryTest-kept.sql");
-            transaction.executeWithoutResult(_ -> jdbc.sql(kept.get(0)).update());
+            transaction.executeWithoutResult(_ -> jdbc.sql(kept.getFirst()).update());
 
             jdbc.sql(kept.get(1)).update();
             assertThat(jdbc.sql(kept.get(2)).query(Long.class).single()).isZero();
