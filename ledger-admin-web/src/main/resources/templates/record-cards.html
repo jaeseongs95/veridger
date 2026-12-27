@@ -10,7 +10,7 @@
       <th:block th:replace="~{record-cards :: verificationButton(state=${verification})}"></th:block>
     </th:block>
     <th:block th:replace="~{record-cards :: stateButton(choices=${statusChoices})}"></th:block>
-    <th:block th:if="${testsCard != null}"><th:block th:replace="~{record-cards :: testsButton(${testsCard})}"></th:block></th:block>
+    <th:block th:if="${testsCard != null}"><th:block th:replace="~{record-cards :: testsButton(tc=${testsCard})}"></th:block></th:block>
     <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
     <th:block th:replace="~{record-cards :: milestonesButton(${linkedMilestones.size()})}"></th:block>
 
@@ -40,7 +40,7 @@
   <span class="badge" th:data-state="${choices.state()}" th:text="${@labels.historyState(choices.entity(), choices.state())}">Open</span>
 </button>
 
-<button th:fragment="testsButton(tc)" type="button" id="card-tests-open" class="secondary btn-sm card-button"
+<button th:fragment="testsButton" type="button" id="card-tests-open" class="secondary btn-sm card-button"
         aria-haspopup="dialog" data-modal-open="card-tests">
   <!--/*@thymesVar id="tc" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
   <span th:text="#{testsCard.title}">Tests</span>

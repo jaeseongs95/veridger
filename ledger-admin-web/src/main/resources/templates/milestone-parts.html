@@ -133,8 +133,8 @@
 </dialog>
 
 <!-- The code coverage of a milestone: the numbers of its latest run that reported one, and where they stand -->
-<!--/*@thymesVar id="coverage" type="org.veridger.application.tests.CoverageReads.MilestoneCoverage"*/-->
-<section th:fragment="coverage(coverage)" class="milestone-coverage" id="milestone-coverage" aria-labelledby="milestone-coverage-title">
+<section th:fragment="coverage" class="milestone-coverage" id="milestone-coverage" aria-labelledby="milestone-coverage-title">
+  <!--/*@thymesVar id="coverage" type="org.veridger.application.tests.CoverageReads.MilestoneCoverage"*/-->
   <h2 id="milestone-coverage-title" th:text="#{coverage.title}">Code coverage</h2>
   <span th:if="${coverage.standing().name() != 'NO_MINIMUM'}" th:class="${@testPages.badgeClass(coverage.standing().name())}"
         th:text="${@labels.coverageStanding(coverage.standing())}">MET</span>

@@ -224,7 +224,7 @@
       </div>
     </div>
     <th:block th:if="${kind == 'test_run' and coverage != null}">
-      <section th:replace="~{milestone-parts :: coverage(${coverage})}"></section>
+      <section th:replace="~{milestone-parts :: coverage(coverage=${coverage})}"></section>
     </th:block>
     <p th:if="${kind == 'test_run'}" class="hint">
       <span th:text="#{milestones.runs.rule}">How the state of a case is chosen.</span>
