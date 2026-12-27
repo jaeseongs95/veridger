@@ -161,6 +161,17 @@ public class RecordChecks {
         return new Coverage(project, null, kinds);
     }
 
+    /** How one record that is not completed yet stands in a milestone. */
+    public Row standing(String project, String milestoneId, HistoryEntity kind, String id) {
+        return rowsOfMilestone(project, milestoneId, kind, List.of(new MilestoneRepository.Item(id, "", "OPEN", null)))
+                .getFirst();
+    }
+
+    /** The standings that let a record be completed and a milestone be closed under the coverage gate. */
+    public static boolean passes(Standing standing) {
+        return standing == Standing.CONFIRMED || standing == Standing.CONFIRMED_UNSPLIT || standing == Standing.WAIVED;
+    }
+
     private List<Row> rowsOfMilestone(String project, String milestoneId, HistoryEntity kind, List<MilestoneRepository.Item> list) {
         List<String> ids = list.stream().map(MilestoneRepository.Item::id).toList();
         if (ids.isEmpty()) {

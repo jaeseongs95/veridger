@@ -85,11 +85,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     private final VerificationGate verificationGate;
     private final TestGate testGate;
     private final ItemChecks itemChecks;
+    private final CoverageGate coverageGate;
     private final WorkRuleCheckGate workRuleCheckGate;
 
     public RecordDeliverableOperation(WriteTools tools, CodeRules codeRules, DeliverableRepository deliverables, IdAllocator ids,
             AttachmentLinks attachments, HistoryRepository historyRows, VerificationGate verificationGate, TestGate testGate,
-            WorkRuleCheckGate workRuleCheckGate, ItemChecks itemChecks) {
+            WorkRuleCheckGate workRuleCheckGate, ItemChecks itemChecks, CoverageGate coverageGate) {
         super(tools, ReceiptOperation.RECORD_DELIVERABLE, RecordDeliverableResult.class);
         this.codeRules = codeRules;
         this.deliverables = deliverables;
@@ -100,6 +101,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         this.testGate = testGate;
         this.workRuleCheckGate = workRuleCheckGate;
         this.itemChecks = itemChecks;
+        this.coverageGate = coverageGate;
     }
 
     @Override
@@ -340,6 +342,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             TestGate.Status testsWaived = testGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(),
                     IssueStatus.RESOLVED, mark.testsWaiver());
             workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), IssueStatus.RESOLVED, null);
+            coverageGate.requireCovered(HistoryEntity.ISSUE, id.value(), row.projectId(), mark.testsWaiver());
             Issue after = row.transitioned(IssueStatus.RESOLVED, null, now).ownedBy(author, now);
             long version = rows().saveIssue(after).version();
             return new TargetUpdate(row.projectId(), true, IssueStatus.OPEN.name(),
@@ -370,6 +373,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         if (canComplete && mark.done()) {
             itemChecks.requireReturned(ctx, HistoryEntity.SPEC, id.value(), pinnedProject.value(), row.acceptanceCriteria(),
                     null);
+            coverageGate.requireCovered(HistoryEntity.SPEC, id.value(), pinnedProject, mark.testsWaiver());
             Spec after = row.transitioned(SpecStatus.COMPLETED, now).ownedBy(author, now);
             long version = rows().saveSpec(after).version();
             return new TargetUpdate(row.projectId(), true, row.status().name(), SpecStatus.COMPLETED.name(), oldOwner,
@@ -404,6 +408,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             workRuleCheckGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, TaskState.COMPLETED, null);
             itemChecks.requireReturned(ctx, HistoryEntity.TASK, id.value(), pinnedProject.value(), row.successCondition(),
                     null);
+            coverageGate.requireCovered(HistoryEntity.TASK, id.value(), pinnedProject, mark.testsWaiver());
             long version = rows().saveTask(written(row, TaskState.COMPLETED, author, now)).version();
             return new TargetUpdate(row.projectId(), true, row.state().name(), TaskState.COMPLETED.name(), oldOwner,
                     author.value(), version, before, known, testsWaived);

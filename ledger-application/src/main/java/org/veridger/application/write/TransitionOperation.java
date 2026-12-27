@@ -98,10 +98,11 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final WorkRuleCheckGate workRuleCheckGate;
     private final CaseDemands demands;
     private final ItemChecks itemChecks;
+    private final CoverageGate coverageGate;
 
     TransitionOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, ReviewReversals reversals,
             WorkParticipants participants, VerificationGate verificationGate, TestGate testGate,
-            WorkRuleCheckGate workRuleCheckGate, CaseDemands demands, ItemChecks itemChecks) {
+            WorkRuleCheckGate workRuleCheckGate, CaseDemands demands, ItemChecks itemChecks, CoverageGate coverageGate) {
         super(tools, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.historyRows = historyRows;
         this.attachments = attachments;
@@ -112,6 +113,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         this.workRuleCheckGate = workRuleCheckGate;
         this.demands = demands;
         this.itemChecks = itemChecks;
+        this.coverageGate = coverageGate;
     }
 
     @Override
@@ -382,6 +384,9 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         waiver.verification());
         TestGate.Status testsWaived = reversal ? null
                 : testGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.tests());
+        if (!reversal && to == IssueStatus.RESOLVED) {
+            coverageGate.requireCovered(HistoryEntity.ISSUE, id.value(), row.projectId(), waiver.tests());
+        }
         requireDropped(HistoryEntity.ISSUE, id.value(), row.projectId(), asked);
         List<String> lifted = liftedBy(reversal, HistoryEntity.ISSUE, id.value());
         Issue saved = rows().saveIssue(row.transitioned(to, mergedTo, now));
@@ -445,6 +450,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (!reversal && to == SpecStatus.COMPLETED) {
             itemChecks.requireReturned(ctx, HistoryEntity.SPEC, id.value(), pinnedProject.value(), row.acceptanceCriteria(),
                     waiver.tests());
+            coverageGate.requireCovered(HistoryEntity.SPEC, id.value(), pinnedProject, waiver.tests());
         }
         List<String> liftedItems = reversal ? liftedItems(HistoryEntity.SPEC, id.value()) : List.of();
         Spec saved = rows().saveSpec(row.transitioned(to, now));
@@ -492,6 +498,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (!reversal && to == TaskState.COMPLETED) {
             itemChecks.requireReturned(ctx, HistoryEntity.TASK, id.value(), pinnedProject.value(), row.successCondition(),
                     waiver.tests());
+            coverageGate.requireCovered(HistoryEntity.TASK, id.value(), pinnedProject, waiver.tests());
         }
         List<String> lifted = liftedBy(reversal, HistoryEntity.TASK, id.value());
         List<String> liftedItems = reversal ? liftedItems(HistoryEntity.TASK, id.value()) : List.of();

@@ -51,6 +51,11 @@ public enum TransitionCode implements ErrorCode {
      * not in the text again or has no test case linked to it. Arguments: the entity, the id, the texts of the items.
      */
     ITEMS_NOT_RETURNED("error.ITEMS_NOT_RETURNED"),
+    /**
+     * The coverage gate of the project is on and the record is not checked by its test cases in one of its milestones. Arguments:
+     * the entity, the id, the milestone, the standing, the items without a case, the items taken out of the text.
+     */
+    COVERAGE_INCOMPLETE("error.COVERAGE_INCOMPLETE"),
     /** A test case tool or operation is used in a project whose attribute {@code test_cases} is off. Argument: the project. */
     TESTS_DISABLED("error.TESTS_DISABLED"),
     /**

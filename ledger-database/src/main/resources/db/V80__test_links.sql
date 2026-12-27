@@ -104,3 +104,10 @@ CREATE TABLE purpose (
   CONSTRAINT uq_purpose_no UNIQUE (project_id, purpose_no),
   CONSTRAINT fk_purpose_project FOREIGN KEY (project_id) REFERENCES project (id)
 );
+
+-- The project attribute coverage_gate (default N): when on, an issue is resolved and a specification or a task completed only
+-- when its record coverage in each of its milestones is checked or waived, and a milestone closes only when all its records are.
+INSERT INTO project_attr_def (attr_name, name_ko, name_en, val_type, code_group, multi_use, main_use, required_flag,
+  system_flag, max_count, default_val, show_when, sort_order, state, version, created_by)
+VALUES ('coverage_gate', '커버리지 막기', 'Coverage gate', 'FLAG', NULL, 0, 0, 0, 1, 1, 'N',
+  'test_cases', 45, 'ACTIVE', 0, 'user:owner');

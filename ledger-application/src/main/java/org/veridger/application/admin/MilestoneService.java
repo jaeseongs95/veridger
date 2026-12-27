@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.ReopenedMilestones;
@@ -225,6 +226,8 @@ public class MilestoneService {
     private final ConsoleMilestoneHistory linkHistory;
     private final TestRunRepository testRuns;
     private final ReopenedMilestones reopened;
+    private final ProjectAttributeService attributes;
+    private final RecordChecks recordChecks;
 
     @Transactional(readOnly = true)
     public List<Milestone> list(String project) {
@@ -614,16 +617,27 @@ public class MilestoneService {
             var readiness = readinessById.get(milestone.id());
             MilestoneReadinessState state = readiness == null ? MilestoneReadinessState.EMPTY
                     : readiness.readinessState();
-            if (state != MilestoneReadinessState.READY_TO_CLOSE) {
+            long unchecked = uncheckedRecords(project, milestone.id());
+            if (state != MilestoneReadinessState.READY_TO_CLOSE || unchecked > 0L) {
                 long testsUnmet = readiness == null ? 0L : readiness.testsUnmet();
                 blocked.add(milestone.name() + " (" + state.name()
-                        + (testsUnmet > 0L ? ", tests_unmet=" + testsUnmet : "") + ")");
+                        + (testsUnmet > 0L ? ", tests_unmet=" + testsUnmet : "")
+                        + (unchecked > 0L ? ", coverage_incomplete=" + unchecked : "") + ")");
             }
         }
         if (!blocked.isEmpty()) {
             throw new TransitionException(TransitionCode.MILESTONE_NOT_READY,
                     List.of(target.name(), String.valueOf(blocked.size()), summarizeBlocked(blocked)));
         }
+    }
+
+    /** Under the coverage gate of the project, how many records of the milestone are neither checked nor waived; else none. */
+    private long uncheckedRecords(ProjectId project, String milestoneId) {
+        if (!attributes.of(project.value()).coverageGate()) {
+            return 0L;
+        }
+        return recordChecks.milestone(project.value(), milestoneId).kinds().stream().flatMap(k -> k.rows().stream())
+                .filter(r -> !RecordChecks.passes(r.standing())).count();
     }
 
     private static String summarizeBlocked(List<String> blocked) {

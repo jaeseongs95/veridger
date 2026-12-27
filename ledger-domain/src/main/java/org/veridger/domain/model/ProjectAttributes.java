@@ -66,6 +66,14 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
         return testsEnabled() && flag(ProjectAttrDef.TEST_GATE);
     }
 
+    /**
+     * Whether completions and milestone closes need the records checked by their test cases or waived: test cases are on and
+     * {@code coverage_gate} is on.
+     */
+    public boolean coverageGate() {
+        return testsEnabled() && flag(ProjectAttrDef.COVERAGE_GATE);
+    }
+
     /** Whether CI test runs count toward test gate standings and summaries: test cases are on and {@code test_ci_gate} is on. */
     public boolean testCiGate() {
         return testsEnabled() && flag(ProjectAttrDef.TEST_CI_GATE);
