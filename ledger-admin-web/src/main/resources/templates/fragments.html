@@ -598,11 +598,9 @@
     <thead role="rowgroup">
       <tr role="row">
         <th scope="col" role="columnheader" class="col-id col-p1" th:text="#{col.no}">#</th>
-        <th scope="col" role="columnheader" class="col-p1" th:text="#{deliverables.kind}">Kind</th>
         <th scope="col" role="columnheader" class="col-p1" th:text="#{deliverables.summary}">Summary</th>
         <th scope="col" role="columnheader" class="col-p2" th:text="#{deliverables.ref}">Reference</th>
         <th scope="col" role="columnheader" class="col-p1" th:text="#{deliverables.attachment}">Server attachment</th>
-        <th scope="col" role="columnheader" class="col-p3" th:text="#{deliverables.by}">Recorded by</th>
         <th scope="col" role="columnheader" class="col-p2" th:text="#{deliverables.recordedAt}">Recorded at</th>
       </tr>
     </thead>
@@ -610,18 +608,15 @@
       <tr th:each="d : ${items}" th:attr="data-deliverable-id=${d.id()}" role="row">
         <td class="cell-id col-p1" role="cell">
           <span class="cell-label" th:text="#{col.no}">#</span>
-          <a class="code" th:href="@{/deliverables/{id}(id=${d.id()})}" th:attr="aria-label=#{deliverables.open(${d.id()})}" th:text="'#' + ${d.id()}">#1</a>
-        </td>
-        <td class="cell-nowrap col-p1" role="cell">
-          <span class="cell-label" th:text="#{deliverables.kind}">Kind</span>
-          <span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span>
+          <a class="code" th:href="@{/deliverables/{id}(id=${d.id()})}" th:attr="aria-label=#{deliverables.open(${d.id()})}" >#<span th:text="${d.id()}">1</span></a>
         </td>
         <td class="cell-reason col-p1" role="cell">
           <span class="cell-label" th:text="#{deliverables.summary}">Summary</span>
+          <div><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></div>
           <div th:if="${d.summary() != null and !#strings.isEmpty(d.summary())}" class="md-prose" th:utext="${markdown.render(d.summary())}">summary</div>
           <span th:unless="${d.summary() != null and !#strings.isEmpty(d.summary())}" class="muted" th:text="#{common.noneValue}">—</span>
         </td>
-        <td class="cell-deliverable-ref col-p2" role="cell">
+        <td class="col-p2" role="cell">
           <span class="cell-label" th:text="#{deliverables.ref}">Reference</span>
           <div>
             <span class="deliverable-ref-row">
@@ -640,17 +635,16 @@
             </p>
           </div>
         </td>
-        <td class="cell-attachments col-p1" role="cell">
+        <td class="col-p1" role="cell">
           <span class="cell-label" th:text="#{deliverables.attachment}">Server attachment</span>
           <div><th:block th:replace="~{fragments :: attachedFiles(${d.attachmentId()})}"></th:block></div>
         </td>
-        <td class="cell-owner col-p3" role="cell">
-          <span class="cell-label" th:text="#{deliverables.by}">Recorded by</span>
-          <span th:text="${@sessionNames.label(d.by(), d.at())}">by</span>
-        </td>
         <td class="cell-time col-p2" role="cell">
           <span class="cell-label" th:text="#{deliverables.recordedAt}">Recorded at</span>
-          <th:block th:if="${d.at() != null}"><th:block th:replace="~{fragments :: time(${d.at()})}"></th:block></th:block>
+          <div>
+            <th:block th:if="${d.at() != null}"><th:block th:replace="~{fragments :: time(${d.at()})}"></th:block></th:block>
+            <div class="muted cell-owner" th:text="${@sessionNames.label(d.by(), d.at())}">by</div>
+          </div>
         </td>
       </tr>
     </tbody>

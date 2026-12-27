@@ -231,11 +231,11 @@ class ConsolePresentersTest {
         FormErrors forms = new FormErrors(new ViolationTranslator());
         MapBindingResult clean = new MapBindingResult(new HashMap<>(), "form");
         MapBindingResult failed = new MapBindingResult(new HashMap<>(), "form");
-        failed.rejectValue("code", "invalid");
+        failed.addError(new FieldError("form", "code", "x", true, null, null, null));
 
         forms.pending(clean).run();
 
-        assertThatThrownBy(() -> forms.pending(failed).run()).satisfies(refusal("code", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> forms.pending(failed).run()).satisfies(refusal("code", ValidationReason.UNKNOWN_VALUE, "x"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8022")

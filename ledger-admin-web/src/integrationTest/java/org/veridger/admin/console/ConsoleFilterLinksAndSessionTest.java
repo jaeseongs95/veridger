@@ -327,6 +327,8 @@ class ConsoleFilterLinksAndSessionTest {
         // kinds without a page of their own: the row gets no link
         Map<HistoryEntity, String> linkless = new EnumMap<>(HistoryEntity.class);
         linkless.put(HistoryEntity.MILESTONE, "M-1");
+        linkless.put(HistoryEntity.CRITERION, "P-RC-0001");
+        linkless.put(HistoryEntity.CRITERION_LINK, "P-RC-0001|task:P-T-0001");
         linkless.put(HistoryEntity.TEST_PLAN, "P-TP-0001");
         linkless.put(HistoryEntity.TEST_SCOPE, "P-T-0001");
         linkless.put(HistoryEntity.TEST_TAG, "p|SMOKE");

@@ -102,7 +102,7 @@
             <td class="cell-id col-p1" role="cell" th:with="target=${@labels.entity(h.entity()) + ' ' + h.entityId()}, no=${'#' + h.id()}">
               <span class="cell-label" th:text="#{col.no}">#</span>
               <a class="code" th:if="${targetHref != null}" th:href="@{${targetHref}}" th:title="${target}"
-                 th:attr="aria-label=${no + ' ' + target}" th:text="${no}">#1</a>
+                 th:attr="aria-label=|${no} ${target}|" th:text="${no}">#1</a>
               <span class="code muted" th:unless="${targetHref != null}" th:title="${target}" th:text="${no}">#1</span>
             </td>
             <td class="col-p1" role="cell">

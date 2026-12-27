@@ -17,10 +17,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.AttachmentFolders;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.CommonCodeService;
@@ -30,9 +31,9 @@ import org.veridger.testing.TestOwners;
 
 /** Where a page says that a form was refused, and what it keeps of the form. */
 @VeridgerKind("INT")
-@AdminTest
+@FullAdminTest
 @RequiredArgsConstructor
-class RefusedFormPlaceTest {
+class RefusedFormPlaceTest extends AttachmentFolders {
 
     private static final Pattern NEXT_FORM = Pattern.compile("data-refusal.*?<form[^>]* action=\"([^\"]*)\"", Pattern.DOTALL);
 
@@ -95,7 +96,7 @@ class RefusedFormPlaceTest {
         String rules = "/projects/" + project.project() + "/rules";
 
         assertThat(refused(rules, rules + "/sets/link", Form.of("setCode", second, "sortOrder", "7", "operationKey", "k".repeat(129))))
-                .containsPattern("<option value=\"" + second + "\" selected=\"selected\"")
+                .containsPattern("<option value=\"" + second + "\"\\s+selected=\"selected\"")
                 .containsPattern("id=\"link-set-order\"[^>]*value=\"7\"");
 
         assertThat(refused("/rule-sets/" + first, "/rule-sets/" + first + "/all-projects", Form.of("allProjects", "true",
@@ -113,8 +114,8 @@ class RefusedFormPlaceTest {
         chosen.add("milestoneIds", changed);
         chosen.add("versions", "99");
         assertThat(refused(list, "/milestones/status/bulk", chosen))
-                .containsPattern("value=\"" + same + "\"\\s+checked=\"checked\"")
-                .doesNotContainPattern("value=\"" + changed + "\"\\s+checked=\"checked\"");
+                .containsPattern("value=\"" + same + "\"[^>]*checked=\"checked\"")
+                .doesNotContainPattern("value=\"" + changed + "\"[^>]*checked=\"checked\"");
     }
 
     /** The version that the row of the milestone carries. */

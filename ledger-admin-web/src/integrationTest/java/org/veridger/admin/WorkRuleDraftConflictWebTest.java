@@ -211,8 +211,10 @@ class WorkRuleDraftConflictWebTest {
 
             String sender = decision.toLowerCase(Locale.ROOT) + "-reason-" + proposal;
             assertThat(refused).containsPattern("<input id=\"" + sender + "\"[^>]* value=\"Short\"").containsOnlyOnce("value=\"Short\"");
-            // the alert names the input by the label that the reader sees, never by its name in the request
-            assertThat(refused).containsPattern("role=\"alert\" data-refusal[^>]*>\\s*<div[^>]*>[^<]*</div>\\s*<p>Reason: [^<]+</p>");
+            // the alert points at the marked input, and what is wrong stands at the input of the form that was sent alone
+            assertThat(refused).contains("Check the marked fields below.").containsOnlyOnce("class=\"field-error\"")
+                    .contains("id=\"" + decision.toLowerCase(Locale.ROOT) + "-reason-error-" + proposal
+                            + "\" class=\"field-error\">Use 10 to 1000 characters.");
         }
     }
 
@@ -231,7 +233,7 @@ class WorkRuleDraftConflictWebTest {
         String renamed = refusedForm(owner, set, "/rename", Form.of("name", "  ", "shown",
                 owner.shown(set.page(), set.page() + "/rename")));
         assertThat(around(renamed, name)).contains(open);
-        assertThat(renamed).contains("Set name: Enter a value.");
+        assertThat(renamed).contains("id=\"rename-set-name-error\" class=\"field-error\">Enter a value.");
         assertThat(around(refusedForm(owner, set, "/all-projects",
                 Form.of("allProjects", "true", "version", "0", "reason", "Short")), name))
                 .contains(open);

@@ -51,7 +51,7 @@ class PartialUpdateScriptTest {
               return `<head><title>List ${q}</title><meta name="_csrf" content="${token}"><meta name="_csrf_header" content="X"></head><body>
                 <div id="nav-progress" class="nav-progress" popover="manual" hidden aria-hidden="true"><div class="nav-progress-bar"></div></div>
                 <aside id="sidebar"><nav class="sidebar-nav"><a href="page.html">List</a></nav></aside>
-                <p id="navigation-status" role="status" data-loading="Loading" data-load-failed="Could not load it."
+                <p id="navigation-status" class="sr-only" role="status" data-loading="Loading" data-load-failed="Could not load it."
                    data-write-failed="Not saved." data-session-expired="Your session is over."></p>
                 <div class="global-alerts">${message ? `<p class="alert alert-success" role="status">${message}</p>` : ""}</div>
                 <main id="main">
@@ -86,7 +86,7 @@ class PartialUpdateScriptTest {
             // the search field of the compact bar, sent with Enter
             window.t.search = (text) => {
               const field = document.querySelector("[data-filter-primary] input");
-              field.focus();
+              field.focus({ preventScroll: true });
               field.value = text;
               field.dispatchEvent(new Event("input", { bubbles: true }));
               field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -98,7 +98,7 @@ class PartialUpdateScriptTest {
 
     /** The assets of the console and the page of the test that runs, which each test writes anew. */
     private final Path work;
-    /** The one browser of the tests; each page has cookies, storage and a cache of its own in it. */
+    /** The one browser of the tests, narrow enough for the compact bar of the filters; each page has cookies, storage and a cache of its own in it. */
     @AutoClose
     private final DevToolsBrowser browser;
 
@@ -106,7 +106,7 @@ class PartialUpdateScriptTest {
         this.work = work;
         StaticAssets.copy(work, List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES), StaticAssets.STYLES);
         Files.writeString(work.resolve("before.js"), BEFORE, StandardCharsets.UTF_8);
-        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 1280, 900);
+        browser = DevToolsBrowser.startForFiles(work.resolve("browser"), 560, 900);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1691")
@@ -115,6 +115,8 @@ class PartialUpdateScriptTest {
             + "scroll position and the focus with its caret; the old rows stay until the answer is there, and back shows them again")
     void aFilterReplacesOnlyWhatChanges() throws Exception {
         JsonNode result = run(LIST, """
+                // the bar with the search box is part of the view for phones
+                document.documentElement.dataset.viewMode = "mobile";
                 const at = (id) => document.getElementById(id);
                 const before = ["facts", "more", "note", "modal-add"].map(at);
                 const h1 = document.querySelector("h1");

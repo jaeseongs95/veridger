@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -136,12 +137,13 @@ public class AttachmentConsole {
     }
 
     /**
-     * The media type of an image that the viewer shows.
+     * Streams an image of the viewer, decrypted, to the delivery that {@code shown} makes for its media type.
      *
      * @throws org.veridger.domain.error.LookupException ARTIFACT_NOT_FOUND when there is no such file or it is no such image
+     * @throws IOException as {@link #download}
      */
-    public String imageType(String id, int seq) {
-        return panels.imageType(id, seq);
+    public void image(String id, int seq, Function<String, Delivery> shown) throws IOException {
+        download(id, seq, shown.apply(panels.imageType(id, seq)));
     }
 
     /**

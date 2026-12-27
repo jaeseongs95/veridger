@@ -85,7 +85,7 @@ class GrantsUxTest {
         String koHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(koHtml).contains("세션 권한 관리", "세션 목록", "변경 저장",
-                "aria-label=\"검증 권한 도움말\"", "완료 보고된 명세·작업·출시 기준을 진행 중으로");
+                "aria-label=\"검증 권한 도움말\"", "완료 보고된 명세·작업을 진행 중으로");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7713")
@@ -364,7 +364,7 @@ class GrantsUxTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(html).contains("이슈 생성", "이슈 수정", "명세 작성", "명세 수정")
                 .contains("data-scope-chip=\"issue_create\"", "data-scope-chip=\"issue_update\"")
-                .contains("이슈 전체", "명세 전체", "작업 전체", "출시 기준 전체", "산출물 전체", "마일스톤 전체")
+                .contains("이슈 전체", "명세 전체", "작업 전체", "산출물 전체", "마일스톤 전체")
                 .doesNotContain("data-scope-group=\"verify\"");
 
         browser.perform(browser.form("/grants/sync", Form.of("author", session, "project", project.project(),

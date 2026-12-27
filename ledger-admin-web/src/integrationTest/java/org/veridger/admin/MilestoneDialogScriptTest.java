@@ -386,7 +386,7 @@ class MilestoneDialogScriptTest {
         }
         assertThat(result.get("emptyClose").get("status").asString()).isEqualTo("CLOSED");
         assertThat(result.get("emptyArchive").get("status").asString()).isEqualTo("ARCHIVED");
-        assertThat(texts(result.get("bulkEmpty").get("blocked"))).singleElement().asString().startsWith("e-empty");
+        assertThat(texts(result.get("bulkEmpty").get("empty"))).singleElement().asString().startsWith("e-empty");
         assertThat(texts(result.get("bulkReady").get("ready"))).containsExactly("r-ready");
         assertThat(result.get("bulkReady").get("force").asString()).isEqualTo("false");
         assertThat(result.get("posts").size()).isEqualTo(1);

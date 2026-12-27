@@ -115,7 +115,7 @@ public class AttachmentsController {
     @GetMapping("/attachments/{id}/image")
     void image(@PathVariable("id") String id, @RequestParam(name = "seq", defaultValue = "0") int seq,
             HttpServletResponse response) throws IOException {
-        MediaType type = MediaType.parseMediaType(attachments.imageType(AttachmentRequests.attachmentId(id), seq));
-        attachments.download(id, seq, ResponseDelivery.toShow(response, type));
+        attachments.image(AttachmentRequests.attachmentId(id), seq,
+                type -> ResponseDelivery.toShow(response, MediaType.parseMediaType(type)));
     }
 }

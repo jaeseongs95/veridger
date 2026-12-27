@@ -49,7 +49,7 @@ class DeliverableGridScriptTest extends AttachmentFolders {
 
     /** Its folder holds the scripts and styles of the console and the page of the test that runs. */
     @RegisterExtension
-    private final TestBrowser browser = TestBrowser.ofFiles(List.of(StaticAssets.THEME, StaticAssets.MODULES));
+    private final TestBrowser browser = TestBrowser.ofFiles(List.of(StaticAssets.THEME, StaticAssets.GRIDS, StaticAssets.MODULES));
 
     @BeforeEach
     void folders() {
@@ -80,6 +80,10 @@ class DeliverableGridScriptTest extends AttachmentFolders {
         JsonNode result = run(page, view, width);
 
         assertThat(result.get("grid").asBoolean()).isTrue();
+        if (width >= 1280) {
+            assertThat(result.get("columns").toString()).as("the columns of a grid %s wide", result.get("width"))
+                    .doesNotContain(" none ");
+        }
         assertThat(result.get("rows").asInt()).isEqualTo(2);
         assertThat(result.get("files").asInt()).as("a view and a download button for each file of each row").isEqualTo(4);
         assertThat(result.get("asked").asString()).endsWith("/attachments/" + attachment + "/view?seq=0");
@@ -105,11 +109,17 @@ class DeliverableGridScriptTest extends AttachmentFolders {
                   out.id = "grid-results";
                   const result = { pageErrors };
                   try {
+                    while (!document.querySelector(".item-deliverables-table[data-vg-ready='true']")) {
+                      await new Promise((resolve) => { setTimeout(resolve, 20); });
+                    }
                     const grid = document.querySelector(".item-deliverables-table");
                     result.grid = grid.classList.contains("veridger-grid");
                     result.rows = grid.querySelectorAll(".tabulator-row").length;
                     result.files = [...grid.querySelectorAll(".attached-file")]
                       .filter((file) => file.querySelector("[data-attachment-details]") && file.querySelector("a[download]")).length;
+                    result.columns = [...grid.querySelectorAll(".tabulator-col")].map((column) =>
+                      column.textContent.trim() + " " + getComputedStyle(column).display + " " + column.getBoundingClientRect().width);
+                    result.width = grid.getBoundingClientRect().width;
                     const dialog = document.getElementById("modal-history-attachment");
                     const shown = new Promise((resolve) => {
                       document.addEventListener("veridger:attachment", resolve, { once: true });

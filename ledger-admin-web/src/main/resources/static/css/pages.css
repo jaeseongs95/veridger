@@ -184,15 +184,6 @@
     margin-bottom: var(--space-4);
   }
 
-  .calm-banner-sub {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: var(--text-md);
-    font-weight: var(--weight-medium);
-    color: var(--text-primary);
-  }
-
   .breakdown-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
@@ -324,18 +315,6 @@
   .gate-progress::-moz-progress-bar {
     background: var(--success-dot);
     border-radius: var(--radius-pill);
-  }
-
-  .link-count-pill {
-    display: inline-flex;
-    align-items: center;
-    padding: 2px var(--space-2);
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-surface-subtle);
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-    color: var(--text-secondary);
   }
 
   .issues-filters .filter-grid {
@@ -2632,7 +2611,7 @@
   }
 
   .modal-dialog:has(.attachment-viewer) {
-    width: min(72rem, calc(100vw - 2 * var(--space-4)));
+    width: min(72rem, calc(100% - 2 * var(--space-4)));
     max-width: none;
   }
 

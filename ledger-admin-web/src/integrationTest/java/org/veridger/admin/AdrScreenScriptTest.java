@@ -135,12 +135,12 @@ class AdrScreenScriptTest {
     }
 
     /**
-     * The list is one table (no second set of cards) whose rows hold one and two links, none of them nested, and the page
+     * The list is one table (no second set of cards) whose rows hold the links of the number, the title and the successor, none of them nested, and the page
      * scrolls neither sideways nor inside the table.
      */
     private static void assertOneTableWithoutOverflow(JsonNode result) {
         assertThat(result.get("duplicateCards").asInt()).isZero();
-        assertThat(ints(result.get("linksPerRow"))).containsExactly(1, 2);
+        assertThat(ints(result.get("linksPerRow"))).containsExactly(2, 3);
         assertThat(result.get("nestedLinks").asInt()).isZero();
         assertThat(result.get("overflow").asBoolean()).isFalse();
         assertThat(result.get("tableScroll").asBoolean()).isFalse();

@@ -41,8 +41,8 @@ public class DriverController {
 
     @PostMapping("/driver")
     ModelAndView register(@ModelAttribute DriverForm form, OwnerIdentity actor, HttpServletRequest request) {
-        AdminHttpExceptionAdvice.recoverHtml(request, "driver", () -> DriverPage.model(registrations.state(), request), INPUTS);
-        registrations.register(form.jar(), form.className(), actor);
+        registrations.register(form.jar(), form.className(), actor, state -> AdminHttpExceptionAdvice.recoverHtml(request, "driver",
+                () -> DriverPage.model(state.get(), request), INPUTS));
         return new ModelAndView("redirect:/driver?registered");
     }
 }

@@ -245,7 +245,7 @@ class FourPagesUiScriptTest {
             assertThat(res.get("hasAdrQuickLink").asBoolean()).isTrue();
             assertThat(res.get("hasVerificationQuickLink").asBoolean()).isTrue();
             assertThat(res.get("linksModalOpen").asBoolean()).isTrue();
-            assertThat(res.get("modalLinksCount").asInt()).isGreaterThanOrEqualTo(10);
+            assertThat(res.get("modalLinksCount").asInt()).isEqualTo(9);
             assertThat(res.get("editCloseSvg").asBoolean()).isTrue();
         }
     }

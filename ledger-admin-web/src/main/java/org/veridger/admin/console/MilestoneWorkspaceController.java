@@ -57,9 +57,11 @@ public class MilestoneWorkspaceController {
     }
 
     /** The inputs of the dialog for a new item by the wire path of the failure. */
-    static final Map<String, String> ITEM_INPUTS = Map.of("title", "title", "category", "category", "severity", "severity",
-            "symptom", "symptom", "root_cause", "rootCause", "summary", "summary", "acceptance_criteria", "acceptanceCriteria",
-            "purpose", "purpose", "success_condition", "successCondition", "reason", "reason");
+    static final Map<String, String> ITEM_INPUTS = Map.ofEntries(Map.entry("title", "title"),
+            Map.entry("category", "category"), Map.entry("issue.category", "category"), Map.entry("severity", "severity"),
+            Map.entry("issue.severity", "severity"), Map.entry("symptom", "symptom"), Map.entry("root_cause", "rootCause"),
+            Map.entry("summary", "summary"), Map.entry("acceptance_criteria", "acceptanceCriteria"),
+            Map.entry("purpose", "purpose"), Map.entry("success_condition", "successCondition"), Map.entry("reason", "reason"));
 
     static final Map<String, String> CARRY_OVER_INPUTS = Map.of("fromMilestoneId", "fromMilestoneId");
 

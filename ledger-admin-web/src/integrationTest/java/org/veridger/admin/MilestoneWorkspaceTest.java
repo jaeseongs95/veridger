@@ -680,7 +680,7 @@ class MilestoneWorkspaceTest {
         var browser = Browser.signedIn(mvc);
         String tab = "/milestones/workspace?milestoneId=" + milestone.id() + "&project=" + project.project() + "&kind=task";
 
-        assertThat(html(browser, tab)).contains("1 left before it can be closed", "2 of 3 issues, tasks, specs", ">" + open + "<")
+        assertThat(html(browser, tab)).contains("1 left before it can be closed", "2 of 3 issues, tasks and specs done", ">" + open + "<")
                 .doesNotContain(">" + cancelled + "<", ">" + verified + "<");
         assertThat(html(browser, tab + "&view=unverified")).contains(">" + cancelled + "<")
                 .doesNotContain(">" + open + "<", ">" + verified + "<");

@@ -973,8 +973,9 @@ class ResponsiveViewportMatrixScriptTest {
                 List<Integer> widths = new ArrayList<>();
                 browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
                         .forEach(width -> widths.add(width.asInt()));
-                assertThat(widths.getFirst()).as("%s: the title is the widest column of %s", label, widths)
-                        .isGreaterThan(Collections.max(widths.subList(1, widths.size())));
+                // the number comes first and the title after it
+                assertThat(widths.get(1)).as("%s: the title is the widest column of %s", label, widths)
+                        .isGreaterThan(Collections.max(widths.subList(2, widths.size()))).isGreaterThan(widths.getFirst());
             }
             for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
                 failures.add(label + ": " + problem.asString());
@@ -2400,8 +2401,14 @@ class ResponsiveViewportMatrixScriptTest {
             assertThat(left.path("same").asBoolean()).as("nothing was loaded on %s", path).isTrue();
             assertThat(left.path("address").asString()).isEqualTo(path);
             if (isNew) {
-                browser.submit("document.querySelector(\"main [data-project-reload-trigger]\").click()");
+                browser.evaluate("""
+                        new Promise((shown) => {
+                          document.addEventListener("veridger:page", () => shown(true), { once: true });
+                          document.querySelector("main [data-project-reload-trigger]").click();
+                        })""");
+                browser.settle();
                 JsonNode reloaded = browser.evaluate(read);
+                assertThat(reloaded.path("same").asBoolean()).as("only what changes is replaced").isTrue();
                 assertThat(reloaded.path("value").asString()).as("the project of the reloaded form")
                         .isEqualTo(changed.path("value").asString());
                 assertThat(reloaded.path("title").asString()).as("the typed title after the switch")

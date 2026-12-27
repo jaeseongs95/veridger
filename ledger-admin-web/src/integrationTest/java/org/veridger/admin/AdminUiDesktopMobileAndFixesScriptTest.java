@@ -293,7 +293,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                     })()""");
             assertThat(projCheck.get("hasAttrBtn").asBoolean()).isFalse();
             assertThat(projCheck.get("modalOpen").asBoolean()).isTrue();
-            assertThat(projCheck.get("linkCount").asInt()).isGreaterThanOrEqualTo(10);
+            assertThat(projCheck.get("linkCount").asInt()).isEqualTo(9);
             assertThat(projCheck.get("modalInViewport").asBoolean()).isTrue();
             if (captureDir != null) {
                 browser.captureViewport(captureDir.resolve("desktop-1920x1080-projects-links-modal.png"));

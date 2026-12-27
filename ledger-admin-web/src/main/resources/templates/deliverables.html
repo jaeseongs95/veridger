@@ -117,7 +117,7 @@
           <!--/*@thymesVar id="d" type="org.veridger.application.read.DeliverableService.DeliverableItem"*/-->
           <td class="cell-id col-p1" role="cell">
             <span class="cell-label" th:text="#{col.no}">#</span>
-            <a class="code deliverable-link" th:href="${detailHref}" th:attr="aria-label=#{deliverables.open(${d.id()})}" th:text="'#' + ${d.id()}">#1</a>
+            <a class="code deliverable-link" th:href="${detailHref}" th:attr="aria-label=#{deliverables.open(${d.id()})}" >#<span th:text="${d.id()}">1</span></a>
           </td>
           <td class="cell-deliverable-target col-p1" role="cell">
             <span class="cell-label" th:text="#{deliverables.target}">Target</span>

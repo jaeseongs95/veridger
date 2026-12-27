@@ -211,7 +211,7 @@ class FormRecoveryAndSecurityHtmlTest {
     @DisplayName("every table of the pages is told by its name: its wrap is a region with a name that the keyboard can reach, "
             + "and the table has a caption")
     void everyTableIsANamedRegionWithACaption() throws IOException {
-        Pattern table = Pattern.compile("(<div\\b(?:[^>\"]|\"[^\"]*\")*>)?\\s*<table\\b(?:[^>\"]|\"[^\"]*\")*>(.*?)</table>",
+        Pattern table = Pattern.compile("(<div\\b(?:[^>\"]|\"[^\"]*\")*>)?\\s*(?:<!--/\\*@thymesVar[^>]*>[^>]*\\*/-->\\s*)?<table\\b(?:[^>\"]|\"[^\"]*\")*>(.*?)</table>",
                 Pattern.DOTALL);
         List<String> unnamed = new ArrayList<>();
         int tables = 0;

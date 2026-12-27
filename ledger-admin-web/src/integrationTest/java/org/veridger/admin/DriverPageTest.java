@@ -146,7 +146,9 @@ class DriverPageTest {
             String page = owner.perform(owner.form("/driver", Form.of("jar", input.jar(), "className",
                     input.className()), owner.csrfOf("/driver"))).andExpect(status().isBadRequest()).andReturn()
                     .getResponse().getContentAsString();
-            assertThat(page).as(input.name() + " (page)").contains("the jar or the class cannot be used for a driver")
+            // the driver that is registered stands above the form, as on the page before; the form and its alert name no file
+            String form = page.substring(page.indexOf("data-form-result"), page.indexOf("</form>", page.indexOf("data-form-result")));
+            assertThat(form).as(input.name() + " (page)").contains("the jar or the class cannot be used for a driver")
                     .doesNotContain(input.jar()).doesNotContain(DriverFolders.DRIVERS.toString()).doesNotContain("org.example");
         }
 
