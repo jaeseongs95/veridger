@@ -25,6 +25,7 @@
 | `ledger.jdbc.username` | 전체 | 데이터베이스 계정 |
 | `ledger.jdbc.password` | 전체 | 데이터베이스 비밀번호(비밀) |
 | `ledger.jdbc.pool-size` | 전체 | 연결 풀 크기, 기본 10 |
+| `ledger.jdbc.minimum-idle` | 전체 | 풀이 미리 열어 두는 유휴 연결 수. 기본은 풀 크기이고, `ledger-server-tool`과 `ledger-cli`의 명령은 1 |
 | `ledger.jdbc.connection-timeout-ms` | 전체 | 연결 풀에서 연결을 기다리는 최대 시간(밀리초), 기본 30000 |
 | `ledger.jdbc.idle-timeout-ms` | 전체 | 유휴 연결이 풀에 유지되는 최대 시간(밀리초), 기본 600000 |
 | `ledger.jdbc.keepalive-time-ms` | 전체 | 유휴 풀 연결을 점검하는 주기(밀리초, `0`이면 비활성, 그 외 30000 이상), 기본 0 |

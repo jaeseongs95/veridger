@@ -75,6 +75,10 @@ public final class DriverDataSources {
         config.setPoolName("ledger");
         config.setDataSource(connections);
         config.setMaximumPoolSize(properties.poolSize());
+        Integer minimumIdle = properties.minimumIdle();
+        if (minimumIdle != null) {
+            config.setMinimumIdle(minimumIdle);
+        }
         config.setConnectionTimeout(properties.connectionTimeoutMs());
         config.setIdleTimeout(properties.idleTimeoutMs());
         // Always apply keepaliveTime (including 0) because HikariCP 7 defaults keepaliveTime to 120,000 ms.

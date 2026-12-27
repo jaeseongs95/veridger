@@ -30,6 +30,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.jdbc.username` | all | database account |
 | `ledger.jdbc.password` | all | database password (secret) |
 | `ledger.jdbc.pool-size` | all | connection pool size, default 10 |
+| `ledger.jdbc.minimum-idle` | all | idle connections the pool keeps ready; default: the pool size, 1 for the commands of `ledger-server-tool` and `ledger-cli` |
 | `ledger.jdbc.connection-timeout-ms` | all | maximum wait for a connection from the pool in milliseconds, default 30000 |
 | `ledger.jdbc.idle-timeout-ms` | all | how long an idle connection stays in the pool in milliseconds, default 600000 |
 | `ledger.jdbc.keepalive-time-ms` | all | how often idle pooled connections are validated in milliseconds (`0` disables, otherwise at least 30000), default 0 |

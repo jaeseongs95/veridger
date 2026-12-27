@@ -13,6 +13,7 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
@@ -58,7 +59,8 @@ public class PrepareHostCommand implements Command {
     /** The options of the command; the documentation test reads this set, so an option cannot be added undocumented. */
     public static final Set<String> OPTION_NAMES = optionNames();
 
-    private final DeployInputReader inputs;
+    // asked for when the command runs: every command line makes every command, and this one would bring the seed with it
+    private final ObjectProvider<DeployInputReader> inputs;
     private final DeployRenderer renderer;
     private final DeployFiles files;
     private final ServicePlatforms platforms;
@@ -86,7 +88,7 @@ public class PrepareHostCommand implements Command {
         if (!operands.isEmpty()) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        DeployInput input = inputs.read(arguments);
+        DeployInput input = inputs.getObject().read(arguments);
         DeployParameters parameters = input.parameters();
         DeployLayout layout = parameters.layout();
         ServicePlatform platform = platforms.of(layout.platform());

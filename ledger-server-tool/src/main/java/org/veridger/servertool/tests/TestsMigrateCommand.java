@@ -44,8 +44,9 @@ public class TestsMigrateCommand implements Command {
 
     private final ObjectProvider<CliLedger> ledger;
     private final ObjectProvider<TestCaseMigration> testCaseMigration;
-    private final JsonMapper json;
-    private final StepFiles files;
+    // asked for when the command runs: every command line makes every command, and the JSON mapper is slow to make
+    private final ObjectProvider<JsonMapper> json;
+    private final ObjectProvider<StepFiles> files;
     private final CliOutput output;
 
     @Override
@@ -82,7 +83,7 @@ public class TestsMigrateCommand implements Command {
 
     private void renumber(String raw, ApplicationArguments arguments, CommandCall call) {
         Path target = NewTarget.checked(call, CliOptions.required(arguments, MigrationStep.OUT));
-        Renumber request = files.read(call, raw, Renumber.class);
+        Renumber request = files.getObject().read(call, raw, Renumber.class);
         List<RenumberRequest> requests = request.cases().stream()
                 .map(wanted -> new RenumberRequest(wanted.caseId(), wanted.kind())).toList();
         CliLedger database = DatabaseBeans.require(ledger);
@@ -95,9 +96,9 @@ public class TestsMigrateCommand implements Command {
         List<StoredCase> cases = new ArrayList<>();
         NewTarget.write(target, out -> {
             asked.get().forEach(found -> cases.add(new StoredCase(found.caseId(), found.testRef())));
-            out.write(files.bytesOf(new Cases(projectId, cases)));
+            out.write(files.getObject().bytesOf(new Cases(projectId, cases)));
         });
-        output.info(json.writeValueAsString(new Exported(projectId, cases.size(), target.toString())));
+        output.info(json.getObject().writeValueAsString(new Exported(projectId, cases.size(), target.toString())));
     }
 
     /** What both steps print: the project, how many test cases the file holds, and the file. */

@@ -301,7 +301,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
             command.add("--");
         }
         command.add(plan.java());
-        command.add(JvmPreset.OPTIONS);
+        command.addAll(JvmPreset.commandArguments());
         command.add("-jar");
         command.add(jar.toString());
         command.addAll(cliArgs);
