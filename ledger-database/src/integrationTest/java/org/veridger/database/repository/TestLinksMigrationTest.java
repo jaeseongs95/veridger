@@ -26,7 +26,8 @@ import org.veridger.testplatform.database.TestSql;
 
 /**
  * The upgrade over V79 on a database that holds test scopes and links of cases to specifications ({@code V80__test_links.sql}):
- * both become links of one table, unchanged, the members of the scopes stay, and the old tables go.
+ * both become links of one table, unchanged, the members of the scopes stay, and the old tables go. The drops of renumbered cases
+ * and the requests to have them back move to the new numbers.
  */
 @VeridgerKind("MIG")
 @ExtendWith(LedgerDatabaseExtension.class)
@@ -131,6 +132,67 @@ class TestLinksMigrationTest {
     private void member(String entity, String owner) {
         jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
                 + "VALUES (:entity, :owner, 'PA-TC-UNIT-0001', 'a', 'a|1.0')").param("entity", entity).param("owner", owner).update();
+    }
+
+    private void alias(String old, String later) {
+        jdbc.sql("UPDATE test_case SET state = 'RETIRED' WHERE id = :id").param("id", old).update();
+        jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
+                + "VALUES ('a', :old, :new, 'user:owner', :at)").param("old", old).param("new", later)
+                .param("at", UtcTime.toDb(T0)).update();
+    }
+
+    private void drop(String entity, String owner, String milestone, String caseId) {
+        jdbc.sql("INSERT INTO test_scope_drop (owner_entity, owner_id, milestone_id, case_id, project_id, history_id) "
+                + "VALUES (:entity, :owner, :milestone, :case, 'a', 1)").param("entity", entity).param("owner", owner)
+                .param("milestone", milestone).param("case", caseId).update();
+    }
+
+    private void demand(String owner, String caseId) {
+        jdbc.sql("INSERT INTO test_case_demand (owner_entity, owner_id, case_id, project_id, history_id) "
+                + "VALUES ('TASK', :owner, :case, 'a', 1)").param("owner", owner).param("case", caseId).update();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEW-d27-3")
+    @Test
+    @DisplayName("the drops and the requests of a case that was renumbered, also twice, move to its latest number; a milestone that "
+            + "still links the old number keeps its drop, and a drop or a request that the new number has already, or a case that "
+            + "is back, goes")
+    void dropsAndRequestsFollowRenumberedCases() {
+        project();
+        caseOf("E2E", 1, 4);
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES ('a|0.9', 'a', '0.9', 0, 'CLOSED')")
+                .update();
+        jdbc.sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason, "
+                + "operation_key) VALUES (1, CURRENT_TIMESTAMP, 'claude:a', 'ledger_author', 'DECLARED', 'TASK', 'PA-T-0001', "
+                + "'CREATE', '{}', 'a reason that is long', 'op-1')").update();
+        jdbc.sql("INSERT INTO test_case_milestone (project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, "
+                + "linked_at) VALUES ('a', 'PA-TC-UNIT-0001', 'a|0.9', 0, 0, 'claude:a', :at)").param("at", UtcTime.toDb(T0))
+                .update();
+        alias("PA-TC-UNIT-0001", "PA-TC-INT-0001");
+        alias("PA-TC-INT-0001", "PA-TC-E2E-0001");
+        drop("TASK", "PA-T-0001", "a|1.0", "PA-TC-UNIT-0001");
+        drop("TASK", "PA-T-0001", "a|0.9", "PA-TC-UNIT-0001");
+        drop("TASK", "PA-T-0002", "a|1.0", "PA-TC-UNIT-0001");
+        drop("TASK", "PA-T-0002", "a|1.0", "PA-TC-E2E-0001");
+        drop("TASK", "PA-T-0003", "a|1.0", "PA-TC-INT-0001");
+        jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
+                + "VALUES ('TASK', 'PA-T-0003', 'PA-TC-E2E-0001', 'a', 'a|1.0')").update();
+        drop("MILESTONE", "a|1.0", "a|1.0", "PA-TC-UNIT-0001");
+        demand("PA-T-0001", "PA-TC-UNIT-0001");
+        demand("PA-T-0001", "PA-TC-UNIT-0002");
+        demand("PA-T-0002", "PA-TC-UNIT-0001");
+        demand("PA-T-0002", "PA-TC-E2E-0001");
+
+        assertThat(migrator.migrate()).containsExactly(80);
+
+        assertThat(texts("SELECT owner_id || ' ' || milestone_id || ' ' || case_id FROM test_scope_drop "
+                + "ORDER BY owner_id, milestone_id, case_id")).containsExactlyInAnyOrder(
+                        "PA-T-0001 a|0.9 PA-TC-UNIT-0001",
+                        "PA-T-0001 a|1.0 PA-TC-E2E-0001",
+                        "PA-T-0002 a|1.0 PA-TC-E2E-0001",
+                        "a|1.0 a|1.0 PA-TC-E2E-0001");
+        assertThat(texts("SELECT owner_id || ' ' || case_id FROM test_case_demand ORDER BY owner_id, case_id")).containsExactly(
+                "PA-T-0001 PA-TC-E2E-0001", "PA-T-0001 PA-TC-UNIT-0002", "PA-T-0002 PA-TC-E2E-0001");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0441")

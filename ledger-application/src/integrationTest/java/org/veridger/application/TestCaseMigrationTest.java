@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
@@ -23,6 +24,7 @@ import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestCaseMigration.MigrationCase;
@@ -31,10 +33,16 @@ import org.veridger.application.write.TestCaseMigration;
 import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncService;
+import org.veridger.application.write.TransitionCommand;
+import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
@@ -245,6 +253,80 @@ class TestCaseMigrationTest {
                         two + " UNLINK " + MILESTONE, newTwo + " LINK " + MILESTONE,
                         // the link of the specification names the new number, as one row of the specification
                         specId + " EDIT -");
+    }
+
+    private static void batch(Scenario s, BatchOpInput... ops) {
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(ops));
+    }
+
+    /** A task with the cases {@code a::one} and {@code a::two} whose author took the first out before it was met. */
+    private static String taskWithout(Scenario s, String dropped, String kept) {
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+                Fields.of(s.taskFields("work that lost a case")), Scenario.REASON, MILESTONE)).id();
+        batch(s, TestRuns.rule(s, "task", task, null, "CASE", dropped), TestRuns.rule(s, "task", task, null, "CASE", kept));
+        batch(s, TestRuns.rule(s, "task", task, "EXCLUDE", "CASE", dropped));
+        return task;
+    }
+
+    private static void complete(Scenario s, String task) {
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
+                s.move("task", task, s.task(task).version(), "COMPLETED", Scenario.EVIDENCE)));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d27-1")
+    @Test
+    @DisplayName("a case that a reviewer asked back and the drop of it move to its new number: the work is complete once the new case is in its scope and passes")
+    void theRequestForACaseFollowsItsNumber(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String old = earlierCase(s, "a::one", MILESTONE);
+        String kept = earlierCase(s, "a::two", MILESTONE);
+        String task = taskWithout(s, old, kept);
+        TestRuns.publish(s, MILESTONE, "PASS", "a::two");
+        complete(s, task);
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(), "task", task,
+                s.task(task).version(), "ACTIVE", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.REVIEWER), null, null, null, List.of(old)));
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+
+        renumber(s, new RenumberRequest(old, "INT"));
+
+        String renumbered = s.code() + "-TC-INT-0001";
+        assertThat(s.bean(TestCaseDemandRepository.class).ofOwner(new TestScopeRepository.Owner("TASK", task)))
+                .extracting(TestCaseDemandRepository.Demand::caseId).containsExactly(renumbered);
+        assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(renumbered);
+        assertThat(history(s, HistoryEntity.TEST_SCOPE, task)).extracting(HistoryEntry::changes).map(String::valueOf)
+                .filteredOn(changes -> changes.contains("cases_to_return") || changes.contains("dropped_case")).hasSize(2)
+                .allSatisfy(changes -> assertThat(changes).contains(old, renumbered));
+        TestRuns.publish(s, MILESTONE, "PASS", "a::two");
+        assertThatThrownBy(() -> complete(s, task)).isInstanceOfSatisfying(TransitionException.class, e -> {
+            assertThat(e.code()).isEqualTo(TransitionCode.CASES_NOT_RETURNED);
+            assertThat(e.details()).containsEntry("cases", List.of(renumbered));
+        });
+
+        // the rule that takes the case out names its new number; without it the case is in the scope again
+        batch(s, new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, null, null, null, null, null, 3,
+                Scenario.REASON));
+        assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), null,
+                MILESTONE, null, "linux", List.of(TestRuns.result(renumbered, "PASS")), Scenario.REASON));
+        complete(s, task);
+        assertThat(s.task(task).state().name()).isEqualTo("COMPLETED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d27-2")
+    @Test
+    @DisplayName("a drop in a milestone that was closed keeps the number that the milestone was closed with")
+    void aDropOfAClosedMilestoneKeepsItsNumber(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String old = earlierCase(s, "a::one", MILESTONE);
+        String task = taskWithout(s, old, earlierCase(s, "a::two", MILESTONE));
+        s.ctx().jdbc().sql("UPDATE milestone SET status = 'CLOSED' WHERE project_id = ? AND name = ?")
+                .params(s.projectId(), MILESTONE).update();
+
+        renumber(s, new RenumberRequest(old, "INT"));
+
+        assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(old);
     }
 
     private static List<String> statementsOfRenumbering(Scenario s, String name, int count) {
