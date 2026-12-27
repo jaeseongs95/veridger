@@ -53,7 +53,7 @@ public class PurposeScreens {
         String milestone = asked.milestone();
         List<PurposeRepository.Purpose> all = project == null ? List.of() : checks.ofProject(project);
         model.put("purposes", all);
-        model.put("checks", project == null || milestone == null ? List.of()
+        model.put("checks", project == null || milestone == null || !asked.listed() ? List.of()
                 : checks.ofMilestone(project, milestones.milestone(project, null, milestone).id()));
         model.put("operationKey", FormOperationKey.fresh());
         return PageModel.of(model);
