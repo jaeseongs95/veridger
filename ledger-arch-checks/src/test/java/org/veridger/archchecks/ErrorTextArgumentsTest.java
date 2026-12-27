@@ -3,6 +3,7 @@
 package org.veridger.archchecks;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.source.tree.CatchTree;
 import com.sun.source.tree.CompilationUnitTree;
@@ -34,6 +35,8 @@ import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
@@ -96,9 +99,11 @@ class ErrorTextArgumentsTest {
     private record Found(int places, List<String> tooFew) {
     }
 
+    /** A source that does not parse would be counted only in part, so it fails the scan. */
     private static Found scan(List<? extends JavaFileObject> sources) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        JavacTask task = (JavacTask) compiler.getTask(null, null, null, List.of(), null, sources);
+        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        JavacTask task = (JavacTask) compiler.getTask(null, null, diagnostics, List.of(), null, sources);
         Trees trees = Trees.instance(task);
         List<String> tooFew = new ArrayList<>();
         int places = 0;
@@ -107,6 +112,8 @@ class ErrorTextArgumentsTest {
             counter.scan(unit, null);
             places += counter.places;
         }
+        assertThat(diagnostics.getDiagnostics()).filteredOn(found -> found.getKind() == Diagnostic.Kind.ERROR)
+                .as("sources that do not parse").isEmpty();
         return new Found(places, tooFew);
     }
 
@@ -210,13 +217,16 @@ class ErrorTextArgumentsTest {
     /** A source that a test writes itself. */
     private static final class WrittenSource extends SimpleJavaFileObject {
 
-        WrittenSource() {
+        private final String text;
+
+        WrittenSource(String text) {
             super(URI.create("string:///Written.java"), Kind.SOURCE);
+            this.text = text;
         }
 
         @Override
         public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-            return WRITTEN;
+            return text;
         }
     }
 
@@ -273,15 +283,18 @@ class ErrorTextArgumentsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7018")
     @Test
-    @DisplayName("a text that gets too few arguments is found in an exception, an issue and a refusal of a field, and a cause or a list of allowed values is no argument")
+    @DisplayName("a text that gets too few arguments is found in an exception, an issue and a refusal of a field, and a cause or a "
+            + "list of allowed values is no argument; a source that does not parse fails the scan")
     void tooFewArgumentsAreFound() throws IOException {
-        Found found = scan(List.of(new WrittenSource()));
+        Found found = scan(List.of(new WrittenSource(WRITTEN)));
 
         assertThat(found.places()).isEqualTo(8);
         assertThat(found.tooFew()).extracting(place -> place.substring(place.indexOf(':'))).containsExactly(
                 ":3 CONCURRENT_MODIFICATION shows 2 argument(s) and gets 1", ":6 MUST_MATCH shows 1 argument(s) and gets 0",
                 ":7 MUST_MATCH shows 1 argument(s) and gets 0", ":9 UNKNOWN_VALUE shows 1 argument(s) and gets 0",
                 ":13 MUST_MATCH shows 1 argument(s) and gets 0");
+        assertThatThrownBy(() -> scan(List.of(new WrittenSource("class Written { void run( }"))))
+                .isInstanceOf(AssertionError.class).hasMessageContaining("sources that do not parse");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7019")
