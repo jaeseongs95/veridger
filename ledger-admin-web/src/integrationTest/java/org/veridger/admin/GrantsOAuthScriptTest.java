@@ -281,7 +281,8 @@ class GrantsOAuthScriptTest {
                 dialog.close();
                 await awm.settle();
 
-                const edit = document.querySelector("[id^='edit-scopes-']");
+                // the session has grants in two projects, listed by id: the editor of the project of the fixture is named
+                const edit = document.getElementById("edit-scopes-%s");
                 edit.click();
                 r.editorOpen = awm.q("#modal-edit-scopes").open;
                 r.editorFocus = awm.focused();
@@ -304,7 +305,7 @@ class GrantsOAuthScriptTest {
                 r.dirtyQuestion = Boolean(awm.q("#modal-edit-scopes [data-dirty-confirm]"));
                 r.dirtyRevokeOpen = awm.q("#modal-confirm-revoke").open;
                 awm.done(r);
-                """);
+                """.formatted(fixture.project()));
 
         assertThat(result.get("open").asBoolean()).isTrue();
         assertThat(result.get("cancelFocused").asBoolean()).as("focus on %s", result.get("focusOnOpen")).isTrue();
