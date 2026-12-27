@@ -6,6 +6,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
+import java.util.Objects;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -22,7 +24,19 @@ public final class ScriptSource {
     private static final Pattern WORD_BEFORE_REGEX = Pattern.compile(
             "(?:^|[^\\w$.])(?:return|typeof|case|in|of|delete|void|throw|new|else|do|await|yield)$");
     private static final Pattern LOG = Pattern.compile("^(?:console\\s*\\.\\s*(?:error|warn)|window\\.reportError)\\s*\\(");
-    private static final Pattern KEYWORD = Pattern.compile("^(if|else|return|throw)(?![\\w$])");
+    private static final Pattern KEYWORD = Pattern.compile("^(if|else|return|throw|break|continue)(?![\\w$])");
+    /** The start of a statement that holds other statements: a loop, a switch, a try or a labelled one. */
+    private static final Pattern HOLDER = Pattern.compile("^(?:(?:do|while|for|switch|try)(?![\\w$])|[\\w$]+\\s*:)");
+    private static final Pattern JUMP = Pattern.compile("(?<![\\w$.])(?:return|break|continue)(?![\\w$:])");
+    /** The words whose parentheses hold a condition: a statement follows them, so a slash there starts a regular expression. */
+    private static final Pattern CONDITION_WORD = Pattern.compile("(?:^|[^\\w$.])(?:if|while|for|for\\s+await)$");
+    /**
+     * A request that this script aborted (its signal), one that a later request replaced, or one whose dialog was closed.
+     * The names of the requests are those that the scripts of the product use.
+     */
+    private static final Pattern ENDED_REQUEST = Pattern.compile("(?:[\\w$]+\\??\\.)*signal\\.aborted"
+            + "|pending\\s*!==\\s*request|pendingTrigger\\s*!==\\s*trigger|![\\w$]*[Dd]ialog\\.open");
+    private static final Pattern HELPER_CALL = Pattern.compile("([\\w$]+)\\(\\s*([\\w$]*)\\s*\\)");
 
     private final String source;
     private final char[] code;
@@ -47,8 +61,9 @@ public final class ScriptSource {
 
     /**
      * The catch blocks (of a try, or of a promise) with a way through them that neither logs the caught failure itself nor
-     * throws. A way may end in silence only under a condition that names one expected failure: its type, a request that this
-     * script aborted, or one that a later request replaced.
+     * throws. A way may end in silence only under a condition that names one expected failure: its type (neither Error nor
+     * Object, and a DOMException only together with its name), a request that this script aborted, one that a later request
+     * replaced, or a predicate of the same script whose whole expression is such a condition.
      */
     List<String> silentCatches() {
         String text = String.valueOf(code);
@@ -74,7 +89,7 @@ public final class ScriptSource {
         return silent;
     }
 
-    private static boolean handlerTells(String handler) {
+    private boolean handlerTells(String handler) {
         int arrow = handler.indexOf("=>");
         if (arrow < 0) {
             return false;
@@ -90,14 +105,14 @@ public final class ScriptSource {
     }
 
     /** Whether every way through {@code block} logs {@code name} or throws. */
-    private static boolean tells(String block, @Nullable String name) {
+    private boolean tells(String block, @Nullable String name) {
         return name != null && walk(block, name) == Way.TOLD;
     }
 
     /** What is known after a statement: the failure is told, a way ended without telling it, or the next statement decides. */
     private enum Way { TOLD, SILENT, OPEN }
 
-    private static Way walk(String block, String name) {
+    private Way walk(String block, String name) {
         int at = 0;
         while (true) {
             while (at < block.length() && (Character.isWhitespace(block.charAt(at)) || block.charAt(at) == ';')) {
@@ -115,7 +130,7 @@ public final class ScriptSource {
         }
     }
 
-    private static Way statement(String statement, String name) {
+    private Way statement(String statement, String name) {
         if (statement.startsWith("{")) {
             return walk(statement.substring(1, statement.length() - 1), name);
         }
@@ -126,10 +141,14 @@ public final class ScriptSource {
             }
             return "throw".equals(keyword.group(1)) ? Way.TOLD : Way.SILENT;
         }
+        // the scan does not follow the ways inside such a statement, so one that can leave it counts as a silent way
+        if (HOLDER.matcher(statement).find() && JUMP.matcher(statement).find()) {
+            return Way.SILENT;
+        }
         return LOG.matcher(statement).find() && logs(statement, name) ? Way.TOLD : Way.OPEN;
     }
 
-    private static Way branch(String statement, String name) {
+    private Way branch(String statement, String name) {
         int open = statement.indexOf('(');
         int close = closing(statement, open);
         String condition = statement.substring(open + 1, close).strip();
@@ -140,11 +159,11 @@ public final class ScriptSource {
         Way unmet = rest < statement.length()
                 ? walk(statement.substring(rest + "else".length()), name) : Way.OPEN;
         boolean negated = condition.startsWith("!(") && closing(condition, 1) == condition.length() - 1;
-        if (expected(condition, name)) {
+        if (expected(condition, name, true)) {
             return unmet;
         }
-        if (negated && expected(condition.substring(2, condition.length() - 1), name)
-                || condition.startsWith("!") && expected(condition.substring(1), name)) {
+        if (negated && expected(condition.substring(2, condition.length() - 1), name, true)
+                || condition.startsWith("!") && expected(condition.substring(1), name, true)) {
             return met;
         }
         if (met == Way.SILENT || unmet == Way.SILENT) {
@@ -153,12 +172,70 @@ public final class ScriptSource {
         return met == Way.TOLD && unmet == Way.TOLD ? Way.TOLD : Way.OPEN;
     }
 
-    /** Whether every alternative of {@code condition} names one expected failure, by its type or by who ended the request. */
-    private static boolean expected(String condition, String name) {
-        Pattern kind = Pattern.compile("[\\w$.]+\\.aborted|" + Pattern.quote(name) + "\\s+instanceof\\s+(?!Error\\b)[\\w$]+"
-                + "|\\w+Refused\\(" + Pattern.quote(name) + "\\)|stale\\(\\)|\\w+ !== request");
-        return split(condition, "||").stream().allMatch(alternative -> split(alternative, "&&").stream()
-                .anyMatch(part -> kind.matcher(part.strip()).matches()));
+    /**
+     * Whether every alternative of {@code condition} names one expected failure, by its type or by who ended the request.
+     *
+     * @param helpers whether the condition may call a predicate of the script; the expression of one may not
+     */
+    private boolean expected(String condition, String name, boolean helpers) {
+        return split(condition, "||").stream().allMatch(alternative -> {
+            List<String> parts = split(alternative, "&&").stream().map(String::strip).toList();
+            return parts.stream().anyMatch(part -> namesExpected(part, parts, name, helpers));
+        });
+    }
+
+    private boolean namesExpected(String part, List<String> conjunction, String name, boolean helpers) {
+        if (grouped(part)) {
+            return expected(part.substring(1, part.length() - 1), name, helpers);
+        }
+        // a property of the caught failure is no signal of this script
+        if (ENDED_REQUEST.matcher(part).matches() && !part.startsWith(name + ".")) {
+            return true;
+        }
+        Matcher type = Pattern.compile(Pattern.quote(name) + "\\s+instanceof\\s+([\\w$]+)").matcher(part);
+        if (type.matches()) {
+            return switch (type.group(1)) {
+                case "Error", "Object" -> false;
+                // one class for many failures: the name tells which one is expected
+                case "DOMException" -> conjunction.stream().anyMatch(other -> comparesName(other, name));
+                default -> true;
+            };
+        }
+        Matcher call = HELPER_CALL.matcher(part);
+        return helpers && call.matches() && (call.group(2).isEmpty() || Objects.equals(call.group(2), name))
+                && declaredExpected(call.group(1), call.group(2).isEmpty() ? null : name, name);
+    }
+
+    /** Whether {@code part} compares the name of the failure, or is a group of such comparisons. */
+    private static boolean comparesName(String part, String name) {
+        Pattern comparison = Pattern.compile(Pattern.quote(name) + "\\??\\.name\\s*===\\s*[\"'][^\"']*[\"']");
+        String inner = grouped(part) ? part.substring(1, part.length() - 1) : part;
+        return split(inner, "||").stream().allMatch(alternative -> comparison.matcher(alternative.strip()).matches());
+    }
+
+    /**
+     * Whether the script declares {@code helper} as a function that returns one expression, or as an arrow of one, and that
+     * expression names an expected failure.
+     *
+     * @param argument the caught name that the call passes, or null when it passes none
+     */
+    private boolean declaredExpected(String helper, @Nullable String argument, String name) {
+        String quoted = Pattern.quote(helper);
+        List<MatchResult> declarations = Pattern.compile("(?<![\\w$.])(?:function\\s+" + quoted
+                        + "\\s*\\(\\s*([\\w$]*)\\s*\\)\\s*\\{\\s*return(?![\\w$])([^;{}]+);\\s*\\}"
+                        + "|const\\s+" + quoted + "\\s*=\\s*\\(\\s*([\\w$]*)\\s*\\)\\s*=>([^;{}]+);)")
+                .matcher(String.valueOf(code)).results().toList();
+        return !declarations.isEmpty() && declarations.stream().allMatch(declaration -> {
+            boolean function = declaration.group(1) != null;
+            String parameter = declaration.group(function ? 1 : 3);
+            String expression = declaration.group(function ? 2 : 4).strip();
+            return parameter.isEmpty() == (argument == null)
+                    && expected(expression, parameter.isEmpty() ? name : parameter, false);
+        });
+    }
+
+    private static boolean grouped(String part) {
+        return part.startsWith("(") && closing(part, 0) == part.length() - 1;
     }
 
     private static boolean logs(String statement, String name) {
@@ -229,6 +306,18 @@ public final class ScriptSource {
             }
         }
         throw new IllegalArgumentException("a bracket is never closed: " + text.substring(open));
+    }
+
+    /** The place of the bracket that the last character of {@code text} closes, or -1. */
+    private static int opening(String text) {
+        int depth = 0;
+        for (int at = text.length() - 1; at >= 0; at--) {
+            depth += depthOf(text.charAt(at));
+            if (depth == 0) {
+                return at;
+            }
+        }
+        return -1;
     }
 
     private void blankTexts() {
@@ -324,6 +413,10 @@ public final class ScriptSource {
     /** Whether the slash at {@code at} starts a regular expression: a value cannot stand before it. */
     private boolean startsRegex(int at) {
         String before = String.valueOf(code, 0, at).stripTrailing();
+        if (before.endsWith(")")) {
+            int open = opening(before);
+            return open >= 0 && CONDITION_WORD.matcher(before.substring(0, open).stripTrailing()).find();
+        }
         return before.isEmpty() || "(,=:[!&|?{};+-*%<>~^".indexOf(before.charAt(before.length() - 1)) >= 0
                 || WORD_BEFORE_REGEX.matcher(before).find();
     }
