@@ -7,6 +7,9 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.ByteArrayInputStream;
 import java.io.Closeable;
 import java.io.IOException;
@@ -42,11 +45,10 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -76,7 +78,7 @@ import org.veridger.testing.DirectoryLinks;
 import org.w3c.dom.Document;
 
 @VeridgerKind("UNIT")
-@ExtendWith(OutputCaptureExtension.class)
+@ResourceLock("the log of org.veridger.servertool.install.SystemInstallPlatform")
 class InstallPlatformAndMetadataTest {
 
     @TempDir
@@ -723,18 +725,27 @@ class InstallPlatformAndMetadataTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8360")
     @Test
     @DisplayName("a step that fails or times out while the updater registration is removed is logged, and the next one still runs")
-    void aFailedRemovalOfTheUpdaterIsLogged(CapturedOutput logged) throws IOException, InterruptedException {
+    void aFailedRemovalOfTheUpdaterIsLogged() throws IOException, InterruptedException {
         List<CommandSpec> calls = new ArrayList<>();
         SystemInstallPlatform linux = linuxPlatform(spec -> {
             calls.add(spec);
             return calls.size() == 1 ? failed(1) : new CommandResult(-1, "", "", true);
         });
 
-        linux.removeUpdaterRegistration(linuxPlan());
+        Logger logger = (Logger) LoggerFactory.getLogger(SystemInstallPlatform.class);
+        ListAppender<ILoggingEvent> logged = new ListAppender<>();
+        logged.start();
+        logger.addAppender(logged);
+        try {
+            linux.removeUpdaterRegistration(linuxPlan());
+        } finally {
+            logger.detachAppender(logged);
+        }
 
         assertThat(calls).hasSize(2);
-        assertThat(logged.getAll()).contains("systemctl disable --now acme-updater.path failed (exit 1)")
-                .contains("systemctl daemon-reload timed out");
+        assertThat(logged.list).extracting(ILoggingEvent::getFormattedMessage).satisfiesExactly(
+                first -> assertThat(first).contains("systemctl disable --now acme-updater.path failed (exit 1)"),
+                second -> assertThat(second).contains("systemctl daemon-reload timed out"));
     }
 
     private InstallPlan windowsPlan() throws IOException {
