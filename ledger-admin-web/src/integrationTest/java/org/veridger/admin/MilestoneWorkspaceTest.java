@@ -344,15 +344,14 @@ class MilestoneWorkspaceTest {
         String path = "/history?project=" + project.project() + "&entity=issue_case&milestone=" + MILESTONE;
         assertThat(html(browser, path)).contains(linked + "|", "1 shown · 1 matching")
                 .doesNotContain(unlinked + "|", outside + "|")
-                .containsPattern("<a class=\"code\" href=\"/issues/" + linked + "\">" + linked + "\\|[^<]*</a>")
+                .containsPattern("<a class=\"code\"[^>]* href=\"/issues/" + linked + "\"[^>]* title=\"[^\"]* " + linked + "\\|[^>]*>#\\d+</a>")
                 .contains("only the last 7 days up to the end date (or now) are shown")
                 .containsPattern("<span class=\"hint\">Milestones at the time</span>\\s*<div class=\"version-tags\">\\s*"
                         + "<span class=\"version-tag\">" + Pattern.quote(MILESTONE) + "</span>");
         assertThat(html(browser, "/history?entity=issue&entityId=" + linked)).as("the history of one record has no period")
                 .contains(linked).doesNotContain("only the last 7 days");
         assertThat(html(browser, "/history?project=" + project.project() + "&entity=milestone"))
-                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                        + "<(?:a|span) class=\"code[^\"]*\"[^>]*>" + Pattern.quote(milestone.id()) + "</(?:a|span)>");
+                .containsPattern("<(?:a|span) class=\"code[^\"]*\"[^>]* title=\"[^\"]* " + Pattern.quote(milestone.id()) + "\"[^>]*>#\\d+</(?:a|span)>");
         browser.perform(browser.get("/milestones/options").param("project", project.project())
                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk()).andExpect(jsonPath("$", contains(MILESTONE)));

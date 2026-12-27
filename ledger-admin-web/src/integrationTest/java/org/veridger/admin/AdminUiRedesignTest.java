@@ -484,7 +484,7 @@ class AdminUiRedesignTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7544")
     @Test
-    @DisplayName("UI-430-05: deliverables use responsive cards and /history uses native dialog JSON viewer without inline style/details")
+    @DisplayName("UI-430-05: deliverables are a grid and /history uses native dialog JSON viewer without inline style/details")
     void v430_05_deliverablesCardsAndHistoryJsonModal() throws Exception {
         Seeded project = seeds.project();
         String issueId = seeds.issue(project, "Issue with long deliverable");
@@ -499,7 +499,7 @@ class AdminUiRedesignTest {
         String issueHtml = browser.perform(browser.get("/issues/" + issueId))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(issueHtml)
-                .contains("deliverable-card")
+                .contains("class=\"item-deliverables-table adaptive-table\"")
                 .contains(longSha)
                 .contains("class=\"badge\" data-state=\"passed\"")
                 .contains("Passed")

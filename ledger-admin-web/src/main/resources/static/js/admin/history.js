@@ -78,7 +78,7 @@ export function connectHistoryChanges(signal) {
   document.addEventListener("veridger:grids-ready", enhanceHistoryChangeCells, { signal });
 }
 
-/** Connects the attachment dialog of the page: the details of an attachment, or its download. */
+/** Connects the attachment dialog of the page: the details of an attachment, the viewer of one file, or its download. */
 export function connectAttachments(signal) {
   const attachmentDialog = document.getElementById("modal-history-attachment");
   if (!attachmentDialog) { return; }
@@ -102,7 +102,10 @@ export function connectAttachments(signal) {
   };
   document.addEventListener("click", async (event) => {
     const trigger = event.target.closest("[data-attachment-url]");
-    if (!trigger || pendingTrigger === trigger) { return; }
+    // a link opened in another tab or window goes to the page of the view
+    if (!trigger || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+    event.preventDefault();
+    if (pendingTrigger === trigger) { return; }
     pendingTrigger = trigger;
     const details = trigger.hasAttribute("data-attachment-details");
     const stale = () => signal.aborted || pendingTrigger !== trigger || (details && !attachmentDialog.open);
@@ -123,6 +126,7 @@ export function connectAttachments(signal) {
         body.replaceChildren();
         return;
       }
+      if (content.dataset.attachmentTitle) { title.textContent = content.dataset.attachmentTitle; }
       body.replaceChildren(content);
       content.dispatchEvent(new Event("veridger:attachment", { bubbles: true }));
       if (!details) { openModal(attachmentDialog, trigger); }

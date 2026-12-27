@@ -149,9 +149,9 @@ class FourPagesUiScriptTest {
                       tableScroll,
                       compactMode,
                       recordTimeCounts: recordRows.map((row) => row.querySelectorAll(".cell-time time").length),
-                      recordIds: recordRows.map((row) => row.querySelector(".verification-link .verification-id")?.textContent.trim()),
+                      recordIds: recordRows.map((row) => row.querySelector(".cell-id a")?.textContent.trim()),
                       waiverTimeCounts: waiverRows.map((row) => row.querySelectorAll(".cell-time time").length),
-                      waiverHasLink: waiverRows.some((row) => row.querySelector("a.verification-link") !== null),
+                      waiverHasLink: waiverRows.some((row) => row.querySelector(".cell-id a") !== null),
                       waiverHasInlineNote: waiverRows.length > 0
                         && waiverRows.every((row) => row.querySelector("[data-vg-waiver-note]") !== null),
                       targetCellCount: targetCells.length,
@@ -165,7 +165,7 @@ class FourPagesUiScriptTest {
                     });
                     """);
             assertThat(res.get("gridMounted").asBoolean()).as("width %d Tabulator mounted", size[0]).isTrue();
-            assertThat(res.get("colCount").asInt()).as("width %d Tabulator columns", size[0]).isEqualTo(6);
+            assertThat(res.get("colCount").asInt()).as("width %d Tabulator columns", size[0]).isEqualTo(7);
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
             assertThat(res.get("tableScroll").asInt()).as("width %d table scroll", size[0]).isLessThanOrEqualTo(0);
             assertThat(ints(res.get("recordTimeCounts"))).containsOnly(1);
@@ -487,7 +487,7 @@ class FourPagesUiScriptTest {
                   latestLabel: enabledLabelCursor,
                   disabledCheckboxLabelCursor,
                   disabledRadioLabelCursor,
-                  verificationLink: getComputedStyle(document.querySelector("a.verification-link")).cursor
+                  verificationLink: getComputedStyle(document.querySelector(".verifications-table .cell-id a")).cursor
                 });
                 """);
         assertThat(verificationsCursors.get("countPill").asString()).isEqualTo("pointer");

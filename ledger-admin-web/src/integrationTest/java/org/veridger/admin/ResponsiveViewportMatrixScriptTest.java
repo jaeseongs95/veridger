@@ -1391,7 +1391,7 @@ class ResponsiveViewportMatrixScriptTest {
                   const afterSearch = location.search;
                   const currentAttr = chip.getAttribute("aria-current");
                   const rowKinds = [...document.querySelectorAll("#attention-table-wrap .tabulator-row")]
-                      .map((r) => (r.querySelector(".tabulator-cell[tabulator-field='c0']")?.textContent || "").trim());
+                      .map((r) => (r.querySelector(".tabulator-cell[tabulator-field='c1']")?.textContent || "").trim());
                   const toolbarLabel = (document.getElementById("attention-filter-label")?.textContent || "").trim();
                   const toolbarVisible = Boolean(toolbar && !toolbar.hidden);
                   const openListHref = document.getElementById("attention-filter-open-list")?.getAttribute("href") || "";
@@ -1408,7 +1408,7 @@ class ResponsiveViewportMatrixScriptTest {
                           && !document.getElementById("attention-table-wrap").hasAttribute("aria-busy")) break;
                     }
                     const rowKinds2 = [...document.querySelectorAll("#attention-table-wrap .tabulator-row")]
-                        .map((r) => (r.querySelector(".tabulator-cell[tabulator-field='c0']")?.textContent || "").trim());
+                        .map((r) => (r.querySelector(".tabulator-cell[tabulator-field='c1']")?.textContent || "").trim());
                     secondChipChecked = rowKinds2.length > 0;
                     secondKindMatch = rowKinds2.every((k) => k === chip2Label);
                   }

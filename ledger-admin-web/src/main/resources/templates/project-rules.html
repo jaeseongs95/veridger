@@ -249,14 +249,15 @@
         <caption class="sr-only" th:text="#{rules.violations.title}">Rule violations</caption>
         <thead role="rowgroup">
           <tr role="row">
+            <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">Rule ID</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Rule</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{rules.violations.count}">Issues</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{nav.issues}">Linked issues</th>
-            <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">Rule ID</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
           <tr th:each="v : ${violations}" role="row">
+            <td class="code cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">Rule ID</span><span th:text="${v.ruleId()}">R-1</span></td>
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Rule</span><span th:text="${v.title()}">Rule title</span></td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{rules.violations.count}">Issues</span><span th:text="${v.issueIds().size()}">1</span></td>
             <td class="cell-targets col-p1" role="cell">
@@ -266,7 +267,6 @@
                    th:href="@{/issues/{id}(id=${issueId})}" th:text="${issueId}">P1-I-0001</a>
               </div>
             </td>
-            <td class="code cell-id col-p2" role="cell"><span class="cell-label" th:text="#{col.id}">Rule ID</span><span th:text="${v.ruleId()}">R-1</span></td>
           </tr>
         </tbody>
       </table>

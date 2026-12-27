@@ -150,10 +150,25 @@ class PagesTest {
 
         for (String id : List.of(issue, spec, task, criterion, adr)) {
             assertThat(html).as("the link of the change of %s", id)
-                    .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                            + "<a class=\"code\" href=\"[^\"]+\">" + Pattern.quote(id) + "</a>\\s*"
-                            + "<span class=\"code muted\">#\\d+</span>");
+                    .containsPattern("<a class=\"code\"[^>]* title=\"[^\"]+ " + Pattern.quote(id) + "\"[^>]*>#\\d+</a>")
+                    .doesNotContain(">" + id + "<");
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10324")
+    @Test
+    @DisplayName("The history list names a project by its display name and links the number of the change, in a column of its own, to the record that changed")
+    void theHistoryNamesProjectsAndLinksNumbers() throws Exception {
+        Seeded project = seeds.project();
+        String issue = seeds.issue(project, "changed issue");
+        Browser browser = Browser.signedIn(mvc);
+
+        String html = page(browser, "/history?entity=issue&entityId=" + issue);
+
+        assertThat(html).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>Target</th>")
+                .containsPattern("<a class=\"code\"[^>]* href=\"/issues/" + Pattern.quote(issue) + "\"[^>]*>#\\d+</a>")
+                .containsPattern("<a class=\"link-target\" href=\"/history\\?project=" + project.project() + "\">"
+                        + Pattern.quote(project.code()) + "</a>");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7817")

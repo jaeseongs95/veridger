@@ -128,6 +128,22 @@ public class AttachmentConsole {
         return new PageModel(model, named ? pageSessions.of(Stream.of(attachment.uploadedBy())) : null);
     }
 
+    /** One file of an attachment in the viewer, with the sessions that name who uploaded it. */
+    public PageModel view(String id, int seq) {
+        AttachmentPanels.Panel attachment = panels.view(id, seq);
+        boolean named = attachment.state() != AttachmentPanels.State.NOT_FOUND;
+        return new PageModel(Map.of("attachment", attachment), named ? pageSessions.of(Stream.of(attachment.uploadedBy())) : null);
+    }
+
+    /**
+     * The media type of an image that the viewer shows.
+     *
+     * @throws org.veridger.domain.error.LookupException ARTIFACT_NOT_FOUND when there is no such file or it is no such image
+     */
+    public String imageType(String id, int seq) {
+        return panels.imageType(id, seq);
+    }
+
     /**
      * Streams one file of an attachment, decrypted, to {@code delivery}; the file index is the first file when absent.
      *

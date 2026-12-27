@@ -521,16 +521,12 @@ class TestsConsoleTest {
         String historyHtml = owner.perform(owner.get("/history?entity=test_plan"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(historyHtml)
-                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                        + "<span class=\"code muted\">" + Pattern.quote(planId) + "</span>\\s*"
-                        + "<span class=\"code muted\">#\\d+</span>")
+                .containsPattern("<span class=\"code muted\" title=\"[^\"]* " + Pattern.quote(planId) + "\">#\\d+</span>")
                 .doesNotContain("/tests/plans", "/tests/revisions");
         String testCaseHistoryHtml = owner.perform(owner.get("/history?project=" + project.project() + "&entity=test_case"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(testCaseHistoryHtml)
-                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
-                        + "<a class=\"code\" href=\"/tests/" + Pattern.quote(canonicalId) + "\">"
-                        + Pattern.quote(canonicalId) + "</a>\\s*<span class=\"code muted\">#\\d+</span>");
+                .containsPattern("<a class=\"code\"[^>]* href=\"/tests/" + Pattern.quote(canonicalId) + "\"[^>]*>#\\d+</a>");
 
         // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND the expectedVersion that it sent
         String editCsrf = owner.csrfOf(caseLocation);

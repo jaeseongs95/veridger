@@ -531,16 +531,17 @@
           <caption class="sr-only" th:text="#{oauth.keys.requestsTitle}">Rotation requests</caption>
           <thead role="rowgroup">
             <tr role="row">
+              <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
               <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.keys.requestStatus}">Status</th>
               <th scope="col" role="columnheader" class="col-p1" th:text="#{oauth.keys.requestedAt}">Requested at</th>
               <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.keys.requestedBy}">Requested by</th>
               <th scope="col" role="columnheader" class="col-p2" th:text="#{oauth.keys.rotateNote}">Note</th>
               <th scope="col" role="columnheader" class="col-p3" th:text="#{oauth.keys.newKeyId}">New key</th>
-              <th scope="col" role="columnheader" class="col-p3" th:text="#{col.id}">ID</th>
             </tr>
           </thead>
           <tbody role="rowgroup">
             <tr th:each="r : ${recentKeyRequests}" role="row">
+              <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><code th:text="${r.id()}">rot-1</code></td>
               <td class="col-p1" role="cell">
                 <span class="cell-label" th:text="#{oauth.keys.requestStatus}">Status</span>
                 <span th:if="${r.isPending()}" class="badge badge-ACTIVE" th:text="#{oauth.keys.requestPending}">Pending MCP restart</span>
@@ -554,7 +555,6 @@
                 <code th:if="${r.newKeyId() != null}" th:text="${r.newKeyId()}">k2</code>
                 <span th:if="${r.newKeyId() == null}" class="muted" th:text="#{common.noneValue}">—</span>
               </td>
-              <td class="cell-id col-p3" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><code th:text="${r.id()}">rot-1</code></td>
             </tr>
           </tbody>
         </table>

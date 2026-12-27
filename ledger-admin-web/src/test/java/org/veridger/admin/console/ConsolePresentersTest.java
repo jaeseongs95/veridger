@@ -272,7 +272,7 @@ class ConsolePresentersTest {
     void downloadDelivery() throws IOException {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
-        try (OutputStream body = new ResponseDelivery(response).open("report ä.txt", 5L)) {
+        try (OutputStream body = ResponseDelivery.toSave(response).open("report ä.txt", 5L)) {
             body.write("hello".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         }
 

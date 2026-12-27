@@ -97,6 +97,7 @@
       <section th:replace="~{fragments :: recentChanges(changes=${recentChanges}, historyHref=@{/history(project=${task.projectId()}, entity='task', entityId=${task.id()})})}"></section>
     </div>
   </div>
+  <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

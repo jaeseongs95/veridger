@@ -127,7 +127,7 @@ class DeliverablesPageTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7616")
     @Test
-    @DisplayName("DLM-10: the list of a project shows each deliverable newest first with its time linked to its page (the list address "
+    @DisplayName("DLM-10: the list of a project shows each deliverable newest first with its number linked to its page (the list address "
             + "in from), the project, the target badge with the id linked to the target and its title, the kind, the summary as text, "
             + "the check badge or a dash, the attachment buttons of the history dialog or a dash, and who recorded it")
     void dlm10_list() throws Exception {
@@ -142,7 +142,7 @@ class DeliverablesPageTest {
         String issueRow = row(list, r.issueRow());
         String from = "/deliverables?project%3D" + r.project().project() + "%26limit%3D50";
         assertThat(issueRow).contains("href=\"/deliverables/" + r.issueRow() + "?from=" + from + "\"",
-                "<span class=\"sr-only\"> — Open deliverable #" + r.issueRow() + "</span>",
+                "aria-label=\"Open deliverable #" + r.issueRow() + "\"", ">#" + r.issueRow() + "</a>",
                 "href=\"/deliverables?project=" + r.project().project() + "\">" + r.project().code() + "</a>",
                 ">Issue</span>", "href=\"/issues/" + r.issue() + "\">" + r.issue() + "</a>", ">Issue with evidence</span>",
                 ">Code change</span>", "Fixed the &lt;script&gt;alert(1)&lt;/script&gt; issue",

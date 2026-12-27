@@ -962,6 +962,7 @@
   .adrs-table,
   .criteria-table,
   .history-table,
+  .item-deliverables-table,
   .deliverables-table {
     width: 100%;
   }
@@ -1281,28 +1282,6 @@
 
   .verifications-table .num {
     text-align: right;
-  }
-
-  .verifications-table .verification-link {
-    display: inline-flex;
-    flex-direction: column;
-    gap: 3px;
-    line-height: 1.35;
-    text-decoration: none;
-  }
-
-  .verifications-table .verification-link time {
-    color: var(--accent);
-    font-weight: var(--weight-semibold);
-  }
-
-  .verifications-table .verification-id {
-    font-size: var(--text-xs);
-    line-height: 1.3;
-    color: var(--text-muted);
-    background: transparent;
-    border: 0;
-    padding: 0;
   }
 
   .verification-targets {
@@ -2732,6 +2711,72 @@
     font-size: var(--text-sm);
   }
 
+  .attached-files {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .attached-file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .attached-file-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .attached-file-actions {
+    display: inline-flex;
+    flex: none;
+    gap: var(--space-1);
+  }
+
+  .deliverable-source {
+    margin: var(--space-1) 0 0;
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+
+  .modal-dialog:has(.attachment-viewer) {
+    width: min(72rem, calc(100vw - 2 * var(--space-4)));
+    max-width: none;
+  }
+
+  .attachment-viewer-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+
+  .attachment-viewer-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .attachment-viewer-prose {
+    overflow-wrap: break-word;
+  }
+
+  .attachment-viewer-image {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
+    border: 1px solid var(--border-subtle);
+  }
+
   /* ==========================================================================
      Auth / Login (/login, /oauth/authorize, /error)
      ========================================================================== */
@@ -2817,11 +2862,6 @@
       border-color: var(--accent-border);
       background: var(--bg-surface-hover);
       text-decoration: none;
-    }
-
-    .verifications-table .verification-link:hover time {
-      color: var(--accent-hover);
-      text-decoration: underline;
     }
 
     .project-toggle-btn:not(:disabled):hover {

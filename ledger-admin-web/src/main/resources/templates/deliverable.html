@@ -47,7 +47,7 @@
 
   <section class="card" aria-labelledby="deliverable-card-heading">
     <h2 id="deliverable-card-heading" th:text="#{deliverable.record}">Record</h2>
-    <th:block th:replace="~{fragments :: deliverables(items=${deliverables})}"></th:block>
+    <th:block th:replace="~{fragments :: deliverableCard(items=${deliverables})}"></th:block>
   </section>
 
   <section id="deliverable-attachment" class="card" aria-labelledby="deliverable-attachment-heading">
@@ -55,6 +55,7 @@
     <th:block th:if="${attachment != null}"><th:block th:replace="~{attachment-details}"></th:block></th:block>
     <p th:if="${attachment == null}" class="hint" th:text="#{deliverables.attachment.missing}">No file archived on the server</p>
   </section>
+  <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>

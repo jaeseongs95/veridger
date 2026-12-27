@@ -82,17 +82,21 @@
             <caption class="sr-only" th:text="#{spec.testCases}">Test cases that check this specification</caption>
             <thead role="rowgroup">
               <tr role="row">
+                <th scope="col" role="columnheader" class="col-p1" th:text="#{col.id}">ID</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{col.title}">Title</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{tests.cases.kind}">Kind</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{common.state}">State</th>
                 <th scope="col" role="columnheader" class="col-p2" th:text="#{spec.testCases.test}">Test</th>
                 <th scope="col" role="columnheader" class="col-p1" th:text="#{spec.testCases.standings}">Result by milestone</th>
-                <th scope="col" role="columnheader" class="col-p2" th:text="#{col.id}">ID</th>
               </tr>
             </thead>
             <tbody role="rowgroup">
               <tr th:each="c : ${spec.testCases()}" role="row">
                 <!--/*@thymesVar id="c" type="org.veridger.application.tests.SpecCases.SpecCase"*/-->
+                <td class="cell-id col-p1" role="cell">
+                  <span class="cell-label" th:text="#{col.id}">ID</span>
+                  <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">PRJ-TC-UNIT-0001</a>
+                </td>
                 <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{col.title}">Title</span>
                   <a th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.title()}">Title</a>
@@ -119,10 +123,6 @@
                       <span th:class="${@testPages.badgeClass(st.standing())}" th:text="${@labels.testStanding(st.standing())}">Met</span>
                     </li>
                   </ul>
-                </td>
-                <td class="cell-id col-p2" role="cell">
-                  <span class="cell-label" th:text="#{col.id}">ID</span>
-                  <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">PRJ-TC-UNIT-0001</a>
                 </td>
               </tr>
             </tbody>
@@ -156,6 +156,7 @@
       <section th:replace="~{fragments :: recentChanges(changes=${spec.recentChanges()}, historyHref=@{/history(project=${spec.projectId()}, entity='spec', entityId=${spec.id()})})}"></section>
     </div>
   </div>
+  <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 </body>
