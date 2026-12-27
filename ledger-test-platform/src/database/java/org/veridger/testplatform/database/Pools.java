@@ -24,6 +24,11 @@ final class Pools {
 
     static final Duration CONNECTION_TIMEOUT = Duration.ofSeconds(10);
     static final Duration IDLE_TIMEOUT = Duration.ofSeconds(10);
+    /**
+     * The longest one attempt waits for its TCP connection. The driver waits 10 seconds by default, which is all of
+     * {@link #CONNECTION_TIMEOUT}: the pool, which tries again after a failed attempt, would never get to a second one.
+     */
+    static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(3);
     private static final AtomicInteger NUMBER = new AtomicInteger();
 
     static HikariDataSource open(DatabaseSettings settings, String database, String account, @Nullable String password, int size,
@@ -42,13 +47,18 @@ final class Pools {
             config.setPassword(password);
         }
         config.setMaximumPoolSize(size);
-        config.setMinimumIdle(0);
+        // the pool checks the account with a connection when it is made, and keeps that connection only when it may hold an idle one
+        config.setMinimumIdle(1);
         config.setIdleTimeout(IDLE_TIMEOUT.toMillis());
         config.setConnectionTimeout(CONNECTION_TIMEOUT.toMillis());
+        config.addDataSourceProperty("connectTimeout", Long.toString(CONNECT_TIMEOUT.toSeconds()));
         config.setConnectionInitSql("SET TIME ZONE '" + ZoneId.of(zone).getId() + "'; SET synchronous_commit = off");
         config.setPoolName("ledger-test-" + database + "-" + account + "-" + NUMBER.incrementAndGet());
         try {
-            return new HikariDataSource(config);
+            HikariDataSource pool = new HikariDataSource(config);
+            // from here on an idle connection is closed after IDLE_TIMEOUT, the last one too
+            pool.setMinimumIdle(0);
+            return pool;
         } catch (PoolInitializationException e) {
             throw new IllegalStateException("the test database cannot be used: account '" + account + "' (test property " + property
                     + ") cannot connect to " + settings.urlOf(database) + ": " + reasonOf(e), e);
