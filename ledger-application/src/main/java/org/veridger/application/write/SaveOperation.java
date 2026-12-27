@@ -357,7 +357,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 ctx.requirePinnedIssue(issueId);
                 Issue row = rows().issueForWrite(issueId, expectedVersion);
                 // an issue stays in its project: naming that project again is no move
-                if (f.projectId().mentioned() && !row.projectId().equals(f.projectId().orNull())) {
+                if (f.projectId().mentioned() && !Objects.equals(row.projectId(), f.projectId().orNull())) {
                     throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
                 }
                 row.requireNotVerified();

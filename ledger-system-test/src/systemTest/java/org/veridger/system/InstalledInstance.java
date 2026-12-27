@@ -65,14 +65,6 @@ final class InstalledInstance {
     }
 
     /**
-     * The settings directory as the rendered files write it: on Linux the path of a real installation ({@code /etc/<name>}, the
-     * files themselves are below the root), on Windows the directory of this host. {@link #etc()} is where the files are.
-     */
-    String renderedEtc() {
-        return platform == Platform.LINUX ? "/etc/" + LINUX_NAME : slash(etc());
-    }
-
-    /**
      * The key folder of the attachments as the rendered settings name it, outside the settings and the data folder: on Linux the
      * path of a real installation ({@code /var/lib/<name>.attachment-keys}), on Windows {@code <home>/attachment-keys}.
      */

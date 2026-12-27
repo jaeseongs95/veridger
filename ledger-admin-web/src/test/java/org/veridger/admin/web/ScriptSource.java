@@ -222,7 +222,7 @@ public final class ScriptSource {
     private boolean declaredExpected(String helper, @Nullable String argument, String name) {
         String quoted = Pattern.quote(helper);
         List<MatchResult> declarations = Pattern.compile("(?<![\\w$.])(?:function\\s+" + quoted
-                        + "\\s*+\\(\\s*+([\\w$]*+)\\s*+\\)\\s*+\\{\\s*return(?![\\w$])([^;{}]+);\\s*\\}"
+                        + "\\s*+\\(\\s*+([\\w$]*+)\\s*+\\)\\s*+\\{\\s*return(?![\\w$])([^;{}]+);\\s*}"
                         + "|const\\s+" + quoted + "\\s*+=\\s*+\\(\\s*+([\\w$]*+)\\s*+\\)\\s*+=>([^;{}]+);)")
                 .matcher(String.valueOf(code)).results().toList();
         return !declarations.isEmpty() && declarations.stream().allMatch(declaration -> {
