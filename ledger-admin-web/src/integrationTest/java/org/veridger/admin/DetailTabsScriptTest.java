@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +28,13 @@ import org.veridger.admin.support.ScenarioResults;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.TestBrowser;
+import org.veridger.application.write.AdrSaveCommand;
+import org.veridger.application.write.AdrSaveCommand.LinkInput;
+import org.veridger.application.write.AdrService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
+import org.veridger.application.write.RecordDeliverableCommand;
+import org.veridger.application.write.RecordDeliverableService;
 import tools.jackson.databind.JsonNode;
 
 /** The tabs of the long parts of a detail page, in a real browser (as {@link VerificationScriptTest}). */
@@ -69,6 +77,9 @@ class DetailTabsScriptTest {
 
     private final MockMvc mvc;
     private final Seeds seeds;
+    private final AdrService adrs;
+    private final RecordDeliverableService deliverables;
+    private final LinkService links;
 
     @RegisterExtension
     private final TestBrowser browser = TestBrowser.ofFiles(List.of(StaticAssets.THEME, StaticAssets.MODULES));
@@ -113,6 +124,62 @@ class DetailTabsScriptTest {
         assertThat(texts(result.get("clicked").get("shown"))).containsExactly("task-success");
         assertThat(result.get("clicked").get("hash").asString()).isEqualTo("#task-success");
         assertThat(result.get("clicked").get("entries").asInt()).isEqualTo(start.get("entries").asInt());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-1")
+    @Test
+    @DisplayName("the symptom, the root cause, the deliverables, the observed cases, the links and the recent changes of an issue "
+            + "page are tabs, one shown at a time")
+    void thePartsOfAnIssueAreTabs() throws Exception {
+        Seeds.Seeded project = seeds.project();
+        String issue = seeds.issue(project, "Issue with long parts");
+        seeds.observe(issue, "seen once", "https://evidence.example/1");
+        deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(), "issue", issue,
+                "code_change", "a".repeat(40), Seeds.REASON, "repo/fix", "fix", null, null, null, false,
+                seeds.archivedAttachment()));
+        links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "issue_task", issue,
+                seeds.task(project, "Task of the issue"), Seeds.REASON, false));
+        String html = html("/issues/" + issue);
+
+        JsonNode result = run(html, "", """
+                results.start = state();
+                document.getElementById("issue-cause-tab").click();
+                results.clicked = state();
+                done();
+                """, 1280);
+
+        assertThat(texts(result.get("start").get("ids"))).containsExactly("issue-symptom", "issue-cause", "issue-deliverables",
+                "issue-cases", "issue-links", "issue-recent");
+        assertThat(result.get("start").get("wired").asBoolean()).isTrue();
+        assertThat(texts(result.get("start").get("shown"))).containsExactly("issue-symptom");
+        assertThat(texts(result.get("clicked").get("shown"))).containsExactly("issue-cause");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-2")
+    @Test
+    @DisplayName("the four parts, the supersede chain, the related records and the recent changes of a decision record are tabs; "
+            + "the address opens the chain, and the read-only notice stays above the tabs")
+    void thePartsOfADecisionRecordAreTabs() throws Exception {
+        Seeds.Seeded project = seeds.project();
+        String html = html("/adrs/" + adr(project, List.of(new LinkInput("issue", seeds.issue(project, "Linked"), null))));
+
+        JsonNode result = run(html, "window.location.hash = \"#adr-chain\";", """
+                results.load = state();
+                results.notice = document.querySelector(".adr-read-only").offsetParent !== null;
+                done();
+                """, 1280);
+
+        assertThat(texts(result.get("load").get("ids"))).containsExactly("adr-context", "adr-decision", "adr-alternatives",
+                "adr-consequences", "adr-chain", "adr-links", "adr-recent");
+        assertThat(result.get("load").get("wired").asBoolean()).isTrue();
+        assertThat(texts(result.get("load").get("shown"))).containsExactly("adr-chain");
+        assertThat(result.get("notice").asBoolean()).isTrue();
+    }
+
+    private String adr(Seeds.Seeded project, List<LinkInput> linked) {
+        return adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
+                "Decision with long parts", "the context", "the decision", null, null, null, null, "ACCEPTED", null, null,
+                linked, Seeds.REASON)).id();
     }
 
     private static void assertTab(JsonNode state, String panel) {
@@ -211,7 +278,11 @@ class DetailTabsScriptTest {
                 new String[] {"/tasks/detail?id=" + seeds.task(project, "Plain task"), "task-purpose", "task-success",
                         "task-recent"},
                 new String[] {"/specs/detail?id=" + seeds.spec(project, "Plain spec"), "spec-summary", "spec-acceptance",
-                        "spec-recent"})) {
+                        "spec-recent"},
+                new String[] {"/issues/" + seeds.issue(project, "Plain issue"), "issue-symptom", "issue-cause",
+                        "issue-recent"},
+                new String[] {"/adrs/" + adr(project, List.of()), "adr-context", "adr-decision", "adr-alternatives",
+                        "adr-consequences", "adr-chain", "adr-recent"})) {
             String html = html(page[0]);
             assertThat(html).contains("data-tabs=\"Sections of this record\"").doesNotContain("role=\"tab\"", "role=\"tablist\"");
             int at = 0;
