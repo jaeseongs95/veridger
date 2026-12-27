@@ -529,6 +529,30 @@ class MilestoneWorkspaceTest {
                 .allMatch(m -> m.status() == MilestoneStatus.ARCHIVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d16-1")
+    @Test
+    @DisplayName("AWM-16: a bulk change takes more than fifty milestones in one request and changes every one of them")
+    void awm16_bulkChangeTakesMoreThanFiftyMilestones() throws Exception {
+        var project = seeds.project();
+        for (int i = 0; i <= 50; i++) {
+            milestones.add(project.project(), "bulk-" + i, null);
+        }
+        var chosen = milestones.list(project.project(), true);
+        Browser browser = Browser.signedIn(mvc);
+        var form = Form.of("project", project.project(), "tab", "ARCHIVED", "status", "ARCHIVED", "force", "true");
+        chosen.forEach(milestone -> {
+            form.add("milestoneIds", milestone.id());
+            form.add("versions", "0");
+        });
+
+        browser.perform(browser.form("/milestones/status/bulk", form, browser.csrfOf("/milestones?project=" + project.project())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("flashKey", "milestones.bulkStatusSaved.ARCHIVED"));
+
+        assertThat(milestones.list(project.project(), true)).hasSize(51)
+                .allMatch(milestone -> milestone.status() == MilestoneStatus.ARCHIVED);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7765")
     @Test
     @DisplayName("AWM-10: the close button of a row posts the identifier of its own milestone, also when the name of that milestone is the identifier of another; a tampered tab of a single change is answered by the active tab after the change, never by a refused page")

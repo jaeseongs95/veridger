@@ -33,8 +33,8 @@ class PartialUpdateScriptTest {
 
     /**
      * {@code t.html(shown)} is the page as the server sends it, {@code t.asked} the requests that wait for their answer
-     * ({@code answer(shown)}, {@code refuse(status)}, {@code fail()}); with {@code t.answersLate} one that the page gave up still
-     * gets it.
+     * ({@code answer(shown)}, {@code refuse(status)}, {@code errorPage(status, detail)}, {@code toSignIn()}, {@code fail()}); with
+     * {@code t.answersLate} one that the page gave up still gets it.
      */
     private static final String BEFORE = """
             "use strict";
@@ -71,11 +71,16 @@ class PartialUpdateScriptTest {
             };
             window.t.serve = () => {
               window.fetch = (url, { method = "GET", body, signal } = {}) => new Promise((resolve, reject) => {
-                const reply = (status, html, redirected = false) => resolve({ ok: status < 400, status, redirected,
-                  url: String(url), headers: new Headers({ "content-type": "text/html" }), text: async () => html });
+                const reply = (status, html, redirected = false, answered = url) => resolve({ ok: status < 400, status, redirected,
+                  url: String(answered), headers: new Headers({ "content-type": "text/html" }), text: async () => html });
                 const call = { url: String(url), method, body: body && Object.fromEntries(body), ended: false,
                   answer: (shown) => reply(200, "<!DOCTYPE html><html lang='en'>" + window.t.html(shown) + "</html>", method === "POST"),
-                  refuse: (status) => reply(status, "{}"), fail: () => reject(new TypeError("connection lost")) };
+                  refuse: (status) => reply(status, "{}"), fail: () => reject(new TypeError("connection lost")),
+                  // the error page of the console, and the sign-in page that a browser is sent to when nobody is signed in
+                  errorPage: (status, detail) => reply(status, `<!DOCTYPE html><html lang="en"><body><p id="navigation-status"></p>
+                    <main id="main" data-error-page><h1>Something went wrong</h1><p role="alert">${detail}</p></main></body></html>`),
+                  toSignIn: () => reply(200, "<!DOCTYPE html><html lang='en'><body><main id='main'><h1>Sign in</h1></main></body></html>",
+                    true, new URL("login", new URL("/", window.location.href))) };
                 signal?.addEventListener("abort", () => { call.ended = true;
                   if (!window.t.answersLate) { reject(signal.reason); } });
                 window.t.asked.push(call);
@@ -340,6 +345,45 @@ class PartialUpdateScriptTest {
         assertThat(texts(result.at("/page/rows"))).containsExactly("alpha", "beta");
         assertThat(result.at("/page/address").asString()).isEmpty();
         assertThat(result.get("dialog").asString()).isEqualTo("Your session is over.");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d16-1")
+    @Test
+    @DisplayName("a write that the server fails, refuses as outdated or answers with the sign-in page is told on its form: the "
+            + "page, the dialog and what is typed stay, the loading bar goes and the form can be sent again")
+    void aFailedWriteKeepsItsForm() throws Exception {
+        JsonNode result = run(LIST, """
+                console.error = () => {};
+                const at = (id) => document.getElementById(id);
+                const [form, address] = [at("add-form"), window.location.href];
+                at("add").click();
+                at("name").value = "gamma";
+                const told = [];
+                for (const answer of [(call) => call.errorPage(500, "The server failed."),
+                  (call) => call.errorPage(409, "The content changed."), (call) => call.toSignIn()]) {
+                  form.requestSubmit();
+                  await window.t.until(() => !at("nav-progress").hidden);
+                  answer(window.t.asked.at(-1));
+                  await window.t.settled();
+                  told.push({ alerts: [...form.querySelectorAll('[role="alert"]')].map((alert) => alert.textContent),
+                    kept: at("add-form") === form && at("modal-add").open && at("name").value === "gamma",
+                    rows: window.t.rows(), same: window.location.href === address,
+                    locked: form.querySelector("button").disabled, waiting: !at("nav-progress").hidden });
+                }
+                return { told };
+                """);
+
+        JsonNode told = result.get("told");
+        assertThat(told.values()).extracting(answer -> texts(answer.get("alerts")))
+                .containsExactly(List.of("The server failed. Not saved."), List.of("The content changed."),
+                        List.of("Your session is over."));
+        for (JsonNode answer : told.values()) {
+            assertThat(answer.get("kept").asBoolean()).as("the form, its dialog and what is typed").isTrue();
+            assertThat(texts(answer.get("rows"))).containsExactly("alpha", "beta");
+            assertThat(answer.get("same").asBoolean()).isTrue();
+            assertThat(answer.get("locked").asBoolean()).isFalse();
+            assertThat(answer.get("waiting").asBoolean()).isFalse();
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1696")
