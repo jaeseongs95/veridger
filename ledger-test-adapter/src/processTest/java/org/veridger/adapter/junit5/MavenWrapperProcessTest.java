@@ -55,6 +55,8 @@ class MavenWrapperProcessTest {
     private static final String STALE = "STALE-OLD";
     /** What the stand-in for Maven leaves in the place of an output: a link to a file. */
     private static final String LINK = "link";
+    /** The stand-in for Maven writes the manifest and no results. */
+    private static final String MANIFEST_ONLY = "manifest-only";
 
     @TempDir
     Path tmp;
@@ -68,7 +70,7 @@ class MavenWrapperProcessTest {
             for (String arg : args) {
                 if (arg.startsWith("-Dveridger.manifest.out=") || arg.startsWith("-Dveridger.results.out=")) {
                     Path output = Path.of(arg.substring(arg.indexOf('=') + 1));
-                    if ("1".equals(write)) {
+                    if ("1".equals(write) || MANIFEST_ONLY.equals(write) && arg.startsWith("-Dveridger.manifest.out=")) {
                         Files.writeString(output, FRESH, StandardCharsets.UTF_8);
                     } else if (LINK.equals(write)) {
                         Path elsewhere = Files.writeString(Path.of(output + ".elsewhere"), FRESH, StandardCharsets.UTF_8);
@@ -86,7 +88,7 @@ class MavenWrapperProcessTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1605")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
-    @DisplayName("a Maven run that writes no file fails the wrapper and leaves no file of an earlier run")
+    @DisplayName("a Maven run that leaves a named file unwritten fails the wrapper, which names it, and leaves no file of an earlier run")
     void anEarlierRunNeverPassesForThisOne(MavenWrapper wrapper) throws Exception {
         Path manifest = Files.writeString(tmp.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
         Path results = Files.writeString(tmp.resolve("results.ndjson"), STALE, StandardCharsets.UTF_8);
@@ -97,6 +99,11 @@ class MavenWrapperProcessTest {
         assertThat(run.output()).contains("expected manifest output was not created");
         assertThat(manifest).doesNotExist();
         assertThat(results).doesNotExist();
+
+        Run half = run(wrapper, tmp, wrapper.text(manifest), wrapper.text(results), MANIFEST_ONLY, 0);
+
+        assertThat(half.exit()).as("exit of the wrapper:%n%s", half.output()).isNotZero();
+        assertThat(half.output()).contains("expected results output was not created");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1606")

@@ -7,10 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -52,12 +50,13 @@ class SqlRulesTest {
     private static final String UNREADABLE = "(?:\\w*+\" ?\\+ ?)?([\\w.]+(?![\\w.%{$])|\\S+)";
     // The patterns below read the text that sqlText makes: one space for any white space, no comments.
     /**
-     * In lower case, "update" is also a word of messages and a name in Java: there a table name or a SET must follow it, or it
-     * is the whole of a literal whose statement goes on elsewhere. A parenthesis may follow a verb without a space; after a
+     * In lower case, "update" is also a word of messages and a name in Java: there a SET must follow it, or it starts a literal
+     * that ends with the verb or its table, so the statement goes on elsewhere. A parenthesis may follow a verb without a space; after a
      * single lower-case word that is read as SQL only at the start of a literal, because it is a call in Java.
      */
     private static final Pattern MUTATING_VERB = Pattern.compile(
-            "(?i)\\b((?<!\\bfor )(?<!\\bkey )(?:(?-i:UPDATE)|update(?= [a-z_]|[^;]*\\bset )|(?<=\" ?)update(?= \"))"
+            "(?i)\\b((?<!\\bfor )(?<!\\bkey )(?:(?-i:UPDATE)|update(?=[^;]*\\bset )"
+                    + "|(?<=\" ?)update(?= (?:only )?(?:[\\w.]++(?: (?:as )?\\w++)?)? ?\"))"
                     + "|delete from|merge into|truncate(?: table)?)"
                     + "(?= |(?=\\()(?<=(?-i:UPDATE|TRUNCATE)|delete from|merge into|truncate table|\" ?update|\" ?truncate))");
     private static final Pattern TARGET = Pattern.compile(
@@ -257,24 +256,33 @@ class SqlRulesTest {
 
     /**
      * What the source gives to the names that stand behind an INSERT, however they are declared and wherever: a conflict clause
-     * may wait in a local variable. A value that is an INSERT of its own is read as its own statement.
+     * may wait in a local variable.
      */
     private static String namedValues(String insert, String text) {
         StringBuilder values = new StringBuilder();
-        Deque<String> names = new ArrayDeque<>(namesIn(insert));
         Set<String> read = new HashSet<>();
-        while (!names.isEmpty()) {
-            String name = names.removeFirst();
-            if (!read.add(name)) {
-                continue;
+        for (String name : namesIn(insert)) {
+            if (read.add(name)) {
+                values.append(valueOf(name, text, read));
             }
-            Matcher value = Pattern.compile("(?<![\\w.])" + name + ASSIGNED_OR_APPENDED).matcher(text);
-            while (value.find()) {
-                String given = value.group(1);
-                if (!INSERT.matcher(given).find()) {
-                    values.append(given);
-                    names.addAll(namesIn(given));
-                }
+        }
+        return values.toString();
+    }
+
+    /**
+     * All that the source gives to the name, in the order of the source. A name inside such a value is replaced by its own value
+     * in its place, so that the words of a statement keep their order; each name is replaced once. A value that is an INSERT of
+     * its own is read as its own statement.
+     */
+    private static String valueOf(String name, String text, Set<String> read) {
+        StringBuilder values = new StringBuilder();
+        Matcher value = Pattern.compile("(?<![\\w.])" + name + ASSIGNED_OR_APPENDED).matcher(text);
+        while (value.find()) {
+            String given = value.group(1);
+            if (!INSERT.matcher(given).find()) {
+                values.append(LITERAL_OR_NAME.matcher(given).replaceAll(part -> Matcher.quoteReplacement(
+                        part.group().startsWith("\"") || !read.add(part.group())
+                                ? part.group() : valueOf(part.group(), text, read))));
             }
         }
         return values.toString();
@@ -408,6 +416,7 @@ class SqlRulesTest {
                 Map.entry("DELETE FROM(history)", new Mutation("DELETE", "history")),
                 Map.entry("UPDATE(history) SET x=1", new Mutation("UPDATE", "history")),
                 Map.entry("sql(\"update(history) set x = 1\")", new Mutation("UPDATE", "history")),
+                Map.entry("sb.append(\"update history h \"); sb.append(\"set x = 1\");", new Mutation("UPDATE", "history")),
                 Map.entry("MERGE INTO(history) t USING s ON t.id = s.id", new Mutation("MERGE", "history")),
                 Map.entry("sql(\"truncate(history)\")", new Mutation("TRUNCATE", "history")),
                 Map.entry("sql(\"DELETE /* outer /* inner */ */ FROM history\")", new Mutation("DELETE", "history")));
@@ -483,6 +492,7 @@ class SqlRulesTest {
                 "sql(\"INSERT INTO history (id) VALUES (1) ON CONFLICT (id) DO NOTHING\")",
                 "static final String T = \"task\"; void f() { sql(\"DELETE FROM ONLY \" + T); b.generateUpsert(T, C, K, U); }",
                 "LOG.info(\"staged the update {} of {}\", update + 1, name);",
+                "throw new IllegalStateException(\"remove the other one and run the update again.\");",
                 "public String generateUpsert(String table, List<String> columns) { return null; }",
                 "repository.update(history); audit.add(truncate(history)); set.add(history);",
                 "String tail = \" RETURNING id\"; sql(\"INSERT INTO history (id) VALUES (1)\" + tail);",
