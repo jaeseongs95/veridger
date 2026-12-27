@@ -1077,20 +1077,6 @@
     min-width: 0;
   }
 
-  /* the actions stay beside the heading: the heading takes the room that is left, and buttons that a wider font does not fit
-     on one line wrap within their own column instead of moving below the heading */
-  @media (min-width: 37.5rem) {
-    .verification-page > .page-header {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) fit-content(60%);
-      align-items: start;
-    }
-
-    .verification-page .page-header-actions {
-      justify-content: flex-end;
-    }
-  }
-
   .verification-head {
     display: flex;
     flex-wrap: wrap;
