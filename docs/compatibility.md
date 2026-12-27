@@ -38,6 +38,10 @@ belong to what anybody can reach without signing in: the dynamic registration of
 with its selectors. One link, `op=test_link`, now links a case to any record that it checks, and the view `links` reads it. `migrate` moves
 every existing link of a case to a specification and every selector of a test scope to the new links, so none is lost.
 
+18.2.0 moves the default key folder of the attachments out of the settings folder, by a decision of the owner. The installer and
+the host updater move the folder of an existing installation once, and a folder that `local.yaml` names stays where it is
+([the key folder moves in 18.2.0](operations.md#the-key-folder-moves-in-1820)).
+
 The test adapters of 18.2.0 write as many case numbers, parts and attempts as a test has. A server of 18.1.1 or earlier refuses a
 file with more than 100 case numbers on a test, more than 200 parts of a result or more than 100 attempts, so upgrade the server
 before the adapters.

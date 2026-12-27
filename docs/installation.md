@@ -19,8 +19,10 @@ MCP server therefore never has the secrets of the admin web in its settings, and
 | `ledger.admin.token`, `ledger.admin.agent-token`, `spring.security.oauth2.client.registration.<id>.client-secret` (OpenID Connect) | admin web | `admin` |
 | `ledger.mcp.token` | MCP server, `ledger-cli mcp-check` | `mcp` |
 
-The key files of the attachments are not in the secret directory: they are in `<settings folder>/attachment-keys`, below no
-configuration tree (Spring Boot makes every file below a tree a property of the process).
+The key files of the attachments are not in the secret directory, nor in the settings folder or the data folder: they have a folder
+of their own, `/var/lib/<name>.attachment-keys` on Linux and `C:\ProgramData\<name>\attachment-keys` on Windows, below no
+configuration tree (Spring Boot makes every file below a tree a property of the process). Up to 18.1.1 it was
+`<settings folder>/attachment-keys`; an [update moves it once](operations.md#the-key-folder-moves-in-1820).
 
 | Key | Used by | Meaning |
 |---|---|---|
@@ -76,7 +78,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.admin.oauth.mcp-resource-url` | admin web | the address of `/mcp` that tokens are issued for, the same address as `ledger.mcp.oauth.public-url`, default `http://127.0.0.1:8765/mcp`. `https`, or plain `http` for a loopback host only; no user information, query or fragment. A request for another resource is refused |
 | `ledger.attachments.directory` | servers, CLI | where the files of the attachments are kept (the installer sets it to `<data folder>/attachments`); when it is not set the attachment tools are not registered |
 | `ledger.attachments.allowed-directories` | admin web | list of server absolute paths selectable on the Attachments page for new uploads |
-| `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory`, every folder of `allowed-directories` and every folder that uploads were sent to (the start fails when it is inside one of them); the installer sets it to `<settings folder>/attachment-keys`, beside the secret directory and not inside it |
+| `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory`, every folder of `allowed-directories` and every folder that uploads were sent to (the start fails when it is inside one of them); the installer sets it to `/var/lib/<name>.attachment-keys` on Linux and `<home>/attachment-keys` on Windows, outside the settings folder and the data folder |
 | `ledger.attachments.active-key-id` | servers, CLI | the key that new uploads are written with; `setup` writes it into `local.yaml`; the server does not start without the key file |
 | `ledger.service.account` | servers, CLI | Windows: the account that the private files (secrets, attachment keys, OAuth signing keys) are made readable for: `LOCAL_SERVICE` (default), `NETWORK_SERVICE` or `LOCAL_SYSTEM`. The installer writes it into `application.yaml` from `--service-account`; do not set it yourself |
 | `ledger.attachments.max-file-bytes` | servers, CLI | the largest file, default 64MB |
@@ -305,7 +307,7 @@ The release files are run with the rights of the host (the installers as root or
 ### Linux server
 
 Run as root; the user `veridger` is created when it is missing, `prepare-host` (Java) creates `/opt/<name>` (root, 0755),
-`/etc/<name>` (the service user, 0750), its `drivers` folder (root, 0755), its `secrets` folder with the folders `common`, `admin` and `mcp` and the folder `attachment-keys` (the service user, 0700), copies the
+`/etc/<name>` (the service user, 0750), its `drivers` folder (root, 0755), its `secrets` folder with the folders `common`, `admin` and `mcp` and the folder `/var/lib/<name>.attachment-keys` (the service user, 0700), copies the
 jars and the driver and renders the units into `/etc/systemd/system`, which are then enabled; the secrets are stored by the service
 user. A file that the installer did not render and that a rendered file replaces is kept as `<file>.backup`.
 
@@ -424,7 +426,7 @@ If an update fails after migration begins, the recovery marker `.schema-update-i
 Everything lives in `C:\ProgramData\<name>`. Both services run as LocalService (or the account of `--service-account=<account>`, which then takes its place in this section), restart after a failure (the WinSW
 configuration), and write their logs to the `logs` folder. `prepare-host` closes the folders to every account but SYSTEM and
 Administrators and gives LocalService its access in the same step (Java, with ACLs, no `icacls`): it reads and runs the jars and
-changes the settings, the logs and the data. The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` and each secret made in
+changes the settings, the logs and the data. The secrets are the installing user's: the folder of the secrets, its folders of the uses, the folder `attachment-keys` of the home and each secret made in
 them are created with an ACL for the installing user (everything) and for LocalService (read only), and for nobody else, so the
 services read them and the accounts the agents run as cannot. Nothing is handed over to LocalService (the installing user stays the owner and
 no privilege to take ownership is used), so the owner commands of `ledger-server-tool` keep working for the installing user, and a re-run of the

@@ -27,8 +27,8 @@ public interface HostPaths {
 
     /**
      * The folders of the secrets of an installation on this host: the secret directory, the folder of each use
-     * ({@link SecretFolder}) and the key folder of the attachments. The key folder is beside the others, in no folder that a
-     * process imports as a configuration tree.
+     * ({@link SecretFolder}) and the key folder of the attachments. The key folder is outside the settings folder, in no folder
+     * that a process imports as a configuration tree.
      */
     default List<Path> secretFolders(DeployLayout layout, @Nullable Path root) {
         List<Path> folders = new ArrayList<>();

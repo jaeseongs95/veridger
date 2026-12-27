@@ -30,6 +30,23 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 - **Independent pre-deployment approval:** Deploy only releases whose milestone scope has completed independent verification (`VERIFIED`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking defects across the target release and carried-over blockers, and with all required CI and quality checks passing.
 - **Chronological ledger registration:** Before starting any high-risk production deployment, schema migration, or rollback, register the deployment task in the project ledger and transition it to `ACTIVE` before modifying the host. Record execution evidence, installed version, schema state, and `/healthz` checks in chronological order rather than backfilling records after unlogged host changes.
 
+### The key folder moves in 18.2.0
+
+Up to 18.1.1 the installer kept the attachment keys in `<settings folder>/attachment-keys`. From 18.2.0 the folder is
+`/var/lib/<name>.attachment-keys` on Linux and `<home>/attachment-keys` on Windows. It is moved once, with every file, owner and
+permission unchanged:
+
+- A run of the installer of 18.2.0 or later moves it while the services are stopped, before it writes the settings. A run that
+  fails and puts the earlier settings back moves it back.
+- The host updater of 18.2.0 or later moves it during its next update and changes that one line of `application.yaml`. The update
+  from an 18.1 release on the **Updates** page runs the earlier updater, which does not move it: the installation keeps working
+  with the earlier folder until the next update or a run of the installer.
+- A key folder that `local.yaml` names (`ledger.attachments.key-directory`) is yours and stays where it is.
+- When both folders exist, nothing is moved and the update stops and names them. Compare the files, keep one folder with every key
+  at the place that the settings name, remove the other one and run the update again.
+
+After the move, point your key backup at the new folder.
+
 ### Update and migration procedure
 
 - For an update within a major version, open **Updates** and stage the verified release. Follow the [automatic PostgreSQL schema update procedure](installation.md#automatic-postgresql-schema-updates) to provision the updater's host configuration and migration credentials.
@@ -50,9 +67,9 @@ On Windows, check the two WinSW services with `Get-Service veridger,veridger-adm
 
 A backup of an instance has two parts that are stored apart. The attachment files are encrypted with the keys in `ledger.attachments.key-directory`, so a copy that holds both the files and their keys can be read by anyone who gets it. Keeping the keys in a separate backup means that one lost or stolen backup does not expose the attachments.
 
-- **Data backup.** Keep a consistent backup of the database, the attachment directory (`ledger.attachments.directory`), and the settings and secrets needed to start the instance, but neither the attachment key directory nor the OAuth signing key folder (`ledger.mcp.oauth.key-directory`). The signing key needs no backup: a start that finds no key in the folder makes a new one, and the public keys in the database keep verifying the tokens already issued, so connections continue. Keep it out of every backup that holds the database. The installer puts the key directory in the settings folder (`<settings folder>/attachment-keys`), so do not copy the settings folder as a whole: from it, back up exactly `application.yaml`, `mcp.yaml`, `admin.yaml`, `local.yaml` and the folders `secrets`, `drivers` and `driver-state`. The folder `update` holds only staged updates and is not needed to start. Use a quiesced instance or a backup method that gives a consistent set. Record the installed release, the schema version and the value of `ledger.attachments.active-key-id` (in `local.yaml` of the settings folder) with the backup. The value is a key id, not a key.
+- **Data backup.** Keep a consistent backup of the database, the attachment directory (`ledger.attachments.directory`), and the settings and secrets needed to start the instance, but neither the attachment key directory nor the OAuth signing key folder (`ledger.mcp.oauth.key-directory`). The signing key needs no backup: a start that finds no key in the folder makes a new one, and the public keys in the database keep verifying the tokens already issued, so connections continue. Keep it out of every backup that holds the database. The installer puts the key directory outside the settings folder and the data folder (`/var/lib/<name>.attachment-keys` on Linux, `<home>/attachment-keys` on Windows), so a copy of either holds no key; a copy of everything above them (`/var/lib`, the Windows home) does. From the settings folder, back up exactly `application.yaml`, `mcp.yaml`, `admin.yaml`, `local.yaml` and the folders `secrets`, `drivers` and `driver-state`. The folder `update` holds only staged updates and is not needed to start. Use a quiesced instance or a backup method that gives a consistent set. Record the installed release, the schema version and the value of `ledger.attachments.active-key-id` (in `local.yaml` of the settings folder) with the backup. The value is a key id, not a key.
 - **Key backup.** Copy the attachment key directory (one 32-byte file per key, named by its key id) to a separate medium with its own access control: a different storage location, different credentials, and only the people who restore keys may read it. Never put the key directory in the same backup set, archive or medium as the database or the attachment files.
-- **Encryption.** Encrypt both backups at rest, and keep the secret that decrypts the key backup away from the data backup. Encrypt the disks of the host as well: a copy of a host disk holds the key directory beside the data, and only disk encryption protects it.
+- **Encryption.** Encrypt both backups at rest, and keep the secret that decrypts the key backup away from the data backup. Encrypt the disks of the host as well: a copy of a host disk holds the key directory as well as the data, and only disk encryption protects it.
 - **Key changes.** After `ledger-server-tool attachments-key-create`, copy the new key file to the key backup before you set `active-key-id` to it. Otherwise, a data backup can hold files that no backed-up key can read. Keep each key file in the key backup while any data backup you keep has files written with that key, also after `attachments-rekey` has written the current files with another key.
 
 A dump that the schema update makes covers the database only; the attachment directory belongs in the data backup and the key directory in the key backup.

@@ -43,7 +43,7 @@ import org.veridger.servertool.secret.SecretFolder;
  * makes inside these folders inherits those entries. {@code mkdir}, {@code icacls} and {@code copy} did this.
  *
  * <p>The secrets are the installing user's: the secret directory with its folders of the uses ({@link SecretFolder}) and the folder of
- * the attachment keys ({@code etc\attachment-keys}, beside the secrets, in no configuration tree) are made with the ACL
+ * the attachment keys ({@code attachment-keys} of the home, in no configuration tree) are made with the ACL
  * of {@link ServicePrincipalAcl} (the installing user with everything, the service account with read; the entry of the settings
  * folder for the service account to modify is not carried over, because the ACL is written at once), and what the store of
  * secrets and the key setup make in them has the same two entries. Why the service account reads: it runs the services, which
@@ -188,8 +188,8 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
                 access.set(folder.path(), WindowsAccess.closedWith(system, administrators, service, folder.serviceRights()));
             }
             // The folders of the secrets and the folder of the attachment keys: the installing user with everything and the
-            // service account with read, set when the folder is made. An existing one is never changed. The settings folder holds an
-            // entry of the service account to modify that a new folder inherits, so the ACL is written at once, not left to inheritance.
+            // service account with read, set when the folder is made. An existing one is never changed. The folder above holds
+            // entries that a new folder inherits, so the ACL is written at once, not left to inheritance.
             List<AclEntry> forSecrets = ServicePrincipalAcl.ownerAndService(installer, service, true);
             for (Path secretFolder : secretFolders) {
                 if (!Files.isDirectory(secretFolder, LinkOption.NOFOLLOW_LINKS)) {

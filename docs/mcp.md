@@ -501,7 +501,7 @@ The history and detail views retain source references on older records.
   [back up and restore](operations.md#back-up-and-restore). The check moves a quarantined file back
   when its row exists again.
 - **Install.** The installer creates the attachment directory (owned by the service account, closed to every other account), the key
-  directory beside the secret directory (`attachment-keys`, not inside it), and the settings. 1.x evidence stays as the URI and digest it was recorded with: the import
+  directory outside the settings and data folders (`/var/lib/<name>.attachment-keys` on Linux, `<home>/attachment-keys` on Windows), and the settings. 1.x evidence stays as the URI and digest it was recorded with: the import
   fetches nothing.
 
 ## Standard MCP OAuth 2.1

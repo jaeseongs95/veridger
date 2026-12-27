@@ -8,9 +8,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
@@ -103,15 +105,47 @@ public class PrepareHostCommand implements Command {
                     throw new FailureException(ServerErrorCode.HOST_FAILED, source.toString(), "NoSuchFile");
                 }
             }
+        } catch (IOException e) {
+            throw HostFiles.failure(e);
+        }
+        // the keys move before the folders are made and before the settings that name their new folder are written
+        Optional<AttachmentKeyRelocation.Moved> keys = relocateKeys(platform, input.root(), layout);
+        boolean prepared = false;
+        try {
             platform.prepare(layout, input.root(), jars, driver, wrappers);
             for (Path file : files.writeIntoHost(platform, input.root(), renderer.render(parameters),
                     BackupNotice.told(output, messages))) {
                 output.info(messages.get("render-deploy.written", file.toString()));
             }
+            prepared = true;
         } catch (IOException e) {
             throw HostFiles.failure(e);
+        } finally {
+            if (!prepared) {
+                keys.ifPresent(this::putKeysBack);
+            }
         }
+        keys.ifPresent(moved -> output.info(
+                messages.get("prepare-host.keys-moved", moved.from().toString(), moved.to().toString())));
         output.info(messages.get("prepare-host.prepared", layout.name()));
+    }
+
+    private static Optional<AttachmentKeyRelocation.Moved> relocateKeys(ServicePlatform platform, @Nullable Path root,
+            DeployLayout layout) {
+        try {
+            return AttachmentKeyRelocation.relocate(platform.hostPath(root, layout.etc()),
+                    platform.hostPath(root, layout.attachmentKeyDirectory()));
+        } catch (IOException failure) {
+            throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, failure, String.valueOf(failure.getMessage()));
+        }
+    }
+
+    private void putKeysBack(AttachmentKeyRelocation.Moved keys) {
+        try {
+            keys.undo();
+        } catch (IOException failure) {
+            output.warn("Could not move the attachment keys back to " + keys.from() + "; they are in " + keys.to());
+        }
     }
 
     /** A platform whose service manager needs no wrapper program ({@link ServiceWrappers}) is not given one: the option is refused. */
