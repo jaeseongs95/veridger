@@ -33,7 +33,7 @@
         </div>
         <div class="form-field">
           <label for="set-name" th:text="#{rules.sets.name}">Set name</label>
-          <input id="set-name" name="name" type="text" required maxlength="200" autocomplete="off"
+          <input id="set-name" name="name" type="text" required th:maxlength="${@inputLimits.ruleSetName()}" autocomplete="off"
                  th:value="${createSetForm != null ? createSetForm.name() : ''}"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('name')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('name')} ? 'set-name-error'">

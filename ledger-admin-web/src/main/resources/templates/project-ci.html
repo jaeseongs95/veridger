@@ -110,7 +110,7 @@
       <div class="form-grid">
         <div class="form-field">
           <label for="ci-token-label" th:text="#{ci.tokens.label}">Label</label>
-          <input id="ci-token-label" name="label" type="text" maxlength="200" required
+          <input id="ci-token-label" name="label" type="text" th:maxlength="${@inputLimits.ciTokenLabel()}" required
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('tokenLabel')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('tokenLabel')} ? 'ci-token-label-error'"
                  th:value="${tokenForm.label()}" autocomplete="off">
@@ -210,7 +210,7 @@
       <div class="form-grid">
         <div class="form-field">
           <label for="ci-oidc-label" th:text="#{ci.oidc.label}">Label</label>
-          <input id="ci-oidc-label" name="label" type="text" maxlength="200" required
+          <input id="ci-oidc-label" name="label" type="text" th:maxlength="${@inputLimits.oidcLabel()}" required
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('policyLabel')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('policyLabel')} ? 'ci-oidc-label-error'"
                  th:value="${policyForm.label()}" autocomplete="off">
@@ -253,7 +253,7 @@
         </div>
         <div class="form-field">
           <label for="ci-oidc-ref-claim" th:text="#{ci.oidc.refClaim}">Ref metadata claim name (optional)</label>
-          <input id="ci-oidc-ref-claim" name="refClaim" type="text" spellcheck="false" maxlength="128"
+          <input id="ci-oidc-ref-claim" name="refClaim" type="text" spellcheck="false" th:maxlength="${@inputLimits.oidcClaimName()}"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('refClaim')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('refClaim')} ? 'ci-oidc-ref-claim-error'"
                  th:value="${policyForm.refClaim()}" autocomplete="off">
@@ -261,7 +261,7 @@
         </div>
         <div class="form-field">
           <label for="ci-oidc-commit-claim" th:text="#{ci.oidc.commitClaim}">Commit metadata claim name (optional)</label>
-          <input id="ci-oidc-commit-claim" name="commitClaim" type="text" spellcheck="false" maxlength="128"
+          <input id="ci-oidc-commit-claim" name="commitClaim" type="text" spellcheck="false" th:maxlength="${@inputLimits.oidcClaimName()}"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('commitClaim')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('commitClaim')} ? 'ci-oidc-commit-claim-error'"
                  th:value="${policyForm.commitClaim()}" autocomplete="off">

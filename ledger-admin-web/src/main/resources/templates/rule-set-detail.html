@@ -74,7 +74,7 @@
       <form method="post" th:action="@{/rule-sets/{code}/rename(code=${ruleSet.setCode()})}" class="form-wide">
         <div class="form-field">
           <label for="rename-set-name" th:text="#{rules.sets.name}">Set name</label>
-          <input id="rename-set-name" name="name" type="text" required maxlength="200" th:value="${renameSetForm.name()}"
+          <input id="rename-set-name" name="name" type="text" required th:maxlength="${@inputLimits.ruleSetName()}" th:value="${renameSetForm.name()}"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('setName')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('setName')} ? 'rename-set-name-error'">
           <p th:replace="~{fragments :: inputError('setName', 'rename-set-name-error')}">Not valid.</p>
