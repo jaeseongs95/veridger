@@ -100,8 +100,8 @@ public class TestCaseRepository {
 
     /**
      * What a page of the catalog holds: the cases that match every part that is given. {@code specId} is a specification the case
-     * checks, {@code tagCode} a tag it carries, {@code withoutTest} keeps the cases that no test checks, and {@code contains} is a text in the id, the title, the
-     * summary or the purpose, whatever its case.
+     * checks, {@code tagCode} a tag it carries, {@code withoutTest} keeps the cases that no test checks, {@code contains} is a text in the id, the title, the
+     * summary or the purpose, whatever its case; {@code unlinked} keeps the cases that no record links.
      */
     public record CaseFilter(@Nullable String milestoneId, @Nullable String kindCode, @Nullable TestCaseState state,
             @Nullable TestCasePriority priority, @Nullable String specId, @Nullable String tagCode, boolean withoutTest,
@@ -109,13 +109,6 @@ public class TestCaseRepository {
 
         /** Every case of the project. */
         public static final CaseFilter ALL = new CaseFilter(null, null, null, null, null, null, false, null, false);
-
-        /** A filter of cases whether a record links them or not. */
-        public CaseFilter(@Nullable String milestoneId, @Nullable String kindCode, @Nullable TestCaseState state,
-                @Nullable TestCasePriority priority, @Nullable String specId, @Nullable String tagCode, boolean withoutTest,
-                @Nullable String contains) {
-            this(milestoneId, kindCode, state, priority, specId, tagCode, withoutTest, contains, false);
-        }
     }
 
     static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, summary, purpose, preconditions, "
