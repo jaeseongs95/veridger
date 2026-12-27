@@ -88,7 +88,7 @@ class WirePathInputsTest {
                         Set.of("ci_token", "oidc_trust")),
                 Arguments.of("TestsController", List.of(TestsController.CASE_INPUTS),
                         List.of("tests-case-new", "tests-case", "fragments"), List.of(write + "TestCaseSaveOperation"),
-                        Set.of("milestones", "spec_ids")),
+                        Set.of("milestones")),
                 Arguments.of("MilestonesController", List.of(MilestonesController.INPUTS), List.of("milestones", "milestone-parts"),
                         List.of(admin + "MilestoneService"),
                         Set.of("entity", "id", "move_after_id", "move_before_id", "move_to")),

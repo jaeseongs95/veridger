@@ -662,13 +662,20 @@ class MilestoneWorkspaceTest {
     @DisplayName("the runs of a milestone show its code coverage, whether the minimum of the project is met and how it differs from the milestone before; the page of the run has the numbers and the commit, and a milestone without numbers never reads as met")
     void theRunsShowTheCodeCoverage() throws Exception {
         var project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_upload"), null, null),
+                TestOwners.OWNER);
         String before = milestoneNamed(project, "covered-1");
         String now = milestoneNamed(project, "covered-2");
         String none = milestoneNamed(project, "covered-3");
         String commit = "c".repeat(40);
-        coverages.insert(run(project, "covered-1"), new CodeCoverage(commit, new CodeCoverage.Part(100, 70), new CodeCoverage.Part(0, 0)));
+        String earlier = run(project, "covered-1");
         String run = run(project, "covered-2");
-        coverages.insert(run, new CodeCoverage(commit, new CodeCoverage.Part(1000, 799), new CodeCoverage.Part(4, 1)));
+        jdbc.inTransaction(() -> {
+            coverages.insert(earlier, new CodeCoverage(commit, new CodeCoverage.Part(100, 70), new CodeCoverage.Part(0, 0)));
+            coverages.insert(run, new CodeCoverage(commit, new CodeCoverage.Part(1000, 799), new CodeCoverage.Part(4, 1)));
+        });
         var browser = Browser.signedIn(mvc);
         String tab = "/milestones/workspace?project=" + project.project() + "&kind=test_run&milestoneId=";
 

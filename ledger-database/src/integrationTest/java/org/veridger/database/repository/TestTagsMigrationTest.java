@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.nio.file.Path;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -26,13 +27,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.Parallel;
@@ -57,6 +58,8 @@ class TestTagsMigrationTest {
     private static final String FILE = "V64__test_tags.sql";
     private static final Instant T0 = Instant.parse("2026-12-23T00:00:00Z");
 
+    @TempDir
+    Path temp;
     private DataSource owner;
     private JdbcClient jdbc;
     private SchemaMigrator migrator;
@@ -65,8 +68,9 @@ class TestTagsMigrationTest {
     void aLedgerOfTwoProjectsBeforeTheFile(Databases databases) {
         owner = Databases.tablesOf(databases.newDatabaseAt(BEFORE));
         jdbc = TestSql.client(owner);
+        // the files up to the one of the tags: a later file moves the selectors into another table
         migrator = SchemaFiles.migrator(owner, jdbc.sql("SELECT current_schema()").query(String.class).single(),
-                SchemaProperties.DEFAULT_LOCATION, T0);
+                SchemaFiles.shippedUpTo(temp.resolve("v64"), 64).toUri().toString(), T0);
         for (String project : List.of("a", "b")) {
             jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES (:id, :code, 'Project', 1, 'user:owner')")
                     .param("id", project).param("code", "P" + project.toUpperCase(Locale.ROOT)).update();

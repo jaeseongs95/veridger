@@ -31,7 +31,7 @@ import org.veridger.domain.error.ValidationReason;
 public final class Failures {
 
     /** More arguments than any message pattern has placeholders. */
-    public static final List<String> ARGS = List.of("arg0", "arg1", "arg2", "arg3", "arg4");
+    public static final List<String> ARGS = List.of("arg0", "arg1", "arg2", "arg3", "arg4", "arg5");
 
     /** Every constant of the seven code enums. */
     public static Stream<ErrorCode> allCodes() {

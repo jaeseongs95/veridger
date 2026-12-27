@@ -45,12 +45,13 @@ class BatchWireTest {
                     List.of(new RecordVerificationCommand.TargetInput("issue", "P-I-0001")), "method",
                     List.of(new RecordVerificationCommand.ItemInput("what", "how", "expected", "actual", "PASS")), "PASS",
                     "reason", "time", "environment", List.of("attachment"));
-            case TEST_SCOPE -> new BatchOpInput.TestScope("project", "task", "P-T-0001", "add", "ms-id", "1.0.0",
-                    "INCLUDE", "TAG", "fast", 1, "reason");
+            case TEST_LINK -> new BatchOpInput.TestLink("project", "task", "P-T-0001", "add", "ms-id", "1.0.0",
+                    "INCLUDE", "TAG", "fast", 1, 1, "reason");
+            case PURPOSE -> new BatchOpInput.Purpose("project", "propose", "P-P-0001", "what it is for", 1L, "reason");
             case TEST_TAG -> new BatchOpInput.TestTag("project", "rename", "FAST", "fast", 1L, "reason");
             case TEST_CASE_SAVE -> new BatchOpInput.TestCaseSave("project", "P-TC-UNIT-0001", 1L, "UNIT", "Title", null,
                     "Verify behavior", "Pre", "Inputs", "Steps", "Expected", "Post", "Environment", "P1", List.of("fast"),
-                    "ACTIVE", List.of("ms-id"), List.of("1.0.0"), List.of("P-S-0001"), "reason");
+                    "ACTIVE", List.of("ms-id"), List.of("1.0.0"), "reason");
         };
     }
 

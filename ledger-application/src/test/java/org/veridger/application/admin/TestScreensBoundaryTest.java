@@ -43,7 +43,6 @@ import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -78,7 +77,7 @@ class TestScreensBoundaryTest {
 
     private record Harness(TestScreens screens, TestCaseScreens caseScreens, TestRunScreens runScreens, ChoiceLists choices, MilestoneService milestones,
             MilestoneRepository milestoneRepo, ProjectAttributeService attributes, TestCaseRepository cases,
-            LinkedTestRepository linkedTests, TestCaseSpecRepository caseSpecs, SpecRepository specs,
+            LinkedTestRepository linkedTests, SpecRepository specs,
             TestRunRepository runs, TestScopeRepository scopes,
             TestIngestRepository ingests, Cursors cursors, PageSessions pageSessions,
             ConsoleTestService consoleTests) {
@@ -91,7 +90,6 @@ class TestScreensBoundaryTest {
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
         LinkedTestRepository linkedTests = mock(LinkedTestRepository.class);
-        TestCaseSpecRepository caseSpecs = mock(TestCaseSpecRepository.class);
         SpecRepository specs = mock(SpecRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestScopeRepository scopes = mock(TestScopeRepository.class);
@@ -113,13 +111,13 @@ class TestScreensBoundaryTest {
         when(attributes.of(anyString())).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef, ciGateDef),
                 List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
         TestTagRepository tags = mock(TestTagRepository.class);
-        TestCaseViews caseViews = new TestCaseViews(linkedTests, tags, caseSpecs, specs, scopes);
+        TestCaseViews caseViews = new TestCaseViews(linkedTests, tags, specs, scopes);
         TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, pageSessions, consoleTests);
         TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews, runs, cursors,
                 pageSessions, consoleTests);
         TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests,
                 mock(CoverageReads.class), cursors, pageSessions);
-        return new Harness(screens, caseScreens, runScreens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, caseSpecs, specs,
+        return new Harness(screens, caseScreens, runScreens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, specs,
                 runs, scopes, ingests, cursors, pageSessions, consoleTests);
     }
 
@@ -302,9 +300,9 @@ class TestScreensBoundaryTest {
         verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1");
         assertThat(Objects.requireNonNull(failureRef.get()).get().attributes().get("editFormFailed")).isEqualTo(false);
 
-        assertThat(h.caseScreens.changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", true, "op-spec-1", failureRef::set))
+        assertThat(h.caseScreens.changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", 1, true, "op-spec-1", failureRef::set))
                 .isEqualTo("ACME-TC-UNIT-0002");
-        verify(h.consoleTests).changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", true, "op-spec-1");
+        verify(h.consoleTests).changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", 1, true, "op-spec-1");
 
         // Migrated pre-v17 prior_id resolves to the canonical v17 id for edits and milestone links.
         EditCaseForm priorEdit = new EditCaseForm("P1", "ACME-TC-000002", 1L, "Updated", null, "New purpose", null, null,

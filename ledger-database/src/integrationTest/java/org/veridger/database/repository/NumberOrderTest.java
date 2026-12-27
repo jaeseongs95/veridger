@@ -91,13 +91,11 @@ class NumberOrderTest {
         List<String> cases = rows.numbered(2000, 9999, 10000, 10001);
         List<String> mixed = List.of(cases.get(2), cases.get(0), cases.get(3), cases.get(1));
         Owner task = new Owner(HistoryEntity.TASK.token(), project.code().value() + "-T-0001");
-        String spec = seed.spec(project, 1, "a specification", T0).id().value();
         String runId = project.code().value() + "-TR-0001";
         TestCaseRepository catalog = ctx.bean(TestCaseRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
         TestScopeDropRepository drops = ctx.bean(TestScopeDropRepository.class);
-        TestCaseSpecRepository specs = ctx.bean(TestCaseSpecRepository.class);
         long history = historyRow();
         ctx.txVoid(() -> {
             catalog.linkCases(mixed.stream().map(each -> new TestCaseRepository.MilestoneLink(id, each, milestone, false, 0,
@@ -106,7 +104,6 @@ class NumberOrderTest {
                     null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0, null, 0));
             StoredResults.insert(ctx, runId, mixed.stream().map(each -> new Result(each, 1, TestOutcome.PASS, false, 1, 1L, null)).toList());
             scopes.replaceMembers(task, id, milestone, mixed);
-            mixed.forEach(each -> specs.link(new TestCaseSpecRepository.Link(id, each, spec, Seed.ALICE.value(), T0)));
         });
 
         assertThat(paged(after -> runs.resultPage(runId, after, false, 1).stream().map(Result::caseId).toList()))
@@ -114,10 +111,6 @@ class NumberOrderTest {
         assertThat(paged(after -> catalog.milestoneCasePage(id, milestone, MilestoneCaseView.ALL, null, after, 1, false).stream()
                 .map(CaseCandidate::caseId).toList())).as("cases of a milestone").containsExactlyElementsOf(cases);
         assertThat(scopes.members(task)).as("scope of a task").containsExactlyElementsOf(cases);
-        assertThat(specs.casesOfSpec(spec)).extracting(TestCaseSpecRepository.Link::caseId).as("cases of a specification")
-                .containsExactlyElementsOf(cases);
-        assertThat(specs.casesOfSpecs(id, List.of(spec)).get(spec)).extracting(TestCaseSpecRepository.Link::caseId)
-                .containsExactlyElementsOf(cases);
 
         ctx.txVoid(() -> {
             scopes.replaceMembers(task, id, milestone, List.of());

@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -15,13 +16,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.Parallel;
@@ -43,6 +44,8 @@ class TestCaseNumbersMigrationTest {
     private static final int BEFORE = 60;
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
 
+    @TempDir
+    Path temp;
     private DataSource owner;
     private DataSource app;
     private JdbcClient jdbc;
@@ -55,7 +58,8 @@ class TestCaseNumbersMigrationTest {
         jdbc = TestSql.client(owner);
         String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
         app = SchemaDataSource.of(copy.app(), schema);
-        migrator = SchemaFiles.migrator(owner, schema, SchemaProperties.DEFAULT_LOCATION, T0);
+        // the files up to the one of the numbers: a later file moves the selectors into another table
+        migrator = SchemaFiles.migrator(owner, schema, SchemaFiles.shippedUpTo(temp.resolve("v61"), 61).toUri().toString(), T0);
     }
 
     /** A project with one milestone and three cases. */
@@ -120,7 +124,7 @@ class TestCaseNumbersMigrationTest {
                 "by-PREFIX 1 INCLUDE CASE a-1 claude:a a|1.0", "by-PREFIX 2 INCLUDE CASE a-3 claude:a a|1.0",
                 "by-GLOB 1 INCLUDE CASE a-1 claude:a a|1.0", "by-GLOB 2 INCLUDE CASE a-3 claude:a a|1.0",
                 "by-PATH 1 INCLUDE CASE a-1 claude:a a|1.0", "by-PATH 2 INCLUDE CASE a-3 claude:a a|1.0",
-                "by-tag 2 INCLUDE TAG SMOKE claude:a a|1.0", "by-tag 7 EXCLUDE KIND E2E claude:b a|1.0");
+                "by-tag 2 INCLUDE TAG smoke claude:a a|1.0", "by-tag 7 EXCLUDE KIND E2E claude:b a|1.0");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9967")

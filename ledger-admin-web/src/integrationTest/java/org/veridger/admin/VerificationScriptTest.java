@@ -277,8 +277,8 @@ class VerificationScriptTest {
         String task = seeds.task(project, "Task blocked by test gate");
         milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
-                        gateCase, null, Seeds.REASON)));
+                new BatchOpInput.TestLink(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, null, Seeds.REASON)));
 
         JsonNode result = run("/tasks/detail?id=" + task, """
                 const awm = window.awm;

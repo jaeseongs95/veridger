@@ -42,7 +42,7 @@ import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
-import org.veridger.application.write.WriteResult.TestScopeResult;
+import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
@@ -93,22 +93,22 @@ class TestScopeReviewTest {
                 s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
     }
 
-    private static TestScopeResult scope(Scenario s, BatchOpInput.TestScope op) {
-        return (TestScopeResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(op))
+    private static TestLinkResult scope(Scenario s, BatchOpInput.TestLink op) {
+        return (TestLinkResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(op))
                 .results().getFirst();
     }
 
-    private static BatchOpInput.TestScope add(Scenario s, String task, @Nullable String mode, String kind, String pattern) {
+    private static BatchOpInput.TestLink add(Scenario s, String task, @Nullable String mode, String kind, String pattern) {
         return TestRuns.rule(s, "task", task, mode, kind, pattern);
     }
 
     /** The operation that takes the case with this title out of the scope of the task. */
-    private static BatchOpInput.TestScope exclude(Scenario s, String task, String title) {
+    private static BatchOpInput.TestLink exclude(Scenario s, String task, String title) {
         return add(s, task, "EXCLUDE", "CASE", TestRuns.caseId(s, title));
     }
 
-    private static BatchOpInput.TestScope remove(Scenario s, String task, int selectorNo) {
-        return new BatchOpInput.TestScope(s.projectId(), "task", task, "remove", null, null, null, null, null, selectorNo,
+    private static BatchOpInput.TestLink remove(Scenario s, String task, int selectorNo) {
+        return new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, null, null, null, null, null, selectorNo,
                 Scenario.REASON);
     }
 
@@ -130,27 +130,27 @@ class TestScopeReviewTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(none).reason()).isEqualTo(ValidationReason.TEST_SCOPE_MILESTONE);
 
-        TestScopeResult first = scope(s, add(s, task, null, "TAG", "a"));
-        assertThat(first.selectorNo()).isEqualTo(1);
+        TestLinkResult first = scope(s, add(s, task, null, "TAG", "a"));
+        assertThat(first.linkNo()).isEqualTo(1);
         assertThat(first.members()).isEqualTo(2);
         assertThat(first.left()).isZero();
 
-        TestScopeResult narrowed = scope(s, exclude(s, task, "a::two"));
-        assertThat(narrowed.selectorNo()).isEqualTo(2);
+        TestLinkResult narrowed = scope(s, exclude(s, task, "a::two"));
+        assertThat(narrowed.linkNo()).isEqualTo(2);
         assertThat(narrowed.members()).isEqualTo(1);
         assertThat(narrowed.left()).isEqualTo(1);
 
-        var stray = Expect.failure(() -> scope(s, new BatchOpInput.TestScope(s.projectId(), "task", task, "remove",
-                null, null, null, "CASE", null, 2, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        var stray = Expect.failure(() -> scope(s, new BatchOpInput.TestLink(s.projectId(), "task", task, "remove",
+                null, null, null, "CASE", null, null, 2, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(stray).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
-        TestScopeResult back = scope(s, remove(s, task, 2));
+        TestLinkResult back = scope(s, remove(s, task, 2));
         assertThat(back.members()).isEqualTo(2);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'TEST_SCOPE' AND entity_id = ?").param(task).query(Long.class).single())
                 .isEqualTo(3);
 
-        TestReadService.View read = view(s, "scope", task);
-        assertThat(Objects.requireNonNull(read.scope()).selectors()).extracting(TestReadService.SelectorRow::selectorNo)
+        TestReadService.View read = view(s, "links", task);
+        assertThat(Objects.requireNonNull(read.links()).links()).extracting(TestReadService.LinkRow::linkNo)
                 .containsExactly(1);
         assertThat(read.gaps()).extracting(TestReadService.GapRow::title).containsExactlyInAnyOrder("a::one",
                 "a::two");
@@ -159,11 +159,11 @@ class TestScopeReviewTest {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Milestone(s.projectId(), "15.2.0", Scenario.REASON, null, null, taskItem(task), null),
                 new BatchOpInput.Milestone(s.projectId(), MILESTONE, Scenario.REASON, null, null, null, taskItem(task))));
-        assertThatThrownBy(() -> scope(s, new BatchOpInput.TestScope(s.projectId(), "task", task, "remove", null, "15.2.0", null, null,
-                null, 1, Scenario.REASON)))
+        assertThatThrownBy(() -> scope(s, new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, "15.2.0", null, null,
+                null, null, 1, Scenario.REASON)))
                 .satisfies(refusal("ops[0].milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "15.2.0"));
 
-        TestScopeResult emptied = scope(s, remove(s, task, 1));
+        TestLinkResult emptied = scope(s, remove(s, task, 1));
         assertThat(emptied.members()).isZero();
         assertThat(emptied.left()).isEqualTo(2);
         TestRuns.newCase(s, "c::four", "15.2.0");
@@ -186,16 +186,16 @@ class TestScopeReviewTest {
 
         // the suite no longer has the test of suite::case3: the case stays where it was, without a test
         sync(s, titles(2));
-        assertThat(view(s, "scope", task).gaps()).hasSize(3)
+        assertThat(view(s, "links", task).gaps()).hasSize(3)
                 .filteredOn(TestReadService.GapRow::withoutTest).extracting(TestReadService.GapRow::title)
                 .containsExactly("suite::case3");
         TestRuns.unlink(s, "suite::case3", milestoneId);
-        assertThat(view(s, "scope", task).gaps()).hasSize(2);
+        assertThat(view(s, "links", task).gaps()).hasSize(2);
 
         // the gate still asks for a scope: a task cannot be completed by taking all its cases away
         TestRuns.unlink(s, "suite::case2", milestoneId);
         TestRuns.unlink(s, "suite::case1", milestoneId);
-        assertThat(view(s, "scope", task).gaps()).isEmpty();
+        assertThat(view(s, "links", task).gaps()).isEmpty();
         assertThat(Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null)),
@@ -267,14 +267,14 @@ class TestScopeReviewTest {
         String task = taskIn(s);
         List<BatchOpInput> rules = Stream.of(titles(60))
                 .<BatchOpInput>map(title -> add(s, task, null, "CASE", TestRuns.caseId(s, title))).toList();
-        assertThat(((TestScopeResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), rules).results()
+        assertThat(((TestLinkResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), rules).results()
                 .getLast()).members()).isEqualTo(60);
-        assertThat(Objects.requireNonNull(view(s, "scope", task).scope()).selectors()).hasSize(60);
+        assertThat(Objects.requireNonNull(view(s, "links", task).links()).links()).hasSize(60);
 
         String unknown = s.code() + "-TC-UNIT-9999";
         assertThat(Expect.failure(() -> scope(s, add(s, task, null, "CASE", unknown)), LookupCode.NOT_FOUND).args())
                 .containsExactly("test_case", unknown);
-        assertThat(Objects.requireNonNull(view(s, "scope", task).scope()).selectors()).hasSize(60);
+        assertThat(Objects.requireNonNull(view(s, "links", task).links()).links()).hasSize(60);
     }
 
     /** The tests of suite::case1..9, and the one of suite::case10 turned off. */
@@ -299,7 +299,7 @@ class TestScopeReviewTest {
         completedThenReturned(s, task);
 
         String two = TestRuns.caseId(s, "a::two");
-        int excluded = scope(s, exclude(s, task, "a::two")).selectorNo();
+        int excluded = scope(s, exclude(s, task, "a::two")).linkNo();
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(two);
         scope(s, remove(s, task, excluded));
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
@@ -317,7 +317,7 @@ class TestScopeReviewTest {
         // a pass after the return meets the case, so nobody has to look at it when it goes
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         pass(s, "a::two");
-        TestScopeResult allowed = scope(s, exclude(s, task, "a::two"));
+        TestLinkResult allowed = scope(s, exclude(s, task, "a::two"));
         assertThat(allowed.members()).isEqualTo(1);
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
     }
@@ -325,7 +325,7 @@ class TestScopeReviewTest {
     private static void retag(Scenario s, String caseId, long version, String tag) {
         s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseId,
                 version, null, null, null, null, null, null, null, null, null, null, null, List.of(TestRuns.tag(s, tag)), null, null,
-                null, null, Scenario.REASON));
+                null, Scenario.REASON));
     }
 
     /** Completes the task with its author; a minute later the reviewer returns it to work. */
@@ -357,7 +357,7 @@ class TestScopeReviewTest {
         s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "task", task, s.task(task).version(),
                 "COMPLETED", Scenario.REASON, null, "Temporary waiver pending fixture repair");
 
-        int excluded = scope(s, exclude(s, task, "c::two")).selectorNo();
+        int excluded = scope(s, exclude(s, task, "c::two")).linkNo();
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(TestRuns.caseId(s, "c::two"));
         scope(s, remove(s, task, excluded));
 
@@ -365,7 +365,7 @@ class TestScopeReviewTest {
                 new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "VERIFIED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
         assertThat(verified.to()).isEqualTo("VERIFIED");
-        TestScopeResult afterVerify = scope(s, exclude(s, task, "c::two"));
+        TestLinkResult afterVerify = scope(s, exclude(s, task, "c::two"));
         assertThat(afterVerify.members()).isEqualTo(1);
         assertThat(TestRuns.dropped(s, "TASK", task)).isEmpty();
     }
@@ -383,13 +383,13 @@ class TestScopeReviewTest {
         String other = projectForTests(s);
         TestScopeRepository scopes = s.bean(TestScopeRepository.class);
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner("TASK", task);
-        List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
+        List<TestScopeRepository.Link> selectors = scopes.links(s.projectId(), owner);
 
         assertThatThrownBy(() -> move(s, task, other, batched))
                 .satisfies(refusal(batched ? "ops[0].project_id" : "project_id", ValidationReason.TEST_SCOPE_REDUCED, "1", "2", "0"));
 
         assertThat(s.task(task).projectId().value()).isEqualTo(s.projectId());
-        assertThat(scopes.selectors(owner)).isEqualTo(selectors);
+        assertThat(scopes.links(s.projectId(), owner)).isEqualTo(selectors);
         assertThat(scopes.members(owner)).hasSize(2);
     }
 
@@ -409,20 +409,20 @@ class TestScopeReviewTest {
         move(s, task, other, batched);
 
         assertThat(s.task(task).projectId().value()).isEqualTo(other);
-        assertThat(scopes.selectors(owner)).isEmpty();
+        assertThat(scopes.links(s.projectId(), owner)).isEmpty();
         List<HistoryEntry> ended = s.history(HistoryEntity.TEST_SCOPE, task).stream().skip(2).toList();
         assertThat(ended).extracting(HistoryEntry::projectId).containsExactly(s.projectId(), s.projectId());
-        assertThat(ended).extracting(row -> s.changes(Objects.requireNonNull(row.id())).entries().get("selector"))
+        assertThat(ended).extracting(row -> s.changes(Objects.requireNonNull(row.id())).entries().get("link"))
                 .containsExactly(new Change("#1 INCLUDE TAG M", null), new Change("#2 INCLUDE TAG N", null));
 
         MilestoneService milestones = s.bean(MilestoneService.class);
         milestones.add(other, "next", null);
         String next = milestones.list(other, true).getFirst().id();
         milestones.changeItemLink(other, next, HistoryEntity.TASK, task, true);
-        TestScopeResult scoped = scope(s, new BatchOpInput.TestScope(other, "task", task, "add", null, null, null, "KIND",
-                "UNIT", null, Scenario.REASON));
+        TestLinkResult scoped = scope(s, new BatchOpInput.TestLink(other, "task", task, "add", null, null, null, "KIND",
+                "UNIT", null, null, Scenario.REASON));
         assertThat(scoped.milestoneId()).isEqualTo(next);
-        assertThat(scoped.selectorNo()).isEqualTo(1);
+        assertThat(scoped.linkNo()).isEqualTo(1);
     }
 
     /** A task in the milestone whose id names no project, so that it can move. */

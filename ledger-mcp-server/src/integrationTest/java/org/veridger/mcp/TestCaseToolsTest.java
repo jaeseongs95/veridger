@@ -86,7 +86,7 @@ class TestCaseToolsTest {
         assertThat(save.required()).containsExactlyInAnyOrder("project_id", "reason", "operationKey");
         assertThat(save.properties()).containsKeys("id", "expected_version", "kind", "title", "purpose",
                 "preconditions", "inputs", "steps", "expected_result", "postconditions", "environment", "priority",
-                "tags", "state", "milestone_ids", "milestones", "spec_ids", "_hostAttestation");
+                "tags", "state", "milestone_ids", "milestones", "_hostAttestation").doesNotContainKey("spec_ids");
         assertThat(save.at("priority").orElseThrow().allowed()).containsExactly("", "P1", "P2", "P3");
         assertThat(save.at("state").orElseThrow().allowed()).containsExactly("ACTIVE", "RETIRED");
 
@@ -112,7 +112,7 @@ class TestCaseToolsTest {
         assertThat(tests.properties()).containsKeys("view", "milestone_id", "milestone", "id", "kind", "state",
                 "priority", "spec_id", "without_test", "contains", "unmet_only", "_hostAttestation");
         assertThat(tests.at("view").orElseThrow().allowed())
-                .containsExactly("catalog", "case", "runs", "run", "gaps", "scope", "tags");
+                .containsExactly("catalog", "case", "runs", "run", "gaps", "links", "tags", "purposes", "coverage");
         assertThat(tests.at("state").orElseThrow().allowed()).containsExactly("ACTIVE", "RETIRED");
         assertThat(tests.at("priority").orElseThrow().allowed()).containsExactly("P1", "P2", "P3");
     }
@@ -233,12 +233,12 @@ class TestCaseToolsTest {
         Map<String, String> work = Map.of("task", task, "issue", issue);
         String why = "The export was removed";
         for (Map<String, Object> change : List.of(Map.<String, Object>of("action", "add", "kind", "CASE", "pattern", lost),
-                Map.<String, Object>of("action", "remove", "selector_no", 1))) {
+                Map.<String, Object>of("action", "remove", "link_no", 1))) {
             work.forEach((entity, id) -> {
                 assertThat(session.ok("ledger_" + entity, Args.of().with("id", id), JsonNode.class).has("dropped_cases"))
                         .isFalse();
                 Map<String, Object> op = new HashMap<>(change);
-                op.putAll(Map.of("op", "test_scope", "project_id", project, "entity", entity, "id", id, "reason", why));
+                op.putAll(Map.of("op", "test_link", "project_id", project, "entity", entity, "id", id, "reason", why));
                 Map<String, Object> ops = call(Scenario.AUTHOR, "ops", List.of(op));
                 ops.remove("reason");
                 session.ok("ledger_batch", ops, JsonNode.class);
@@ -259,7 +259,7 @@ class TestCaseToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10276")
     @Test
-    @DisplayName("ledger_batch takes the action and the entity of test_scope and test_tag in any case and an empty mode as INCLUDE, as it always has and as the schema allows; a value that is none of them is refused with its name")
+    @DisplayName("ledger_batch takes the action and the entity of test_link and test_tag in any case and an empty mode as INCLUDE, as it always has and as the schema allows; a value that is none of them is refused with its name")
     void otherSpellingsStayValid(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
@@ -268,15 +268,15 @@ class TestCaseToolsTest {
         String task = session.ok("ledger_task_save", Args.from(session.mapper(),
                 Calls.TaskSave.create(project, "scoped task", Scenario.AUTHOR)).with("milestone", MILESTONE),
                 WriteOutputs.Saved.class).id();
-        Map<String, Object> scope = Map.of("op", "test_scope", "project_id", project, "entity", "TASK", "id", task, "action", "ADD",
+        Map<String, Object> scope = Map.of("op", "test_link", "project_id", project, "entity", "TASK", "id", task, "action", "ADD",
                 "mode", "", "kind", "KIND", "pattern", "UNIT", "reason", Scenario.REASON);
         Map<String, Object> tag = Map.of("op", "test_tag", "project_id", project, "action", "CREATE", "code", "SLOW", "name", "slow",
                 "reason", Scenario.REASON);
 
         session.ok("ledger_batch", batch(List.of(scope, tag)), JsonNode.class);
 
-        assertThat(Objects.requireNonNull(session.ok("ledger_tests", read(project, "view", "scope", "id", task),
-                TestOutputs.Tests.class).scope()).selectors()).extracting(TestOutputs.Selector::mode).containsExactly("INCLUDE");
+        assertThat(Objects.requireNonNull(session.ok("ledger_tests", read(project, "view", "links", "id", task),
+                TestOutputs.Tests.class).links()).links()).extracting(TestOutputs.Link::mode).containsExactly("INCLUDE");
         for (Map<String, Object> op : List.of(scope, tag)) {
             Map<String, Object> unknown = new HashMap<>(op);
             unknown.put("action", "ERASE");
@@ -307,12 +307,12 @@ class TestCaseToolsTest {
                 WriteOutputs.Saved.class).id();
 
         Map<String, Object> ops = call(Scenario.AUTHOR, "ops", List.of(
-                Map.of("op", "test_scope", "project_id", project, "entity", "task", "id", task, "action", "add",
+                Map.of("op", "test_link", "project_id", project, "entity", "task", "id", task, "action", "add",
                         "kind", "KIND", "pattern", "UNIT", "reason", Scenario.REASON)));
         ops.remove("reason");
         JsonNode batch = session.ok("ledger_batch", ops, JsonNode.class);
         JsonNode scoped = batch.path("results").get(0);
-        assertThat(scoped.path("selector_no").asInt()).isEqualTo(1);
+        assertThat(scoped.path("link_no").asInt()).isEqualTo(1);
         assertThat(scoped.path("members").asInt()).isEqualTo(2);
 
         // Removed test_plan entity is rejected by ledger_review
@@ -321,9 +321,9 @@ class TestCaseToolsTest {
         assertThat(badEntity.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(badEntity.issues()).extracting(ToolError.Issue::path).containsExactly("entity");
 
-        TestOutputs.Tests scope = session.ok("ledger_tests", read(project, "view", "scope", "id", task),
+        TestOutputs.Tests scope = session.ok("ledger_tests", read(project, "view", "links", "id", task),
                 TestOutputs.Tests.class);
-        assertThat(Objects.requireNonNull(scope.scope()).selectors()).extracting(TestOutputs.Selector::pattern)
+        assertThat(Objects.requireNonNull(scope.links()).links()).extracting(TestOutputs.Link::pattern)
                 .containsExactly("UNIT");
         assertThat(scope.gaps()).extracting(TestOutputs.Gap::caseId, TestOutputs.Gap::standing).containsExactlyInAnyOrder(
                 Tuple.tuple(one, "NOT_RUN"),
@@ -602,7 +602,7 @@ class TestCaseToolsTest {
                 Calls.TaskSave.create(project, "protected task", Scenario.AUTHOR)).with("milestone", MILESTONE),
                 WriteOutputs.Saved.class).id();
         Map<String, Object> scopeBatch = call(Scenario.AUTHOR, "ops", List.of(
-                Map.of("op", "test_scope", "project_id", project, "entity", "task", "id", task, "action", "add",
+                Map.of("op", "test_link", "project_id", project, "entity", "task", "id", task, "action", "add",
                         "kind", "TAG", "pattern", "GUARD", "reason", Scenario.REASON)));
         scopeBatch.remove("reason");
         session.ok("ledger_batch", scopeBatch, JsonNode.class);
@@ -833,7 +833,7 @@ class TestCaseToolsTest {
     }
 
     private static Map<String, Object> scopeOp(String project, String kind, String id, String mode, String caseId) {
-        return Map.of("op", "test_scope", "project_id", project, "entity", kind, "id", id, "action", "add", "mode", mode, "kind",
+        return Map.of("op", "test_link", "project_id", project, "entity", kind, "id", id, "action", "add", "mode", mode, "kind",
                 "CASE", "pattern", caseId, "reason", Scenario.REASON);
     }
 

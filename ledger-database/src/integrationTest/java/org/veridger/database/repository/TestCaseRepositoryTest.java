@@ -30,6 +30,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
@@ -207,8 +208,12 @@ class TestCaseRepositoryTest {
                 testCase(3, "junit5", TestCaseState.RETIRED, null));
         String spec = new Seed(ctx).spec(ctx.bean(ProjectRepository.class).findById(ProjectId.of(project)).orElseThrow(), 1, "a spec", T0)
                 .id().value();
-        ctx.txVoid(() -> List.of(stored.getFirst(), stored.getLast()).forEach(c -> ctx.bean(TestCaseSpecRepository.class)
-                .link(new TestCaseSpecRepository.Link(project, c.id(), spec, "claude:a", T0))));
+        TestScopeRepository links = ctx.bean(TestScopeRepository.class);
+        // the first case checks two items of the specification: it is found once
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner("SPEC", spec);
+        ctx.txVoid(() -> List.of(stored.getFirst(), stored.getFirst(), stored.getLast()).forEach(c -> links.insertLink(
+                new TestScopeRepository.Link(project, "SPEC", spec, links.nextLinkNo(project, owner), null,
+                        TestSelectorMode.INCLUDE, TestPatternKind.CASE, c.id(), null, null, null, null, "claude:a", T0))));
 
         assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, null, false, null), 0, 10))
                 .extracting(Case::caseNo).containsExactly(1L, 3L);

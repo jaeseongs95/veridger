@@ -747,6 +747,10 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("deliverables", "/deliverables?project=" + data.project().project());
             screens.put("deliverable-detail", "/deliverables/" + data.deliverableId());
             screens.put("verifications", "/verifications?project=" + data.project().project());
+            screens.put("reviews", "/reviews?project=" + data.project().project());
+            screens.put("coverage", "/coverage?project=" + data.project().project() + "&milestone=1.0.0");
+            screens.put("coverage-project", "/coverage?project=" + data.project().project());
+            screens.put("purposes", "/purposes?project=" + data.project().project() + "&milestone=1.0.0");
             screens.put("verifications-waiver", "/verifications?show=WAIVED&project=" + projectWithAWaiver());
             screens.put("verification-detail", "/verifications/" + encode(data.verificationId()));
             screens.put("adrs", "/adrs?project=" + data.project().project());
@@ -2854,10 +2858,11 @@ class ResponsiveViewportMatrixScriptTest {
                         "junit", "src/test/java/org/example/console/ResponsiveLayoutTest.java", false),
                 new TestInput("org.example.console.AdaptiveTableTest#everyColumnStaysVisible", "UI", List.of(tableCaseId),
                         "junit", "src/test/java/org/example/console/AdaptiveTableTest.java", false));
-        for (String linkedCase : List.of(testCaseId, tableCaseId)) {
-            links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "test_case_spec", linkedCase, specId,
-                    Seeds.REASON, false));
-        }
+        seeds.saveAll(List.of(testCaseId, tableCaseId).stream().<BatchOpInput>map(linkedCase -> new BatchOpInput.TestLink(
+                project.project(), "spec", specId, "add", null, null, null, "CASE", linkedCase, null, null, Seeds.REASON)).toList());
+        // a proposed purpose, which its page lists with the decisions of the owner
+        seeds.saveAll(List.of(new BatchOpInput.Purpose(project.project(), "propose", null,
+                "An owner sees at a glance which purposes of the product an end-to-end test shows", null, Seeds.REASON)));
         TestResultsResult runResult = testSync.results(Seeds.AUTHOR, new TestResultsCommand(
                 UUID.randomUUID().toString(), project.project(), null, "1.0.0", "rk-vp-1", "ubuntu-24.04",
                 List.of(new ResultInput(testCaseId, "PASS", false, 1, 24L, null, null),

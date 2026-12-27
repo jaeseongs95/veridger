@@ -30,17 +30,20 @@ import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.admin.TestsCards;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.history.HistoryKey;
-import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.IssueDetail;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.DetailService.TaskDetail;
+import org.veridger.application.read.DetailService;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.database.repository.DeliverableRepository;
-import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
+import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.SpecRepository;
+import org.veridger.database.repository.TaskRepository;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Deliverable;
@@ -214,7 +217,7 @@ class ReviewReversalAndDetailScreensUnitTest {
                 mock(org.veridger.database.repository.TestCaseRepository.class),
                 mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
                 mock(org.veridger.application.write.TestGate.class),
-                mock(org.veridger.database.repository.MilestoneRepository.class)), mock(ConsoleRetractionService.class));
+                mock(org.veridger.database.repository.MilestoneRepository.class), mock(TestItemRepository.class), mock(SpecRepository.class), mock(TaskRepository.class)), mock(ConsoleRetractionService.class));
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());

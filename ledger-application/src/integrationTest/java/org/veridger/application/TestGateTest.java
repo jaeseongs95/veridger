@@ -20,8 +20,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
-import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
+import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
@@ -47,13 +47,14 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TaskState;
-import org.veridger.testing.database.LockWaits;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.LockWaits;
 
 /**
  * The test gate of a completion: a task or issue completes only when it has a test scope and every case of the scope is met
@@ -329,7 +330,7 @@ class TestGateTest {
     /** Whether the scope view of {@code ledger_tests} shows every case of the task as met. */
     private static boolean satisfied(Scenario s, String task) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "scope", task, null, null, null, null)).tally()).satisfied();
+                "links", task, null, null, null, null)).tally()).satisfied();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")
@@ -492,5 +493,78 @@ class TestGateTest {
         assertThat(refused).as("the completion is decided on the failure").isInstanceOf(ExecutionException.class);
         assertThat(((LedgerException) refused.getCause()).code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE);
         assertThat(s.task(task).state()).isNotEqualTo(TaskState.COMPLETED);
+    }
+
+    /** Adds the link of the task that names this case, as the author, in the milestone of its links or its only one. */
+    private static void linkCase(Scenario s, String task, String mode, String caseId, @Nullable String milestone) {
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestLink(s.projectId(), "task",
+                task, "add", null, milestone, mode, "CASE", caseId, null, null, Scenario.REASON)));
+    }
+
+    private static Map<String, List<String>> refusalOf(Scenario s, String task) {
+        Throwable refused = catchThrowable(() -> complete(s, task));
+        assertThat(refused).isInstanceOf(TransitionException.class);
+        assertThat(((TransitionException) refused).code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE);
+        return ((TransitionException) refused).details();
+    }
+
+    private static String milestoneId(Scenario s, String name) {
+        return s.bean(MilestoneRepository.class).find(s.projectId(), name).orElseThrow().id();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10378")
+    @Test
+    @DisplayName("a case that a link of the task names but that is not of its milestone keeps the scope unmet as outside, also "
+            + "against a reason of the author, and an excluded one does not; linked to the milestone and passed, it lets the task "
+            + "complete")
+    void aNamedCaseOutsideTheMilestoneKeepsTheScopeUnmet(Scenario s) {
+        enable(s);
+        TestRuns.attribute(s, "test_gate", "Y");
+        sync(s, "o::kept");
+        String outside = TestRuns.newCase(s, "o::outside").id();
+        String excluded = TestRuns.newCase(s, "o::excluded").id();
+        String task = taskIn(s);
+        scopeOfCase(s, task, "o::kept");
+        linkCase(s, task, "INCLUDE", outside, null);
+        linkCase(s, task, "EXCLUDE", excluded, null);
+        publish(s, "PASS", "o::kept");
+
+        assertThat(refusalOf(s, task)).containsEntry("outside", List.of(outside))
+                .containsEntry("milestone_left", List.of("false")).containsEntry("members", List.of("1"));
+        Expect.fails(() -> complete(s, task, WAIVER), TransitionCode.TESTS_INCOMPLETE);
+
+        s.link("test_case_milestone", outside, milestoneId(s, MILESTONE));
+        publish(s, "PASS", "o::outside");
+        complete(s, task);
+        assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10379")
+    @Test
+    @DisplayName("a task that left the milestone its links read is not done although its cases passed there, until its links are "
+            + "made again in the milestone it is in and met there")
+    void aTaskThatLeftTheMilestoneOfItsLinksIsNotDone(Scenario s) {
+        enable(s);
+        TestRuns.attribute(s, "test_gate", "Y");
+        String next = "15.2.0";
+        s.ensureMilestone(next);
+        sync(s, "m::one");
+        publish(s, "PASS", "m::one");
+        String task = taskIn(s);
+        scopeOfCase(s, task, "m::one");
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        milestones.changeItemLink(s.projectId(), milestoneId(s, next), HistoryEntity.TASK, task, true);
+        milestones.changeItemLink(s.projectId(), milestoneId(s, MILESTONE), HistoryEntity.TASK, task, false);
+
+        assertThat(refusalOf(s, task)).containsEntry("milestone_left", List.of("true")).containsEntry("outside", List.of());
+
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestLink(s.projectId(), "task",
+                task, "remove", null, null, null, null, null, null, 1, Scenario.REASON)));
+        TestRuns.sync(s, next, "m::one");
+        linkCase(s, task, "INCLUDE", TestRuns.caseId(s, "m::one"), next);
+        assertThat(refusalOf(s, task)).containsEntry("milestone_left", List.of("false"));
+        TestRuns.publish(s, next, "PASS", "m::one");
+        complete(s, task);
+        assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
     }
 }

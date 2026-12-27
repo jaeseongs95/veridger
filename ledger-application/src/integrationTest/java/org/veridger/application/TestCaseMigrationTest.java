@@ -12,8 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.read.TestReadService;
 import org.veridger.application.read.TestReadService.CaseRow;
+import org.veridger.application.read.TestReadService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.HeldTransaction;
@@ -21,12 +21,13 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
-import org.veridger.application.write.TestCaseMigration;
 import org.veridger.application.write.TestCaseMigration.MigrationCase;
 import org.veridger.application.write.TestCaseMigration.RenumberRequest;
+import org.veridger.application.write.TestCaseMigration;
 import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncService;
@@ -71,8 +72,13 @@ class TestCaseMigrationTest {
                 "case", caseId, null, null, null, null)).testCase());
     }
 
+    private static void specLink(Scenario s, String spec, String caseId) {
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestLink(s.projectId(), "spec",
+                spec, "add", null, null, null, "CASE", caseId, null, null, Scenario.REASON)));
+    }
+
     private static TestReadService.View scopeOf(Scenario s, String task) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, "scope", task, null,
+        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, "links", task, null,
                 null, null, null));
     }
 
@@ -98,7 +104,7 @@ class TestCaseMigrationTest {
         TestRuns.newCase(s, "by hand");
         String retired = earlierCase(s, "org.shop.CartTest.gone()");
         s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, null,
+                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null,
                 Scenario.REASON));
 
         assertThat(s.bean(TestCaseMigration.class).migrationCases(s.projectId()))
@@ -118,8 +124,7 @@ class TestCaseMigrationTest {
                 new TestTagRepository.CaseTag(s.projectId(), old, TestRuns.tag(s, "slow")))));
         String other = TestRuns.newCase(s, "other", MILESTONE).id();
         String specId = s.newSpec("the cart adds").id();
-        s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "
-                + "VALUES (?, ?, ?, 'user:owner', CURRENT_TIMESTAMP)").params(s.projectId(), old, specId).update();
+        specLink(s, specId, old);
         String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
@@ -135,24 +140,28 @@ class TestCaseMigrationTest {
         CaseRow now = read(s, renumbered);
         assertThat(now.kind()).isEqualTo("INT");
         assertThat(List.of(now.title(), now.purpose(), now.state())).containsExactly(before.title(), before.purpose(), "ACTIVE");
-        assertThat(now.specIds()).containsExactly(specId);
+        // the specification and the task whose link names the case: the links move to the new number
+        assertThat(now.checks()).containsExactly(new TestReadService.CheckRef("spec", specId), new TestReadService.CheckRef("task", task))
+                .isEqualTo(before.checks());
         CaseRow retired = read(s, old);
         assertThat(retired.state()).isEqualTo("RETIRED");
-        assertThat(retired.specIds()).isEmpty();
+        assertThat(retired.checks()).isEmpty();
         assertThat(now.milestoneIds()).hasSize(1).doesNotContainAnyElementsOf(retired.milestoneIds());
         assertThat(retired.milestoneIds()).hasSize(1);
         assertThat(before.milestoneIds()).containsAll(now.milestoneIds()).containsAll(retired.milestoneIds());
         assertThat(s.bean(TestCaseRepository.class).aliasesOf(s.projectId(), List.of(old)))
                 .containsExactly(Map.entry(old, renumbered));
 
-        assertThat(Objects.requireNonNull(scopeOf(s, task).scope()).selectors())
-                .extracting(TestReadService.SelectorRow::pattern).containsExactly(renumbered, other);
+        assertThat(Objects.requireNonNull(scopeOf(s, task).links()).links())
+                .extracting(TestReadService.LinkRow::pattern).containsExactly(renumbered, other);
         assertThat(scopeOf(s, task).gaps()).extracting(TestReadService.GapRow::caseId)
                 .containsExactlyInAnyOrder(renumbered, other);
         assertThat(history(s, HistoryEntity.TEST_CASE, old)).extracting(HistoryEntry::op)
-                .endsWith(HistoryOp.EDIT, HistoryOp.UNLINK, HistoryOp.UNLINK);
+                .endsWith(HistoryOp.EDIT, HistoryOp.UNLINK);
         assertThat(history(s, HistoryEntity.TEST_CASE, renumbered)).extracting(HistoryEntry::op)
-                .containsExactly(HistoryOp.CREATE, HistoryOp.LINK, HistoryOp.LINK);
+                .containsExactly(HistoryOp.CREATE, HistoryOp.LINK);
+        // the link of the specification names the new number, as one row of the specification
+        assertThat(history(s, HistoryEntity.TEST_SCOPE, specId).getLast().op()).isEqualTo(HistoryOp.EDIT);
         assertThat(history(s, HistoryEntity.TEST_SCOPE, task).getLast().op()).isEqualTo(HistoryOp.EDIT);
         assertThat(before.tags()).containsExactly("SLOW");
         assertThat(now.tags()).as("the new number carries the tags").isEqualTo(before.tags());
@@ -213,8 +222,7 @@ class TestCaseMigrationTest {
         String two = earlierCase(s, "a::two", MILESTONE);
         String three = earlierCase(s, "a::three");
         String specId = s.newSpec("checked").id();
-        s.ctx().jdbc().sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) "
-                + "VALUES (?, ?, ?, 'user:owner', CURRENT_TIMESTAMP)").params(s.projectId(), one, specId).update();
+        specLink(s, specId, one);
         s.ctx().jdbc().sql("UPDATE milestone SET status = 'CLOSED' WHERE project_id = ? AND name = ?")
                 .params(s.projectId(), CLOSED).update();
         long before = s.ctx().jdbc().sql("SELECT MAX(id) FROM history").query(Long.class).single();
@@ -233,9 +241,10 @@ class TestCaseMigrationTest {
                         three + " EDIT -", newThree + " CREATE -",
                         one + " EDIT " + CLOSED + "," + MILESTONE, newOne + " CREATE -",
                         one + " UNLINK " + MILESTONE, newOne + " LINK " + MILESTONE,
-                        one + " UNLINK " + CLOSED, newOne + " LINK " + MILESTONE,
                         two + " EDIT " + MILESTONE, newTwo + " CREATE -",
-                        two + " UNLINK " + MILESTONE, newTwo + " LINK " + MILESTONE);
+                        two + " UNLINK " + MILESTONE, newTwo + " LINK " + MILESTONE,
+                        // the link of the specification names the new number, as one row of the specification
+                        specId + " EDIT -");
     }
 
     private static List<String> statementsOfRenumbering(Scenario s, String name, int count) {

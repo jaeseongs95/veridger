@@ -26,7 +26,7 @@ import org.veridger.mcp.tool.ReadOutputs.CodeRow;
 class WriteSchemaTest {
 
     private static final List<String> FIXED_LINK_KINDS = List.of("issue_task", "issue_spec", "spec_task",
-            "issue_rule", "test_case_milestone", "test_case_spec");
+            "issue_rule", "test_case_milestone");
 
     private static SchemaView input(McpSession session, String tool) {
         return SchemaView.of(session.mapper(), session.tool(tool).inputSchema());
@@ -114,7 +114,7 @@ class WriteSchemaTest {
     @Test
     @DisplayName("MCW-016: the kind of a batch operation is the kind of that operation: the active TEST_CASE_KIND codes "
             + "fill the kind of test_case_save only, link and record_deliverable have the kinds of their tools, and the "
-            + "kind of test_scope is CASE, TAG or KIND; the values of test_scope and test_tag, which the tool also takes in "
+            + "kind of test_link is CASE, TAG or KIND; the values of test_link and test_tag, which the tool also takes in "
             + "other spellings, are examples and not an enumeration that would refuse those spellings")
     void theKindOfABatchOperationBelongsToThatOperation(McpSession session, Scenario scenario) {
         SchemaView batch = input(session, "ledger_batch");
@@ -127,17 +127,17 @@ class WriteSchemaTest {
         Map<String, List<String>> kinds = Map.of(
                 "link", input(session, "ledger_link").properties().get("kind").allowed(),
                 "record_deliverable", input(session, "ledger_record_deliverable").properties().get("kind").allowed(),
-                "test_scope", List.of());
+                "test_link", List.of());
         for (String op : kinds.keySet()) {
             SchemaView kind = opProperty(batch, op, "kind");
             assertThat(kind.allowed()).as("enumeration of the kind of %s", op).isEqualTo(kinds.get(op));
             assertThat(String.valueOf(kind.description())).as("description of the kind of %s", op)
                     .doesNotContain(testCaseKinds.stream().map(CodeListing::line).toArray(String[]::new));
         }
-        assertExamples(opProperty(batch, "test_scope", "entity"), "issue", "task");
-        assertExamples(opProperty(batch, "test_scope", "action"), "add", "remove");
-        assertExamples(opProperty(batch, "test_scope", "mode"), "INCLUDE", "EXCLUDE");
-        assertExamples(opProperty(batch, "test_scope", "kind"), "CASE", "TAG", "KIND");
+        assertExamples(opProperty(batch, "test_link", "entity"), "issue", "spec", "task", "issue_case", "adr", "rule", "purpose");
+        assertExamples(opProperty(batch, "test_link", "action"), "add", "remove", "carry");
+        assertExamples(opProperty(batch, "test_link", "mode"), "INCLUDE", "EXCLUDE");
+        assertExamples(opProperty(batch, "test_link", "kind"), "CASE", "TAG", "KIND");
         assertExamples(opProperty(batch, "test_tag", "action"), "create", "rename", "retire", "restore");
         // the closed sets of test_case_save stay its own as well
         assertThat(opProperty(batch, "test_case_save", "priority").allowed()).containsExactly("", "P1", "P2", "P3");

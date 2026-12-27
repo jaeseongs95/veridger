@@ -55,9 +55,9 @@ class TestScopesUnitTest {
 
         // updateCaseInMilestone removes when disabled or retired, adds when active & enabled
         TestScopeRepository.Owner openTask = new TestScopeRepository.Owner("TASK", "P-T-0001");
-        TestScopeRepository.Selector dbSel = new TestScopeRepository.Selector("p1", "TASK", "P-T-0001", 1, "ms1",
-                TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", "user:a", T0);
-        when(scopes.selectorsOfMilestone("p1", "ms1")).thenReturn(Map.of(openTask, List.of(dbSel)));
+        TestScopeRepository.Link dbSel = new TestScopeRepository.Link("p1", "TASK", "P-T-0001", 1, "ms1",
+                TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", null, null, null, null, "user:a", T0);
+        when(scopes.linksOfMilestone("p1", "ms1")).thenReturn(Map.of(openTask, List.of(dbSel)));
         service.updateCaseInMilestone("p1", "ms1", active, none, true);
         verify(scopes).addMember(openTask, "p1", "ms1", active.id());
         service.updateCaseInMilestone("p1", "ms1", retired, none, true);

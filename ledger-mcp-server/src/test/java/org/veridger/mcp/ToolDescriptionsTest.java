@@ -696,8 +696,7 @@ class ToolDescriptionsTest {
             assertThat(kind).contains(org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_task",
                     org.veridger.domain.rule.Scope.SPEC_UPDATE.token() + "(issue_spec/spec_task)",
                     org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_rule,",
-                    org.veridger.domain.rule.Scope.TEST_SYNC.token() + "(test_case_milestone,",
-                    org.veridger.domain.rule.Scope.SPEC_UPDATE.token() + "(test_case_spec,");
+                    org.veridger.domain.rule.Scope.TEST_SYNC.token() + "(test_case_milestone,");
         }
     }
 
@@ -883,9 +882,9 @@ class ToolDescriptionsTest {
         assertThat(en("param.adr_status")).contains("may be created ACCEPTED or REJECTED at once");
         assertThat(ko("param.adr_status")).contains("바로 ACCEPTED 또는 REJECTED로 만들 수 있다");
 
-        assertThat(en("param.ops")).contains("defaults to the one its selectors read, else the item's only one",
+        assertThat(en("param.ops")).contains("defaults to the one its links read, else the item's only one",
                 "the item must be in that milestone");
-        assertThat(ko("param.ops")).contains("선택자가 읽는 마일스톤이고, 선택자가 없으면 항목의 유일한 마일스톤",
+        assertThat(ko("param.ops")).contains("기본값은 그 연결들이 읽는 마일스톤이고, 연결이 없으면 항목의 유일한 마일스톤",
                 "항목이 그 마일스톤에 있어야 한다");
 
         for (ResourceBundle bundle : List.of(EN, KO)) {

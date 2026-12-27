@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.util.MultiValueMap;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.AdminTest;
+import org.veridger.admin.support.Browser.Form;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.admin.support.Seeds;
+import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
+import org.veridger.application.write.WriteResult.PurposeResult;
+import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.database.repository.HistoryRepository;
+import org.veridger.database.repository.PurposeRepository;
+import org.veridger.domain.model.HistoryEntry;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.PurposeState;
+import org.veridger.testing.TestOwners;
+
+/**
+ * The coverage page and the purposes page of the admin web: each count of the coverage page leads to as many records, and the owner
+ * decides a proposed purpose on the purposes page.
+ */
+@VeridgerKind("INT")
+@AdminTest
+@RequiredArgsConstructor
+class CoveragePagesTest {
+
+    private static final String MILESTONE = "Covered";
+    private static final Pattern COUNT = Pattern.compile("<a href=\"(/coverage\\?[^\"]*standing=([A-Z_]+))\"\\s*>(\\d+)</a>");
+    private static final Pattern ROW = Pattern.compile("<span class=\"cell-id\">");
+
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final ProjectAttributeService attributes;
+    private final BatchService batches;
+    private final PurposeRepository purposes;
+    private final HistoryRepository history;
+    private final GrantService grants;
+
+    private Seeded projectWithCases() {
+        Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_scope"), null, null),
+                TestOwners.OWNER);
+        seeds.milestone(project, MILESTONE);
+        return project;
+    }
+
+    private static BatchOpInput spec(Seeded project, String title) {
+        return new BatchOpInput.Save("spec", Seeds.fieldsOf(Map.of("project_id", project.project(), "title", title, "summary", "s",
+                "acceptance_criteria", "Works")), Seeds.REASON, null, 0L, MILESTONE, null);
+    }
+
+    private static int count(Pattern pattern, String page) {
+        Matcher m = pattern.matcher(page);
+        int n = 0;
+        while (m.find()) {
+            n++;
+        }
+        return n;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10385")
+    @Test
+    @DisplayName("each count of the coverage page is a link to the list of exactly that many records")
+    void eachCountLeadsToItsRecords() throws Exception {
+        Seeded project = projectWithCases();
+        String caseId = seeds.testCase(project, "UNIT", "covered case", MILESTONE);
+        List<String> saved = batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                spec(project, "no case"), spec(project, "linked"),
+                new BatchOpInput.Save("issue", Seeds.fieldsOf(Map.of("project_id", project.project(), "title", "bare",
+                        "category", "ARC", "severity", "P2", "symptom", "s", "root_cause", "c")), Seeds.REASON, null, 0L,
+                        MILESTONE, null))).results().stream().map(r -> ((SaveResult) r).id()).toList();
+        batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestLink(project.project(), "spec",
+                saved.get(1), "add", null, null, null, "CASE", caseId, null, null, Seeds.REASON)));
+        Browser browser = Browser.signedIn(mvc);
+
+        String page = browser.perform(browser.get("/coverage?project=" + project.project() + "&milestone=" + MILESTONE))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        Matcher m = COUNT.matcher(page);
+        while (m.find()) {
+            int n = Integer.parseInt(m.group(3));
+            String list = browser.perform(browser.get(m.group(1).replace("&amp;", "&"))).andExpect(status().isOk()).andReturn()
+                    .getResponse().getContentAsString();
+            assertThat(count(ROW, list)).as(m.group(1)).isEqualTo(n);
+            counts.merge(m.group(2), n, Integer::sum);
+        }
+        assertThat(counts).containsEntry("NO_CASE", 2).containsEntry("NOT_RUN", 1).containsEntry("CONFIRMED", 0);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10395")
+    @Test
+    @DisplayName("the purposes page lists a proposed purpose, and the owner confirms it there; the history keeps the owner")
+    void theOwnerConfirmsAPurposeOnItsPage() throws Exception {
+        Seeded project = projectWithCases();
+        PurposeResult proposed = (PurposeResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                new BatchOpInput.Purpose(project.project(), "propose", null, "Owners see what is checked", null, Seeds.REASON)))
+                .results().getFirst();
+        Browser browser = Browser.signedIn(mvc);
+        String uri = "/purposes?project=" + project.project();
+
+        String page = browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(page).contains(proposed.id()).contains("Owners see what is checked").contains("value=\"confirm\"");
+        long version = purposes.find(proposed.id()).orElseThrow().version();
+        MultiValueMap<String, String> form = Form.of("project", project.project(), "id", proposed.id(), "version",
+                Long.toString(version), "action", "confirm", "operationKey", UUID.randomUUID().toString());
+        browser.perform(browser.form("/purposes/decide", form, browser.csrfOf(uri))).andExpect(status().is3xxRedirection());
+
+        assertThat(purposes.find(proposed.id()).orElseThrow().state()).isEqualTo(PurposeState.CONFIRMED);
+        HistoryEntry last = history.findByEntityAndEntityIdOrderById(HistoryEntity.PURPOSE, proposed.id()).getLast();
+        assertThat(last.authorId().value()).isEqualTo("user:owner");
+        // a purpose has no state of a workflow: its history row is an edit that changes the state
+        assertThat(last.op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(last.changes().text()).contains("CONFIRMED");
+    }
+}

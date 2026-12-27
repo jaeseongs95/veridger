@@ -82,11 +82,13 @@ class ReviewGuidelinesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10372")
     @Test
-    @DisplayName("a session with a live verify grant reads the guidelines in parts that joined give the text of the owner unchanged; a "
-            + "part past the last is refused, a session without the grant is refused, and without guidelines there is no part")
+    @DisplayName("a session with live read and verify grants on a project reads the guidelines in parts that joined give the text of "
+            + "the owner unchanged; a part past the last is refused, a session without both grants is refused, and without "
+            + "guidelines there is no part")
     void aReviewerReadsThemInFull(McpSession session, Scenario scenario) {
-        String reviewer = scenario.actorWith("guideline-reader", "verify");
-        String author = scenario.actorWith("guideline-author", "issue_create");
+        String reviewer = scenario.actorWith("guideline-reader", "read", "verify");
+        String author = scenario.actorWith("guideline-author", "read", "issue_create");
+        String judgeOnly = scenario.actorWith("guideline-judge", "verify");
         StringBuilder written = new StringBuilder("# Review\n");
         for (int rule = 1; rule <= 1200; rule++) {
             written.append("Rule ").append(rule).append(": open the evidence of the claim and compare it with the record.\n");
@@ -108,6 +110,8 @@ class ReviewGuidelinesTest {
             assertThat(session.failed(TOOL, Map.of("_hostAttestation", reviewer, "part", first.parts() + 1)).code())
                     .isEqualTo("VALIDATION_FAILED");
             assertThat(session.failed(TOOL, Map.of("_hostAttestation", author)).code()).isEqualTo("SESSION_NOT_GRANTED");
+            assertThat(session.failed(TOOL, Map.of("_hostAttestation", judgeOnly)).code()).as("verify without read")
+                    .isEqualTo("SESSION_NOT_GRANTED");
             assertThat(session.failed(TOOL, Map.of("_hostAttestation", Scenario.NOGRANT)).code()).isEqualTo("SESSION_NOT_GRANTED");
         } finally {
             save(scenario, "");

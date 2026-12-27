@@ -335,6 +335,7 @@ class ConsoleFilterLinksAndSessionTest {
         linkless.put(HistoryEntity.RULE, "P-R-0001");
         linkless.put(HistoryEntity.RULE_PROPOSAL, "P-RP-0001");
         linkless.put(HistoryEntity.RULE_ACK, "P-R-0001|claude:s1");
+        linkless.put(HistoryEntity.PURPOSE, "P-P-0001");
         assertThat(EnumSet.copyOf(rows.keySet())).as("rows that link").doesNotContainAnyElementsOf(linkless.keySet());
         assertThat(rows.size() + linkless.size()).as("a row of every entity kind").isEqualTo(HistoryEntity.values().length);
         rows.forEach((entity, row) -> assertThat(links.historyItemHref(entity.token(), row[0]))

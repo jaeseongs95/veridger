@@ -37,7 +37,10 @@ class ReviewGuidelinesScriptTest {
     private static final List<String> SCRIPTS = List.of(StaticAssets.THEME, StaticAssets.MODULES);
     private static final String BEFORE = """
             "use strict";
-            window.awm = { posts: [], errors: [] };
+            window.awm = { posts: [], errors: [], bytes: null };
+            // The bytes of the chosen file come from memory. The browser reads a file through another process in real time, which the
+            // virtual time of the page does not wait for, so a scenario that waits by timers can look before the read has ended.
+            File.prototype.arrayBuffer = () => Promise.resolve(window.awm.bytes.slice().buffer);
             window.addEventListener("error", (event) => { window.awm.errors.push(String(event.message)); });
             window.fetch = (url, options) => {
               const body = options && options.body ? [...new URLSearchParams(options.body).entries()] : [];
@@ -67,6 +70,7 @@ class ReviewGuidelinesScriptTest {
                 const text = document.querySelector("#review-guidelines-text");
                 const error = document.querySelector("#review-guidelines-file-error");
                 const pick = async (bytes) => {
+                  window.awm.bytes = bytes;
                   const files = new DataTransfer();
                   files.items.add(new File([bytes], "guidelines.md", { type: "text/markdown" }));
                   input.files = files.files;
@@ -79,6 +83,8 @@ class ReviewGuidelinesScriptTest {
                 const errorAfterUtf8 = !error.hidden;
                 await pick(new Uint8Array([0x23, 0x20, 0xff, 0xfe, 0x41]));
                 const notUtf8 = error.hidden ? "" : error.textContent;
+                const told = document.activeElement === input
+                    && input.getAttribute("aria-describedby").split(" ").includes(error.id);
                 const keptAfterNotUtf8 = text.value;
                 await pick(new TextEncoder().encode("x".repeat(text.maxLength + 1)));
                 const tooLong = error.hidden ? "" : error.textContent;
@@ -86,7 +92,7 @@ class ReviewGuidelinesScriptTest {
                 document.querySelector("#review-guidelines-form").requestSubmit();
                 await new Promise((resolve) => setTimeout(resolve, 100));
                 window.awm.done({ shown, taken, errorAfterUtf8, notUtf8, keptAfterNotUtf8, tooLong, keptAfterTooLong,
-                  alert: error.getAttribute("role"), posts: window.awm.posts });
+                  told, alert: error.getAttribute("role"), posts: window.awm.posts });
               } catch (failure) {
                 window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
               }
@@ -126,7 +132,8 @@ class ReviewGuidelinesScriptTest {
         assertThat(result.path("keptAfterNotUtf8").asString()).isEqualTo(taken);
         assertThat(result.path("tooLong").asString()).startsWith("The file has more than");
         assertThat(result.path("keptAfterTooLong").asString()).isEqualTo(taken);
-        assertThat(result.path("alert").asString()).isEqualTo("alert");
+        assertThat(result.path("told").asBoolean()).as("the focus is on the field that the sentence describes").isTrue();
+        assertThat(result.path("alert").isNull()).as("the sentence is no alert of its own").isTrue();
         JsonNode post = result.path("posts").get(0);
         assertThat(post.path("path").asString()).isEqualTo("/reviews/guidelines");
         assertThat(post.path("fields").valueStream().map(JsonNode::asString)).contains("guidelines=" + taken);

@@ -103,7 +103,7 @@ class SaveAndRowsEdgeTest {
                 s.bean(HistoryWriter.class), s.ctx().clock());
         return new SaveOperation(tools, s.bean(EntityEditors.class), s.bean(CodeRules.class), s.bean(IssueRepository.class),
                 s.bean(SpecRepository.class), s.bean(TaskRepository.class), s.bean(NewItemIds.class),
-                s.bean(ItemMilestones.class));
+                s.bean(ItemMilestones.class), s.bean(ItemChecks.class));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10036")
@@ -116,7 +116,7 @@ class SaveAndRowsEdgeTest {
         SaveOperation operation = new SaveOperation(s.bean(WriteTools.class), s.bean(EntityEditors.class),
                 s.bean(CodeRules.class), issues, specs, tasks,
                 new NewItemIds(s.bean(WriteGate.class), s.bean(IdAllocator.class), issues, specs, tasks),
-                s.bean(ItemMilestones.class));
+                s.bean(ItemMilestones.class), s.bean(ItemChecks.class));
 
         SaveResult issue = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
                 s.create("issue", null, s.issueFields("issued"))));

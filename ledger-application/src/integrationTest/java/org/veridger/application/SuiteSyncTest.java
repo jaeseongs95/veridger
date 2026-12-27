@@ -180,7 +180,6 @@ class SuiteSyncTest {
 
     private static void retire(Scenario s, String caseId) {
         s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                caseId, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null,
-                null, Scenario.REASON));
+                caseId, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, Scenario.REASON));
     }
 }

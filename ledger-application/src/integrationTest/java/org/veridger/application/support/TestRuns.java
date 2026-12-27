@@ -15,15 +15,18 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.ci.CiAuthService;
+import org.veridger.application.ci.CiCaller;
+import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.TestCaseSaveCommand;
-import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
-import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncCommand.TestInput;
+import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
@@ -49,6 +52,19 @@ public final class TestRuns {
         attribute(s, "test_cases", "Y");
         s.ensureMilestone(milestone);
         s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
+    }
+
+    /**
+     * A CI job of the project with an upload token that the owner issued, which runs on {@code commit} of the branch main; the
+     * results of CI count toward the standings of the cases ({@code test_ci_gate}).
+     */
+    public static CiCaller ci(Scenario s, String commit) {
+        attribute(s, "test_ci_gate", "Y");
+        CiTokenService.IssuedToken issued = s.bean(CiTokenService.class).issue(
+                new CiTokenService.IssueCommand(s.projectId(), null, "pipeline", 30), TestOwners.OWNER);
+        CiCaller c = s.bean(CiAuthService.class).authenticateBearer(issued.rawToken()).orElseThrow();
+        return new CiCaller(c.authorId(), c.credentialId(), c.projectId(), c.milestoneId(), c.allowSync(), "job:build-1", "main",
+                commit, c.oidc());
     }
 
     /** Sets an attribute of the project as the owner. */
@@ -87,7 +103,7 @@ public final class TestRuns {
         titles.stream().filter(title -> title.contains("::")).map(TestRuns::tagName).distinct().forEach(name -> tag(s, name));
         List<BatchOpInput> cases = titles.stream().map(title -> (BatchOpInput) new BatchOpInput.TestCaseSave(s.projectId(), null,
                 null, "UNIT", title, null, "Verify " + title, null, null, null, null, null, null, null,
-                title.contains("::") ? List.of(tagCode(tagName(title))) : List.of(), null, null, List.of(), null,
+                title.contains("::") ? List.of(tagCode(tagName(title))) : List.of(), null, null, List.of(),
                 Scenario.REASON)).toList();
         return cases.isEmpty() ? List.of() : s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), cases).results()
                 .stream().map(result -> ((TestCaseSaveResult) result).id()).toList();
@@ -107,7 +123,7 @@ public final class TestRuns {
         List<String> tags = title.contains("::") ? List.of(tag(s, tagName(title))) : List.of();
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(),
                 s.projectId(), null, null, "UNIT", title, null, "Verify " + title, null, null, null, null, null, null, null, tags,
-                null, null, List.of(milestones), null, Scenario.REASON));
+                null, null, List.of(milestones), Scenario.REASON));
     }
 
     /** The number of a new case of another project, which has its test cases on. */
@@ -117,7 +133,7 @@ public final class TestRuns {
         s.grant(Scenario.AUTHOR, other, "test_sync");
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), other, null,
                 null, "UNIT", "Foreign", null, "Of another project", null, null, null, null, null, null, null, null, null, null,
-                null, null, Scenario.REASON)).id();
+                null, Scenario.REASON)).id();
     }
 
     /** The number of the case with this title. */
@@ -199,9 +215,9 @@ public final class TestRuns {
     }
 
     /** The operation that adds a rule to the test scope of an issue or a task in its only milestone; a tag is given by its name. */
-    public static BatchOpInput.TestScope rule(Scenario s, String entity, String id, @Nullable String mode, String kind,
+    public static BatchOpInput.TestLink rule(Scenario s, String entity, String id, @Nullable String mode, String kind,
             String pattern) {
-        return new BatchOpInput.TestScope(s.projectId(), entity, id, "add", null, null, mode, kind,
-                "TAG".equals(kind) ? tag(s, pattern) : pattern, null, Scenario.REASON);
+        return new BatchOpInput.TestLink(s.projectId(), entity, id, "add", null, null, mode, kind,
+                "TAG".equals(kind) ? tag(s, pattern) : pattern, null, null, Scenario.REASON);
     }
 }

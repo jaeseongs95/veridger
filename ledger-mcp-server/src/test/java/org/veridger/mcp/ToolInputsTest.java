@@ -60,7 +60,7 @@ class ToolInputsTest {
                 new BatchOp.Link("issue_task", "a", "b", "own reason", true), new BatchOp.Correct(9L, null, "att"),
                 new BatchOp.Save("TASK", null, null, null, null, null, null),
                 new BatchOp.TestCaseSave("p1", null, null, "UNIT", "Title", null, "Purpose", null, null, null, null, null, null,
-                        "P1", List.of("fast"), null, List.of("ms-1"), null, List.of("P1-S-0001"), null));
+                        "P1", List.of("fast"), null, List.of("ms-1"), null, null));
 
         List<@Nullable BatchOpInput> inputs = BatchOp.inputs(ops, "default");
 
@@ -70,7 +70,7 @@ class ToolInputsTest {
                 new BatchOpInput.Correct(9L, "default", "att"),
                 new BatchOpInput.Save("TASK", null, "default", null, null, null),
                 new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "Title", null, "Purpose", null, null, null, null, null,
-                        null, "P1", List.of("fast"), null, List.of("ms-1"), null, List.of("P1-S-0001"), "default"));
+                        null, "P1", List.of("fast"), null, List.of("ms-1"), null, "default"));
         assertThat(Objects.requireNonNull(((BatchOpInput.Save) Objects.requireNonNull(inputs.getFirst())).fields())
                 .title()).isEqualTo(Patch.set("t"));
         assertThat(BatchOp.inputs(List.of(), "default")).isEmpty();
@@ -121,7 +121,7 @@ class ToolInputsTest {
         BatchOp.TestCaseSave op = new BatchOp.TestCaseSave("p1", "P1-TC-SEC-0001", 4L, "SEC", "the title", null,
                 "the purpose", "the preconditions", "the inputs", "the steps", "the expected result",
                 "the postconditions", "the environment", "P3", List.of("t1"), "RETIRED", List.of("ms-1"), List.of("v1"),
-                List.of("P1-S-0001"), "own reason");
+                "own reason");
 
         BatchOpInput.TestCaseSave input = (BatchOpInput.TestCaseSave) op.toInput("default");
 
@@ -142,7 +142,6 @@ class ToolInputsTest {
         assertThat(input.state()).isEqualTo("RETIRED");
         assertThat(input.milestoneIds()).containsExactly("ms-1");
         assertThat(input.milestones()).containsExactly("v1");
-        assertThat(input.specIds()).containsExactly("P1-S-0001");
         assertThat(input.reason()).isEqualTo("own reason");
     }
 
@@ -177,7 +176,6 @@ class ToolInputsTest {
         WriteOutputs.TestCaseSaved saved = new LedgerTestCaseSaveTool(tests).saveTestCase("p1", "P1-TC-SEC-0002", 2L,
                 "SEC", "the title", "the summary", "the purpose", "the preconditions", "the inputs", "the steps",
                 "the expected result", "the postconditions", "the environment", "P1", List.of("t1"), "ACTIVE", List.of("ms-1"), List.of("v1"),
-                List.of("P1-S-0001"),
                 "the reason", "op-key", "attested");
 
         verify(tests).saveCase(eq("attested"), command.capture());
@@ -201,7 +199,6 @@ class ToolInputsTest {
         assertThat(sent.state()).isEqualTo("ACTIVE");
         assertThat(sent.milestoneIds()).containsExactly("ms-1");
         assertThat(sent.milestones()).containsExactly("v1");
-        assertThat(sent.specIds()).containsExactly("P1-S-0001");
         assertThat(sent.reason()).isEqualTo("the reason");
         assertThat(saved).isEqualTo(new WriteOutputs.TestCaseSaved(WriteStatus.COMMITTED, "p1", "P1-TC-SEC-0002", "SEC",
                 "stored title", "ACTIVE", 3L, List.of("ms-9"), 77L, "agent:a", "login-a", null));

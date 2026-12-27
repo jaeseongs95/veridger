@@ -3,10 +3,12 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -22,7 +24,6 @@ import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.SpecCases.CaseStanding;
 import org.veridger.application.tests.SpecCases.SpecCase;
 import org.veridger.application.write.BatchOpInput;
-import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.LinkCommand;
@@ -31,8 +32,7 @@ import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestSyncService;
-import org.veridger.application.write.WriteResult.LinkResult;
-import org.veridger.application.write.WriteResult.TestCaseSaveResult;
+import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
@@ -44,68 +44,79 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.testing.TestOwners;
 
-/** The links between test cases and the specifications they check: who writes them, what ends them, and what a reader sees. */
+/** The links of test cases to the specifications they check: who writes them, what ends them, and what a reader sees. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class TestCaseSpecLinkTest {
 
     private static final String MILESTONE = "15.1.0";
 
-    private static LinkResult link(Scenario s, String actor, String caseId, String specId, boolean remove) {
-        return s.bean(LinkService.class).link(actor, new LinkCommand(Scenario.uuid(), "test_case_spec", caseId, specId,
-                Scenario.REASON, remove));
+    private static TestLinkResult link(Scenario s, String actor, String specId, String caseId, @Nullable Integer item) {
+        return (TestLinkResult) s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.TestLink(
+                s.projectId(), "spec", specId, "add", null, null, null, "CASE", caseId, item, null, Scenario.REASON)))
+                .results().getFirst();
     }
 
+    private static TestLinkResult unlink(Scenario s, String actor, String specId, int linkNo) {
+        return (TestLinkResult) s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.TestLink(
+                s.projectId(), "spec", specId, "remove", null, null, null, null, null, null, linkNo, Scenario.REASON)))
+                .results().getFirst();
+    }
+
+    /** The specifications that a case checks, as the case reads. */
     private static List<String> specsOf(Scenario s, String caseId) {
         return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "case", caseId, null, null, null, null)).testCase()).specIds();
+                "case", caseId, null, null, null, null)).testCase()).checks().stream()
+                .filter(c -> "spec".equals(c.entity())).map(TestReadService.CheckRef::id).toList();
     }
 
     private static List<SpecCase> casesOf(Scenario s, String specId) {
         return s.bean(DetailService.class).spec(specId).testCases();
     }
 
-    private static HistoryEntry lastChange(Scenario s, String caseId) {
-        return s.bean(HistoryRepository.class).findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, caseId).getLast();
+    private static HistoryEntry lastChange(Scenario s, String specId) {
+        return s.bean(HistoryRepository.class).findByEntityAndEntityIdOrderById(HistoryEntity.TEST_SCOPE, specId).getLast();
     }
 
-    private static TestCaseSaveCommand newCaseOf(Scenario s, String... specIds) {
-        return new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null, "UNIT", "Of a specification", null, "Check it",
-                null, null, null, null, null, null, null, null, null, null, null, List.of(specIds), Scenario.REASON);
+    private String specWithItems(Scenario s, String title, String criteria) {
+        Map<String, String> fields = s.specFields(title);
+        fields.put("acceptance_criteria", criteria);
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, fields)).id();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9911")
     @Test
-    @DisplayName("a case and a specification of one project are linked and taken apart with both scopes, each as one history row of the case; a repeated link changes nothing")
+    @DisplayName("a case and a specification of one project are linked and taken apart with the grant test_scope, each as one history row of the specification; a repeated link changes nothing")
     void linkAndUnlink(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         String caseId = TestRuns.newCase(s, "a::one").id();
         String specId = s.newSpec("the cart adds").id();
 
-        for (Map.Entry<String, String> granted : Map.of("test_sync", "spec_update", "spec_update", "test_sync").entrySet()) {
-            var denied = Expect.failure(() -> link(s, s.actorWith(granted.getKey()), caseId, specId, false),
-                    TrustCode.SESSION_NOT_GRANTED);
-            assertThat(denied.details()).containsEntry("scope", List.of(granted.getValue()));
-        }
+        var denied = Expect.failure(() -> link(s, s.actorWith("test_sync", "spec_update"), specId, caseId, null),
+                TrustCode.SESSION_NOT_GRANTED);
+        assertThat(denied.details()).containsEntry("scope", List.of("test_scope"));
         assertThat(specsOf(s, caseId)).isEmpty();
 
-        String actor = s.actorWith("test_sync", "spec_update");
-        LinkResult linked = link(s, actor, caseId, specId, false);
-        assertThat(linked.removed()).isFalse();
+        String actor = s.actorWith("test_scope");
+        TestLinkResult linked = link(s, actor, specId, caseId, null);
+        assertThat(linked.linkNo()).isEqualTo(1);
+        assertThat(linked.milestoneId()).as("a specification has no test scope").isNull();
         assertThat(specsOf(s, caseId)).containsExactly(specId);
-        assertThat(lastChange(s, caseId).op()).isEqualTo(HistoryOp.LINK);
-        Expect.fails(() -> link(s, actor, caseId, specId, false), TransitionCode.NOTHING_CHANGES);
+        assertThat(s.changes(lastChange(s, specId).id()).entries().get("link")).extracting(Change::after)
+                .isEqualTo("#1 INCLUDE CASE " + caseId);
+        Expect.fails(() -> link(s, actor, specId, caseId, null), TransitionCode.NOTHING_CHANGES);
 
-        assertThat(link(s, actor, caseId, specId, true).removed()).isTrue();
+        unlink(s, actor, specId, 1);
         assertThat(specsOf(s, caseId)).isEmpty();
-        assertThat(lastChange(s, caseId).op()).isEqualTo(HistoryOp.UNLINK);
-        Expect.fails(() -> link(s, actor, caseId, specId, true), TransitionCode.NOTHING_CHANGES);
+        assertThat(s.changes(lastChange(s, specId).id()).entries().get("link")).extracting(Change::before)
+                .isEqualTo("#1 INCLUDE CASE " + caseId);
+        Expect.fails(() -> unlink(s, actor, specId, 1), LookupCode.NOT_FOUND);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9912")
     @Test
-    @DisplayName("a specification of another project, one that does not exist and one given twice are refused, on a link and on a new case, and no case is written")
-    void refusedSpecifications(Scenario s) {
+    @DisplayName("a specification of another project, one that does not exist, a case that does not exist, a rule or a milestone on a specification and the old link kind are refused, and no link is written")
+    void refusedLinks(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         String caseId = TestRuns.newCase(s, "a::one").id();
         String specId = s.newSpec("the cart adds").id();
@@ -115,51 +126,59 @@ class TestCaseSpecLinkTest {
         fields.put("project_id", other);
         String foreign = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, fields)).id();
 
-        var linked = Expect.failure(() -> link(s, Scenario.AUTHOR, caseId, foreign, false),
+        var elsewhere = Expect.failure(() -> link(s, Scenario.AUTHOR, foreign, caseId, null), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(elsewhere).reason()).isEqualTo(ValidationReason.TARGET_IN_OTHER_PROJECT);
+        Expect.fails(() -> link(s, Scenario.AUTHOR, s.specId(99), caseId, null), LookupCode.NOT_FOUND);
+        Expect.fails(() -> link(s, Scenario.AUTHOR, specId, s.code() + "-TC-UNIT-9999", null), LookupCode.NOT_FOUND);
+        BatchService batch = s.bean(BatchService.class);
+        var rule = Expect.failure(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(TestRuns.rule(s, "spec", specId,
+                null, "TAG", "a"))), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(rule).path()).endsWith("kind");
+        assertThat(Expect.firstIssue(rule).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
+        var milestone = Expect.failure(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestLink(
+                s.projectId(), "spec", specId, "add", null, MILESTONE, null, "CASE", caseId, null, null, Scenario.REASON))),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(linked).reason()).isEqualTo(ValidationReason.TARGET_IN_OTHER_PROJECT);
-        TestSyncService cases = s.bean(TestSyncService.class);
-        var created = Expect.failure(() -> cases.saveCase(Scenario.AUTHOR, newCaseOf(s, specId, foreign)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(created).path()).isEqualTo("spec_ids");
-        assertThat(Expect.firstIssue(created).reason()).isEqualTo(ValidationReason.TARGET_IN_OTHER_PROJECT);
-        var twice = Expect.failure(() -> cases.saveCase(Scenario.AUTHOR, newCaseOf(s, specId, specId)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(twice).reason()).isEqualTo(ValidationReason.LISTED_TWICE);
-        Expect.fails(() -> cases.saveCase(Scenario.AUTHOR, newCaseOf(s, s.specId(99))), LookupCode.NOT_FOUND);
-        assertThat(s.testCaseCountInProject()).isEqualTo(1);
+        assertThat(Expect.firstIssue(milestone).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
+        var oldKind = Expect.failure(() -> s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(),
+                "test_case_spec", caseId, specId, Scenario.REASON, false)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(oldKind).path()).isEqualTo("kind");
+        assertThat(Expect.firstIssue(oldKind).reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
         assertThat(casesOf(s, specId)).isEmpty();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9913")
     @Test
-    @DisplayName("a new case takes its specifications, also in one batch with a link of another case")
-    void newCaseWithSpecifications(Scenario s) {
+    @DisplayName("a link names the item of the acceptance criteria that its case checks, by its number; an item that is not there is not found")
+    void aLinkNamesAnItem(Scenario s) {
         TestRuns.enable(s, MILESTONE);
-        String first = s.newSpec("the cart adds").id();
-        String second = s.newSpec("the cart removes").id();
-        TestCaseSaveResult saved = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, newCaseOf(s, second, first));
-        assertThat(specsOf(s, saved.id())).containsExactlyInAnyOrder(first, second);
+        String specId = specWithItems(s, "the cart", "- adds an article\n- removes an article\n");
+        String adds = TestRuns.newCase(s, "a::adds").id();
+        String removes = TestRuns.newCase(s, "a::removes").id();
 
-        BatchResult batch = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "INT", "Batched", null, "Check in a batch", null, null,
-                        null, null, null, null, null, null, null, null, null, List.of(first), Scenario.REASON),
-                new BatchOpInput.Link("test_case_spec", saved.id(), first, Scenario.REASON, true)));
-        String batched = ((TestCaseSaveResult) batch.results().getFirst()).id();
-        assertThat(specsOf(s, batched)).containsExactly(first);
-        assertThat(specsOf(s, saved.id())).containsExactly(second);
+        link(s, Scenario.AUTHOR, specId, adds, 1);
+        link(s, Scenario.AUTHOR, specId, removes, 2);
+        Expect.fails(() -> link(s, Scenario.AUTHOR, specId, removes, 3), LookupCode.NOT_FOUND);
+
+        assertThat(casesOf(s, specId)).extracting(SpecCase::caseId, SpecCase::itemNo, SpecCase::itemText, SpecCase::recheck)
+                .containsExactly(tuple(adds, 1, "adds an article", false), tuple(removes, 2, "removes an article", false));
+        // the same case may check a second item: it is another link
+        link(s, Scenario.AUTHOR, specId, adds, 2);
+        assertThat(casesOf(s, specId)).hasSize(3);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9914")
     @Test
-    @DisplayName("a specification that moves to another project loses its cases, with a history row on each of them")
-    void aMovedSpecificationLosesItsCases(Scenario s) {
+    @DisplayName("a specification that moves to another project loses its links, with a history row of each in the project it leaves")
+    void aMovedSpecificationLosesItsLinks(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         String specId = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("spec", s.code() + ":MOVES", s.specFields("it moves"))).id();
         String kept = s.newSpec("it stays").id();
-        String one = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, newCaseOf(s, specId, kept)).id();
-        String two = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, newCaseOf(s, specId)).id();
+        String one = TestRuns.newCase(s, "a::one").id();
+        String two = TestRuns.newCase(s, "a::two").id();
+        link(s, Scenario.AUTHOR, specId, one, null);
+        link(s, Scenario.AUTHOR, specId, two, null);
+        link(s, Scenario.AUTHOR, kept, one, null);
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "spec");
 
@@ -169,11 +188,11 @@ class TestCaseSpecLinkTest {
         assertThat(specsOf(s, one)).containsExactly(kept);
         assertThat(specsOf(s, two)).isEmpty();
         assertThat(casesOf(s, specId)).isEmpty();
-        assertThat(List.of(one, two)).allSatisfy(caseId -> {
-            HistoryEntry unlinked = lastChange(s, caseId);
-            assertThat(unlinked.op()).isEqualTo(HistoryOp.UNLINK);
-            assertThat(s.changes(Objects.requireNonNull(unlinked.id())).entries().get("spec"))
-                    .extracting(Change::before).isEqualTo(specId);
+        List<HistoryEntry> ended = s.bean(HistoryRepository.class).findByEntityAndEntityIdOrderById(HistoryEntity.TEST_SCOPE,
+                specId);
+        assertThat(ended.subList(ended.size() - 2, ended.size())).allSatisfy(row -> {
+            assertThat(row.projectId()).isEqualTo(s.projectId());
+            assertThat(s.changes(Objects.requireNonNull(row.id())).entries().get("link").after()).isNull();
         });
     }
 
@@ -190,25 +209,24 @@ class TestCaseSpecLinkTest {
         String retired = TestRuns.newCase(s, "a::retired").id();
         ConsoleTestService console = s.bean(ConsoleTestService.class);
         for (String caseId : List.of(met, failed, planned, retired)) {
-            console.changeCaseSpec(TestOwners.OWNER, caseId, specId, false, Scenario.uuid());
+            console.changeCaseSpec(TestOwners.OWNER, caseId, specId, null, false, Scenario.uuid());
         }
         s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null,
-                null, Scenario.REASON));
+                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, Scenario.REASON));
         TestRuns.publish(s, MILESTONE, "PASS", "a::met");
         TestRuns.publish(s, MILESTONE, "FAIL", "a::failed");
 
         String milestoneId = Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(
                 s.projectId(), null, MILESTONE, "catalog", null, null, null, null, null)).milestoneId());
         assertThat(casesOf(s, specId)).containsExactly(
-                new SpecCase(met, "UNIT", "a::met", "ACTIVE", false,
+                new SpecCase(1, met, "UNIT", "a::met", "ACTIVE", false, null, null, false,
                         List.of(new CaseStanding(milestoneId, MILESTONE, "MET"))),
-                new SpecCase(failed, "UNIT", "a::failed", "ACTIVE", false,
+                new SpecCase(2, failed, "UNIT", "a::failed", "ACTIVE", false, null, null, false,
                         List.of(new CaseStanding(milestoneId, MILESTONE, "FAIL"))),
-                new SpecCase(planned, "UNIT", "a::planned", "ACTIVE", true, List.of()),
-                new SpecCase(retired, "UNIT", "a::retired", "RETIRED", true, List.of()));
+                new SpecCase(3, planned, "UNIT", "a::planned", "ACTIVE", true, null, null, false, List.of()),
+                new SpecCase(4, retired, "UNIT", "a::retired", "RETIRED", true, null, null, false, List.of()));
 
-        console.changeCaseSpec(TestOwners.OWNER, planned, specId, true, Scenario.uuid());
+        console.changeCaseSpec(TestOwners.OWNER, planned, specId, 3, true, Scenario.uuid());
         assertThat(casesOf(s, specId)).extracting(SpecCase::caseId).containsExactly(met, failed, retired);
     }
 }

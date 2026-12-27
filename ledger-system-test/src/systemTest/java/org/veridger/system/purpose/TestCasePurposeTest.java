@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -222,8 +223,8 @@ class TestCasePurposeTest {
         assertUnmet(unit, record);
 
         String reason = "Discounts are checked by hand";
-        agent.batch(List.of(operation("test_scope", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "remove",
-                "selector_no", selector, "reason", reason)))).data();
+        agent.batch(List.of(operation("test_link", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "remove",
+                "link_no", selector, "reason", reason)))).data();
         assertDropped(unit, record, unmet, reason);
         includes(unit, record, unmet);
         assertThat(agent.reads(unit, record).has("dropped_cases")).isFalse();
@@ -314,6 +315,43 @@ class TestCasePurposeTest {
                 .isEqualTo(reason);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0123")
+    @Test
+    @DisplayName("an agent proposes a purpose, the owner confirms it in the admin web, and the purpose is checked once an "
+            + "end-to-end case linked to it passes; the coverage of the records shows it confirmed")
+    void aPurposeIsCheckedByItsEndToEndCase() {
+        JsonNode proposed = agent.batch(List.of(operation("purpose", Map.of("project_id", SHOP, "action", "propose",
+                "purpose_text", "A buyer pays for a discounted cart")))).data().path("results").get(0);
+        String purpose = proposed.path("id").asString();
+        assertThat(proposed.path("state").asString()).isEqualTo("PROPOSED");
+        assertThat(purposes().path(0).path("standing").isMissingNode()).as("a proposal is no standard").isTrue();
+
+        String page = "/purposes?project=" + SHOP;
+        ledger.owner().page(page);
+        ledger.owner().send(page, "/purposes/decide", List.of(new Input("project", SHOP), new Input("id", purpose),
+                new Input("version", proposed.path("version").asString()), new Input("action", "confirm"),
+                new Input("operationKey", UUID.randomUUID().toString())));
+        assertThat(purposes().path(0).path("state").asString()).isEqualTo("CONFIRMED");
+        assertThat(purposes().path(0).path("standing").asString()).isEqualTo("NO_TEST");
+
+        String flow = agent.does("ledger_test_case_save", with(newCase(), Map.of("kind", "E2E"))).path("id").asString();
+        agent.batch(List.of(operation("test_link", Map.of("project_id", SHOP, "entity", "purpose", "id", purpose, "action", "add",
+                "kind", "CASE", "pattern", flow)))).data();
+        assertThat(purposes().path(0).path("standing").asString()).isEqualTo("NOT_RUN");
+        results(flow, "PASS");
+
+        assertThat(purposes().path(0).path("standing").asString()).isEqualTo("CHECKED");
+        JsonNode coverage = agent.does("ledger_tests", Map.of("project", SHOP, "view", "coverage")).path("record_coverage");
+        JsonNode ofPurposes = StreamSupport.stream(coverage.spliterator(), false)
+                .filter(kind -> "purpose".equals(kind.path("kind").asString())).findFirst().orElseThrow();
+        assertThat(ofPurposes.path("records").get(0).path("id").asString()).isEqualTo(purpose);
+        assertThat(ofPurposes.path("records").get(0).path("standing").asString()).isEqualTo("CONFIRMED_UNSPLIT");
+    }
+
+    private JsonNode purposes() {
+        return agent.does("ledger_tests", Map.of("project", SHOP, "view", "purposes", "milestone", MILESTONE)).path("purposes");
+    }
+
     /** The work names the case as the only one that it lost, with the session that took it out and the reason. */
     private void assertDropped(Unit unit, String record, String testCase, String reason) {
         JsonNode dropped = agent.reads(unit, record).path("dropped_cases");
@@ -373,13 +411,13 @@ class TestCasePurposeTest {
         return task;
     }
 
-    /** Puts the case into the test scope of the work and answers the number of the selector. */
+    /** Puts the case into the test scope of the work and answers the number of the link. */
     private int includes(Unit unit, String record, String number) {
-        return agent.batch(List.of(include(unit, record, number))).data().path("results").get(0).path("selector_no").asInt();
+        return agent.batch(List.of(include(unit, record, number))).data().path("results").get(0).path("link_no").asInt();
     }
 
     private static Map<String, Object> include(Unit unit, String record, String number) {
-        return operation("test_scope", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "add",
+        return operation("test_link", Map.of("project_id", SHOP, "entity", unit.token(), "id", record, "action", "add",
                 "mode", "INCLUDE", "kind", "CASE", "pattern", number));
     }
 

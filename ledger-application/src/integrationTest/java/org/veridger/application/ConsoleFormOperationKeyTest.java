@@ -288,7 +288,7 @@ class ConsoleFormOperationKeyTest {
     private static TestCaseSaveResult storedCase(Scenario s) {
         return s.bean(ConsoleTestService.class).createCase(TestOwners.OWNER, new CreateCaseCommand(s.projectId(),
                 "MANUAL", "Console key case", null, "Verify the key of the form", null, null, null, null, null, null, null,
-                null, List.of(), null, Scenario.uuid()));
+                null, List.of(), Scenario.uuid()));
     }
 
     private static EditCaseForm editCase(Scenario s, TestCaseSaveResult stored, String key) {

@@ -80,7 +80,7 @@ class CasesAskedBackTest {
 
     /** Takes the rule with this number out of the scope of the task again. */
     private static void removeRule(Scenario s, String task, int selectorNo) {
-        batch(s, new BatchOpInput.TestScope(s.projectId(), "task", task, "remove", null, null, null, null, null, selectorNo,
+        batch(s, new BatchOpInput.TestLink(s.projectId(), "task", task, "remove", null, null, null, null, null, null, selectorNo,
                 Scenario.REASON));
     }
 

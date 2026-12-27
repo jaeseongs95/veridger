@@ -387,10 +387,10 @@ class TestsConsoleTest {
                 null, null, null, false, seeds.archivedAttachment()));
 
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestScope(project.project(), "issue", issue, "add", null, null, "INCLUDE", "CASE",
-                        gateCase, null, Seeds.REASON),
-                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
-                        gateCase, null, Seeds.REASON)));
+                new BatchOpInput.TestLink(project.project(), "issue", issue, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, null, Seeds.REASON),
+                new BatchOpInput.TestLink(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, null, Seeds.REASON)));
 
         Browser owner = Browser.signedIn(mvc);
         // Spec renders tests-card with spec note
@@ -496,8 +496,8 @@ class TestsConsoleTest {
     }
 
     private static BatchOpInput scope(Seeded project, HistoryEntity kind, String id, String mode, String caseId) {
-        return new BatchOpInput.TestScope(project.project(), kind.token(), id, "add", null, null, mode, "CASE", caseId, null,
-                Seeds.REASON);
+        return new BatchOpInput.TestLink(project.project(), kind.token(), id, "add", null, null, mode, "CASE", caseId, null,
+                null, Seeds.REASON);
     }
 
     private static MultiValueMap<String, String> withdraw(long historyId, String caseId, String reason) {
@@ -726,10 +726,10 @@ class TestsConsoleTest {
             String kind = selector == null ? "CASE" : null;
             String pattern = selector == null ? gone : null;
             batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                    new BatchOpInput.TestScope(project.project(), "issue", issue, action, null, null, null, kind, pattern,
-                            selector, why),
-                    new BatchOpInput.TestScope(project.project(), "task", task, action, null, null, null, kind, pattern,
-                            selector, why)));
+                    new BatchOpInput.TestLink(project.project(), "issue", issue, action, null, null, null, kind, pattern,
+                            null, selector, why),
+                    new BatchOpInput.TestLink(project.project(), "task", task, action, null, null, null, kind, pattern,
+                            null, selector, why)));
         }
 
         for (String work : List.of("/issues/" + issue, "/tasks/detail?id=" + task)) {

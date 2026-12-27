@@ -51,15 +51,16 @@ import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.PasskeyCodeRepository;
 import org.veridger.database.repository.PasskeyRepository;
+import org.veridger.database.repository.PurposeRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.ReviewGuidelinesRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestJobRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.UploadStagingRepository;
@@ -117,11 +118,14 @@ import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.rule.OAuthRegistrationKind;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.rule.PurposeState;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestJobState;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.UploadState;
@@ -330,7 +334,7 @@ class TimeZoneTest {
             expected.put("test_case.updated_at", I.plusSeconds(53));
             expected.put("test_case_milestone.linked_at", I.plusSeconds(33));
             expected.put("test_case_test.synced_at", I.plusSeconds(62));
-            expected.put("test_case_spec.linked_at", I.plusSeconds(63));
+            expected.put("test_link.linked_at", I.plusSeconds(63));
             expected.put("test_tag.created_at", I.plusSeconds(64));
             expected.put("test_case_alias.recorded_at", I.plusSeconds(34));
             expected.put("test_run.created_at", I.plusSeconds(35));
@@ -338,7 +342,6 @@ class TimeZoneTest {
             expected.put("test_run_shard.created_at", I.plusSeconds(37));
             expected.put("test_case_state.result_at", I.plusSeconds(61));
             expected.put("test_case_state.non_ci_result_at", I.plusSeconds(38));
-            expected.put("test_selector.created_at", I.plusSeconds(39));
             expected.put("test_ingest.created_at", I.plusSeconds(42));
             expected.put("test_ingest.purge_after", I.plusSeconds(43));
             expected.put("test_ingest_file.created_at", I.plusSeconds(44));
@@ -346,6 +349,8 @@ class TimeZoneTest {
             expected.put("test_job.started_at", I.plusSeconds(66));
             expected.put("test_job.changed_at", I.plusSeconds(66));
             expected.put("review_guidelines.saved_at", I.plusSeconds(67));
+            expected.put("purpose.proposed_at", I.plusSeconds(68));
+            expected.put("purpose.confirmed_at", I.plusSeconds(69));
             expected.put("test_completion_waiver.waived_at", I.plusSeconds(45));
             expected.put("work_rule_ver.created_at", I.plusSeconds(46));
             expected.put("work_rule_rev.published_at", I.plusSeconds(47));
@@ -389,8 +394,15 @@ class TimeZoneTest {
             assertThat(ctx.bean(LinkedTestRepository.class).replaceSuite(p, "unit", List.of(new LinkedTestRepository.LinkedTest(caseId,
                     "unit", "pkg.A.t()", null, null, false)), Seed.ALICE.value(), I.plusSeconds(62))).isEmpty();
             Spec checked = new Seed(ctx).spec(project, 9, "checked by a case", I);
-            ctx.bean(TestCaseSpecRepository.class).link(new TestCaseSpecRepository.Link(p, caseId, checked.id().value(),
-                    Seed.ALICE.value(), I.plusSeconds(63)));
+            ctx.bean(TestScopeRepository.class).insertLink(new TestScopeRepository.Link(p, "SPEC", checked.id().value(), 1, null,
+                    TestSelectorMode.INCLUDE, TestPatternKind.CASE, caseId, null, null, null, null, Seed.ALICE.value(),
+                    I.plusSeconds(63)));
+            PurposeRepository purposes = ctx.bean(PurposeRepository.class);
+            PurposeRepository.Purpose proposed = new PurposeRepository.Purpose(code + "-P-0001", p, 1, "what it is for",
+                    PurposeState.PROPOSED, null, Seed.ALICE.value(), I.plusSeconds(68), null, null, 0);
+            purposes.insert(proposed);
+            assertThat(purposes.update(new PurposeRepository.Purpose(proposed.id(), p, 1, proposed.text(), PurposeState.CONFIRMED,
+                    null, Seed.ALICE.value(), I.plusSeconds(68), "user:owner", I.plusSeconds(69), 1), 0)).isTrue();
             ctx.bean(TestTagRepository.class).insert(new TestTagRepository.Tag(p, "K", "k", TestTagState.ACTIVE, 0,
                     Seed.ALICE.value(), I.plusSeconds(64)));
             TestRunRepository.Run open = new TestRunRepository.Run(run, p, milestone, 1, "rk", "c".repeat(64), null,
@@ -411,10 +423,6 @@ class TimeZoneTest {
             StoredResults.insert(ctx, ci.id(), results);
             runs.applyRun(p, milestone, ci, 2, I.plusSeconds(61));
             JdbcClient jdbc = ctx.jdbc();
-            jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
-                    + "pattern_kind, pattern, created_by, created_at) VALUES (:p, 'TASK', 'T', 1, :m, 'INCLUDE', 'TAG', 'K', "
-                    + "'claude:a', :at)").param("p", p).param("m", milestone)
-                    .param("at", UtcTime.toDb(I.plusSeconds(39))).update();
             jdbc.sql("INSERT INTO test_ingest (id, project_id, milestone_id, run_id, file_format, parser_version, state, "
                     + "error_line, error_text, created_by, created_at, purge_after, file_sha256, byte_size) VALUES ("
                     + "'00000000-0000-0000-0000-000000000002', :p, :m, :run, 'JUNIT_XML', '1', 'PARSED', NULL, NULL, "

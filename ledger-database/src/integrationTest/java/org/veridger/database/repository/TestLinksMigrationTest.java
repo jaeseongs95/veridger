@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.database.schema.SchemaMigrator;
+import org.veridger.database.support.Databases;
+import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.support.SchemaFiles;
+import org.veridger.database.time.UtcTime;
+import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.TestSql;
+
+/**
+ * The upgrade over V79 on a database that holds test scopes and links of cases to specifications ({@code V80__test_links.sql}):
+ * both become links of one table, unchanged, the members of the scopes stay, and the old tables go.
+ */
+@VeridgerKind("MIG")
+@ExtendWith(LedgerDatabaseExtension.class)
+class TestLinksMigrationTest {
+
+    private static final int BEFORE = 79;
+    private static final Instant T0 = Instant.parse("2026-12-27T00:00:00Z");
+
+    @TempDir
+    Path temp;
+    private JdbcClient jdbc;
+    private SchemaMigrator migrator;
+
+    @BeforeEach
+    void aLedgerBeforeTheFile(Databases databases) {
+        ClonedDatabase copy = databases.newDatabaseAt(BEFORE);
+        DataSource owner = Databases.tablesOf(copy);
+        jdbc = TestSql.client(owner);
+        String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
+        migrator = SchemaFiles.migrator(owner, schema, SchemaFiles.shippedUpTo(temp.resolve("v80"), 80).toUri().toString(), T0);
+    }
+
+    /** A project with one milestone, two specifications and the cases PA-TC-UNIT-0001, PA-TC-INT-0001 and PA-TC-UNIT-0002. */
+    private void project() {
+        jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES ('a', 'PA', 'Project', 1, 'user:owner')").update();
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES ('a|1.0', 'a', '1.0', 1, 'ACTIVE')").update();
+        caseOf("UNIT", 1, 1);
+        caseOf("INT", 1, 2);
+        caseOf("UNIT", 2, 3);
+        for (String spec : List.of("PA-S-0001", "PA-S-0002")) {
+            jdbc.sql("INSERT INTO spec (id, id_key, project_id, title, status, version, created_at, updated_at, created_by) "
+                    + "VALUES (:id, :id, 'a', 'Spec', 'PLANNED', 1, :at, :at, 'claude:a')")
+                    .param("id", spec).param("at", UtcTime.toDb(T0)).update();
+        }
+    }
+
+    private void caseOf(String kind, int seq, int no) {
+        String id = "PA-TC-" + kind + "-000" + seq;
+        jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, state, version, "
+                + "created_by, created_at, updated_by, updated_at) VALUES (:id, 'a', :kind, :seq, :no, 'a title', 'a purpose', :id, "
+                + "'ACTIVE', 0, 'claude:a', :at, 'claude:a', :at)")
+                .param("id", id).param("kind", kind).param("seq", seq).param("no", no).param("at", UtcTime.toDb(T0)).update();
+    }
+
+    private void selector(String entity, String owner, int number, String mode, String kind, String pattern) {
+        jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, pattern_kind, "
+                + "pattern, created_by, created_at) VALUES ('a', :entity, :owner, :no, 'a|1.0', :mode, :kind, :pattern, 'claude:a', :at)")
+                .param("entity", entity).param("owner", owner).param("no", number).param("mode", mode).param("kind", kind)
+                .param("pattern", pattern).param("at", UtcTime.toDb(T0)).update();
+    }
+
+    private void specLink(String spec, String caseId, int second) {
+        jdbc.sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) VALUES ('a', :case, :spec, "
+                + "'claude:b', :at)").param("case", caseId).param("spec", spec).param("at", UtcTime.toDb(T0.plusSeconds(second)))
+                .update();
+    }
+
+    private List<String> texts(String sql) {
+        return jdbc.sql(sql).query((rs, _) -> rs.getString(1)).list();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0441")
+    @Test
+    @DisplayName("the selectors of the test scopes become links with their numbers, the links of cases to a specification become "
+            + "its links in the order they were made, the members stay, the old tables go and the purposes and the coverage gate "
+            + "are there")
+    void bothWaysBecomeLinksOfOneTable() {
+        project();
+        selector("TASK", "PA-T-0001", 2, "INCLUDE", "CASE", "PA-TC-UNIT-0001");
+        selector("TASK", "PA-T-0001", 5, "EXCLUDE", "TAG", "SLOW");
+        selector("ISSUE", "PA-I-0001", 1, "INCLUDE", "KIND", "E2E");
+        jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
+                + "VALUES ('TASK', 'PA-T-0001', 'PA-TC-UNIT-0001', 'a', 'a|1.0')").update();
+        specLink("PA-S-0001", "PA-TC-UNIT-0002", 1);
+        specLink("PA-S-0001", "PA-TC-UNIT-0001", 1);
+        specLink("PA-S-0001", "PA-TC-INT-0001", 0);
+        specLink("PA-S-0002", "PA-TC-INT-0001", 0);
+
+        assertThat(migrator.migrate()).containsExactly(80);
+
+        assertThat(texts("SELECT owner_entity || ' ' || owner_id || ' ' || link_no || ' ' || link_mode || ' ' || pattern_kind "
+                + "|| ' ' || pattern || ' ' || COALESCE(milestone_id, '-') || ' ' || linked_by FROM test_link "
+                + "ORDER BY owner_entity, owner_id, link_no")).containsExactly(
+                        "ISSUE PA-I-0001 1 INCLUDE KIND E2E a|1.0 claude:a",
+                        "SPEC PA-S-0001 1 INCLUDE CASE PA-TC-INT-0001 - claude:b",
+                        "SPEC PA-S-0001 2 INCLUDE CASE PA-TC-UNIT-0001 - claude:b",
+                        "SPEC PA-S-0001 3 INCLUDE CASE PA-TC-UNIT-0002 - claude:b",
+                        "SPEC PA-S-0002 1 INCLUDE CASE PA-TC-INT-0001 - claude:b",
+                        "TASK PA-T-0001 2 INCLUDE CASE PA-TC-UNIT-0001 a|1.0 claude:a",
+                        "TASK PA-T-0001 5 EXCLUDE TAG SLOW a|1.0 claude:a");
+        assertThat(texts("SELECT COUNT(*) FROM test_link WHERE item_key IS NOT NULL OR carried_from IS NOT NULL "
+                + "OR rule_ver_no IS NOT NULL")).containsExactly("0");
+        assertThat(texts("SELECT owner_id || ' ' || case_id FROM test_scope_member")).containsExactly("PA-T-0001 PA-TC-UNIT-0001");
+        assertThat(texts("SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() "
+                + "AND table_name IN ('test_selector', 'test_case_spec', 'test_link', 'test_item_drop', 'test_item_demand', "
+                + "'purpose') ORDER BY table_name"))
+                .containsExactly("purpose", "test_item_demand", "test_item_drop", "test_link");
+        assertThat(texts("SELECT default_val FROM project_attr_def WHERE attr_name = 'coverage_gate'")).containsExactly("N");
+        assertThat(texts("SELECT CAST(next_purpose_no AS VARCHAR(20)) FROM project")).containsExactly("0");
+    }
+}
