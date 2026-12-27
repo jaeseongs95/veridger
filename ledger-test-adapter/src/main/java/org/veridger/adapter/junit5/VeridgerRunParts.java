@@ -26,6 +26,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class VeridgerRunParts {
 
+    private static final System.Logger LOG = System.getLogger(VeridgerRunParts.class.getName());
+
     static final String MANIFEST = ".manifest.ndjson";
     static final String RESULTS = ".results.ndjson";
     static final String UNFINISHED = ".unfinished";
@@ -69,7 +71,7 @@ public final class VeridgerRunParts {
             try {
                 join(parts, output, tool);
             } catch (IOException | IllegalArgumentException | IllegalStateException refused) {
-                System.err.println("Veridger: the tests ran, but the adapter did not write " + output.file() + ": "
+                LOG.log(System.Logger.Level.ERROR, "the tests ran, but the adapter did not write " + output.file() + ": "
                         + refused.getMessage() + " (run the test task with --info to see the output of the test JVMs)");
             }
         }

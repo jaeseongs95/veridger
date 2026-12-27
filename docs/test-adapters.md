@@ -151,7 +151,7 @@ class CartTest {
 
 The adapter reads a property as a configuration parameter of JUnit, so it may also stand in `junit-platform.properties`. A property wins over its environment variable.
 
-When a kind is missing or a number is wrong, the adapter prints every problem to the standard error stream and writes neither file. The tests keep their results. The Gradle scripts then warn that the file is missing (run the task with `--info` to read the problems), and the Maven wrapper scripts fail.
+When a kind is missing or a number is wrong, the adapter logs every problem and writes neither file. The Java adapter logs through `System.Logger` of the JDK under `org.veridger.adapter.junit5`: without a setting of yours that is the standard error stream. The tests keep their results. The Gradle scripts then warn that the file is missing (run the task with `--info` to read the problems), and the Maven wrapper scripts fail.
 
 ### Gradle
 

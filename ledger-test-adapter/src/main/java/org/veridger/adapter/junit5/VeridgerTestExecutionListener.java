@@ -47,6 +47,8 @@ import org.veridger.adapter.junit5.RunResult.Outcome;
  */
 public final class VeridgerTestExecutionListener implements TestExecutionListener {
 
+    private static final System.Logger LOG = System.getLogger(VeridgerTestExecutionListener.class.getName());
+
     public static final String PROP_MANIFEST_OUT = "veridger.manifest.out";
     public static final String ENV_MANIFEST_OUT = "VERIDGER_MANIFEST_OUT";
 
@@ -365,7 +367,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             RuntimeException recordedFatal = fatalError;
             if (recordedFatal != null || finished == null) {
                 clearOutputsOnFatal(Objects.requireNonNull(recordedFatal));
-                System.err.println("[veridger-junit5-adapter] FATAL: " + recordedFatal.getMessage()
+                LOG.log(System.Logger.Level.ERROR, recordedFatal.getMessage()
                         + " (NDJSON outputs were cleared to prevent stale or partial results)");
                 throw recordedFatal;
             }
@@ -390,18 +392,18 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                         ManifestFormat.file(config.header(), recorder.resultLines(outputs.mark() != null)));
                 String notice = recorder.unnumberedNotice();
                 if (notice != null) {
-                    System.err.println("[veridger-junit5-adapter] WARN: " + notice);
+                    LOG.log(System.Logger.Level.WARNING, notice);
                 }
             }
             SafeFileWriter.clearStaleOutput(outputs.mark());
         } catch (IllegalStateException refused) {
             clearOutputsOnFatal(refused);
-            System.err.println("[veridger-junit5-adapter] FATAL: " + refused.getMessage());
+            LOG.log(System.Logger.Level.ERROR, refused.getMessage());
             throw refused;
         } catch (IOException failed) {
             UncheckedIOException unwritten = new UncheckedIOException("failed to write Veridger NDJSON output", failed);
             clearOutputsOnFatal(unwritten);
-            System.err.println("[veridger-junit5-adapter] FATAL: failed to write NDJSON output: " + failed.getMessage());
+            LOG.log(System.Logger.Level.ERROR, "failed to write NDJSON output: " + failed.getMessage());
             throw unwritten;
         }
     }
@@ -423,7 +425,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         recorder = new RunRecorder();
         active = null;
         clearOutputsOnFatal(err);
-        System.err.println("[veridger-junit5-adapter] FATAL: " + err.getMessage());
+        LOG.log(System.Logger.Level.ERROR, err.getMessage());
     }
 
     /**
@@ -435,7 +437,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             try {
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {
-                System.err.println("[veridger-junit5-adapter] WARN: failed to clear stale output "
+                LOG.log(System.Logger.Level.WARNING, "failed to clear stale output "
                         + path + ": " + cleanupFailed.getMessage());
             }
         }
@@ -448,7 +450,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {
                 fatal.addSuppressed(cleanupFailed);
-                System.err.println("[veridger-junit5-adapter] FATAL: failed to clear output " + path + ": "
+                LOG.log(System.Logger.Level.ERROR, "failed to clear output " + path + ": "
                         + cleanupFailed.getMessage());
             }
         }
