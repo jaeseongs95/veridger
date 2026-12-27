@@ -312,10 +312,9 @@ public class TestReadService {
             found = caseRepo.findCase(project, canonical)
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         }
-        CaseRow row = CaseRows.caseRow(found, caseRows.links(project, List.of(found)));
         Set<String> shown = new HashSet<>(readable);
         shown.add(project);
-        return new View("case", project, null, null, caseRows.withIndirect(row, shown), null, null, null,
+        return new View("case", project, null, null, caseRows.checked(found, shown), null, null, null,
                 null, null, false, null, null, null);
     }
 

@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -89,13 +90,14 @@ public class TestItemRepository {
         return changes(DEMANDS, owner);
     }
 
-    /** How many items each of the records of {@code entity} lost, by id; a record that lost none is left out. */
-    public Map<String, Integer> dropCounts(String entity, Collection<String> ids) {
-        Map<String, Integer> out = new HashMap<>();
-        InLists.read(List.copyOf(ids), chunk -> jdbc.sql("SELECT owner_id, COUNT(*) FROM test_item_drop WHERE owner_entity = :entity "
-                + "AND owner_id IN (:ids) GROUP BY owner_id").param("entity", entity).param("ids", chunk)
-                .query((rs, _) -> Map.entry(rs.getString(1), rs.getInt(2))).list())
-                .forEach(e -> out.put(e.getKey(), e.getValue()));
+    /** The texts of the items that each of the records of {@code entity} lost, by id; a record that lost none is left out. */
+    public Map<String, List<String>> dropTexts(String entity, Collection<String> ids) {
+        Map<String, List<String>> out = new HashMap<>();
+        InLists.read(List.copyOf(ids), chunk -> jdbc.sql("SELECT owner_id, item_text FROM test_item_drop "
+                + "WHERE owner_entity = :entity AND owner_id IN (:ids) ORDER BY owner_id, history_id, item_key")
+                .param("entity", entity).param("ids", chunk)
+                .query((rs, _) -> Map.entry(rs.getString(1), rs.getString(2))).list())
+                .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new ArrayList<>()).add(e.getValue()));
         return out;
     }
 

@@ -55,8 +55,8 @@ import org.veridger.domain.value.TaskId;
  *
  * <p>Left out, and counted apart: issues that are not one or were merged and their observed cases, cancelled specifications and
  * tasks, decision records that are rejected, superseded or deprecated, retired purposes, work rules that are no longer in effect
- * although a case is linked to them, and cases that are retired, disabled or not of the milestone. Every count comes from the
- * rows it lists, so the two always agree.
+ * although a case is linked to them, cases that are retired, disabled or not of the milestone, and the results from before a
+ * reviewer last returned a record. Every count is the size of the list it comes from, so the two always agree.
  */
 @Service
 @RequiredArgsConstructor
@@ -106,17 +106,68 @@ public class RecordChecks {
     }
 
     /**
-     * One record: its kind, id, title and state, how it stands, how many cases count and how many linked ones do not (retired,
-     * disabled or not of the milestone), and for a specification or a task its items without a case, its links to items that
-     * changed, and the items it lost. {@code regression} tells for an issue whether a case is linked to it directly; the waiver
-     * reason is that of a waived completion.
+     * What stands behind the counts of a record: the cases that count and those that do not (retired, disabled or not of the
+     * milestone), those whose latest result came before the record was returned and is ignored, and for a specification or a task
+     * the items without a case, the linked items that changed, and the items it lost.
      */
-    public record Row(HistoryEntity kind, String id, String title, String state, Standing standing, int cases, int casesLeftOut,
-            int itemsWithoutCase, int recheck, int droppedItems, @Nullable Boolean regression, @Nullable String waiverReason) {
+    public record Behind(List<String> cases, List<String> casesLeftOut, List<String> returnedResults,
+            List<String> itemsWithoutCase, List<String> recheck, List<String> droppedItems) {
     }
 
-    /** The rows of the records of one kind, with how many of each standing, and how many records were left out. */
-    public record OfKind(HistoryEntity kind, List<Row> rows, Map<Standing, Integer> counts, int leftOut) {
+    /**
+     * One record: its kind, id, title and state, how it stands and what stands behind its counts. {@code regression} tells for an
+     * issue whether a case is linked to it directly; the waiver reason is that of a waived completion.
+     */
+    public record Row(HistoryEntity kind, String id, String title, String state, Standing standing, Behind behind,
+            @Nullable Boolean regression, @Nullable String waiverReason) {
+
+        /** How many cases count. */
+        public int cases() {
+            return behind.cases().size();
+        }
+
+        /** How many linked cases are retired, disabled or not of the milestone. */
+        public int casesLeftOut() {
+            return behind.casesLeftOut().size();
+        }
+
+        /** How many cases have a latest result that came before the record was returned. */
+        public int returnedResults() {
+            return behind.returnedResults().size();
+        }
+
+        /** How many items have no case. */
+        public int itemsWithoutCase() {
+            return behind.itemsWithoutCase().size();
+        }
+
+        /** How many links name an item that changed. */
+        public int recheck() {
+            return behind.recheck().size();
+        }
+
+        /** How many items the text lost. */
+        public int droppedItems() {
+            return behind.droppedItems().size();
+        }
+    }
+
+    /** A record that is not counted, as it is listed. */
+    public record Left(String id, String title, String state) {
+    }
+
+    /** The rows of the records of one kind, with how many of each standing, and the records that were left out. */
+    public record OfKind(HistoryEntity kind, List<Row> rows, Map<Standing, Integer> counts, List<Left> left) {
+
+        /** How many records were left out. */
+        public int leftOut() {
+            return left.size();
+        }
+
+        /** How many latest results of cases were ignored because they came before their record was returned. */
+        public int returnedResults() {
+            return rows.stream().mapToInt(Row::returnedResults).sum();
+        }
     }
 
     /** The coverage of a milestone, or of the records of a project outside milestones ({@code milestoneId} null). */
@@ -130,7 +181,9 @@ public class RecordChecks {
             List<MilestoneRepository.Item> all = milestones.itemPage(project, milestoneId, kind, MilestoneItemView.ALL, null, 0,
                     Integer.MAX_VALUE).items();
             List<MilestoneRepository.Item> counted = all.stream().filter(i -> !LEFT_OUT.contains(i.state())).toList();
-            kinds.add(ofKind(kind, rowsOfMilestone(project, milestoneId, kind, counted), all.size() - counted.size()));
+            List<Left> left = all.stream().filter(i -> LEFT_OUT.contains(i.state()))
+                    .map(i -> new Left(i.id(), i.title(), i.state())).toList();
+            kinds.add(ofKind(kind, rowsOfMilestone(project, milestoneId, kind, counted), left));
         }
         return new Coverage(project, milestoneId, kinds);
     }
@@ -151,16 +204,22 @@ public class RecordChecks {
                         new TestScopeRepository.Owner(kind.name(), subject.id()), List.of());
                 Set<String> ids = caseIdsOf(own);
                 Map<String, TestStanding> of = new HashMap<>();
+                List<String> counted = new ArrayList<>();
+                List<String> uncounted = new ArrayList<>();
                 ids.forEach(id -> {
-                    TestStanding s = standing.get(id);
-                    if (s != null) {
-                        of.put(id, s);
+                    TestStanding at = standing.get(id);
+                    if (at == null) {
+                        uncounted.add(id);
+                    } else {
+                        of.put(id, at);
+                        counted.add(id);
                     }
                 });
                 rows.add(new Row(kind, subject.id(), subject.title(), subject.state(),
-                        decide(null, !own.isEmpty(), of, false, 0, 0, 0), of.size(), ids.size() - of.size(), 0, 0, 0, null, null));
+                        decide(null, !own.isEmpty(), of, false, 0, 0, 0),
+                        new Behind(counted, uncounted, List.of(), List.of(), List.of(), List.of()), null, null));
             }
-            kinds.add(ofKind(kind, rows, found.leftOut()));
+            kinds.add(ofKind(kind, rows, found.left()));
         }
         return new Coverage(project, null, kinds);
     }
@@ -186,7 +245,8 @@ public class RecordChecks {
 
     /** The links of records of one kind, the cases that count for each, and how each of those stands in the milestone. */
     private record Readings(Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> linked,
-            Map<String, Set<String>> casesOf, Map<String, Map<String, TestStanding>> standings) {
+            Map<String, Set<String>> casesOf, Map<String, Map<String, TestStanding>> standings,
+            Map<String, Set<String>> ignored) {
     }
 
     private Readings readings(String project, String milestoneId, HistoryEntity kind, List<String> ids) {
@@ -206,6 +266,7 @@ public class RecordChecks {
         Map<String, TestStanding> base = standings.ofScope(project, milestoneId, all, null);
         Map<String, TestRunRepository.CaseState> latest = standings.latestStates(project, milestoneId, base.keySet());
         Map<String, Map<String, TestStanding>> out = new HashMap<>();
+        Map<String, Set<String>> ignored = new HashMap<>();
         for (String id : ids) {
             Set<String> caseIds = casesOf.get(id);
             Instant since = caseIds.isEmpty() ? null : testGate.returnedAt(kind, id).orElse(null);
@@ -214,13 +275,16 @@ public class RecordChecks {
                 TestStanding s = base.get(caseId);
                 if (s != null) {
                     TestRunRepository.CaseState state = latest.get(caseId);
-                    of.put(caseId, since != null && (state == null || !state.resultAt().isAfter(since))
-                            ? TestStanding.NOT_RUN : s);
+                    boolean before = since != null && (state == null || !state.resultAt().isAfter(since));
+                    if (before && state != null) {
+                        ignored.computeIfAbsent(id, _ -> new LinkedHashSet<>()).add(caseId);
+                    }
+                    of.put(caseId, before ? TestStanding.NOT_RUN : s);
                 }
             }
             out.put(id, of);
         }
-        return new Readings(linked, casesOf, out);
+        return new Readings(linked, casesOf, out, ignored);
     }
 
     private List<Row> rowsOfMilestone(String project, String milestoneId, HistoryEntity kind, List<MilestoneRepository.Item> list) {
@@ -230,7 +294,7 @@ public class RecordChecks {
         }
         Readings read = readings(project, milestoneId, kind, ids);
         Map<String, String> texts = texts(kind, ids);
-        Map<String, Integer> drops = kind == HistoryEntity.ISSUE ? Map.of() : items.dropCounts(kind.name(), ids);
+        Map<String, List<String>> drops = kind == HistoryEntity.ISSUE ? Map.of() : items.dropTexts(kind.name(), ids);
         Map<String, TestCompletionWaiverRepository.Waiver> waived = waivers.latestOf(DeliverableTarget.of(kind), ids);
         List<Row> rows = new ArrayList<>(list.size());
         for (MilestoneRepository.Item item : list) {
@@ -242,7 +306,7 @@ public class RecordChecks {
             Set<String> present = new HashSet<>();
             parts.forEach(p -> present.add(p.key()));
             Set<String> named = new HashSet<>();
-            int recheck = 0;
+            List<String> recheck = new ArrayList<>();
             for (TestScopeRepository.Link l : own) {
                 if (l.itemKey() == null) {
                     continue;
@@ -250,17 +314,19 @@ public class RecordChecks {
                 if (present.contains(l.itemKey())) {
                     named.add(l.itemKey());
                 } else {
-                    recheck++;
+                    recheck.add(Objects.requireNonNullElse(l.itemText(), l.pattern()));
                 }
             }
-            int withoutCase = (int) parts.stream().filter(p -> !named.contains(p.key())).count();
-            int dropped = drops.getOrDefault(item.id(), 0);
+            List<String> uncovered = parts.stream().filter(part -> !named.contains(part.key())).map(RecordItems.Item::text).toList();
+            List<String> dropped = drops.getOrDefault(item.id(), List.of());
             TestCompletionWaiverRepository.Waiver waiver = DONE.contains(item.state()) ? waived.get(item.id()) : null;
-            Standing standing = decide(waiver, !own.isEmpty() || !caseIds.isEmpty(), of, !parts.isEmpty(), withoutCase, recheck,
-                    dropped);
-            rows.add(new Row(kind, item.id(), item.title(), item.state(), standing, of.size(), caseIds.size() - of.size(),
-                    withoutCase, recheck, dropped, kind == HistoryEntity.ISSUE ? !caseIdsOf(own).isEmpty() : null,
-                    waiver == null ? null : waiver.reason()));
+            Standing standing = decide(waiver, !own.isEmpty() || !caseIds.isEmpty(), of, !parts.isEmpty(), uncovered.size(),
+                    recheck.size(), dropped.size());
+            List<String> counted = caseIds.stream().filter(of::containsKey).toList();
+            Behind behind = new Behind(counted, caseIds.stream().filter(caseId -> !of.containsKey(caseId)).toList(),
+                    List.copyOf(read.ignored().getOrDefault(item.id(), Set.of())), uncovered, recheck, dropped);
+            rows.add(new Row(kind, item.id(), item.title(), item.state(), standing, behind,
+                    kind == HistoryEntity.ISSUE ? !caseIdsOf(own).isEmpty() : null, waiver == null ? null : waiver.reason()));
         }
         return rows;
     }
@@ -293,13 +359,13 @@ public class RecordChecks {
         return itemized ? Standing.CONFIRMED : Standing.CONFIRMED_UNSPLIT;
     }
 
-    private static OfKind ofKind(HistoryEntity kind, List<Row> rows, int leftOut) {
+    private static OfKind ofKind(HistoryEntity kind, List<Row> rows, List<Left> left) {
         Map<Standing, Integer> counts = new EnumMap<>(Standing.class);
         for (Standing s : Standing.values()) {
             counts.put(s, 0);
         }
         rows.forEach(r -> counts.merge(r.standing(), 1, Integer::sum));
-        return new OfKind(kind, List.copyOf(rows), counts, leftOut);
+        return new OfKind(kind, List.copyOf(rows), counts, List.copyOf(left));
     }
 
     /** The cases that links name one by one. */
@@ -347,8 +413,8 @@ public class RecordChecks {
     private record Subject(String id, String title, String state) {
     }
 
-    /** The records of one kind outside milestones that are listed, and how many are left out. */
-    private record Outside(List<Subject> records, int leftOut) {
+    /** The records of one kind outside milestones that are listed, and those that are left out. */
+    private record Outside(List<Subject> records, List<Left> left) {
     }
 
     private Outside outside(String project, HistoryEntity kind, Set<TestScopeRepository.Owner> linked) {
@@ -362,10 +428,16 @@ public class RecordChecks {
     }
 
     private Outside decisions(String project) {
-        List<Adr> all = adrs.ofProject(ProjectId.of(project));
-        List<Subject> listed = all.stream().filter(a -> AdrStatus.VALID.contains(a.status()))
-                .map(a -> new Subject(a.id().value(), a.title(), a.status().name())).toList();
-        return new Outside(listed, all.size() - listed.size());
+        List<Subject> listed = new ArrayList<>();
+        List<Left> left = new ArrayList<>();
+        for (Adr a : adrs.ofProject(ProjectId.of(project))) {
+            if (AdrStatus.VALID.contains(a.status())) {
+                listed.add(new Subject(a.id().value(), a.title(), a.status().name()));
+            } else {
+                left.add(new Left(a.id().value(), a.title(), a.status().name()));
+            }
+        }
+        return new Outside(listed, left);
     }
 
     /** The rules in effect in the project; a linked one that no longer is counts as left out. */
@@ -375,16 +447,23 @@ public class RecordChecks {
                 .map(r -> new Subject(r.ruleId(), r.title(), "")).toList();
         Set<String> inEffect = new HashSet<>();
         listed.forEach(r -> inEffect.add(r.id()));
-        int gone = (int) linked.stream()
-                .filter(o -> Objects.equals(o.entity(), HistoryEntity.RULE.name()) && !inEffect.contains(o.id())).count();
+        List<Left> gone = linked.stream()
+                .filter(o -> Objects.equals(o.entity(), HistoryEntity.RULE.name()) && !inEffect.contains(o.id()))
+                .map(o -> new Left(o.id(), "", "")).toList();
         return new Outside(listed, gone);
     }
 
     private Outside purposes(String project) {
-        List<PurposeRepository.Purpose> all = purposes.ofProject(project);
-        List<Subject> listed = all.stream().filter(p -> p.state() != PurposeState.RETIRED)
-                .map(p -> new Subject(p.id(), p.text(), p.state().name())).toList();
-        return new Outside(listed, all.size() - listed.size());
+        List<Subject> listed = new ArrayList<>();
+        List<Left> left = new ArrayList<>();
+        for (PurposeRepository.Purpose p : purposes.ofProject(project)) {
+            if (p.state() == PurposeState.RETIRED) {
+                left.add(new Left(p.id(), p.text(), p.state().name()));
+            } else {
+                listed.add(new Subject(p.id(), p.text(), p.state().name()));
+            }
+        }
+        return new Outside(listed, left);
     }
 
     /** The observed cases of the issues of the project, each by the first line of what was observed and the state of its issue. */
@@ -393,10 +472,18 @@ public class RecordChecks {
         Map<String, String> states = new HashMap<>();
         lookup.findAny(all.stream().map(c -> c.issueId().value()).distinct().toList())
                 .forEach(f -> states.put(f.row().id(), f.row().state()));
-        List<Subject> listed = all.stream().filter(c -> !LEFT_OUT.contains(states.get(c.issueId().value())))
-                .map(c -> new Subject(Long.toString(c.id()), c.observation().lines().findFirst().orElse(""),
-                        states.get(c.issueId().value())))
-                .toList();
-        return new Outside(listed, all.size() - listed.size());
+        List<Subject> listed = new ArrayList<>();
+        List<Left> left = new ArrayList<>();
+        for (IssueCase c : all) {
+            String state = states.get(c.issueId().value());
+            String id = Long.toString(c.id());
+            String title = c.observation().lines().findFirst().orElse("");
+            if (LEFT_OUT.contains(state)) {
+                left.add(new Left(id, title, state));
+            } else {
+                listed.add(new Subject(id, title, state));
+            }
+        }
+        return new Outside(listed, left);
     }
 }

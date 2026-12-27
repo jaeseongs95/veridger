@@ -31,7 +31,7 @@ import org.veridger.domain.value.TaskId;
 /** The rows of test cases: with everything that a case is linked to, or with where it stands. */
 @Component
 @RequiredArgsConstructor
-class CaseRows {
+public class CaseRows {
 
     private final TestCaseRepository caseRepo;
     private final LinkedTestRepository linkedTests;
@@ -62,18 +62,23 @@ class CaseRows {
     CaseLinks links(String project, List<TestCaseRepository.Case> cases) {
         List<String> ids = TestCaseRepository.ids(cases);
         Map<String, List<TestReadService.CheckRef>> checks = new HashMap<>();
-        // a record is named once although its links may name the case for several of its items
         links.linksOfCases(project, ids).stream().filter(l -> l.mode() == TestSelectorMode.INCLUDE)
-                .forEach(l -> {
-                    TestReadService.CheckRef ref = new TestReadService.CheckRef(
-                            HistoryEntity.valueOf(l.ownerEntity()).token(), l.ownerId());
-                    List<TestReadService.CheckRef> of = checks.computeIfAbsent(l.pattern(), _ -> new ArrayList<>());
-                    if (!of.contains(ref)) {
-                        of.add(ref);
-                    }
-                });
+                .forEach(l -> name(checks, l.pattern(), l.ownerEntity(), l.ownerId()));
+        // an issue or a task also checks by the cases that a rule of its links picks into its test scope
+        links.ownersOfCases(project, ids)
+                .forEach((caseId, owners) -> owners.forEach(o -> name(checks, caseId, o.entity(), o.id())));
         return new CaseLinks(caseRepo.milestonesByCases(project, ids), checks, linkedTests.ofCases(project, ids),
                 tags.tagsOfCases(project, ids));
+    }
+
+    /** A record is named once although its links may name the case for several of its items. */
+    private static void name(Map<String, List<TestReadService.CheckRef>> checks, String caseId, String ownerEntity,
+            String ownerId) {
+        TestReadService.CheckRef ref = new TestReadService.CheckRef(HistoryEntity.valueOf(ownerEntity).token(), ownerId);
+        List<TestReadService.CheckRef> of = checks.computeIfAbsent(caseId, _ -> new ArrayList<>());
+        if (!of.contains(ref)) {
+            of.add(ref);
+        }
     }
 
     static CaseRow caseRow(TestCaseRepository.Case c, CaseLinks links) {
@@ -89,6 +94,14 @@ class CaseRows {
                         test.disabled()),
                 msIds, links.checks().getOrDefault(c.id(), List.of()), c.createdBy(), c.createdAt(),
                 c.updatedBy(), c.updatedAt(), List.of());
+    }
+
+    /**
+     * One case with all that it checks: the records that name it, and those of the projects in {@code readable} that are linked
+     * to them. {@code ledger_tests view=case} and the page of a case read this.
+     */
+    public CaseRow checked(TestCaseRepository.Case found, Set<String> readable) {
+        return withIndirect(caseRow(found, links(found.projectId(), List.of(found))), readable);
     }
 
     /**

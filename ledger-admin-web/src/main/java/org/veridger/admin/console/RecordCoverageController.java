@@ -15,9 +15,12 @@ import org.veridger.application.admin.RecordCoverageScreens;
 @RequiredArgsConstructor
 public class RecordCoverageController {
 
-    /** The project, milestone, kind and standing of the page; {@code withoutRegression} keeps the issues without a case of their own. */
+    /**
+     * The project, milestone, kind and standing of the page; {@code withoutRegression} keeps the issues without a case of their
+     * own, and {@code list} opens what one count is made of, of one {@code record} or of the whole kind.
+     */
     public record CoverageFilter(@Nullable String project, @Nullable String milestone, @Nullable String kind,
-            @Nullable String standing, @Nullable Boolean withoutRegression) {
+            @Nullable String standing, @Nullable Boolean withoutRegression, @Nullable String list, @Nullable String record) {
     }
 
     private final RecordCoverageScreens screens;
@@ -26,6 +29,7 @@ public class RecordCoverageController {
     @GetMapping("/coverage")
     ModelAndView coverage(@ModelAttribute("filter") CoverageFilter filter) {
         return pages.page("coverage", screens.coverage(new RecordCoverageScreens.CoverageRequest(filter.project(),
-                filter.milestone(), filter.kind(), filter.standing(), Boolean.TRUE.equals(filter.withoutRegression()))));
+                filter.milestone(), filter.kind(), filter.standing(), Boolean.TRUE.equals(filter.withoutRegression()),
+                filter.list(), filter.record())));
     }
 }

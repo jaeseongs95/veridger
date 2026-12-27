@@ -208,17 +208,15 @@ class TestScopeRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7479")
     @Test
-    @DisplayName("the owners of a case are found in the project, at most as many as asked for; the members of a milestone are grouped "
-            + "by owner")
+    @DisplayName("the owners of each case are found in the project, by case; the members of a milestone are grouped by owner")
     void ownersOfACase() {
         List<String> ids = rows.cases(2);
         String later = rows.milestone("2.0", 2);
         scopes.replaceMembers(issue, project, milestone, ids);
         scopes.replaceMembers(task, project, later, List.of(ids.getFirst()));
 
-        assertThat(scopes.ownersOfCase(project, ids.get(0), 10)).containsExactly(issue, task);
-        assertThat(scopes.ownersOfCase(project, ids.get(0), 1)).containsExactly(issue);
-        assertThat(scopes.ownersOfCase(project, ids.get(1), 10)).containsExactly(issue);
+        assertThat(scopes.ownersOfCases(project, ids)).containsExactly(entry(ids.get(0), List.of(issue, task)),
+                entry(ids.get(1), List.of(issue)));
         assertThat(scopes.membersOfMilestone(milestone, ids)).containsExactly(entry(issue, List.of(ids.get(0), ids.get(1))));
         assertThat(scopes.membersOfMilestone(later, ids)).containsExactly(entry(task, List.of(ids.get(0))));
     }

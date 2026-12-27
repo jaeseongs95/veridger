@@ -19,6 +19,8 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.RecordCoverageScreens;
+import org.veridger.application.admin.TestCaseScreens;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.history.Change;
 import org.veridger.application.read.DeliverableService;
@@ -117,6 +119,13 @@ class RecordCoverageTest {
                 .orElseThrow();
     }
 
+    /** What the coverage page lists for one count of a kind, of one record or of all of them. */
+    private static List<RecordCoverageScreens.Entry> listed(Scenario s, String kind, String list, @Nullable String record) {
+        Object entries = s.bean(RecordCoverageScreens.class).coverage(new RecordCoverageScreens.CoverageRequest(s.projectId(),
+                MILESTONE, kind, null, false, list, record)).attributes().get("entries");
+        return ((List<?>) Objects.requireNonNull(entries)).stream().map(RecordCoverageScreens.Entry.class::cast).toList();
+    }
+
     private static TestReadService.View read(Scenario s, String view, @Nullable String id) {
         return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, view, id, null, null, null,
                 null));
@@ -162,6 +171,8 @@ class RecordCoverageTest {
 
         assertThat(row(s, listed)).extracting(Row::standing, Row::itemsWithoutCase, Row::cases)
                 .containsExactly(Standing.PARTIAL, 1, 1);
+        assertThat(listed(s, "spec", "ITEMS_WITHOUT_CASE", listed)).extracting(RecordCoverageScreens.Entry::text)
+                .containsExactly("Pays");
         assertThat(row(s, plain).standing()).isEqualTo(Standing.CONFIRMED_UNSPLIT);
         assertThat(links(s, listed).items()).extracting(TestReadService.ItemRow::no, TestReadService.ItemRow::text,
                 TestReadService.ItemRow::caseIds).containsExactly(tuple(1, "Pays", List.of()), tuple(2, "Ships", List.of(one)));
@@ -195,6 +206,8 @@ class RecordCoverageTest {
         edit(s, spec, "1. The total is summed with taxes\n");
         assertThat(row(s, spec)).extracting(Row::standing, Row::recheck, Row::itemsWithoutCase)
                 .containsExactly(Standing.PARTIAL, 1, 1);
+        assertThat(listed(s, "spec", "RECHECK", spec)).extracting(RecordCoverageScreens.Entry::text)
+                .containsExactly("The total is summed");
         assertThat(links(s, spec).links()).singleElement().satisfies(l -> {
             assertThat(l.recheck()).isTrue();
             assertThat(l.itemNo()).isNull();
@@ -231,6 +244,8 @@ class RecordCoverageTest {
         assertThat(s.bean(TestItemRepository.class).dropsOf(owner)).extracting(TestItemRepository.Change::text)
                 .containsExactly("Ships");
         assertThat(row(s, spec)).extracting(Row::standing, Row::droppedItems).containsExactly(Standing.PARTIAL, 1);
+        assertThat(listed(s, "spec", "DROPPED_ITEMS", spec)).extracting(RecordCoverageScreens.Entry::text)
+                .containsExactly("Ships");
         completeSpec(s, spec);
 
         ReviewService reviews = s.bean(ReviewService.class);
@@ -342,10 +357,24 @@ class RecordCoverageTest {
                 .containsExactly(Standing.CONFIRMED_UNSPLIT, 1, 2);
         assertThat(row(s, task).standing()).as("the pass came before the return").isEqualTo(Standing.NOT_RUN);
         assertThat(row(s, returnedSpec).standing()).as("the pass came before the return").isEqualTo(Standing.NOT_RUN);
+        assertThat(row(s, returnedSpec).returnedResults()).isEqualTo(1);
+        assertThat(row(s, spec).returnedResults()).as("this one was never returned").isZero();
+        assertThat(kind(coverage, HistoryEntity.SPEC).returnedResults()).isEqualTo(1);
+        assertThat(kind(coverage, HistoryEntity.TASK).returnedResults()).isEqualTo(1);
+        // every count lists what it is made of
+        assertThat(listed(s, "spec", "RETURNED_RESULTS", null)).extracting(RecordCoverageScreens.Entry::record,
+                RecordCoverageScreens.Entry::caseId).containsExactly(tuple(returnedSpec, kept));
+        assertThat(listed(s, "spec", "LEFT_OUT", null)).extracting(RecordCoverageScreens.Entry::record)
+                .containsExactly(cancelled);
+        assertThat(listed(s, "issue", "LEFT_OUT", null)).extracting(RecordCoverageScreens.Entry::record).containsExactly(notOne);
+        assertThat(listed(s, "spec", "CASES", spec)).extracting(RecordCoverageScreens.Entry::caseId).containsExactly(kept);
+        assertThat(listed(s, "spec", "CASES_LEFT_OUT", spec)).extracting(RecordCoverageScreens.Entry::caseId)
+                .containsExactlyInAnyOrder(TestRuns.caseId(s, "x::disabled"), outside);
 
         TestRuns.publish(s, MILESTONE, "PASS", "x::kept");
         assertThat(row(s, task).standing()).isEqualTo(Standing.CONFIRMED_UNSPLIT);
         assertThat(row(s, returnedSpec).standing()).isEqualTo(Standing.CONFIRMED_UNSPLIT);
+        assertThat(row(s, returnedSpec).returnedResults()).as("a result after the return counts").isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10386")
@@ -487,6 +516,31 @@ class RecordCoverageTest {
 
         assertThat(hidden.indirect()).isEmpty();
         assertThat(shown.indirect()).containsExactly(new TestReadService.CheckRef("task", foreign));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d23-1")
+    @Test
+    @DisplayName("the page of a case lists every record that view=case names, one that picks it by a rule too, and apart from them "
+            + "the records it checks only through another one")
+    void thePageOfACaseListsWhatItChecks(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String one = TestRuns.newCase(s, "c::one", MILESTONE).id();
+        String spec = specIn(s, "traced", "Works");
+        link(s, "spec", spec, one, null);
+        String task = taskIn(s, "built", "Done when it works");
+        s.link("spec_task", spec, task);
+        String byRule = taskIn(s, "picked by kind", "Done when it works");
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                List.of(TestRuns.rule(s, "task", byRule, null, "KIND", "UNIT")));
+
+        TestReadService.CaseRow read = Objects.requireNonNull(read(s, "case", one).testCase());
+        Map<String, Object> page = Objects.requireNonNull(s.bean(TestCaseScreens.class).caseDetail(one, 50, null).page())
+                .attributes();
+
+        assertThat(read.checks()).containsExactlyInAnyOrder(new TestReadService.CheckRef("spec", spec),
+                new TestReadService.CheckRef("task", byRule));
+        assertThat(read.indirect()).containsExactly(new TestReadService.CheckRef("task", task));
+        assertThat(page).containsEntry("checkedRecords", read.checks()).containsEntry("indirectRecords", read.indirect());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10389")

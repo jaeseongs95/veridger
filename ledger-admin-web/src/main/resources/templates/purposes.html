@@ -81,8 +81,14 @@
                 <span th:if="${e.otherCommit()}" class="badge badge-neutral" th:text="#{purposes.case.otherCommit}">Other commit</span>
               </li>
             </ul>
-            <p th:unless="${c.reference().isEmpty()}" class="hint"
-               th:text="#{purposes.reference(${#lists.size(c.reference())})}">2 other cases for reference</p>
+            <details th:unless="${c.reference().isEmpty()}" data-purpose-reference>
+              <summary th:text="#{purposes.reference(${#lists.size(c.reference())})}">2 other cases for reference</summary>
+              <ul class="link-list">
+                <li th:each="o : ${c.reference()}">
+                  <a class="cell-id" th:href="@{/tests/{id}(id=${o.caseId()})}" th:text="${o.caseId()}">TC</a>
+                </li>
+              </ul>
+            </details>
             </div>
           </td>
         </tr>

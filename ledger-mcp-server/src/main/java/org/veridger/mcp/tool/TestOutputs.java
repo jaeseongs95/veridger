@@ -185,6 +185,7 @@ public final class TestOutputs {
     /**
      * One record and how its test cases check it: {@code standing} is WAIVED, NO_CASE, FAILED, NOT_RUN, PARTIAL, CONFIRMED or
      * CONFIRMED_UNSPLIT; {@code cases_left_out} counts linked cases that are retired, disabled or not of the milestone;
+     * {@code returned_results} counts cases whose latest result is ignored because it came before the record was returned;
      * {@code items_without_case}, {@code recheck} and {@code dropped_items} are why a record is PARTIAL; {@code regression} tells
      * for an issue whether a case is linked to it directly.
      */
@@ -193,6 +194,7 @@ public final class TestOutputs {
             @JsonProperty("state") @JsonInclude(JsonInclude.Include.NON_EMPTY) String state,
             @JsonProperty("standing") String standing, @JsonProperty("cases") int cases,
             @JsonProperty("cases_left_out") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int casesLeftOut,
+            @JsonProperty("returned_results") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int returnedResults,
             @JsonProperty("items_without_case") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int itemsWithoutCase,
             @JsonProperty("recheck") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int recheck,
             @JsonProperty("dropped_items") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int droppedItems,
@@ -202,7 +204,8 @@ public final class TestOutputs {
 
     /** The records of one kind with how many stand each way, and how many records of the kind were left out. */
     public record RecordKind(@JsonProperty("kind") String kind, @JsonProperty("counts") Map<String, Integer> counts,
-            @JsonProperty("left_out") int leftOut, @JsonProperty("records") List<RecordRow> records) {
+            @JsonProperty("left_out") int leftOut, @JsonProperty("returned_results") int returnedResults,
+            @JsonProperty("records") List<RecordRow> records) {
     }
 
     /** The answer of {@code ledger_tests}: the rows of the view asked for, with the cursor of the next page. */
@@ -244,9 +247,10 @@ public final class TestOutputs {
     private static RecordKind recordKind(RecordChecks.OfKind k) {
         Map<String, Integer> counts = new LinkedHashMap<>();
         k.counts().forEach((s, n) -> counts.put(s.name(), n));
-        return new RecordKind(k.kind().token(), counts, k.leftOut(), k.rows().stream().map(r -> new RecordRow(r.id(), r.title(),
-                r.state(), r.standing().name(), r.cases(), r.casesLeftOut(), r.itemsWithoutCase(), r.recheck(), r.droppedItems(),
-                r.regression(), r.waiverReason())).toList());
+        List<RecordRow> records = k.rows().stream().map(r -> new RecordRow(r.id(), r.title(), r.state(), r.standing().name(),
+                r.cases(), r.casesLeftOut(), r.returnedResults(), r.itemsWithoutCase(), r.recheck(), r.droppedItems(), r.regression(),
+                r.waiverReason())).toList();
+        return new RecordKind(k.kind().token(), counts, k.leftOut(), k.returnedResults(), records);
     }
 
     private static List<PurposeCase> purposeCases(List<TestReadService.PurposeCaseRow> rows) {
