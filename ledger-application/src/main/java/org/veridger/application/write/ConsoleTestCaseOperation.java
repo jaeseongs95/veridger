@@ -138,7 +138,7 @@ public class ConsoleTestCaseOperation {
         String caseId = VisibleText.token(rawCaseId);
         String project = caseRepo.findCase(caseId).map(TestCaseRepository.Case::projectId)
                 .orElseThrow(() -> Rows.notFound("test_case", caseId));
-        testLinks.runAsConsole(new TestLinkCommand(operationKey, project, HistoryEntity.SPEC.token(),
+        testLinks.runAsConsole(owner, new TestLinkCommand(operationKey, project, HistoryEntity.SPEC.token(),
                 VisibleText.token(rawSpecId), (remove ? TestLinkAction.REMOVE : TestLinkAction.ADD).token(), null, null, null,
                 remove ? null : TestPatternKind.CASE.name(), remove ? null : caseId, null, remove ? linkNo : null,
                 REASON_SPEC_LINK));

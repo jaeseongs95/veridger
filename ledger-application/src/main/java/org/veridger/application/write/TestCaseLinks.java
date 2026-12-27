@@ -88,7 +88,7 @@ class TestCaseLinks {
     }
 
     /** The evidence of a link that the owner makes at the console; none for any other caller. */
-    private static @Nullable Evidence consoleEvidence(WriteContext ctx) {
+    static @Nullable Evidence consoleEvidence(WriteContext ctx) {
         return ctx.session().console() && CONSOLE_EVIDENCE.isBound() ? Evidence.of(CONSOLE_EVIDENCE.get(), null, null) : null;
     }
 }
