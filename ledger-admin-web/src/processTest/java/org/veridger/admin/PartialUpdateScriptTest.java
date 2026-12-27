@@ -33,8 +33,8 @@ class PartialUpdateScriptTest {
 
     /**
      * {@code t.html(shown)} is the page as the server sends it, {@code t.asked} the requests that wait for their answer
-     * ({@code answer(shown)}, {@code refuse(status)}, {@code errorPage(status, detail)}, {@code toSignIn()}, {@code fail()}); with
-     * {@code t.answersLate} one that the page gave up still gets it.
+     * ({@code answer(shown)}, {@code showAgain(shown)}, {@code refuse(status)}, {@code errorPage(status, detail)},
+     * {@code toSignIn()}, {@code fail()}); with {@code t.answersLate} one that the page gave up still gets it.
      */
     private static final String BEFORE = """
             "use strict";
@@ -45,7 +45,7 @@ class PartialUpdateScriptTest {
             window.t.pause = (ms) => new Promise((done) => setTimeout(done, ms));
             window.t.gridsReady = () => window.t.until(() => document.documentElement.dataset.vgGridsReady === "true");
             // every page has tokens of its own, as the pages of the server do
-            window.t.html = ({ q = "", rows = ["alpha", "beta"], message = "" } = {}) => {
+            window.t.html = ({ q = "", rows = ["alpha", "beta"], message = "", refused = "", name = "" } = {}) => {
               const token = "token-" + (++window.t.token);
               const hidden = `<input type="hidden" name="_csrf" value="${token}"><input type="hidden" name="operationKey" value="${token}">`;
               return `<head><title>List ${q}</title><meta name="_csrf" content="${token}"><meta name="_csrf_header" content="X"></head><body>
@@ -64,8 +64,10 @@ class PartialUpdateScriptTest {
                 <div class="detail-layout" data-parts><section id="facts"><p>Facts</p></section>
                   <section id="rows"><ul>${rows.map((row) => `<li>${row}</li>`).join("")}</ul>
                     <a id="next" href="page.html?q=${q}&amp;page=2">Next</a></section></div>
-                <dialog id="modal-add" class="modal-dialog"><div class="modal-body"><form id="add-form" method="post" action="page.html"
-                  data-spa-preserve-scroll data-send-once>${hidden}<input id="name" name="name"><button type="submit">Save</button></form></div></dialog>
+                <dialog id="modal-add" class="modal-dialog" ${refused ? 'data-open-on-load="true"' : ""}><div class="modal-body">
+                  ${refused ? `<div data-form-result><p class="alert alert-danger" role="alert" data-refusal>${refused}</p></div>` : ""}
+                  <form id="add-form" method="post" action="page.html" data-spa-preserve-scroll data-send-once>${hidden}
+                  <input id="name" name="name" value="${name}"><button type="submit">Save</button></form></div></dialog>
                 <div style="height: 1200px"></div>
                 </main></body>`;
             };
@@ -76,6 +78,8 @@ class PartialUpdateScriptTest {
                 const call = { url: String(url), method, body: body && Object.fromEntries(body), ended: false,
                   answer: (shown) => reply(200, "<!DOCTYPE html><html lang='en'>" + window.t.html(shown) + "</html>", method === "POST"),
                   refuse: (status) => reply(status, "{}"), fail: () => reject(new TypeError("connection lost")),
+                  // the page of a refused form, which the server draws again with what was sent
+                  showAgain: (shown) => reply(403, "<!DOCTYPE html><html lang='en'>" + window.t.html(shown) + "</html>"),
                   // the error page of the console, and the sign-in page that a browser is sent to when nobody is signed in
                   errorPage: (status, detail) => reply(status, `<!DOCTYPE html><html lang="en"><body><p id="navigation-status"></p>
                     <main id="main" data-error-page><h1>Something went wrong</h1><p role="alert">${detail}</p></main></body></html>`),
@@ -384,6 +388,73 @@ class PartialUpdateScriptTest {
             assertThat(answer.get("locked").asBoolean()).isFalse();
             assertThat(answer.get("waiting").asBoolean()).isFalse();
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d2-1")
+    @Test
+    @DisplayName("a part asked for after the session ended, which is answered with the sign-in page, is not shown: the end of the "
+            + "session is told, and the parts, the address and what is typed stay")
+    void theSignInPageIsNotShownAsAPart() throws Exception {
+        JsonNode result = run(LIST, """
+                const at = (id) => document.getElementById(id);
+                const [main, rows, note] = [at("main"), at("rows"), at("note")];
+                at("more").open = true;
+                note.value = "typed";
+                window.t.search("be");
+                window.t.asked[0].toSignIn();
+                await window.t.settled();
+                return { told: document.querySelector('[data-spa-nav-error][role="alert"] span').textContent,
+                  kept: at("main") === main && at("rows") === rows && at("note") === note,
+                  heading: document.querySelector("h1").textContent, rows: window.t.rows(), note: note.value, open: at("more").open,
+                  field: document.querySelector("[data-filter-primary] input").value, address: window.location.search,
+                  waiting: !at("nav-progress").hidden };
+                """);
+
+        assertThat(result.get("told").asString()).isEqualTo("Your session is over.");
+        assertThat(result.get("kept").asBoolean()).as("the page and its parts are the same elements").isTrue();
+        assertThat(result.get("heading").asString()).isEqualTo("List");
+        assertThat(texts(result.get("rows"))).containsExactly("alpha", "beta");
+        assertThat(result.get("note").asString()).isEqualTo("typed");
+        assertThat(result.get("open").asBoolean()).isTrue();
+        assertThat(result.get("field").asString()).isEqualTo("be");
+        assertThat(result.get("address").asString()).isEmpty();
+        assertThat(result.get("waiting").asBoolean()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d2-2")
+    @Test
+    @DisplayName("a write refused because it needs a re-authentication is told in its dialog, which stays open with what was sent; "
+            + "the parts beside it and what is typed in them stay, and the form can be sent again")
+    void aWriteThatNeedsAReauthenticationIsToldInItsDialog() throws Exception {
+        JsonNode result = run(LIST, """
+                const at = (id) => document.getElementById(id);
+                const [facts, note, address] = [at("facts"), at("note"), window.location.href];
+                at("more").open = true;
+                note.value = "typed";
+                at("add").click();
+                at("name").value = "gamma";
+                at("add-form").requestSubmit();
+                window.t.asked[0].showAgain({ refused: "Authenticate again.", name: window.t.asked[0].body.name });
+                await window.t.settled();
+                return { told: [...document.querySelectorAll('#modal-add [role="alert"]')].map((alert) => alert.textContent),
+                  open: at("modal-add").matches(":modal"), name: at("name").value,
+                  locked: document.querySelector("#add-form button").disabled,
+                  kept: at("facts") === facts && at("note") === note, note: note.value, more: at("more").open,
+                  rows: window.t.rows(), same: window.location.href === address, asked: window.t.asked.length,
+                  waiting: !at("nav-progress").hidden };
+                """);
+
+        assertThat(texts(result.get("told"))).containsExactly("Authenticate again.");
+        assertThat(result.get("open").asBoolean()).isTrue();
+        assertThat(result.get("name").asString()).isEqualTo("gamma");
+        assertThat(result.get("locked").asBoolean()).isFalse();
+        assertThat(result.get("kept").asBoolean()).as("the parts beside the dialog are the same elements").isTrue();
+        assertThat(result.get("note").asString()).isEqualTo("typed");
+        assertThat(result.get("more").asBoolean()).isTrue();
+        assertThat(texts(result.get("rows"))).containsExactly("alpha", "beta");
+        assertThat(result.get("same").asBoolean()).isTrue();
+        assertThat(result.get("asked").asInt()).isEqualTo(1);
+        assertThat(result.get("waiting").asBoolean()).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1696")
