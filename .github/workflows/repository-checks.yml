@@ -664,7 +664,6 @@ jobs:
           enableCrossOsArchive: true
 
       - name: Check Third-Party Dependency Licenses
-        env:
         run: |
           ./gradlew --no-daemon --no-configuration-cache --no-parallel checkLicense
 
@@ -766,7 +765,6 @@ jobs:
           path: build/jacoco-ci/windows
 
       - name: Generate Dual-OS Aggregated JaCoCo Report
-        env:
         run: |
           ./gradlew --no-daemon --max-workers=1 jacocoAggregateReport
 
