@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,6 +53,8 @@ class FormRecoveryAndSecurityHtmlTest {
     private static final Pattern DESTRUCTIVE = Pattern.compile("revoke|retire|prune|clear|delete|revert", Pattern.CASE_INSENSITIVE);
     /** A number of characters that takes more than a stray key: ten or more. */
     private static final Pattern LONG_ENOUGH = Pattern.compile("[1-9]\\d+");
+    /** A call of a fragment: group 1 is its template, group 2 its name. */
+    private static final Pattern INCLUDED = Pattern.compile("~\\{\\s*([\\w-]+)\\s*::\\s*(\\w+)");
     private static final List<String> CONFIRMATION = List.of("data-confirm-title", "data-confirm-body", "data-confirm-submit");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5808")
@@ -389,13 +392,44 @@ class FormRecoveryAndSecurityHtmlTest {
     /** The dialogs that open with the page and do not tell a refusal with the shared alert, or not only with it. */
     private static List<String> dialogsWithAnAlertOfTheirOwn(List<Element> all) {
         return all.stream().filter(FormRecoveryAndSecurityHtmlTest::opensOnLoad).filter(dialog -> {
-            List<Element> parts = all.stream().filter(element -> inside(element, dialog)).toList();
+            List<Element> parts = withIncluded(all.stream().filter(element -> inside(element, dialog)).toList());
             boolean shared = parts.stream().anyMatch(part -> Objects.requireNonNullElse(part.getAttributeValue("th:replace"), "")
                     .contains("fragments :: refusal("));
             boolean own = parts.stream().anyMatch(part -> Objects.requireNonNullElse(part.getAttributeValue("class"), "")
                     .contains("alert-danger") && !part.hasAttribute("data-modal-status"));
             return !shared || own;
         }).map(dialog -> dialog.getAttributeValue("id")).toList();
+    }
+
+    /**
+     * The elements of a dialog with those of the fragments it includes (a card of a record stands in its dialog that way); the
+     * shared alert itself is not followed, so that it counts as the call of it.
+     */
+    private static List<Element> withIncluded(List<Element> parts) {
+        List<Element> all = new ArrayList<>(parts);
+        for (Element part : parts) {
+            Matcher call = INCLUDED.matcher(Objects.requireNonNullElse(part.getAttributeValue("th:replace"), ""));
+            if (call.find() && !"refusal".equals(call.group(2))) {
+                all.addAll(withIncluded(fragment(call.group(1), call.group(2))));
+            }
+        }
+        return all;
+    }
+
+    private static List<Element> fragment(String template, String name) {
+        try {
+            List<Element> all = elements(Files.readString(Path.of("src/main/resources/templates", template + ".html"),
+                    StandardCharsets.UTF_8));
+            return all.stream().filter(element -> {
+                String declared = Objects.requireNonNullElse(element.getAttributeValue("th:fragment"), "");
+                return declared.equals(name) || declared.startsWith(name + "(");
+            }).findFirst().map(root -> all.stream().filter(element -> element == root || inside(element, root)).toList())
+                    .orElseThrow(() -> new IllegalStateException("no fragment " + name + " in " + template));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (ParseException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private static List<Element> destructiveForms(List<Element> all) {

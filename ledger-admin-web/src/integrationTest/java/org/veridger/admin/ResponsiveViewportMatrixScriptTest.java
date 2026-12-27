@@ -1877,28 +1877,35 @@ class ResponsiveViewportMatrixScriptTest {
             } else {
                 browser.setViewport(vp.width(), vp.height(), vp.mobile());
             }
-            // a page whose parts are tabs is checked once with each of them shown
-            for (String tab : tabsOf(browser)) {
-                showTab(browser, tab);
+            // a page whose parts are tabs or dialogs is checked once with each of them shown
+            for (String view : viewsOf(browser)) {
+                showView(browser, view);
                 JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
                 for (JsonNode problem : problems) {
-                    failures.add(path + " " + tab + " @ " + vp.name() + ": " + problem.asString());
+                    failures.add(path + " " + view + " @ " + vp.name() + ": " + problem.asString());
                 }
             }
         }
     }
 
-    /** The tabs of the parts of the page; one empty name for a page without them, which is checked as it is. */
-    private static List<String> tabsOf(DevToolsBrowser browser) {
-        List<String> tabs = new ArrayList<>();
-        browser.evaluate("[...document.querySelectorAll('.section-tabs [role=tab]')].map((tab) => tab.id)")
-                .forEach(id -> tabs.add(id.asString()));
-        return tabs.isEmpty() ? List.of("") : tabs;
+    /**
+     * The buttons that show the parts of the page (its tabs and the dialogs of its cards); one empty name for a page without them,
+     * which is checked as it is.
+     */
+    private static List<String> viewsOf(DevToolsBrowser browser) {
+        List<String> views = new ArrayList<>();
+        browser.evaluate("[...document.querySelectorAll('.section-tabs [role=tab], .card-button')].map((button) => button.id)")
+                .forEach(id -> views.add(id.asString()));
+        return views.isEmpty() ? List.of("") : views;
     }
 
-    private static void showTab(DevToolsBrowser browser, String tab) {
-        if (!tab.isEmpty()) {
-            browser.evaluate("document.getElementById(%s).click()".formatted(quoted(tab)));
+    private static void showView(DevToolsBrowser browser, String view) {
+        if (!view.isEmpty()) {
+            browser.evaluate("""
+                    (() => {
+                      document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+                      document.getElementById(%s).click();
+                    })()""".formatted(quoted(view)));
             browser.settle();
         }
     }
@@ -2167,10 +2174,10 @@ class ResponsiveViewportMatrixScriptTest {
                 for (String size : List.of("100%", "200%")) {
                     browser.evaluate("document.documentElement.style.fontSize = " + quoted(size));
                     browser.settle();
-                    for (String tab : tabsOf(browser)) {
-                        showTab(browser, tab);
+                    for (String view : viewsOf(browser)) {
+                        showView(browser, view);
                         for (JsonNode problem : browser.evaluate(script)) {
-                            failures.add(path + " " + tab + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
+                            failures.add(path + " " + view + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
                         }
                     }
                 }

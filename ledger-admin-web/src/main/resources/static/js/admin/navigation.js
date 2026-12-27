@@ -214,7 +214,8 @@ export function startNavigation() {
     if (!returnTo(spot)) { focusHeading(); }
     const anchor = elementOfHash(url.hash);
     if (position) { window.scrollTo(...position); }
-    else if (anchor) { anchor.scrollIntoView(); }
+    // a fragment in a closed dialog (the card of a record) has no place on the page to scroll to
+    else if (anchor?.getClientRects().length) { anchor.scrollIntoView(); }
     else if (!main.querySelector("dialog[open]")) { window.scrollTo(0, 0); }
     return false;
   }

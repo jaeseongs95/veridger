@@ -241,6 +241,14 @@ class MilestoneWorkspaceTest {
                 .containsOnlyOnce("role=\"alert\" data-refusal").contains("<div class=\"alert-title\">Could not save the form</div>")
                 .doesNotContain("role=\"alert\">");
 
+        // the page of a task keeps its milestones in a dialog, which a refused link opens again with its alert
+        String late = seeds.task(project, "Blocked task");
+        assertThat(browser.perform(browser.form("/tasks/milestones", Form.of("id", late, "name", active.name()),
+                browser.csrfOf("/tasks/detail?id=" + late)))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString())
+                .containsPattern("<dialog id=\"card-milestones\"[^>]*data-open-on-load=\"true\"")
+                .containsOnlyOnce("role=\"alert\" data-refusal");
+
         // Detaching from a CLOSED milestone remains allowed
         browser.perform(browser.form("/tasks/milestones", Form.of("id", task, "name", active.name(), "remove", "true"),
                 browser.csrfOf(taskPage)))

@@ -2200,6 +2200,81 @@
     margin-bottom: 0;
   }
 
+  /* The cards of a record, opened from the page header (record-cards.html) */
+  .record-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .record-cards {
+    display: contents;
+  }
+
+  .card-button {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    max-width: 100%;
+  }
+
+  /* in its dialog a card is the content of the dialog: no box of its own, and its title is the one of the dialog */
+  @media (scripting: enabled) {
+    .card-dialog .modal-body > .card {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .card-dialog .modal-body > .card > h2,
+    .card-dialog .modal-body > .card > .card-header > h2 {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  /* without the script nothing opens a dialog: the cards follow the main content, and their buttons are left out */
+  @media (scripting: none) {
+    .card-button,
+    .card-dialog .modal-header,
+    .card-dialog [data-modal-close] {
+      display: none;
+    }
+
+    main dialog.modal-dialog.card-dialog {
+      display: block;
+      position: static;
+      width: auto;
+      max-width: none;
+      height: auto;
+      max-height: none;
+      margin: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+      overflow: visible;
+    }
+
+    .card-dialog .modal-body {
+      padding: 0;
+      overflow: visible;
+    }
+
+    .card-dialog .modal-body > .card {
+      margin-bottom: 0;
+    }
+  }
+
   [role="tabpanel"] {
     scroll-margin-top: calc(var(--topbar-height) + var(--space-8));
   }

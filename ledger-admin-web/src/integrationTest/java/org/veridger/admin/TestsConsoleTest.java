@@ -482,6 +482,10 @@ class TestsConsoleTest {
                     .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
             assertThat(refused).containsPattern("<dialog id=\"modal-case-withdraw-0\"[^>]*data-open-on-load=\"true\"")
                     .containsPattern("aria-invalid=\"true\"[^>]*>too short</textarea>");
+            if (!issue) {
+                // the dialog stands in the card of the tests, which opens with it
+                assertThat(refused).containsPattern("<dialog id=\"card-tests\"[^>]*data-open-on-load=\"true\"");
+            }
 
             owner.perform(owner.form(action, withdraw(returned, gone, REASON), owner.csrfOf(page)))
                     .andExpect(status().is3xxRedirection());
