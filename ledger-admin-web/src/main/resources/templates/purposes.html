@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="milestone" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestones" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="purposes" type="java.util.List<org.veridger.database.repository.PurposeRepository.Purpose>"*/-->
+<!--/*@thymesVar id="checks" type="java.util.List<org.veridger.application.tests.PurposeChecks.PurposeCheck>"*/-->
+<!--/*@thymesVar id="operationKey" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{purposes.title})}"><title>Ledger admin</title></head>
+<body>
+<th:block th:replace="~{fragments :: header('purposes')}"></th:block>
+<main id="main" class="record-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{purposes.title}">Purposes</h1>
+      <p class="hint" th:text="#{purposes.intro}">What the product must let its users do.</p>
+    </div>
+  </div>
+
+  <form method="get" th:action="@{/purposes}" class="filters list-filters">
+    <div class="filter-grid">
+      <div class="filter-field">
+        <label for="project" th:text="#{common.project}">Project</label>
+        <select id="project" name="project">
+          <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}"
+                  th:selected="${p.id() == choice.selected()}">p1</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="milestone" th:text="#{purposes.milestone}">Milestone</label>
+        <select id="milestone" name="milestone">
+          <option value="" th:text="#{purposes.milestone.none}">No milestone</option>
+          <option th:each="m : ${milestones}" th:value="${m}" th:text="${m}" th:selected="${m == milestone}">1.0.0</option>
+        </select>
+      </div>
+    </div>
+    <div class="filter-controls">
+      <div class="filter-actions">
+        <button type="submit" th:text="#{common.search}">Apply</button>
+      </div>
+    </div>
+  </form>
+
+  <section th:if="${milestone != null}" class="card" aria-labelledby="purpose-checks-heading">
+    <div class="card-header">
+      <h2 id="purpose-checks-heading" th:text="#{purposes.checks(${milestone})}">Where the purposes stand</h2>
+    </div>
+    <p class="hint" th:text="#{purposes.checks.help}">Only end-to-end cases count.</p>
+    <p th:if="${checks.isEmpty()}" class="hint" th:text="#{purposes.checks.none}">No confirmed purpose.</p>
+    <div th:unless="${checks.isEmpty()}" class="table-wrap">
+      <table id="purpose-checks">
+        <caption class="visually-hidden" th:text="#{purposes.checks(${milestone})}">Where the purposes stand</caption>
+        <thead>
+        <tr>
+          <th scope="col" th:text="#{purposes.col.purpose}">Purpose</th>
+          <th scope="col" th:text="#{purposes.col.standing}">Standing</th>
+          <th scope="col" th:text="#{purposes.col.cases}">End-to-end cases</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="c : ${checks}">
+          <td><span class="mono" th:text="${c.purpose().id()}">P-0001</span> <span th:text="${c.purpose().text()}">text</span></td>
+          <td th:text="#{'purposes.standing.' + ${c.standing().name()}}">Checked</td>
+          <td>
+            <ul class="link-list">
+              <li th:each="e : ${c.endToEnd()}">
+                <a class="mono" th:href="@{/tests/{id}(id=${e.caseId()})}" th:text="${e.caseId()}">TC</a>
+                <span th:text="${e.bypass()} ? #{purposes.flow.bypass} : #{purposes.flow.main}">Flow that must work</span>
+                <span th:text="${e.standing() == null} ? #{purposes.case.outside} : ${e.standing().token()}">MET</span>
+                <span th:if="${e.commit() != null}" class="mono" th:text="${#strings.abbreviate(e.commit(), 12)}">abc</span>
+                <time th:if="${e.at() != null}" th:replace="~{fragments :: time(${e.at()})}">t</time>
+                <span th:if="${e.otherCommit()}" class="badge badge-neutral" th:text="#{purposes.case.otherCommit}">Other commit</span>
+              </li>
+            </ul>
+            <p th:unless="${c.reference().isEmpty()}" class="hint"
+               th:text="#{purposes.reference(${#lists.size(c.reference())})}">2 other cases for reference</p>
+          </td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="purposes-heading">
+    <div class="card-header">
+      <h2 id="purposes-heading" th:text="#{purposes.list}">Purposes of the project</h2>
+    </div>
+    <p th:if="${purposes.isEmpty()}" class="hint" th:text="#{purposes.none}">No purpose yet.</p>
+    <div th:unless="${purposes.isEmpty()}" class="table-wrap">
+      <table id="purposes">
+        <caption class="visually-hidden" th:text="#{purposes.list}">Purposes of the project</caption>
+        <thead>
+        <tr>
+          <th scope="col" th:text="#{purposes.col.purpose}">Purpose</th>
+          <th scope="col" th:text="#{purposes.col.state}">State</th>
+          <th scope="col" th:text="#{purposes.col.proposal}">Waiting proposal</th>
+          <th scope="col" th:text="#{purposes.col.actions}">Decision</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="p : ${purposes}">
+          <td><span class="mono" th:text="${p.id()}">P-0001</span> <span th:text="${p.text()}">text</span></td>
+          <td th:text="#{'purposes.state.' + ${p.state().name()}}">Confirmed</td>
+          <td>
+            <span th:if="${p.proposedText() != null and p.proposedText().isEmpty()}" th:text="#{purposes.proposal.retire}">Retire it</span>
+            <span th:if="${p.proposedText() != null and !p.proposedText().isEmpty()}" th:text="${p.proposedText()}">new text</span>
+            <span th:if="${p.proposedText() != null}" class="hint" th:text="#{purposes.proposal.by(${p.proposedBy()})}">by</span>
+          </td>
+          <td>
+            <form th:unless="${p.state().name() == 'RETIRED'}" method="post" th:action="@{/purposes/decide}" class="form-actions">
+              <input type="hidden" name="project" th:value="${p.projectId()}">
+              <input type="hidden" name="id" th:value="${p.id()}">
+              <input type="hidden" name="version" th:value="${p.version()}">
+              <input type="hidden" name="milestone" th:value="${milestone}">
+              <input type="hidden" name="operationKey" th:value="${operationKey + '-' + p.id()}">
+              <th:block th:if="${p.state().name() == 'PROPOSED' or p.proposedText() != null}">
+                <button type="submit" name="action" value="confirm" th:text="#{purposes.action.confirm}">Confirm</button>
+                <button type="submit" name="action" value="refuse" class="secondary" th:text="#{purposes.action.refuse}">Refuse</button>
+              </th:block>
+              <button th:if="${p.state().name() == 'CONFIRMED' and p.proposedText() == null}" type="submit" name="action"
+                      value="retire" class="secondary danger" th:text="#{purposes.action.retire}">Retire</button>
+            </form>
+          </td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

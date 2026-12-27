@@ -19,6 +19,7 @@ import org.veridger.application.tests.RecordItems;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IssueCaseRepository;
+import org.veridger.database.repository.PurposeRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -31,6 +32,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.value.PurposeId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.workrule.WorkRuleId;
@@ -56,6 +58,7 @@ class LinkReads {
     private final IssueCaseRepository issueCases;
     private final SpecRepository specs;
     private final TaskRepository tasks;
+    private final PurposeRepository purposes;
 
     Links of(String project, String id) {
         TestScopeRepository.Owner owner = owner(project, id);
@@ -96,6 +99,11 @@ class LinkReads {
         Optional<EntityLookupRepository.TypedFound> record = found(project, id);
         if (record.isPresent()) {
             return new TestScopeRepository.Owner(record.get().entity().name(), record.get().row().id());
+        }
+        if (PurposeId.FORMAT.matcher(id).matches()) {
+            return purposes.find(id).filter(p -> Objects.equals(p.projectId(), project))
+                    .map(p -> new TestScopeRepository.Owner(HistoryEntity.PURPOSE.name(), p.id()))
+                    .orElseThrow(() -> notFound(id));
         }
         // a work rule is of the rule set of the project and has no project of its own
         if (WorkRuleId.FORMAT.matcher(id).matches()) {

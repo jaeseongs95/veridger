@@ -330,6 +330,8 @@ final class BatchBuffer {
             case WriteResult.TestLinkResult r -> new WriteResult.TestLinkResult(r.status(), r.projectId(), r.entity(),
                     r.id(), r.milestoneId(), r.action(), r.linkNo(), r.members(), r.left(),
                     resolve(r.historyId(), historyIds), r.author(), r.login());
+            case WriteResult.PurposeResult r -> new WriteResult.PurposeResult(r.status(), r.projectId(), r.id(), r.state(),
+                    r.version(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.TestTagResult r -> new WriteResult.TestTagResult(r.status(), r.projectId(), r.code(),
                     r.name(), r.state(), r.version(), resolve(r.historyId(), historyIds), r.author(), r.login());
             case WriteResult.RecordVerificationResult r -> new WriteResult.RecordVerificationResult(r.status(), r.id(),

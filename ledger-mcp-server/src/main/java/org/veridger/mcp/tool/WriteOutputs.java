@@ -33,7 +33,7 @@ public final class WriteOutputs {
     /** What one write operation did; a batch lists one of these per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
             MilestoneChanged, VerificationRecorded, TestCaseSaved, TestSynced, TestResultsRecorded, TestLinkChanged,
-            TestTagChanged {
+            TestTagChanged, PurposeChanged {
     }
 
     /**
@@ -46,6 +46,13 @@ public final class WriteOutputs {
             @JsonProperty("id") String id, @JsonProperty("milestone_id") @Nullable String milestoneId,
             @JsonProperty("action") String action, @JsonProperty("link_no") int linkNo,
             @JsonProperty("members") int members, @JsonProperty("left") int left,
+            @JsonProperty("history_id") @Nullable Long historyId) implements Result {
+    }
+
+    /** A purpose proposed or changed: its id, and its state and version for a later write. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PurposeChanged(@JsonProperty("project_id") String projectId, @JsonProperty("id") String id,
+            @JsonProperty("state") String state, @JsonProperty("version") long version,
             @JsonProperty("history_id") @Nullable Long historyId) implements Result {
     }
 
@@ -485,6 +492,8 @@ public final class WriteOutputs {
                     r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null, null);
             case WriteResult.TestLinkResult r -> new TestLinkChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
                     r.action(), r.linkNo(), r.members(), r.left(), r.historyId());
+            case WriteResult.PurposeResult r -> new PurposeChanged(r.projectId(), r.id(), r.state(), r.version(),
+                    r.historyId());
             case WriteResult.TestTagResult r -> new TestTagChanged(r.projectId(), r.code(), r.name(), r.state(),
                     r.version(), r.historyId());
             case WriteResult.RuleProposeResult r -> new Saved(null, "rule_proposal", r.proposalId(), 0L, r.historyId(),
@@ -518,6 +527,7 @@ public final class WriteOutputs {
             case WriteResult.TestResultsResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestLinkResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestTagResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.PurposeResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RuleProposeResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RulesAckResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RuleDecideResult r -> new Attribution(r.author(), r.login());

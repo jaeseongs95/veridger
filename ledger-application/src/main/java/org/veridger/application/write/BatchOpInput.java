@@ -26,6 +26,7 @@ import org.veridger.domain.rule.HistoryEntity;
     @JsonSubTypes.Type(value = BatchOpInput.RecordVerification.class, name = "record_verification"),
     @JsonSubTypes.Type(value = BatchOpInput.TestLink.class, name = "test_link"),
     @JsonSubTypes.Type(value = BatchOpInput.TestTag.class, name = "test_tag"),
+    @JsonSubTypes.Type(value = BatchOpInput.Purpose.class, name = "purpose"),
     @JsonSubTypes.Type(value = BatchOpInput.TestCaseSave.class, name = "test_case_save")
 })
 public sealed interface BatchOpInput {
@@ -135,6 +136,12 @@ public sealed interface BatchOpInput {
     /** A tag of the test cases of a project made or changed ({@link TestTagCommand}). */
     record TestTag(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
             @NotNull(message = REQUIRED) String code, @Nullable String name, @Nullable Long expectedVersion,
+            @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
+    }
+
+    /** A purpose of a project proposed, or a change of a confirmed one proposed ({@link PurposeCommand}). */
+    record Purpose(@NotNull(message = REQUIRED) String projectId, @NotNull(message = REQUIRED) String action,
+            @Nullable String id, @Nullable String purposeText, @Nullable Long expectedVersion,
             @NotNull(message = REQUIRED) @Nullable String reason) implements BatchOpInput {
     }
 

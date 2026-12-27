@@ -107,7 +107,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             case TASK -> rows().taskTarget(TaskId.of(id), scope);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw new IllegalStateException("entity() refused it");
         };
         // an issue stays in its project: an edit that names one is refused for that, not for a grant in the other project

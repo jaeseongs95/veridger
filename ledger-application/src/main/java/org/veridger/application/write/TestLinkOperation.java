@@ -23,6 +23,7 @@ import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseDemandRepository;
+import org.veridger.database.repository.PurposeRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -47,6 +48,7 @@ import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.PurposeId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TestCaseId;
@@ -95,11 +97,12 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
     private final WorkRuleReadRepository workRules;
     private final WorkRuleAckGate ackGate;
     private final TestItemRepository items;
+    private final PurposeRepository purposes;
 
     TestLinkOperation(WriteTools tools, TestMilestones milestones, MilestoneRepository milestoneRows, TestCaseRepository cases,
             TestTags tags, TestScopeRepository scopes, TestScopes scoping, CaseMilestones caseMilestones,
             TestCaseDemandRepository demands, IssueCaseRepository issueCases, AdrRepository adrs, WorkRuleReadRepository workRules,
-            WorkRuleAckGate ackGate, TestItemRepository items) {
+            WorkRuleAckGate ackGate, TestItemRepository items, PurposeRepository purposes) {
         super(tools, ReceiptOperation.BATCH, TestLinkResult.class);
         this.milestones = milestones;
         this.milestoneRows = milestoneRows;
@@ -114,6 +117,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         this.workRules = workRules;
         this.ackGate = ackGate;
         this.items = items;
+        this.purposes = purposes;
     }
 
     /** The records that test cases are linked to. */
@@ -124,7 +128,8 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         SPEC(HistoryEntity.SPEC),
         ISSUE_CASE(HistoryEntity.ISSUE_CASE),
         ADR(HistoryEntity.ADR),
-        RULE(HistoryEntity.RULE);
+        RULE(HistoryEntity.RULE),
+        PURPOSE(HistoryEntity.PURPOSE);
 
         private final HistoryEntity entity;
 
@@ -438,6 +443,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
             case ISSUE_CASE -> Long.toString(caseNumber(given));
             case ADR -> AdrId.of(given).value();
             case RULE -> WorkRuleId.of(given).value();
+            case PURPOSE -> PurposeId.of(given).value();
         };
         return new TestScopeRepository.Owner(kind.name(), key);
     }
@@ -538,6 +544,8 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
                 ruleVerNo = ruleVersion(ctx, project, id);
                 yield project;
             }
+            case PURPOSE -> ProjectId.of(purposes.find(id).orElseThrow(() -> Rows.notFound(OwnerKind.PURPOSE.token(), id))
+                    .projectId());
         };
         if (!Objects.equals(project, of)) {
             throw gate().elsewhere(ctx.session(), new Resolution.Found(of, kind.entity.token(), id),

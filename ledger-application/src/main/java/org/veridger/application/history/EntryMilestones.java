@@ -39,7 +39,8 @@ public record EntryMilestones(List<Item> items, @Nullable String milestone, List
             case ISSUE, SPEC, TASK, ADR, TEST_CASE -> ofItems(List.of(new Item(entity, entityId)));
             case MILESTONE -> ofMilestone(entityId);
             case ISSUE_CASE, ISSUE_TASK, ISSUE_SPEC, ISSUE_RELATION, ISSUE_RULE_LINK, SPEC_TASK, CRITERION, CRITERION_LINK,
-                    ADR_LINK, DELIVERABLE, VERIFICATION, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK -> NONE;
+                    ADR_LINK, DELIVERABLE, VERIFICATION, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK,
+                    PURPOSE -> NONE;
         };
     }
 

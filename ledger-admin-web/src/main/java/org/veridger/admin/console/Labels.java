@@ -531,6 +531,7 @@ public class Labels {
             case RULE_PROPOSAL -> "entity.rule_proposal";
             case RULE_ACK -> "entity.rule_ack";
             case ISSUE_RULE_LINK -> "entity.issue_rule_link";
+            case PURPOSE -> "entity.purpose";
         };
         return message(key, token);
     }
@@ -1072,6 +1073,7 @@ public class Labels {
             case GRANT_PRESET_EDIT -> "owner.action.GRANT_PRESET_EDIT";
             case GRANT_PRESET_DEL -> "owner.action.GRANT_PRESET_DEL";
             case REVIEW_GUIDE_SET -> "owner.action.REVIEW_GUIDE_SET";
+            case PURPOSE_DECIDE -> "owner.action.PURPOSE_DECIDE";
         };
         return message(key, action.name());
     }

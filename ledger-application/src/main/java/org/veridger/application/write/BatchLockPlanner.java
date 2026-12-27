@@ -183,6 +183,7 @@ class BatchLockPlanner {
             // a test link, tag, or case save writes under the row of its project
             case BatchOpInput.TestLink t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestTag t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            case BatchOpInput.Purpose p -> projectId(p.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestCaseSave tc ->
                     projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
         }
@@ -279,7 +280,7 @@ class BatchLockPlanner {
             }
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE -> {
             }
         }
     }
@@ -299,7 +300,7 @@ class BatchLockPlanner {
             case TASK -> addTaskIfPresent(t.id(), taskIds);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE -> {
             }
         }
     }
@@ -384,6 +385,8 @@ class BatchLockPlanner {
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
                 case BatchOpInput.TestTag t -> projectId(t.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
+                case BatchOpInput.Purpose pu -> projectId(pu.projectId())
+                        .ifPresent(p -> targets.add(new Target(p, Scope.SPEC_CREATE)));
                 case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
             }
@@ -412,7 +415,7 @@ class BatchLockPlanner {
                         case TASK -> taskProjects.put(s.id(), p);
                         case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK,
                                 ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                                TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                                TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE -> {
                         }
                     }
                 }
@@ -432,7 +435,7 @@ class BatchLockPlanner {
                 case TASK -> taskProjects.put(s.id(), dest);
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK,
                         ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                        TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                        TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE -> {
                 }
             }
         }
@@ -447,7 +450,7 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(id, taskProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 Optional.empty();
         };
     }

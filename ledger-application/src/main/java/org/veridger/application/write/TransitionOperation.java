@@ -144,7 +144,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK,
                     VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw new IllegalStateException("STATEFUL has no such entity");
         };
     }
@@ -235,7 +235,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         Tokens.parse("to", c.to(), TaskState.values()), evidence, attachment, waiver, asked, items);
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE,
                         MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                        RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                        RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                     throw new IllegalStateException("Tokens.parse refused it");
             };
         });

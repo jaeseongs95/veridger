@@ -34,6 +34,7 @@ public enum BatchOpKind implements Token {
     TEST_LINK("test_link", Set.of("project_id", "entity", "id", "action", "reason"),
             Set.of("milestone_id", "milestone", "mode", "kind", "pattern", "item", "link_no")),
     TEST_TAG("test_tag", Set.of("project_id", "action", "code", "reason"), Set.of("name", "expected_version")),
+    PURPOSE("purpose", Set.of("project_id", "action", "reason"), Set.of("id", "purpose_text", "expected_version")),
     TEST_CASE_SAVE("test_case_save", Set.of("project_id", "reason"),
             Set.of("id", "expected_version", "kind", "title", "summary", "purpose", "preconditions", "inputs",
                     "steps", "expected_result", "postconditions", "environment", "priority", "tags", "state", "milestone_ids",

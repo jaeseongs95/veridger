@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="purposeChecks" type="java.util.List<org.veridger.application.tests.PurposeChecks.PurposeCheck>"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="beforeReleaseRules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
@@ -136,6 +137,20 @@
         </details>
       </div>
     </details>
+  </section>
+
+  <section th:unless="${purposeChecks.isEmpty()}" id="milestone-purposes" class="card" aria-labelledby="milestone-purposes-title">
+    <div class="card-header">
+      <h2 id="milestone-purposes-title" th:text="#{milestones.purposes}">Purposes</h2>
+      <a th:href="@{/purposes(project=${project},milestone=${milestone.name()})}" th:text="#{milestones.purposes.open}">All purposes</a>
+    </div>
+    <ul class="link-list">
+      <li th:each="c : ${purposeChecks}">
+        <span th:text="#{'purposes.standing.' + ${c.standing().name()}}">No test</span>
+        <span class="mono" th:text="${c.purpose().id()}">P-0001</span>
+        <span th:text="${c.purpose().text()}">text</span>
+      </li>
+    </ul>
   </section>
 
   <nav class="tab-row" data-tab-row th:attr="aria-label=#{milestones.contentTabs}">

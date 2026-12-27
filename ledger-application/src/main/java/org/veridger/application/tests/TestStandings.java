@@ -184,6 +184,14 @@ public class TestStandings {
         return out;
     }
 
+    /**
+     * The latest counted result of each of {@code caseIds} in a milestone and the run that published it, read by the same rule as
+     * the standings (the runs of CI count only when the project lets them); a case without one is left out.
+     */
+    public Map<String, TestRunRepository.CaseState> latestStates(String project, String milestoneId, Collection<String> caseIds) {
+        return caseIds.isEmpty() ? Map.of() : runs.countedStatesAmong(project, milestoneId, caseIds, includeCi(project));
+    }
+
     private boolean includeCi(String projectId) {
         return new ProjectAttributes(projectId, projectAttrs.definitions(),
                 projectAttrs.values(projectId)).testCiGate();

@@ -166,6 +166,11 @@ public sealed interface WriteResult {
             implements WriteResult {
     }
 
+    /** A purpose of a project proposed or changed: its id, and its state and version after the call. */
+    record PurposeResult(WriteStatus status, String projectId, String id, String state, long version, long historyId,
+            String author, String login) implements WriteResult {
+    }
+
     /** A tag of the test cases of a project made or changed: its code, and its name, state and version after the call. */
     record TestTagResult(WriteStatus status, String projectId, String code, String name, String state, long version,
             long historyId, String author, String login) implements WriteResult {

@@ -171,7 +171,7 @@ class BatchMilestonePins {
                 }
             }
             case BatchOpInput.RecordCase _, BatchOpInput.Correct _, BatchOpInput.RecordVerification _,
-                    BatchOpInput.TestTag _ -> {
+                    BatchOpInput.TestTag _, BatchOpInput.Purpose _ -> {
             }
         }
     }

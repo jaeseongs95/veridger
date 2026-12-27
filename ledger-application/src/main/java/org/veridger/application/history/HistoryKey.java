@@ -75,7 +75,7 @@ public record HistoryKey(HistoryEntity entity, String id) {
     public String ownerId() {
         return switch (entity) {
             case ISSUE, SPEC, TASK, CRITERION, MILESTONE, ADR, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                    TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK -> id;
+                    TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, PURPOSE -> id;
             case DELIVERABLE -> deliverableTargetId(id);
             case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, ISSUE_CASE, CRITERION_LINK, ADR_LINK,
                     ISSUE_RULE_LINK ->

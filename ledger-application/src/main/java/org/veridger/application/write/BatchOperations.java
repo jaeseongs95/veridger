@@ -55,6 +55,7 @@ class BatchOperations {
                             v.reason(), v.performedAt(), v.environment(), v.attachmentIds()), batch);
             case BatchOpInput.TestLink t -> tests.testLink(actor, boundKey, t, id, batch);
             case BatchOpInput.TestTag t -> tests.testTag(actor, boundKey, t, id, batch);
+            case BatchOpInput.Purpose p -> tests.purpose(actor, boundKey, p, id, batch);
             case BatchOpInput.TestCaseSave tc -> tests.testCaseSave(actor, boundKey, tc, id, batch);
         };
     }

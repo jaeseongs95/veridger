@@ -12,6 +12,9 @@
 -- or a task (test_scope_member) stay as they are: the same links pick the same cases.
 -- MigrationDataCheckRepository locks test_selector and test_case_spec before the first statement of this file, so no row written in
 -- between is lost.
+--
+-- The items that a save took out of the text of a specification or a task are kept (test_item_drop), and so are those that a
+-- reviewer asked back when returning the work (test_item_demand). The purposes of a project are a new kind of record (purpose).
 
 CREATE TABLE test_link (
   project_id   VARCHAR(64)   NOT NULL,
@@ -78,4 +81,26 @@ CREATE TABLE test_item_demand (
   CONSTRAINT pk_test_item_demand PRIMARY KEY (owner_entity, owner_id, item_key),
   CONSTRAINT fk_tidem_project FOREIGN KEY (project_id) REFERENCES project (id),
   CONSTRAINT fk_tidem_history FOREIGN KEY (history_id) REFERENCES history (id)
+);
+
+-- The purposes of a project: what the product must let its users do, which end-to-end test cases check. The server issues the id
+-- <PROJECT_CODE>-P-NNNN from project.next_purpose_no. An agent proposes a purpose, or a new text for a confirmed one
+-- (proposed_text); only the owner confirms, refuses or retires one, so a proposal is no standard yet.
+ALTER TABLE project ADD COLUMN next_purpose_no BIGINT DEFAULT 0 NOT NULL;
+
+CREATE TABLE purpose (
+  id            VARCHAR(120)  NOT NULL,
+  project_id    VARCHAR(64)   NOT NULL,
+  purpose_no    BIGINT        NOT NULL,
+  purpose_text  VARCHAR(1000) NOT NULL,
+  state         VARCHAR(10)   NOT NULL,
+  proposed_text VARCHAR(1000),
+  proposed_by   VARCHAR(200)  NOT NULL,
+  proposed_at   TIMESTAMP     NOT NULL,
+  confirmed_by  VARCHAR(200),
+  confirmed_at  TIMESTAMP,
+  version       BIGINT        NOT NULL,
+  CONSTRAINT pk_purpose PRIMARY KEY (id),
+  CONSTRAINT uq_purpose_no UNIQUE (project_id, purpose_no),
+  CONSTRAINT fk_purpose_project FOREIGN KEY (project_id) REFERENCES project (id)
 );

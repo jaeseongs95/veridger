@@ -160,7 +160,7 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             // a row about test cases or work rules is changed by a new operation rather than history correction, and the release
             // criteria of earlier releases are gone
             case CRITERION, CRITERION_LINK, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, RULE,
-                    RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 refuse(origin, ValidationException.invalid("history_id", ValidationReason.CANNOT_BE_SAVED,
                         origin.entity().token()), parts);
             case VERIFICATION -> addVerificationTargets(origin, scope, endpoints, parts);

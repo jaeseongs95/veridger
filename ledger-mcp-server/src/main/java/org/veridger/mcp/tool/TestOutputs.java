@@ -152,6 +152,33 @@ public final class TestOutputs {
             @JsonProperty("state") String state, @JsonProperty("version") long version) {
     }
 
+    /**
+     * A test case linked to a purpose: whether it tries a way around it ({@code bypass}), its standing in the milestone (none when
+     * the case is not of it), and the commit and time of its latest result; {@code other_commit} tells that this is not the commit
+     * of the latest run of the milestone.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PurposeCase(@JsonProperty("case_id") String caseId, @JsonProperty("title") String title,
+            @JsonProperty("kind") String kind,
+            @JsonProperty("bypass") @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean bypass,
+            @JsonProperty("standing") @Nullable String standing, @JsonProperty("commit") @Nullable String commit,
+            @JsonProperty("at") @Nullable Instant at,
+            @JsonProperty("other_commit") @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean otherCommit) {
+    }
+
+    /**
+     * A purpose of the project; {@code proposed_text} is a change an agent proposed for a confirmed purpose (empty: its retirement),
+     * waiting for the owner. With a milestone: {@code standing} (NO_TEST, FAILED, NOT_RUN or CHECKED) by the end-to-end cases, and
+     * the other linked cases, which do not count.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Purpose(@JsonProperty("id") String id, @JsonProperty("text") String text, @JsonProperty("state") String state,
+            @JsonProperty("proposed_text") @Nullable String proposedText, @JsonProperty("version") long version,
+            @JsonProperty("standing") @Nullable String standing,
+            @JsonProperty("end_to_end") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<PurposeCase> endToEnd,
+            @JsonProperty("reference") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<PurposeCase> reference) {
+    }
+
     /** The answer of {@code ledger_tests}: the rows of the view asked for, with the cursor of the next page. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Tests(@JsonProperty("view") String view, @JsonProperty("project_id") String projectId,
@@ -162,6 +189,7 @@ public final class TestOutputs {
             @JsonProperty("links") @Nullable Links links,
             @JsonProperty("tags") @Nullable List<Tag> tags,
             @JsonProperty("coverage") @Nullable MilestoneCoverage coverage,
+            @JsonProperty("purposes") @Nullable List<Purpose> purposes,
             @JsonProperty("truncated") boolean truncated, @JsonProperty("next_cursor") @Nullable String nextCursor) {
     }
 
@@ -179,7 +207,15 @@ public final class TestOutputs {
                         v.links().items().stream().map(i -> new Item(i.no(), i.text(), i.caseIds())).toList()),
                 v.tags() == null ? null : v.tags().stream().map(t -> new Tag(t.code(), t.name(), t.state(), t.version()))
                         .toList(),
-                coverage(v.coverage()), v.truncated(), v.nextCursor());
+                coverage(v.coverage()), v.purposes() == null ? null : v.purposes().stream().map(p -> new Purpose(p.id(),
+                        p.text(), p.state(), p.proposedText(), p.version(), p.standing(), purposeCases(p.endToEnd()),
+                        purposeCases(p.reference()))).toList(),
+                v.truncated(), v.nextCursor());
+    }
+
+    private static List<PurposeCase> purposeCases(List<TestReadService.PurposeCaseRow> rows) {
+        return rows.stream().map(c -> new PurposeCase(c.caseId(), c.title(), c.kind(), c.bypass(), c.standing(), c.commit(),
+                c.at(), c.otherCommit())).toList();
     }
 
     private static @Nullable MilestoneCoverage coverage(CoverageReads.@Nullable MilestoneCoverage c) {

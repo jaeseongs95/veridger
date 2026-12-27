@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.CoverageReads.MilestoneCoverage;
 import org.veridger.application.tests.CoverageReads;
+import org.veridger.application.tests.PurposeChecks;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.database.repository.KeysetPage;
@@ -145,12 +146,40 @@ public class TestReadService {
     public record TagRow(String code, String name, String state, long version) {
     }
 
+    /**
+     * A test case linked to a purpose as it stands in the milestone asked for ({@code standing} null when it is not of it), whether
+     * it tries a way around the purpose, and the commit and time of its latest result; {@code otherCommit} tells that this commit
+     * is not the one of the latest run of the milestone.
+     */
+    public record PurposeCaseRow(String caseId, String title, String kind, boolean bypass, @Nullable String standing,
+            @Nullable String commit, @Nullable Instant at, boolean otherCommit) {
+    }
+
+    /**
+     * A purpose of the project: its text, its state, the change that an agent proposed for a confirmed one ({@code proposedText},
+     * empty for its retirement), and its version. With a milestone, where a confirmed purpose stands there with its end-to-end cases
+     * and the other cases linked to it, which are kept for reference and do not count.
+     */
+    public record PurposeRow(String id, String text, String state, @Nullable String proposedText, long version,
+            @Nullable String standing, List<PurposeCaseRow> endToEnd, List<PurposeCaseRow> reference) {
+    }
+
     /** Structured response for all {@code ledger_tests} views. */
     public record View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
             @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
             @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
             boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links,
-            @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage) {
+            @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage, @Nullable List<PurposeRow> purposes) {
+
+        /** A view with the code coverage of a milestone and without purposes. */
+        public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
+                @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
+                @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
+                boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links, @Nullable List<TagRow> tags,
+                @Nullable MilestoneCoverage coverage) {
+            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, links,
+                    tags, coverage, null);
+        }
 
         /** A view without the code coverage of a milestone, which only the list of its runs has. */
         public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
@@ -158,7 +187,7 @@ public class TestReadService {
                 @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
                 boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links, @Nullable List<TagRow> tags) {
             this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, links,
-                    tags, null);
+                    tags, null, null);
         }
     }
 
@@ -180,6 +209,7 @@ public class TestReadService {
     private final TestRunRepository runs;
     private final TestStandings standings;
     private final CoverageReads coverages;
+    private final PurposeChecks purposeChecks;
     private final Cursors cursors;
 
     public View read(Query q) {
@@ -204,6 +234,7 @@ public class TestReadService {
             case GAPS -> gaps(project, q, limit);
             case LINKS -> links(project, id, limit, q.cursor());
             case TAGS -> tagList(project, limit, q.cursor());
+            case PURPOSES -> purposes(project, q);
         };
     }
 
@@ -319,6 +350,31 @@ public class TestReadService {
         return new View("links", project, milestoneId,
                 TestTally.of(inScope.values()), null, null, null, null, null,
                 page.items(), page.truncated(), page.nextCursor(), row, null);
+    }
+
+    /**
+     * The purposes of the project; with a milestone, the confirmed ones as they stand there, the ones not checked first. A project
+     * has few purposes, so they come in one page.
+     */
+    private View purposes(String project, Query q) {
+        boolean named = !VisibleText.isBlank("milestone_id", q.milestoneId()) || !VisibleText.isBlank("milestone", q.milestone());
+        if (!named) {
+            List<PurposeRow> rows = purposeChecks.ofProject(project).stream().map(p -> new PurposeRow(p.id(), p.text(),
+                    p.state().name(), p.proposedText(), p.version(), null, List.of(), List.of())).toList();
+            return new View("purposes", project, null, null, null, null, null, null, null, null, false, null, null, null, null,
+                    rows);
+        }
+        String milestoneId = milestones.milestone(project, q.milestoneId(), q.milestone()).id();
+        List<PurposeRow> rows = purposeChecks.ofMilestone(project, milestoneId).stream().map(c -> new PurposeRow(
+                c.purpose().id(), c.purpose().text(), c.purpose().state().name(), c.purpose().proposedText(),
+                c.purpose().version(), c.standing().name(), purposeCases(c.endToEnd()), purposeCases(c.reference()))).toList();
+        return new View("purposes", project, milestoneId, null, null, null, null, null, null, null, false, null, null, null, null,
+                rows);
+    }
+
+    private static List<PurposeCaseRow> purposeCases(List<PurposeChecks.Check> checks) {
+        return checks.stream().map(c -> new PurposeCaseRow(c.caseId(), c.title(), c.kind(), c.bypass(),
+                c.standing() == null ? null : c.standing().token(), c.commit(), c.at(), c.otherCommit())).toList();
     }
 
     private View tagList(String project, int limit, @Nullable String cursor) {

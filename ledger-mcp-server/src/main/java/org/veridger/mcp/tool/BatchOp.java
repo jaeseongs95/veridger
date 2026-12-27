@@ -20,6 +20,7 @@ import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestLinkAction;
 import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.rule.PurposeAction;
 import org.veridger.domain.rule.TestTagAction;
 import org.veridger.domain.rule.VerificationVerdict;
 
@@ -39,6 +40,7 @@ import org.veridger.domain.rule.VerificationVerdict;
     @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification"),
     @JsonSubTypes.Type(value = BatchOp.TestLink.class, name = "test_link"),
     @JsonSubTypes.Type(value = BatchOp.TestTag.class, name = "test_tag"),
+    @JsonSubTypes.Type(value = BatchOp.Purpose.class, name = "purpose"),
     @JsonSubTypes.Type(value = BatchOp.TestCaseSave.class, name = "test_case_save")
 })
 public sealed interface BatchOp {
@@ -143,6 +145,22 @@ public sealed interface BatchOp {
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.TestLink(projectId, entity, id, action, milestoneId, milestone, mode, kind, pattern,
                     item, linkNo, reasonOr(defaultReason));
+        }
+    }
+
+    /**
+     * A purpose of a project proposed ({@code propose} without {@code id}), a new text proposed for a confirmed one ({@code propose}
+     * with {@code id}) or its retirement proposed ({@code propose_retire}); the owner confirms in the admin web.
+     */
+    record Purpose(@JsonProperty("project_id") String projectId,
+            @JsonProperty("action") @Choice(from = PurposeAction.class, only = {"PROPOSE", "PROPOSE_RETIRE"}, readByTheTool = true) String action,
+            @JsonProperty("id") @Nullable String id, @JsonProperty("purpose_text") @Nullable String purposeText,
+            @JsonProperty("expected_version") @Nullable Long expectedVersion,
+            @JsonProperty("reason") @Nullable String reason) implements BatchOp {
+
+        @Override
+        public BatchOpInput toInput(@Nullable String defaultReason) {
+            return new BatchOpInput.Purpose(projectId, action, id, purposeText, expectedVersion, reasonOr(defaultReason));
         }
     }
 

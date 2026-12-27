@@ -73,6 +73,8 @@ public enum ValidationReason {
     MUST_BE_LOWER_CASE_HEX("reason.MUST_BE_LOWER_CASE_HEX"),
     ISSUE_ID_FORMAT("reason.ISSUE_ID_FORMAT"),
     ADR_ID_FORMAT("reason.ADR_ID_FORMAT"),
+    /** The id of a purpose does not have the form {@code <PROJECT_CODE>-P-NNNN}. */
+    PURPOSE_ID_FORMAT("reason.PURPOSE_ID_FORMAT"),
     MUST_BE_POSITIVE("reason.MUST_BE_POSITIVE"),
     /** {0} = the longest length in characters: an id of a spec or task has 1 to {0} characters, no whitespace, no control character. */
     MUST_BE_ID("reason.MUST_BE_ID"),
@@ -198,6 +200,8 @@ public enum ValidationReason {
     ITEM_NOT_DROPPED("reason.ITEM_NOT_DROPPED"),
     /** {0} = the text of an item that a text holds twice: an item is known by its text, so each must differ. */
     DUPLICATE_ITEM("reason.DUPLICATE_ITEM"),
+    /** {0} = an action that only the owner takes, at the admin console. */
+    OWNER_ONLY("reason.OWNER_ONLY"),
     /** {0} = a case that the corrected return does not ask for. */
     CASE_NOT_ASKED_BACK("reason.CASE_NOT_ASKED_BACK"),
     /** The argument is about the test cases that a return of reported work asks back, and there is no such return. */

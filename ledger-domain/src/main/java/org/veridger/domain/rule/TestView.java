@@ -24,7 +24,12 @@ public enum TestView implements Token {
      */
     LINKS("links"),
     /** The tags that the test cases of the project can carry, those in use and the retired ones. */
-    TAGS("tags");
+    TAGS("tags"),
+    /**
+     * The purposes of the project; with a milestone, where each confirmed purpose stands there by its end-to-end test cases, the
+     * ones not checked first.
+     */
+    PURPOSES("purposes");
 
     @Getter
     private final String token;

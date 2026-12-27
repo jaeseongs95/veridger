@@ -14,12 +14,19 @@ class BatchTestOperations {
 
     private final TestLinkOperation testLink;
     private final TestTagOperation testTag;
+    private final PurposeOperation purpose;
     private final TestCaseSaveOperation testCaseSave;
 
     WriteResult testLink(@Nullable String actor, String boundKey, BatchOpInput.TestLink t, String id, @Nullable BatchBuffer batch) {
         return testLink.run(actor, boundKey, Channel.AUTHOR,
                 new TestLinkCommand(id, t.projectId(), t.entity(), t.id(), t.action(), t.milestoneId(),
                         t.milestone(), t.mode(), t.kind(), t.pattern(), t.item(), t.linkNo(), t.reason()), batch);
+    }
+
+    WriteResult purpose(@Nullable String actor, String boundKey, BatchOpInput.Purpose p, String id, @Nullable BatchBuffer batch) {
+        return purpose.run(actor, boundKey, Channel.AUTHOR,
+                new PurposeCommand(id, p.projectId(), p.action(), p.id(), p.purposeText(), p.expectedVersion(), p.reason()),
+                batch);
     }
 
     WriteResult testTag(@Nullable String actor, String boundKey, BatchOpInput.TestTag t, String id, @Nullable BatchBuffer batch) {
