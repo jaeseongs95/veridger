@@ -9,6 +9,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SqlBuilder;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.dao.DataAccessException;
@@ -137,7 +138,7 @@ public final class DriverDataSources {
             // a refused connection (Spring DataAccessException) or an unreadable metadata (INTERNAL_ERROR); the message of a
             // driver may name the server and the account, so it stays with the cause and out of the text of the failure
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("cannot connect with the registered driver"), e);
+                    List.of(ErrorPhrase.DRIVER_CANNOT_CONNECT.text()), e);
         }
     }
 }

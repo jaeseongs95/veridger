@@ -248,7 +248,7 @@ public class AdminProblems {
         String reasonKey = REASON_ERROR_KEYS.getOrDefault(reason, "form.error." + reason);
         MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
                 new String[] {fieldKey, reasonKey, issue.reason().messageKey()},
-                issue.reasonArgs().toArray(), reason);
+                ErrorSubjects.reasonArguments(issue.reason(), issue.reasonArgs()), reason);
         return messages.getMessage(resolvable, locale);
     }
 
@@ -320,7 +320,8 @@ public class AdminProblems {
 
     private String reason(ValidationIssue issue, Locale locale) {
         MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
-                new String[] {issue.reason().messageKey()}, issue.reasonArgs().toArray(), issue.reason().name());
+                new String[] {issue.reason().messageKey()}, ErrorSubjects.reasonArguments(issue.reason(), issue.reasonArgs()),
+                issue.reason().name());
         return messages.getMessage(resolvable, locale);
     }
 }

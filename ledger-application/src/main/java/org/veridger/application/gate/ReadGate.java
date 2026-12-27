@@ -11,6 +11,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.GrantStateRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
@@ -57,7 +58,7 @@ public class ReadGate {
         AuthorId author = callerResolver.verify(actor, ToolCall.current(), "");
         Set<ProjectId> allowed = grants.liveReadProjectIds(author, clock.instant());
         if (allowed.isEmpty()) {
-            throw notGranted(author, "any");
+            throw notGranted(author, ErrorPhrase.ANY_GRANT.text());
         }
         return new ReadSession(author, allowed);
     }

@@ -692,6 +692,18 @@
     .site-footer {
       padding: var(--space-4) var(--space-5) var(--space-6);
     }
+
+    /* the actions of a verification record stay beside its heading: the heading takes the room that is left, and buttons that
+       a wider font does not fit on one line wrap within their own column instead of moving below the heading */
+    .verification-page > .page-header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) fit-content(60%);
+      align-items: start;
+    }
+
+    .verification-page .page-header-actions {
+      justify-content: flex-end;
+    }
   }
 
   /* Expanded (>= 52.5rem / 840px) */

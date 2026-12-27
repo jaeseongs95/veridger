@@ -161,14 +161,14 @@ class HistoryOwnerKeyTest {
 
     private static List<Long> historyIds(Scenario s, String project, @Nullable String version) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
-                null, null, null, 1000, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
+                null, null, null, 1000, null, null, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
                 .toList();
     }
 
     /** The rows of the project whose list of milestones (the page list of the history) names the milestone. */
     private static List<Long> namedVersion(Scenario s, String project, String version) {
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
-                project, null, null, null, null, null, 1000, null)).items();
+                project, null, null, null, null, null, 1000, null, null, null)).items();
         Map<Long, List<String>> milestones = s.bean(HistoryService.class).pageMeta(all).milestones();
         return all.stream().map(HistoryView::id).filter(id -> milestones.getOrDefault(id, List.of()).contains(version))
                 .toList();
@@ -300,7 +300,7 @@ class HistoryOwnerKeyTest {
         allTargetIds.addAll(createdBefore);
         allTargetIds.add(otherLongDeliverable);
         List<HistoryView> page = historyService.history(new HistoryQuery(allTargetIds, null, null, null, null,
-                null, null, null, null, null, null, 200, null)).items();
+                null, null, null, null, null, null, 200, null, null, null)).items();
         HistoryService.PageMeta fastMeta = historyService.pageMeta(page);
 
         for (long id : projectARows) {

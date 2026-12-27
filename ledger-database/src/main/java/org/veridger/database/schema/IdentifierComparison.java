@@ -6,6 +6,7 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -27,7 +28,7 @@ public final class IdentifierComparison {
     public static void require(SchemaHistoryRepository history) {
         if (history.defaultCollationIsInexact()) {
             throw new InfrastructureException(InfrastructureCode.DATABASE_COLLATION_INSENSITIVE,
-                    List.of("the default collation of the database"));
+                    List.of(ErrorPhrase.DEFAULT_COLLATION.text()));
         }
         List<String> columns = history.nondeterministicColumns();
         if (!columns.isEmpty()) {

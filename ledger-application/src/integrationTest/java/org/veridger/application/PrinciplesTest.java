@@ -145,7 +145,7 @@ class PrinciplesTest {
         HistoryQueryRepository.Filter ofRecord = new HistoryQueryRepository.Filter(null, null, null, null, record, null,
                 null, null, null, null);
         String cursor = ctx.bean(Cursors.class).encode(PageCursor.Kind.HISTORY, ofRecord, null, id);
-        return new HistoryQuery(null, null, null, null, record, null, null, null, null, null, null, null, cursor);
+        return new HistoryQuery(null, null, null, null, record, null, null, null, null, null, null, null, cursor, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8497")

@@ -37,6 +37,7 @@ import org.veridger.admin.security.LoginDelay;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OwnerIdentity;
@@ -136,7 +137,7 @@ public class ReauthService {
         }
         HttpSession session = request.getSession(false);
         if (session == null) {
-            throw assertionInvalid("session");
+            throw assertionInvalid(ErrorPhrase.PASSKEY_SESSION.text());
         }
         Object stored;
         synchronized (WebUtils.getSessionMutex(session)) {
@@ -144,17 +145,17 @@ public class ReauthService {
             session.removeAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
         }
         if (!(stored instanceof PublicKeyCredentialRequestOptions options)) {
-            throw assertionInvalid("challenge");
+            throw assertionInvalid(ErrorPhrase.PASSKEY_CHALLENGE.text());
         }
         if (body == null) {
-            throw assertionInvalid("response");
+            throw assertionInvalid(ErrorPhrase.PASSKEY_RESPONSE.text());
         }
         PasskeyAssertionResponse response = body.response();
         String id = body.id();
         String rawId = body.rawId();
         if (response == null || id == null || rawId == null || response.authenticatorData() == null
                 || response.clientDataJSON() == null || response.signature() == null) {
-            throw assertionInvalid("response");
+            throw assertionInvalid(ErrorPhrase.PASSKEY_RESPONSE.text());
         }
         String authenticatorData = response.authenticatorData();
         String clientDataJson = response.clientDataJSON();
@@ -184,7 +185,7 @@ public class ReauthService {
             PublicKeyCredential<AuthenticatorAssertionResponse> credential = credBuilder.build();
             operations.authenticate(new RelyingPartyAuthenticationRequest(options, credential));
         } catch (AuthenticationException | IllegalArgumentException | WebAuthnException invalid) {
-            throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of("signature"), invalid);
+            throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of(ErrorPhrase.PASSKEY_SIGNATURE.text()), invalid);
         }
         attempts.succeeded();
         ReauthSession.markVerified(session, StepUpState.METHOD_PASSKEY, clock.instant());

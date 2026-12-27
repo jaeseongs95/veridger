@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -41,7 +42,7 @@ import org.veridger.domain.error.InfrastructureException;
 public final class DriverRegistrar {
 
     /** The one reason a client gets for a jar or class that cannot be used, whatever the cause is. */
-    public static final String REFUSED_REASON = "the jar or the class cannot be used for a driver";
+    public static final String REFUSED_REASON = ErrorPhrase.DRIVER_REFUSED.text();
 
     /** A Spring property placeholder start. */
     private static final String PLACEHOLDER_START = "${";
@@ -59,10 +60,6 @@ public final class DriverRegistrar {
     private final DriverLoader loader;
     /** The configured JDBC URL the driver has to accept, null when none is configured. */
     private final @Nullable String jdbcUrl;
-    /** The reasons for a form with an empty field. */
-    public static final String JAR_MISSING = "the jar path is missing";
-    public static final String CLASS_MISSING = "the driver class name is missing";
-
     /** The one directory a driver jar must be in. */
     private final Path allowedDirectory;
 
@@ -77,10 +74,10 @@ public final class DriverRegistrar {
         // the embedded database is never the ledger database: decided before any file is looked at (and so before any code runs)
         EmbeddedDatabaseRefusal.require(jdbcUrl, className);
         if (jar == null || jar.isBlank()) {
-            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of(JAR_MISSING));
+            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of(ErrorPhrase.DRIVER_JAR_PATH_MISSING.text()));
         }
         if (className == null || className.isBlank()) {
-            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of(CLASS_MISSING));
+            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of(ErrorPhrase.DRIVER_CLASS_NAME_MISSING.text()));
         }
         Path real = insideTheAllowedDirectory(jar.strip());
         try {

@@ -8,8 +8,11 @@
 // must not be cut, a badge or a button kept whole, an id kept on one line, the buttons of an action column side by side, and
 // the space Tabulator puts around a header title and a cell. The grid sets the widths of its columns itself, so that they
 // fill it: the room left over is shared out, and a crowded grid on a desktop shrinks its columns in steps (first a long word
-// of a long text is broken, then an id may wrap, then a row of buttons, and at last any word is broken onto two lines; a
-// title of a column, a badge and a button stay whole). The columns that still do not fit are collapsed: their content moves, with its title, into a list under the cells of its row. A column
+// of a long text is broken, then an id may wrap, then a row of buttons, then any word is broken onto two lines while the
+// number of a record stays whole, and only when nothing else can give is such a number wrapped, too; a title of a column, a
+// badge and a button stay whole). A column of long texts that breaks its words takes room from the columns that are wider
+// than it. The columns that do not fit even then are collapsed: their content moves, with its title, into a list under the
+// cells of its row. A column
 // the owner widens takes the room of the others. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom
 // level or a window size that changes the width of the grid lays the columns out again. The rows and the headers stay the
 // same elements then, so a focused button keeps its focus.
@@ -334,11 +337,12 @@ function rowOf(el, styles) {
 /**
  * What the content of one column needs, from the holders of its nodes in the grid: the widest piece that must stay whole (a
  * word, a badge, a button; {@code whole}), the widest badge or button alone ({@code piece}), the widest row of buttons that a
- * flex row keeps on one line, which no step may cut ({@code fixed}), an id on one line ({@code token}), the buttons of a row
+ * flex row keeps on one line, which no step may cut ({@code fixed}), an id on one line ({@code token}), the number of a record
+ * in a list on one line ({@code number}), the buttons of a row
  * side by side ({@code row}) and the widest single button ({@code button}); and a width of "0" in the font of the cells.
  */
 function measureContent(cells, { isAction, isToken }, styles) {
-  const content = { whole: 0, piece: 0, fixed: 0, token: 0, row: 0, button: 0, zero: 0 };
+  const content = { whole: 0, piece: 0, fixed: 0, token: 0, number: 0, row: 0, button: 0, zero: 0 };
   for (const cell of cells) {
     if (content.zero === 0) { content.zero = textWidth("0", styles.of(cell)); }
     const buttons = atomicElements(cell).map((el) => ({ el, width: oneLineWidth(el, styles) })).filter((b) => b.width > 0);
@@ -355,6 +359,8 @@ function measureContent(cells, { isAction, isToken }, styles) {
       buttons.forEach(({ width }) => { content.button = Math.max(content.button, width); });
       continue;
     }
+    const number = cell.matches(".results-table .cell-id") ? cell.querySelector(":scope > a") : null;
+    if (number) { content.number = Math.max(content.number, oneLineWidth(number, styles)); }
     const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
@@ -449,8 +455,9 @@ function limitsOf(wrap) {
  * The widths of one column on a desktop, from the widest to the narrowest step: {@code base} (an id on one line, the buttons
  * side by side), {@code longWordsBreak} (a column of long texts may break a word longer than an ordinary one, so that the ids of
  * the other columns stay whole), {@code wordSafe} (no word, badge or switch is cut; an id may wrap), {@code buttonsWrap} (the
- * buttons of a row may wrap) and {@code last} (a word of a cell may be broken onto two lines; what would be cut off instead, a word of the header, a badge, a
- * button, a switch and a row of buttons that does not wrap, never is).
+ * buttons of a row may wrap), {@code last} (a word of a cell may be broken onto two lines, but not the number of a record) and
+ * {@code tight} (the number of a record may be broken, too; only this decides whether the columns fit). What would be cut off
+ * instead of broken, a word of the header, a badge, a button, a switch and a row of buttons that does not wrap, never is.
  */
 function columnWidths(spec, limits) {
   const { content, headerWord, chrome } = spec.measure;
@@ -459,7 +466,8 @@ function columnWidths(spec, limits) {
   const cell = (value) => Math.max(NARROWEST, Math.ceil(value + chrome.cell));
   const fixed = content.fixed > 0 ? cell(content.fixed) : 0;
   const uncut = Math.max(header, fixed, cell(content.piece));
-  const wordSafe = Math.max(uncut, cell(cap(content.whole, limits.word)));
+  const numbered = content.number > 0 ? cell(content.number) : 0;
+  const wordSafe = Math.max(uncut, numbered, cell(cap(content.whole, limits.word)));
   let base = wordSafe;
   let buttonsWrap = wordSafe;
   if (spec.isAction) {
@@ -469,19 +477,20 @@ function columnWidths(spec, limits) {
     base = Math.max(wordSafe, cell(cap(content.token, limits.token)));
   }
   if (spec.hasToggle) { return unshrinking(base); }
-  const last = Math.max(uncut, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
+  const tight = Math.max(uncut, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
+  const last = Math.max(tight, numbered);
   let longWordsBreak = wordSafe;
   if (spec.isToken) {
     longWordsBreak = base;
   } else if (spec.isWide) {
     longWordsBreak = Math.max(uncut, cell(cap(content.whole, limits.longWord)));
   }
-  return { base, longWordsBreak, wordSafe, buttonsWrap, last };
+  return { base, longWordsBreak, wordSafe, buttonsWrap, last, tight };
 }
 
-/** The steps of a column that keeps {@code width}, down to {@code last} once the other columns have no more to give. */
-function unshrinking(width, last = width) {
-  return { base: width, longWordsBreak: width, wordSafe: width, buttonsWrap: width, last };
+/** The steps of a column that keeps {@code width}, down to {@code floor} once the other columns have no more to give. */
+function unshrinking(width, floor = width) {
+  return { base: width, longWordsBreak: width, wordSafe: width, buttonsWrap: width, last: floor, tight: floor };
 }
 
 function classify(th, sampleCells) {
@@ -609,6 +618,29 @@ function shrink(widths, floors, excess) {
 }
 
 /**
+ * Gives a column of long texts that is narrower than it needs to keep its words whole the room of the columns that are wider
+ * than it, pixel by pixel from the widest, none below its {@code last} step: the long text does not pay for what a less
+ * important column keeps. A row of buttons and a width the owner chose stay as they are.
+ */
+function favourLongText(columns, widths) {
+  for (;;) {
+    let text = -1;
+    columns.forEach(({ spec, chosen, steps }, i) => {
+      if (spec.isWide && !chosen && widths[i] < steps.wordSafe && (text < 0 || widths[i] < widths[text])) { text = i; }
+    });
+    if (text < 0) { return; }
+    let donor = -1;
+    columns.forEach(({ spec, chosen, steps }, i) => {
+      if (!spec.isWide && !spec.isAction && !chosen && widths[i] > steps.last && widths[i] >= widths[text]
+          && (donor < 0 || widths[i] > widths[donor])) { donor = i; }
+    });
+    if (donor < 0) { return; }
+    widths[donor] -= 1;
+    widths[text] += 1;
+  }
+}
+
+/**
  * The widths of the columns of a grid {@code containerWidth} wide, by field; a column that is not in the answer does not fit
  * and is collapsed. The widths fill the grid exactly. Columns that do not fit even at their narrowest step (on a desktop; at
  * the width their content asks for elsewhere) are left out, those of the lowest priority (col-p3 before col-p2) and the last
@@ -631,9 +663,9 @@ function columnLayout(record, containerWidth) {
     const steps = desktop ? asked : unshrinking(asked.base);
     const chosen = record.ownerWidths.get(spec.colDef.field);
     return { spec, chosen: chosen !== undefined,
-      steps: chosen === undefined ? steps : unshrinking(Math.max(steps.last, chosen), steps.last) };
+      steps: chosen === undefined ? steps : unshrinking(Math.max(steps.tight, chosen), steps.tight) };
   });
-  while (columns.length > 1 && sumOf(columns.map(({ steps }) => steps.last)) > room) {
+  while (columns.length > 1 && sumOf(columns.map(({ steps }) => steps.tight)) > room) {
     const first = columns.reduce((a, b) => (b.spec.collapseOrder >= a.spec.collapseOrder ? b : a));
     columns = columns.filter((column) => column !== first);
   }
@@ -649,9 +681,10 @@ function columnLayout(record, containerWidth) {
     add(wholeShares(readable, first));
     add(wholeShares(weights, -excess - first));
   } else {
-    for (const step of ["longWordsBreak", "wordSafe", "buttonsWrap", "last"]) {
+    for (const step of ["longWordsBreak", "wordSafe", "buttonsWrap", "last", "tight"]) {
       excess = shrink(widths, columns.map(({ steps }) => steps[step]), excess);
     }
+    favourLongText(columns, widths);
     // the first column alone in a grid that is narrower than it: it has the width of the grid
     widths[0] = Math.max(NARROWEST, widths[0] - excess);
   }

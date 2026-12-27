@@ -24,6 +24,7 @@ import org.veridger.client.attachment.Staging.StagedFile;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.rule.TransferLimits;
 
 /**
@@ -191,7 +192,8 @@ public class UploadClient {
 
     private static void requireUnchanged(Path file, PreparedFile.Measure local) {
         if (!Objects.equals(local, PreparedFile.measure(file))) {
-            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(), "changed while being sent");
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
+                    ErrorPhrase.CHANGED_WHILE_SENT.text());
         }
     }
 

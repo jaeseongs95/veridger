@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import tools.jackson.core.type.TypeReference;
@@ -28,7 +29,8 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
         }
         Object mode = arguments.get(STRUCTURED_ONLY);
         if (mode != null && !(mode instanceof Boolean)) {
-            throw ValidationException.invalid(STRUCTURED_ONLY, ValidationReason.WRONG_TYPE, "boolean");
+            throw ValidationException.invalid(STRUCTURED_ONLY, ValidationReason.WRONG_TYPE,
+                    ErrorPhrase.TYPE_PRIMITIVE_BOOLEAN.text());
         }
         Fields fields = new Fields();
         ResultOptions options = new ResultOptions(fields, Boolean.TRUE.equals(mode));
@@ -37,14 +39,16 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             return options;
         }
         if (!(requested instanceof List<?> paths)) {
-            throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.WRONG_TYPE, "array");
+            throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.WRONG_TYPE,
+                    ErrorPhrase.TYPE_ARRAY.text());
         }
         if (paths.isEmpty()) {
             throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.REQUIRED);
         }
         for (Object rawPath : paths) {
             if (!(rawPath instanceof String path)) {
-                throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.WRONG_TYPE, "string");
+                throw ValidationException.invalid(FIELD_SELECTION_ARGUMENT, ValidationReason.WRONG_TYPE,
+                        ErrorPhrase.TYPE_JSON_STRING.text());
             }
             if (path.length() > MAX_PATH_LENGTH || !FIELD_PATH.matcher(path).matches()
                     || !output.supportsField(path)) {

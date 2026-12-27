@@ -6,7 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
-import org.veridger.database.driver.DriverRegistrar;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
@@ -29,8 +29,8 @@ public class DriverController {
 
     /** The input that is empty; a jar or a class that cannot be used is one reason for both, which the page says above the form. */
     private static final Map<String, String> INPUTS = Map.of(
-            AdminHttpExceptionAdvice.refused(InfrastructureCode.DRIVER_INVALID, DriverRegistrar.JAR_MISSING), "jar",
-            AdminHttpExceptionAdvice.refused(InfrastructureCode.DRIVER_INVALID, DriverRegistrar.CLASS_MISSING), "className");
+            AdminHttpExceptionAdvice.refused(InfrastructureCode.DRIVER_INVALID, ErrorPhrase.DRIVER_JAR_PATH_MISSING.text()), "jar",
+            AdminHttpExceptionAdvice.refused(InfrastructureCode.DRIVER_INVALID, ErrorPhrase.DRIVER_CLASS_NAME_MISSING.text()), "className");
 
     private final DriverRegistrationService registrations;
 

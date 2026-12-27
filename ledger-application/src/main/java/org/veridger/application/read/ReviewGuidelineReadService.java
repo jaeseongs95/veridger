@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ReadGate;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.ReviewGuidelinesRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
@@ -48,8 +49,10 @@ public class ReviewGuidelineReadService {
     public Part part(@Nullable String actor, @Nullable Integer number) {
         AuthorId author = readGate.openAnyRead(actor).author();
         if (!ReviewGuidelineNotices.mayReview(grants.findLive(author, clock.instant()))) {
-            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), Scope.VERIFY.token(), "any"),
-                    Map.of("author", List.of(author.value()), "scope", List.of(Scope.VERIFY.token()), "project", List.of("any")));
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), Scope.VERIFY.token(),
+                    ErrorPhrase.ANY_GRANT.text()),
+                    Map.of("author", List.of(author.value()), "scope", List.of(Scope.VERIFY.token()),
+                    "project", List.of(ErrorPhrase.ANY_GRANT.text())));
         }
         int wanted = number == null ? 1 : number;
         ReviewGuidelines current = guidelines.newest().filter(ReviewGuidelines::inEffect).orElse(null);

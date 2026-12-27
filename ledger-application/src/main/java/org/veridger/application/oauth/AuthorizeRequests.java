@@ -14,6 +14,7 @@ import org.veridger.application.oauth.OAuthConsentService.ValidatedAuthorizeRequ
 import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
 import org.veridger.database.repository.OAuthSettingRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -40,7 +41,7 @@ class AuthorizeRequests {
     List<String> requireActive() {
         OAuthSettingRepository.SettingRow row = settings.read();
         if (row.opState() == OAuthOperationalState.OFF) {
-            throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth", "disabled"));
+            throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth", ErrorPhrase.OAUTH_DISABLED.text()));
         }
         if (row.opState() == OAuthOperationalState.PAUSED) {
             throw ValidationException.invalid("oauth", ValidationReason.OAUTH_PAUSED);

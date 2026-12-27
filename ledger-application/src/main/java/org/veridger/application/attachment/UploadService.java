@@ -31,6 +31,7 @@ import org.veridger.domain.error.ArtifactLimitKind;
 import org.veridger.domain.error.ArtifactRetry;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -251,7 +252,7 @@ public class UploadService {
         long bytes = json.write(declared).text().getBytes(StandardCharsets.UTF_8).length;
         if (bytes > (long) limit * 1024L) {
             throw limitConflict(ArtifactLimitKind.MANIFEST_SIZE,
-                    "Normalized file list exceeds the configured " + limit + " KiB limit (" + bytes + " bytes)");
+                    ErrorPhrase.FILE_LIST_TOO_LARGE.text(limit, bytes));
         }
     }
 
@@ -259,7 +260,7 @@ public class UploadService {
         long openBundles = uploads.countOpenBundles(owner.value());
         if (openBundles >= properties.maxOpenPerOwner()) {
             throw limitConflict(ArtifactLimitKind.OPEN_UPLOADS,
-                    "Author has too many open upload bundles (" + openBundles + ", max " + properties.maxOpenPerOwner() + ")");
+                    ErrorPhrase.TOO_MANY_OPEN_UPLOADS.text(openBundles, properties.maxOpenPerOwner()));
         }
         // two counters of the gate row instead of a sum over every open upload and every kept file (V27); the application changes them
         // in the transaction that changes the rows, the attachment check compares them with the sums
@@ -268,13 +269,13 @@ public class UploadService {
         long stagingBudget = properties.stagingBudgetBytes().toBytes();
         if (addSaturating(declaredOpen, totalDeclared) > stagingBudget) {
             throw limitConflict(ArtifactLimitKind.STAGING_BUDGET,
-                    "Staging upload budget exceeded (" + addSaturating(declaredOpen, totalDeclared) + " > " + stagingBudget + ")");
+                    ErrorPhrase.STAGING_BUDGET.text(addSaturating(declaredOpen, totalDeclared), stagingBudget));
         }
         long keptBytes = counters.keptBytes();
         long attachmentBudget = properties.attachmentBudgetBytes().toBytes();
         if (addSaturating(keptBytes, addSaturating(declaredOpen, totalDeclared)) > attachmentBudget) {
             throw limitConflict(ArtifactLimitKind.ATTACHMENT_BUDGET,
-                    "Total kept attachments plus open uploads budget exceeded");
+                    ErrorPhrase.ATTACHMENT_BUDGET.text());
         }
     }
 
@@ -348,12 +349,12 @@ public class UploadService {
         }
         if (addSaturating(row.receivedBytes(), chunkBytes) > row.declaredSize()) {
             throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH,
-                    List.of("Chunk bytes exceed declared size " + row.declaredSize()));
+                    List.of(ErrorPhrase.CHUNK_PAST_DECLARED_SIZE.text(row.declaredSize())));
         }
         long maxSegments = maxSegmentsFor(row.declaredSize());
         if (row.nextSequence() >= maxSegments) {
             throw limitConflict(ArtifactLimitKind.CHUNK_COUNT,
-                    "Upload exceeds maximum chunk count (" + maxSegments + ") for declared size " + row.declaredSize());
+                    ErrorPhrase.CHUNK_COUNT.text(maxSegments, row.declaredSize()));
         }
         return new ChunkPlan.Append(row);
     }
@@ -636,7 +637,7 @@ public class UploadService {
         for (ValidatedFile file : files) {
             if (file.size() > maxFile) {
                 throw limitConflict(ArtifactLimitKind.FILE_SIZE,
-                        "File is larger than the limit (" + file.size() + " > " + maxFile + ")");
+                        ErrorPhrase.FILE_TOO_LARGE.text(file.size(), maxFile));
             }
             total = addSaturating(total, file.size());
         }

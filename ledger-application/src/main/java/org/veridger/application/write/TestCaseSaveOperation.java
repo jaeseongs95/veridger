@@ -18,6 +18,7 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestTagRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
@@ -111,20 +112,20 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             throw ValidationException.invalid("expected_version", ValidationReason.MUST_NOT_BE_NEGATIVE);
         }
         if (c.milestoneIds() != null && !c.milestoneIds().isEmpty()) {
-            throw ValidationException.invalid("milestone_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
+            throw ValidationException.invalid("milestone_ids", ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_CREATE.text());
         }
         if (c.milestones() != null && !c.milestones().isEmpty()) {
-            throw ValidationException.invalid("milestones", ValidationReason.EXISTS_ONLY_FOR, "create");
+            throw ValidationException.invalid("milestones", ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_CREATE.text());
         }
         return new Prepared<>(payload, ctx -> edit(ctx, project, caseId, c));
     }
 
     private TestCaseSaveResult create(WriteContext ctx, ProjectId project, TestCaseSaveCommand c) {
         if (c.expectedVersion() != null && c.expectedVersion() != 0) {
-            throw ValidationException.invalid("expected_version", ValidationReason.EXISTS_ONLY_FOR, "edit");
+            throw ValidationException.invalid("expected_version", ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_EDIT.text());
         }
         if (!VisibleText.isBlank("state", c.state())) {
-            throw ValidationException.invalid("state", ValidationReason.EXISTS_ONLY_FOR, "edit");
+            throw ValidationException.invalid("state", ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_EDIT.text());
         }
         String kind = requireActiveKind(c.kind());
         String title = TestCaseText.requiredTitle(c.title(), "title");

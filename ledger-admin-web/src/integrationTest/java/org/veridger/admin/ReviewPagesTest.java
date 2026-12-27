@@ -5,9 +5,12 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -24,6 +27,9 @@ import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.database.repository.IssueRepository;
+import org.veridger.database.repository.ReviewWorkRepository;
+import org.veridger.database.repository.ReviewWorkRepository.Item;
+import org.veridger.domain.rule.ReviewWork;
 import org.veridger.domain.value.IssueId;
 import org.veridger.testing.TestOwners;
 
@@ -42,6 +48,7 @@ class ReviewPagesTest {
     private final RecordDeliverableService deliverables;
     private final ReviewService reviews;
     private final IssueRepository issues;
+    private final ReviewWorkRepository reviewWork;
 
     private long version(String issue) {
         return issues.findById(IssueId.of(issue)).orElseThrow().version();
@@ -90,5 +97,42 @@ class ReviewPagesTest {
         assertThat(page(owner, list)).contains("data-review-item=\"" + returned + "\"", "Waiting for review 1", "Returned 0")
                 .doesNotContain("data-review-item=\"" + waiting + "\"");
         assertThat(page(owner, list + "&show=returned")).contains("id=\"reviews-none\"");
+    }
+
+    /** The ids among {@code ids} that the list of {@code work} holds, of one project or of all, in the order of the list. */
+    private List<String> listed(ReviewWork work, @Nullable String project, List<String> ids) {
+        return reviewWork.page(work, project, 0L, 100_000).rows().stream().map(Item::id).filter(ids::contains).toList();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10449")
+    @Test
+    @DisplayName("the lists and counts of the review work hold the items of every project when none is chosen, and only those of "
+            + "the chosen project when one is")
+    void theListsOfEveryProjectAndOfOne() {
+        List<Seeded> projects = List.of(seeds.project(), seeds.project());
+        List<String> waiting = new ArrayList<>();
+        List<String> returned = new ArrayList<>();
+        for (Seeded project : projects) {
+            grants.grant(new GrantCommand(REVIEWER, project.project(), List.of("read", "verify"), null, null), TestOwners.OWNER);
+            waiting.add(seeds.issue(project, "Reported issue"));
+            report(waiting.getLast());
+            returned.add(seeds.issue(project, "Returned issue"));
+            report(returned.getLast());
+            review(returned.getLast(), "OPEN", RETURN);
+        }
+        List<String> all = Stream.concat(waiting.stream(), returned.stream()).toList();
+
+        assertThat(listed(ReviewWork.WAITING, null, all)).containsExactlyElementsOf(waiting);
+        assertThat(listed(ReviewWork.RETURNED, null, all)).containsExactlyElementsOf(returned);
+        for (int i = 0; i < projects.size(); i++) {
+            String project = projects.get(i).project();
+            assertThat(listed(ReviewWork.WAITING, project, all)).containsExactly(waiting.get(i));
+            assertThat(listed(ReviewWork.RETURNED, project, all)).containsExactly(returned.get(i));
+            assertThat(reviewWork.count(ReviewWork.WAITING, project)).isOne();
+            assertThat(reviewWork.count(ReviewWork.RETURNED, project)).isOne();
+        }
+        for (ReviewWork work : ReviewWork.values()) {
+            assertThat(reviewWork.count(work, null)).isEqualTo(reviewWork.page(work, null, 0L, 100_000).rows().size());
+        }
     }
 }

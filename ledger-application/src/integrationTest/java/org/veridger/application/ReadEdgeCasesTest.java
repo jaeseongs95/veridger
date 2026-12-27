@@ -92,7 +92,7 @@ class ReadEdgeCasesTest {
 
     private static List<String> entityIds(Scenario s, String project) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null,
-                null, null, null, null, 1000, null)).items().stream().map(HistoryView::entityId).toList();
+                null, null, null, null, 1000, null, null, null)).items().stream().map(HistoryView::entityId).toList();
     }
 
     /** A second project on which the author may write. */
@@ -284,7 +284,7 @@ class ReadEdgeCasesTest {
 
     private static List<Long> historyIds(Scenario s, String project, @Nullable String version) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
-                null, null, null, 1000, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
+                null, null, null, 1000, null, null, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
                 .toList();
     }
 
@@ -358,7 +358,7 @@ class ReadEdgeCasesTest {
                 Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(null, null, List.of(lonely)), null)));
         List<HistoryView> all = s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
-                s.projectId(), null, null, null, null, null, 1000, null)).items();
+                s.projectId(), null, null, null, null, null, 1000, null, null, null)).items();
         Map<Long, List<String>> milestonesOfRows = s.bean(HistoryService.class).pageMeta(all).milestones();
 
         for (String milestone : List.of("4.0.0", "5.0.0")) {
@@ -371,7 +371,7 @@ class ReadEdgeCasesTest {
 
     private static List<String> versionEntityIds(Scenario s, String project) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null,
-                null, null, null, null, 1000, null), DateRange.NONE, false, "1.0.0").items().stream()
+                null, null, null, null, 1000, null, null, null), DateRange.NONE, false, "1.0.0").items().stream()
                 .map(HistoryView::entityId).toList();
     }
 
@@ -382,7 +382,7 @@ class ReadEdgeCasesTest {
         List<@Nullable Long> ids = Arrays.asList(1L, null);
 
         Throwable failure = catchThrowable(() -> s.bean(HistoryService.class).history(new HistoryQuery(ids, null, null,
-                null, null, null, null, null, null, null, null, 1000, null)));
+                null, null, null, null, null, null, null, null, 1000, null, null, null)));
 
         assertThat(failure).as("a business failure, not %s", failure).isInstanceOf(ValidationException.class);
         ValidationException refused = (ValidationException) failure;

@@ -16,7 +16,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testing.ArchitectureRules;
 
 /**
- * The file protection module that the server, the CLI and the hook share: plain JDK code and one native boundary class. The rules
+ * The file protection module that the server, the CLI and the hook share: plain JDK code and its native boundary classes. The rules
  * that every module keeps are checked for all of them in {@code ledger-arch-checks}.
  */
 @VeridgerKind("UNIT")
@@ -52,13 +52,16 @@ class FilesArchitectureTest {
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2336")
-    @DisplayName("JNA is used by the boundary classes WindowsAccountNames and WindowsPinnedDirectory alone (no java.lang.foreign), "
-            + "and those classes are reached only by WellKnownAccounts and PinnedDirectory respectively")
+    @DisplayName("JNA is used by the boundary classes WindowsAccountNames, WindowsPinnedDirectory and WindowsProcessExit alone (no "
+            + "java.lang.foreign), and those classes are reached only by WellKnownAccounts, PinnedDirectory and ProcessRelease "
+            + "respectively")
     void theNativeBoundaryIsOneClass() {
         String accountBoundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
         String pinnedBoundary = "org\\.veridger\\.files\\.WindowsPinnedDirectory(\\$.*)?";
+        String exitBoundary = "org\\.veridger\\.files\\.WindowsProcessExit(\\$.*)?";
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.lang.foreign..", "jdk.internal.foreign..").check(MAIN);
         noClasses().that().haveNameNotMatching(accountBoundary).and().haveNameNotMatching(pinnedBoundary)
+                .and().haveNameNotMatching(exitBoundary)
                 .should().dependOnClassesThat().resideInAPackage("com.sun.jna..").check(MAIN);
         noClasses().that().haveNameNotMatching(accountBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.files.WellKnownAccounts")
@@ -66,6 +69,10 @@ class FilesArchitectureTest {
         noClasses().that().haveNameNotMatching(pinnedBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.files.PinnedDirectory")
                 .should().dependOnClassesThat().haveNameMatching(pinnedBoundary).check(MAIN);
+        noClasses().that().haveNameNotMatching(exitBoundary)
+                .and().doNotHaveFullyQualifiedName("org.veridger.files.ProcessRelease")
+                .should().dependOnClassesThat().haveNameMatching(exitBoundary).check(MAIN);
+        classes().that().haveFullyQualifiedName("org.veridger.files.WindowsProcessExit").should().notBePublic().check(MAIN);
         classes().that().haveFullyQualifiedName("org.veridger.files.WindowsAccountNames").should().notBePublic().check(MAIN);
         classes().that().haveFullyQualifiedName("org.veridger.files.WindowsPinnedDirectory").should().notBePublic().check(MAIN);
     }

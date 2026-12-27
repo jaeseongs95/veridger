@@ -2733,7 +2733,6 @@
     display: inline-flex;
     align-items: center;
     margin-inline-start: auto;
-    padding-inline-start: var(--space-1);
     flex-shrink: 0;
   }
 

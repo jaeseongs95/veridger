@@ -24,6 +24,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.ServiceAccountProperties;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.FileProtection;
@@ -83,10 +84,10 @@ public class PrivateFiles {
     }
 
     /** The detail of the refusal of a stored file that is a link: the open, which does not follow links, met one. */
-    public static final String LINK_IN_STORAGE = "a link stands where a file of the storage belongs";
+    public static final String LINK_IN_STORAGE = ErrorPhrase.LINK_IN_STORAGE.text();
 
     /** The detail of the refusal of a folder of the storage that is not a real folder (a link, a junction or nothing). */
-    public static final String FOLDER_NOT_OWN = "a folder of the storage is expected, not a link or a junction";
+    public static final String FOLDER_NOT_OWN = ErrorPhrase.FOLDER_NOT_OWN.text();
 
     /**
      * Opens the stored file for reading and writing and creates it, private from its first moment, when it is missing (the creation
@@ -142,7 +143,7 @@ public class PrivateFiles {
         try {
             requireOwnFile(file);
         } catch (NoSuchFileException missing) {
-            throw unsafe("a regular file is expected, but nothing is there", missing);
+            throw unsafe(ErrorPhrase.FILE_MISSING.text(), missing);
         }
         return openOwn(file, StandardOpenOption.READ);
     }
@@ -311,7 +312,7 @@ public class PrivateFiles {
     private static void requireOwnFile(Path file) throws IOException {
         BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (!attributes.isRegularFile()) {
-            throw unsafe("a regular file is expected, not a link or a directory");
+            throw unsafe(ErrorPhrase.FILE_EXPECTED_NOT_LINK.text());
         }
     }
 
@@ -365,7 +366,7 @@ public class PrivateFiles {
     }
 
     /** The detail of the refusal of a key folder or a key file that is inside the storage. */
-    public static final String KEYS_IN_STORAGE = "the keys must be kept outside the folder of the files that they protect";
+    public static final String KEYS_IN_STORAGE = ErrorPhrase.KEYS_IN_STORAGE.text();
 
     /**
      * Requires {@code keys}, a key folder or a key file, to be outside {@code storage} once the links of both paths are followed
@@ -411,11 +412,12 @@ public class PrivateFiles {
         try {
             BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
             if (directory ? !attributes.isDirectory() : !attributes.isRegularFile()) {
-                throw unsafe(directory ? "a directory is expected, not a file" : "a regular file is expected, not a directory");
+                throw unsafe(directory ? ErrorPhrase.DIRECTORY_EXPECTED_NOT_FILE.text()
+                        : ErrorPhrase.FILE_EXPECTED_NOT_DIRECTORY.text());
             }
         } catch (NoSuchFileException | NotDirectoryException missing) {
             // nothing is there, or a file stands in the way of the path: a defined answer, not a failure of the disk
-            throw unsafe(directory ? "a directory is expected, but nothing is there" : "a regular file is expected, but nothing is there",
+            throw unsafe(directory ? ErrorPhrase.DIRECTORY_MISSING.text() : ErrorPhrase.FILE_MISSING.text(),
                     missing);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
@@ -429,7 +431,7 @@ public class PrivateFiles {
             return FileProtection
                     .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem),
                             serviceAccount(aclSystem), true))
-                    .orElseThrow(() -> unsafe("the volume has neither POSIX permissions nor ACLs"));
+                    .orElseThrow(() -> unsafe(ErrorPhrase.NO_FILE_PROTECTION.text()));
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -443,7 +445,7 @@ public class PrivateFiles {
     private void settle(Path path) throws IOException {
         FileProtection protection = protection(path);
         protection.settle(path, true).ifPresent(exposure -> {
-            throw unsafe("newly created path is exposed: " + exposure.describe());
+            throw unsafe(ErrorPhrase.NEW_PATH_EXPOSED.text(exposure.describe()));
         });
     }
 
@@ -452,7 +454,7 @@ public class PrivateFiles {
         try {
             return ServicePrincipalAcl.principal(fileSystem, service.account());
         } catch (UserPrincipalNotFoundException unknown) {
-            throw unsafe("the service account is not known to the file system", unknown);
+            throw unsafe(ErrorPhrase.SERVICE_ACCOUNT_UNKNOWN.text(), unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -465,7 +467,7 @@ public class PrivateFiles {
             return ProcessAccount.principal(fileSystem);
         } catch (UserPrincipalNotFoundException unknown) {
             // the account of the process is not known to the file system: an owner-only file cannot be made for it (not a disk failure)
-            throw unsafe("the account of this process is not known to the file system", unknown);
+            throw unsafe(ErrorPhrase.PROCESS_ACCOUNT_UNKNOWN.text(), unknown);
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);

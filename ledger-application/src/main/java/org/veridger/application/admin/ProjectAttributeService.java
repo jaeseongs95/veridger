@@ -18,6 +18,7 @@ import org.veridger.application.write.Rows;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.workrule.RulesEnforce;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -335,7 +336,7 @@ public class ProjectAttributeService {
         }
         if ((current.type() != wanted.type() || current.codeGroup() != wanted.codeGroup()
                 || (current.multi() && !wanted.multi())) && attrs.inUse(name)) {
-            throw ValidationException.invalid("val_type", ValidationReason.EXISTS_ONLY_FOR, "unused attribute");
+            throw ValidationException.invalid("val_type", ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.UNUSED_ATTRIBUTE.text());
         }
         requireShowWhen(wanted);
         if (Objects.equals(ProjectAttrDef.RULES_ENFORCE, name)) {

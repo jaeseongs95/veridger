@@ -26,7 +26,8 @@ public class CliErrorTranslator {
     private final Supplier<List<CommandName>> commands;
 
     public Report translate(CliException exception) {
-        String description = messages.get(exception.code().messageKey(), exception.arguments().toArray(String[]::new));
+        String description = messages.get(exception.code().messageKey(), exception.arguments().stream()
+                .map(argument -> messages.argument(exception.code().name(), argument)).toArray(String[]::new));
         return switch (exception) {
             case UsageException usage -> new Report(ExitStatus.USAGE, description, usageText(usage));
             case FailureException _ -> new Report(ExitStatus.FAILURE, description, null);

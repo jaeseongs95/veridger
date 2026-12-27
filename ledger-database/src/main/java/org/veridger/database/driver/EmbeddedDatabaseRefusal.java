@@ -6,6 +6,7 @@ import java.util.List;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -21,8 +22,7 @@ import org.veridger.domain.error.InfrastructureException;
 public final class EmbeddedDatabaseRefusal {
 
     /** The one reason: it names no file and no value, so it can be shown to a web client as it is. */
-    public static final String REASON = "the ledger database must be a database system that the operator installs; the embedded "
-            + "database H2 cannot be the ledger database";
+    public static final String REASON = ErrorPhrase.DRIVER_EMBEDDED.text();
 
     private static final String URL_PREFIX = "jdbc:h2:";
     private static final String CLASS_PREFIX = "org.h2.";
