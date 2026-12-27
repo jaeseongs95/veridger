@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
@@ -243,10 +245,34 @@ public final class SystemHookAutostart implements HookAutostart {
     /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
     public static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson,
             Duration timeout) throws IOException, InterruptedException {
+        return runSmokeCommand(command, eventJson, timeout, Boundary.SYSTEM);
+    }
+
+    /** As {@link #runSmokeCommand(List, String, Duration)}, over the given boundary to the system. */
+    static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson, Duration timeout,
+            Boundary boundary) throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(eventJson, "eventJson");
         Objects.requireNonNull(timeout, "timeout");
-        return ProcessCommandRunner.runSeparate(command, eventJson, timeout);
+        return ProcessCommandRunner.runSeparate(command, eventJson, timeout, boundary);
+    }
+
+    /** Makes the private folder that holds the input of one command. */
+    @FunctionalInterface
+    interface InputFolder {
+        Path make() throws IOException;
+    }
+
+    /** Starts the thread that reads one output of a process. */
+    @FunctionalInterface
+    interface ReaderStart {
+        void start(Process process, Thread reader);
+    }
+
+    /** What running a command takes from the system. */
+    record Boundary(InputFolder inputFolder, ReaderStart readerStart) {
+
+        static final Boundary SYSTEM = new Boundary(() -> PrivateTemp.directory("veridger-hook-"), (_, reader) -> reader.start());
     }
 
     private static final class ProcessCommandRunner implements CommandRunner {
@@ -258,13 +284,14 @@ public final class SystemHookAutostart implements HookAutostart {
 
         static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText)
                 throws IOException, InterruptedException {
-            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText);
+            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText,
+                    Boundary.SYSTEM);
             return new CommandOutput(captured.exitCode(), captured.stdout(), captured.timedOut());
         }
 
-        static HookInstallEnvironment.SmokeResult runSeparate(List<String> command, String stdinText, Duration timeout)
-                throws IOException, InterruptedException {
-            Captured captured = capture(new ProcessBuilder(command), timeout, stdinText);
+        static HookInstallEnvironment.SmokeResult runSeparate(List<String> command, String stdinText, Duration timeout,
+                Boundary boundary) throws IOException, InterruptedException {
+            Captured captured = capture(new ProcessBuilder(command), timeout, stdinText, boundary);
             String errText = captured.timedOut() ? "smoke command timed out" : captured.stderr();
             return new HookInstallEnvironment.SmokeResult(captured.exitCode(), captured.stdout(), errText);
         }
@@ -276,18 +303,33 @@ public final class SystemHookAutostart implements HookAutostart {
          * Runs one process with its input from a file. A pipe would need a thread that fills it, and nothing can end that thread
          * while a process that outlives the command keeps the pipe open without reading it.
          */
-        private static Captured capture(ProcessBuilder builder, Duration timeout, @Nullable String stdinText)
+        private static Captured capture(ProcessBuilder builder, Duration timeout, @Nullable String stdinText, Boundary boundary)
                 throws IOException, InterruptedException {
             if (stdinText == null) {
-                return capture(builder, timeout);
+                return capture(builder, timeout, boundary);
             }
-            Path folder = PrivateTemp.directory("veridger-hook-");
+            Path folder = boundary.inputFolder().make();
             Path input = folder.resolve("stdin");
             try {
                 Files.writeString(input, stdinText, StandardOpenOption.CREATE_NEW);
-                return capture(builder.redirectInput(input.toFile()), timeout);
+                return capture(builder.redirectInput(input.toFile()), timeout, boundary);
             } finally {
+                empty(input);
                 delete(input, folder);
+            }
+        }
+
+        /**
+         * Empties the input of an ended command. A process that outlives the command may keep the file open, so that Windows
+         * does not let it be deleted: it then stays behind without the text.
+         */
+        private static void empty(Path input) {
+            try {
+                Files.write(input, new byte[0], StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS);
+            } catch (NoSuchFileException neverWritten) {
+                LOG.debug("there is no input of a command to empty: {}", input, neverWritten);
+            } catch (IOException refused) {
+                LOG.warn("the input of an ended command cannot be emptied: {}", input, refused);
             }
         }
 
@@ -303,12 +345,16 @@ public final class SystemHookAutostart implements HookAutostart {
         }
 
         /** Runs one process to its end or to the time limit; nothing of it, and no reader of its output, is left behind. */
-        private static Captured capture(ProcessBuilder builder, Duration timeout) throws IOException, InterruptedException {
+        private static Captured capture(ProcessBuilder builder, Duration timeout, Boundary boundary)
+                throws IOException, InterruptedException {
             Process process = builder.start();
-            BoundedCollector stdout = BoundedCollector.start("hook-command-stdout", process.getInputStream());
-            BoundedCollector stderr = BoundedCollector.start("hook-command-stderr", process.getErrorStream());
+            BoundedCollector stdout = new BoundedCollector("hook-command-stdout", process.getInputStream());
+            BoundedCollector stderr = new BoundedCollector("hook-command-stderr", process.getErrorStream());
             boolean exited = false;
             try {
+                // from here on every failure ends the process, one of a reader that cannot be started too
+                boundary.readerStart().start(process, stdout.reader);
+                boundary.readerStart().start(process, stderr.reader);
                 process.getOutputStream().close();
                 exited = process.waitFor(timeout);
             } finally {
@@ -380,12 +426,6 @@ public final class SystemHookAutostart implements HookAutostart {
             this.reader = Thread.ofPlatform().daemon().name(name).unstarted(this);
         }
 
-        static BoundedCollector start(String name, InputStream source) {
-            BoundedCollector collector = new BoundedCollector(name, source);
-            collector.reader.start();
-            return collector;
-        }
-
         @Override
         public void run() {
             byte[] buffer = new byte[DRAIN_CHUNK_BYTES];
@@ -425,6 +465,9 @@ public final class SystemHookAutostart implements HookAutostart {
 
         /** Tells the reader that the command ended and waits for the rest of its output; an interrupt ends the wait and stays set. */
         void finish() {
+            if (reader.getState() == Thread.State.NEW) {
+                return;
+            }
             commandEnded.countDown();
             try {
                 if (!reader.join(GRACE)) {

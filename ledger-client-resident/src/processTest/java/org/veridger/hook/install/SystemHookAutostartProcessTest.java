@@ -3,6 +3,7 @@
 package org.veridger.hook.install;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -13,6 +14,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -20,7 +23,9 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.files.PrivateTemp;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
+import org.veridger.hook.install.SystemHookAutostart.Boundary;
 import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
 import org.veridger.testing.ChildJvm;
 
@@ -49,11 +54,59 @@ class SystemHookAutostartProcessTest {
     @Test
     @DisplayName("a command that ends without reading a large input is reported with its success")
     void unreadInputIsNotWaitedFor() throws Exception {
+        Path inputs = Files.createDirectory(temp.resolve("inputs"));
+
         SmokeResult result = SystemHookAutostart.runSmokeCommand(
-                child(SucceedsUnread.class), "x".repeat(4 * 1024 * 1024), LONG);
+                child(SucceedsUnread.class), "x".repeat(4 * 1024 * 1024), LONG, inputsIn(inputs));
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.stdout()).isEmpty();
+        assertThat(inputs).isEmptyDirectory();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d11-2")
+    @Test
+    @DisplayName("the input of a command is emptied when it ends, also while a descendant keeps the file open")
+    void theInputDoesNotOutliveTheCommand() throws Exception {
+        Path inputs = Files.createDirectory(temp.resolve("inputs"));
+        Path go = temp.resolve("go");
+        Path read = temp.resolve("read");
+        Path pidFile = temp.resolve("pid");
+        try {
+            SmokeResult result = SystemHookAutostart.runSmokeCommand(
+                    child(LeavesReader.class, pidFile.toString(),
+                            go.toString(), read.toString()), "secret", LONG, inputsIn(inputs));
+            assertThat(result.exitCode()).isZero();
+
+            Files.createFile(go);
+            ProcessHandle.of(pid(pidFile)).ifPresent(reader -> reader.onExit().join());
+
+            assertThat(read).hasContent("0");
+            // Windows keeps the file that the descendant held; no other system keeps one
+            try (Stream<Path> left = Files.walk(inputs)) {
+                assertThat(left.filter(Files::isRegularFile)).allSatisfy(file -> assertThat(file).isEmptyFile());
+            }
+        } finally {
+            if (Files.exists(pidFile)) {
+                ProcessHandle.of(pid(pidFile)).ifPresent(ProcessHandle::destroyForcibly);
+            }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d11-3")
+    @Test
+    @DisplayName("a command whose output cannot be read because its reader does not start is ended")
+    void aReaderThatDoesNotStartEndsTheCommand() throws Exception {
+        AtomicReference<Process> started = new AtomicReference<>();
+        Boundary refusing = new Boundary(Boundary.SYSTEM.inputFolder(), (process, reader) -> {
+            started.set(process);
+            throw new IllegalStateException("no thread for " + reader.getName());
+        });
+        List<String> command = child(Sleeps.class);
+
+        assertThatThrownBy(() -> SystemHookAutostart.runSmokeCommand(command, "", LONG, refusing))
+                .isInstanceOf(IllegalStateException.class).hasMessage("no thread for hook-command-stdout");
+        assertThat(started.get().isAlive()).isFalse();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1475")
@@ -140,6 +193,11 @@ class SystemHookAutostartProcessTest {
         }
     }
 
+    /** The boundary of the system, but with the input folders below {@code folder}. */
+    private static Boundary inputsIn(Path folder) {
+        return new Boundary(() -> PrivateTemp.directory(folder.toRealPath(), "veridger-hook-"), Boundary.SYSTEM.readerStart());
+    }
+
     private List<String> child(Class<?> main, String... arguments) throws IOException {
         return ChildJvm.of(temp, main, List.of(), arguments).command();
     }
@@ -209,6 +267,31 @@ class SystemHookAutostartProcessTest {
             if ("wait".equals(args[1])) {
                 descendant.waitFor();
             }
+        }
+    }
+
+    /** Starts a process that inherits the input alone, and ends without waiting for it. */
+    static final class LeavesReader {
+        static void main(String[] args) throws IOException {
+            Process reader = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-cp",
+                    System.getProperty("java.class.path"), ReadsLater.class.getName(), args[1], args[2])
+                    .redirectInput(ProcessBuilder.Redirect.INHERIT).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            Files.writeString(Path.of(args[0]), Long.toString(reader.pid()), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Reads its input only once it is told to, and writes down how much there was. */
+    static final class ReadsLater {
+        static void main(String[] args) throws IOException, InterruptedException {
+            Path go = Path.of(args[0]);
+            CountDownLatch never = new CountDownLatch(1);
+            while (!Files.exists(go)) {
+                if (never.await(10, TimeUnit.MILLISECONDS)) {
+                    throw new IllegalStateException("nothing opens this latch");
+                }
+            }
+            Files.writeString(Path.of(args[1]), Integer.toString(System.in.readAllBytes().length), StandardCharsets.UTF_8);
         }
     }
 
