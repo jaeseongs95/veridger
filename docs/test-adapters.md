@@ -6,6 +6,47 @@ The test client adapters connect the automated tests of a project with its test 
 
 There are adapters for Java (JUnit 5, Maven, Gradle), JavaScript/TypeScript (Jest, Vitest, `node:test`), and Python (pytest, `unittest`), and a scanner that reads the sources of all three without compiling or running them (`ledger-cli tests-scan`). Each of them writes files to the local disk and makes no network call. All adapter sources are licensed under `AGPL-3.0-or-later`.
 
+## Get the packages
+
+Every release from 18.2.0 on provides the adapter of each language as a package with the version of the release:
+
+| Language | Package | Registry | File of the release |
+|---|---|---|---|
+| Java | `org.veridger:ledger-test-adapter` | GitHub Packages (Maven) | `ledger-test-adapter.jar` |
+| JavaScript/TypeScript | `@jaeseongs95/veridger-test-adapter` | GitHub Packages (npm) | `jaeseongs95-veridger-test-adapter-<version>.tgz` |
+| Python | `veridger-pytest` | none: GitHub Packages has no registry for Python | `veridger_pytest-<version>-py3-none-any.whl` |
+
+The files of a [release](https://github.com/jaeseongs95/veridger/releases) need no login, and `SHA256SUMS` signs them (see [Verifying a release](installation.md#verifying-a-release)). The release 18.1.1 has the three files too, outside its signed list.
+
+```sh
+npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.1.1.tgz
+pip install ./veridger_pytest-18.1.1-py3-none-any.whl
+```
+
+GitHub Packages asks for a login also for a public package: the name of your account and a token with the scope `read:packages`, or `GITHUB_TOKEN` in a workflow. For Gradle:
+
+```kotlin
+repositories {
+    maven {
+        url = uri("https://maven.pkg.github.com/jaeseongs95/veridger")
+        credentials {
+            username = providers.gradleProperty("githubUser").get()
+            password = providers.gradleProperty("githubToken").get()
+        }
+        content { includeGroup("org.veridger") }
+    }
+}
+```
+
+For npm, in the `.npmrc` of the project, with the token in an environment variable:
+
+```ini
+@jaeseongs95:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+The scripts for Gradle and Maven (`adapters/gradle/`, `adapters/maven/`) are files of the repository. Copy the ones that you use from the tag of the release.
+
 ## From a test to a result
 
 ### 1. Get a number for each test case
@@ -107,7 +148,7 @@ The rules that all producers share are written once, as data, in `adapters/contr
 
 ## Java
 
-The adapter is `ledger-test-adapter.jar`. It is built for Java 25 and has no dependencies of its own. It must be on the class path when the tests are compiled, because the annotations are in it, and when they run. JUnit loads it by itself, and it does nothing until an output file is set.
+The adapter is `org.veridger:ledger-test-adapter` ([where to get it](#get-the-packages)). It is built for Java 25 and has no dependencies of its own. It must be on the class path when the tests are compiled, because the annotations are in it, and when they run. JUnit loads it by itself, and it does nothing until an output file is set.
 
 ```java
 import org.junit.jupiter.api.Test;
@@ -160,7 +201,7 @@ Two Groovy scripts in `adapters/gradle/` connect the adapter:
 - `adapters/gradle/veridger-init.gradle` is given with `--init-script` and leaves the build scripts as they are.
 - `adapters/gradle/veridger-tests.gradle` is applied in a build script (`apply from:`) and set with the extension `veridgerTests`.
 
-Both put the adapter on the class path of the test tasks. The annotations must also be there when the tests are compiled, so add the jar to the test dependencies of the build, for example `testImplementation(files("path/to/ledger-test-adapter.jar"))`.
+Both put the adapter on the class path of the test tasks. The annotations must also be there when the tests are compiled, so add the adapter to the test dependencies of the build: `testImplementation("org.veridger:ledger-test-adapter:18.1.1")`, or `testImplementation(files("path/to/ledger-test-adapter.jar"))` with the file of a release.
 
 [Step 3](#3-run-the-tests-with-the-adapter) shows a run. To write the manifest without running the tests:
 
@@ -191,7 +232,7 @@ Both put the adapter on the class path of the test tasks. The annotations must a
 
 ### Maven
 
-`adapters/maven/veridger-profile.xml` holds the profiles to copy into the project: `veridger-tests` for the run, `veridger-discover` for the discovery, and two that Maven activates by itself for the tags of the command line. Copy all of them. Install the adapter in the local repository first:
+`adapters/maven/veridger-profile.xml` holds the profiles to copy into the project: `veridger-tests` for the run, `veridger-discover` for the discovery, and two that Maven activates by itself for the tags of the command line. Copy all of them. Maven takes the adapter from a [registry](#get-the-packages) that your settings name. Without one, install the file of a release in the local repository first:
 
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
@@ -259,10 +300,10 @@ java -cp path/to/ledger-test-adapter.jar \
 
 The reporters are tested in real runs of Jest 29 and 30, Vitest 2, 3, 4 and 5, and `node:test` of Node.js 22.
 
-The files are in `adapters/js/` and have no dependencies. Copy them together, because they load each other, but leave out `test_adapters.js`, `test_jsx_samples.txt`, and `sdk-calls.js`: they test the adapters themselves, and a discovery from the root of your project would list those tests as yours. The `package.json` in the folder states that they are CommonJS, so they also load in a project whose own `package.json` has `"type": "module"`.
+The package is `@jaeseongs95/veridger-test-adapter` ([where to get it](#get-the-packages)). It has no dependencies, and its files are CommonJS, which also load in a project whose own `package.json` has `"type": "module"`. Name the file `veridger-sdk.js` when you take the functions: the discovery knows the SDK by that name, so the package has no main file.
 
 ```js
-const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
 
 veridgerKind('UNIT');
 
@@ -280,7 +321,7 @@ The reporters, the discovery, and `tests-scan` read these calls in the source of
 - `veridgerKind` is a statement of its own at the top level of the file, before the first test, and stands there once.
 - `veridgerCase` takes two arguments: a number or an array of numbers, written as text, and the callback. It must be the whole callback argument of a test; parentheses around it are fine. Only the argument after the title, or after the options, is the callback.
 - Import both by these names. A renamed import is refused; the name of the module may stand before them, as in `sdk.veridgerCase`.
-- Take the module with an `import` or a declaration such as `const sdk = require('./adapters/js/veridger-sdk.js')`, and use it by the names of its functions. A computed key (`sdk[name]`) and any other use of the module as a whole, such as giving it to a function or to another variable, are refused outside the body of a test, because a number could get lost there. So is a number in a call among the arguments of a test that is not `veridgerCase`, and one in any other call that takes a function.
+- Take the module with an `import` or a declaration such as `const sdk = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js')`, and use it by the names of its functions. A computed key (`sdk[name]`) and any other use of the module as a whole, such as giving it to a function or to another variable, are refused outside the body of a test, because a number could get lost there. So is a number in a call among the arguments of a test that is not `veridgerCase`, and one in any other call that takes a function.
 - A test with a number needs a title written as text. Two tests with the same title in the same `describe` cannot have a number, because a run could not tell them apart.
 - The title of a numbered `.each` test needs some text besides its placeholders, such as `adds %d items`. When a title of the run fits several tests, the run is refused.
 - A test and its subtests (`t.test`) cannot both have numbers. The subtests of a numbered test are parts of its result.
@@ -312,7 +353,7 @@ module.exports = {
   reporters: [
     'default',
     [
-      './adapters/js/veridger-jest-reporter.js',
+      '@jaeseongs95/veridger-test-adapter/veridger-jest-reporter.js',
       {
         manifestOut: 'veridger/jest-manifest.ndjson',
         resultsOut: 'veridger/jest-results.ndjson',
@@ -335,7 +376,7 @@ export default {
     reporters: [
       'default',
       [
-        './adapters/js/veridger-vitest-reporter.js',
+        '@jaeseongs95/veridger-test-adapter/veridger-vitest-reporter.js',
         {
           manifestOut: 'veridger/vitest-manifest.ndjson',
           resultsOut: 'veridger/vitest-results.ndjson',
@@ -354,7 +395,7 @@ Vitest reports a failed `beforeEach` or `afterEach` as a failure of the test its
 ```sh
 VERIDGER_MANIFEST_OUT=veridger/node-manifest.ndjson \
 VERIDGER_RESULTS_OUT=veridger/node-results.ndjson \
-node --test --test-reporter=./adapters/js/veridger-node-reporter.js
+node --test --test-reporter=@jaeseongs95/veridger-test-adapter/veridger-node-reporter.js
 ```
 
 ### Discovery without a run
@@ -362,7 +403,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 `veridger-jest-discover.js` and `veridger-vitest-discover.js` read the test files below the named folders and run none of them:
 
 ```sh
-./adapters/js/veridger-jest-discover.js \
+node node_modules/@jaeseongs95/veridger-test-adapter/veridger-jest-discover.js \
   --out=veridger/jest-manifest.ndjson \
   --root=. \
   --suite=frontend \
@@ -371,7 +412,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 
 ## Python
 
-The plugin is in `adapters/pytest/` and uses the standard library and pytest only. It needs Python 3.10 or later and pytest 8.0 or later.
+The package is `veridger-pytest` ([where to get it](#get-the-packages)). It uses the standard library and pytest only. It needs Python 3.10 or later and pytest 8.0 or later.
 
 ```python
 import pytest
@@ -425,7 +466,7 @@ Sources must be UTF-8.
 
 ### Running
 
-Install the package with `pip install -e adapters/pytest`. pytest then loads the plugin by itself; `-p no:veridger_pytest` turns it off.
+When the package is installed, pytest loads the plugin by itself; `-p no:veridger_pytest` turns it off.
 
 ```sh
 pytest \
@@ -434,7 +475,7 @@ pytest \
   pkg/test_cart.py
 ```
 
-Without installing it, name the folder and the plugin:
+From a clone of the Veridger repository it runs without being installed. Name the folder and the plugin:
 
 ```sh
 PYTHONPATH=adapters/pytest pytest -p veridger_pytest \

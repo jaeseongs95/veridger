@@ -210,8 +210,8 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 GitHub Environment `release`(배포 브랜치는 `main`)의 비밀 `RELEASE_SIGNING_SSH_KEY`로만 존재합니다. 설치기, 호스트 업데이터, 관리 웹의 업데이트 확인은 각자 내장한 공개키로
 `SHA256SUMS`의 서명을 검증합니다(설치 안내의 릴리스 검증 참조).
 
-두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인은 패키지
-미러에서만 받습니다. 미러의 주소와 읽기 로그인은 저장소 비밀 `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER`,
+두 발행 워크플로(`release-publish.yml`, `docker-publish.yml`)의 Gradle 라이브러리·플러그인과, 시험 SDK의 wheel을 만드는 pip 패키지는
+패키지 미러에서만 받습니다. 미러의 주소와 읽기 로그인은 저장소 비밀 `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER`,
 `NEXUS_MIRROR_PASSWORD`입니다. 비밀은 내려받는 단계에만 전달합니다. 워크플로가 `NEXUS_MIRROR_REQUIRED=true`를
 지정하므로, 비밀이 없거나 Gradle이 미러에 없는 저장소를 만나면 빌드가 멈춥니다. `Dockerfile`의 베이스 이미지, Gradle 배포판,
 `release-publish.yml`의 JDK는 미러가 제공하지 않아 배포처에서 받으며, 앞의 둘은 저장소에 고정한 SHA-256으로 확인합니다.
@@ -264,12 +264,14 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
-   서명 키가 없고 패키지 미러의 읽기 로그인만 받으며, `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
-   `# veridger-required-schema V<n>`, 이어서 jar 여섯 개와 스크립트 여섯 개)를
+   서명 키가 없고 패키지 미러의 읽기 로그인만 받으며, `./gradlew assemble`을 실행하고 `.github/scripts/pack-test-sdks.sh`로 시험 SDK를 묶은 뒤 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
+   `# veridger-required-schema V<n>`, 이어서 jar 여섯 개, 스크립트 여섯 개, 시험 SDK 패키지 세 개)를
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든
    자산과 `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.
-4. 초안 릴리스를 확인한 다음 공개합니다. 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
+4. 초안 릴리스를 확인한 다음 공개합니다. 공개하면 `.github/workflows/sdk-publish.yml`이 시작됩니다. 릴리스에서 시험 SDK 패키지 세 개를
+   받아 서명된 `SHA256SUMS`와 대조하고, GitHub Packages와 패키지 미러에 저장소마다 따로 잡 하나로 올립니다. 저장소는 이미 있는 버전을
+   거절하므로, 올리다 실패하면 실패한 잡만 다시 시작합니다. 미러의 계정에는 hosted 저장소에 추가하는 권한이 필요합니다. 릴리스 노트 제목의 날짜는 릴리스를 공개한 날의 UTC 날짜입니다
    ([릴리스 노트 형식](RELEASE_NOTES_FORMAT.md)).
 5. 공개한 직후 노트의 날짜를 GitHub가 릴리스를 공개한 시각과 대조합니다.
 

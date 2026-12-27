@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +38,7 @@ import org.w3c.dom.Document;
 /**
  * Enforces the Veridger test client adapter invariants across Java, Maven, Gradle, Jest, Vitest, and pytest adapters:
  * zero network API usage, AGPL-3.0-or-later SPDX license headers on every adapter source file, and repository file-tree
- * constraints (no .mjs or .cjs, and no package.json but the one that keeps node reading adapters/js as CommonJS).
+ * constraints (no .mjs or .cjs, and no package.json but the one of the npm package in adapters/js, which node reads as CommonJS).
  */
 @VeridgerKind("UNIT")
 class AdapterRepositoryContractTest {
@@ -259,6 +260,36 @@ class AdapterRepositoryContractTest {
                 .as("docs/test-adapters.ko.md")
                 .contains("(기본값 `" + expected + "`)")
                 .contains("-Dversion=" + expected + " -Dpackaging=jar");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8313")
+    @Test
+    @DisplayName("SDK-02 the npm package of the test SDK has the version of the build and holds every script that the SDK loads, and none of the tests of the adapter")
+    void theNpmPackageHoldsTheWholeSdk() throws IOException {
+        Path folder = repoRoot().resolve("adapters/js");
+        Matcher version = ROOT_BUILD_VERSION.matcher(Files.readString(repoRoot().resolve("gradle.properties")));
+        assertThat(version.find()).as("version in gradle.properties").isTrue();
+        String description = Files.readString(folder.resolve("package.json"));
+        assertThat(description).contains("\"version\": \"" + version.group(1) + "\"", "\"type\": \"commonjs\"");
+        // the package names no main script: the discovery knows the SDK by the name of its file
+        assertThat(description).doesNotContain("\"main\"", "\"exports\"");
+
+        List<PathMatcher> packed = Pattern.compile("\"(veridger-[^\"]+)\"").matcher(description).results()
+                .map(pattern -> folder.getFileSystem().getPathMatcher("glob:" + pattern.group(1))).toList();
+        List<String> scripts;
+        try (Stream<Path> files = Files.list(folder)) {
+            scripts = files.map(Path::getFileName).filter(name -> packed.stream().anyMatch(pattern -> pattern.matches(name)))
+                    .map(Path::toString).sorted().toList();
+        }
+        assertThat(scripts).contains("veridger-sdk.js", "veridger-sdk.d.ts", "veridger-jest-reporter.js",
+                "veridger-vitest-reporter.js", "veridger-node-reporter.js", "veridger-jest-discover.js")
+                .allMatch(name -> name.startsWith("veridger-"));
+        for (String script : scripts) {
+            Matcher loaded = Pattern.compile("require\\('\\./([^']+)'\\)").matcher(Files.readString(folder.resolve(script)));
+            while (loaded.find()) {
+                assertThat(scripts).as("%s loads it", script).contains(loaded.group(1));
+            }
+        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7254")

@@ -6,6 +6,47 @@
 
 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `node:test`), Python(pytest, `unittest`)용 어댑터가 있고, 세 언어의 소스를 컴파일하거나 실행하지 않고 읽는 스캐너(`ledger-cli tests-scan`)가 있습니다. 모두 로컬 디스크에 파일만 쓰고 네트워크를 호출하지 않습니다. 모든 어댑터 소스는 `AGPL-3.0-or-later` 라이선스를 따릅니다.
 
+## 패키지 받기
+
+18.2.0부터 모든 릴리스는 언어별 어댑터를 릴리스와 같은 버전의 패키지로 제공합니다.
+
+| 언어 | 패키지 | 저장소 | 릴리스의 파일 |
+|---|---|---|---|
+| Java | `org.veridger:ledger-test-adapter` | GitHub Packages(Maven) | `ledger-test-adapter.jar` |
+| JavaScript/TypeScript | `@jaeseongs95/veridger-test-adapter` | GitHub Packages(npm) | `jaeseongs95-veridger-test-adapter-<version>.tgz` |
+| Python | `veridger-pytest` | 없음: GitHub Packages에는 Python용 저장소가 없음 | `veridger_pytest-<version>-py3-none-any.whl` |
+
+[릴리스](https://github.com/jaeseongs95/veridger/releases)의 파일은 로그인 없이 받을 수 있고 `SHA256SUMS`로 서명되어 있습니다([릴리스 검증](installation.ko.md#릴리스-검증) 참고). 18.1.1 릴리스에도 세 파일이 있으며, 서명된 목록에는 들어 있지 않습니다.
+
+```sh
+npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.1.1.tgz
+pip install ./veridger_pytest-18.1.1-py3-none-any.whl
+```
+
+GitHub Packages는 공개 패키지에도 로그인을 요구합니다. 계정 이름과 `read:packages` 권한이 있는 토큰을 쓰고, 워크플로에서는 `GITHUB_TOKEN`을 씁니다. Gradle에서는 다음과 같이 합니다.
+
+```kotlin
+repositories {
+    maven {
+        url = uri("https://maven.pkg.github.com/jaeseongs95/veridger")
+        credentials {
+            username = providers.gradleProperty("githubUser").get()
+            password = providers.gradleProperty("githubToken").get()
+        }
+        content { includeGroup("org.veridger") }
+    }
+}
+```
+
+npm에서는 프로젝트의 `.npmrc`에 적고, 토큰은 환경 변수에 둡니다.
+
+```ini
+@jaeseongs95:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+Gradle과 Maven용 스크립트(`adapters/gradle/`, `adapters/maven/`)는 저장소의 파일입니다. 쓰는 것을 릴리스의 태그에서 복사합니다.
+
 ## 시험에서 결과까지
 
 ### 1. 테스트케이스마다 번호 받기
@@ -107,7 +148,7 @@ java -jar ledger-cli.jar tests-upload plan build/veridger/results.ndjson
 
 ## Java
 
-어댑터는 `ledger-test-adapter.jar`입니다. Java 25용으로 빌드했고 자체 의존성이 없습니다. 어노테이션이 이 jar 안에 있으므로 시험을 실행할 때뿐 아니라 컴파일할 때도 클래스패스에 있어야 합니다. JUnit이 자동으로 불러오며, 출력 파일을 정하지 않으면 아무 일도 하지 않습니다.
+어댑터는 `org.veridger:ledger-test-adapter`입니다([받는 곳](#패키지-받기)). Java 25용으로 빌드했고 자체 의존성이 없습니다. 어노테이션이 어댑터 안에 있으므로 시험을 실행할 때뿐 아니라 컴파일할 때도 클래스패스에 있어야 합니다. JUnit이 자동으로 불러오며, 출력 파일을 정하지 않으면 아무 일도 하지 않습니다.
 
 ```java
 import org.junit.jupiter.api.Test;
@@ -160,7 +201,7 @@ class CartTest {
 - `adapters/gradle/veridger-init.gradle`은 `--init-script`로 넘기며 빌드 스크립트를 고치지 않습니다.
 - `adapters/gradle/veridger-tests.gradle`은 빌드 스크립트에 적용(`apply from:`)하고 확장 `veridgerTests`로 설정합니다.
 
-두 스크립트는 시험 태스크의 클래스패스에 어댑터를 넣습니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 jar를 추가합니다. 예: `testImplementation(files("path/to/ledger-test-adapter.jar"))`.
+두 스크립트는 시험 태스크의 클래스패스에 어댑터를 넣습니다. 어노테이션은 시험을 컴파일할 때도 있어야 하므로, 빌드의 시험 의존성에 어댑터를 추가합니다. `testImplementation("org.veridger:ledger-test-adapter:18.1.1")`를 쓰거나, 릴리스에서 받은 파일로 `testImplementation(files("path/to/ledger-test-adapter.jar"))`를 씁니다.
 
 실행 예는 [3번](#3-어댑터로-시험-실행하기)에 있습니다. 시험을 실행하지 않고 매니페스트만 쓰려면 다음과 같이 합니다.
 
@@ -191,7 +232,7 @@ class CartTest {
 
 ### Maven
 
-`adapters/maven/veridger-profile.xml`에는 프로젝트에 복사할 프로파일이 있습니다. `veridger-tests`는 실행용, `veridger-discover`는 목록 수집용이고, 나머지 두 개는 명령줄의 태그를 위해 Maven이 알아서 켭니다. 모두 복사합니다. 먼저 어댑터를 로컬 저장소에 설치합니다.
+`adapters/maven/veridger-profile.xml`에는 프로젝트에 복사할 프로파일이 있습니다. `veridger-tests`는 실행용, `veridger-discover`는 목록 수집용이고, 나머지 두 개는 명령줄의 태그를 위해 Maven이 알아서 켭니다. 모두 복사합니다. Maven은 설정에 적힌 [저장소](#패키지-받기)에서 어댑터를 받습니다. 저장소를 쓰지 않으면 릴리스에서 받은 파일을 먼저 로컬 저장소에 설치합니다.
 
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
@@ -259,10 +300,10 @@ java -cp path/to/ledger-test-adapter.jar \
 
 리포터는 Jest 29와 30, Vitest 2, 3, 4, 5, Node.js 22의 `node:test`를 실제로 실행해 시험합니다.
 
-파일은 `adapters/js/`에 있고 의존성이 없습니다. 서로를 불러오므로 함께 복사하되 `test_adapters.js`, `test_jsx_samples.txt`, `sdk-calls.js`는 빼세요. 어댑터 자체를 시험하는 파일이라, 프로젝트 루트에서 목록을 수집하면 그 시험들이 프로젝트의 시험으로 들어갑니다. 폴더 안의 `package.json`이 이 파일들을 CommonJS로 정하므로, 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다.
+패키지는 `@jaeseongs95/veridger-test-adapter`입니다([받는 곳](#패키지-받기)). 의존성이 없습니다. 파일이 CommonJS이므로 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다. 함수를 가져올 때는 파일 이름 `veridger-sdk.js`까지 적습니다. 목록 수집이 그 이름으로 SDK를 알아보므로 패키지에 main 파일을 두지 않았습니다.
 
 ```js
-const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');
+const { veridgerCase, veridgerKind } = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js');
 
 veridgerKind('UNIT');
 
@@ -280,7 +321,7 @@ test('refuses a guest', veridgerCase(['SHOP-TC-UNIT-0002', 'SHOP-TC-UNIT-0007'],
 - `veridgerKind`는 파일의 최상위에, 첫 시험보다 앞에, 독립된 문장으로 한 번만 적습니다.
 - `veridgerCase`는 인자 두 개를 받습니다. 글자 그대로 적은 번호 하나나 번호의 배열, 그리고 콜백입니다. 시험의 콜백 인자 전체여야 하며, 괄호로 감싸는 것은 괜찮습니다. 제목 다음, 또는 옵션 다음의 인자만 콜백입니다.
 - 둘 다 이 이름 그대로 가져옵니다. 이름을 바꿔 가져오면 거부합니다. `sdk.veridgerCase`처럼 앞에 모듈 이름을 붙이는 것은 됩니다.
-- 모듈은 `import`나 `const sdk = require('./adapters/js/veridger-sdk.js')` 같은 선언으로 가져와 함수 이름으로 씁니다. 시험 본문 밖에서 계산된 키(`sdk[name]`)를 쓰거나, 함수나 다른 변수에 넘기는 것처럼 모듈을 통째로 쓰면 거부합니다. 번호를 놓칠 수 있기 때문입니다. 시험의 인자 안에서 `veridgerCase`가 아닌 호출에 적은 번호도, 함수를 받는 다른 호출에 적은 번호도 거부합니다.
+- 모듈은 `import`나 `const sdk = require('@jaeseongs95/veridger-test-adapter/veridger-sdk.js')` 같은 선언으로 가져와 함수 이름으로 씁니다. 시험 본문 밖에서 계산된 키(`sdk[name]`)를 쓰거나, 함수나 다른 변수에 넘기는 것처럼 모듈을 통째로 쓰면 거부합니다. 번호를 놓칠 수 있기 때문입니다. 시험의 인자 안에서 `veridgerCase`가 아닌 호출에 적은 번호도, 함수를 받는 다른 호출에 적은 번호도 거부합니다.
 - 번호가 있는 시험의 제목은 글자 그대로 적어야 합니다. 같은 `describe` 안에서 제목이 같은 두 시험에는 번호를 붙일 수 없습니다. 실행할 때 구분할 수 없기 때문입니다.
 - 번호가 있는 `.each` 시험의 제목에는 `adds %d items`처럼 자리 표시 말고도 글자가 있어야 합니다. 실행 중에 나온 제목이 여러 시험에 들어맞으면 거부합니다.
 - 시험과 그 하위 시험(`t.test`) 양쪽에 번호를 붙일 수 없습니다. 번호가 있는 시험의 하위 시험은 그 결과의 부분입니다.
@@ -312,7 +353,7 @@ module.exports = {
   reporters: [
     'default',
     [
-      './adapters/js/veridger-jest-reporter.js',
+      '@jaeseongs95/veridger-test-adapter/veridger-jest-reporter.js',
       {
         manifestOut: 'veridger/jest-manifest.ndjson',
         resultsOut: 'veridger/jest-results.ndjson',
@@ -335,7 +376,7 @@ export default {
     reporters: [
       'default',
       [
-        './adapters/js/veridger-vitest-reporter.js',
+        '@jaeseongs95/veridger-test-adapter/veridger-vitest-reporter.js',
         {
           manifestOut: 'veridger/vitest-manifest.ndjson',
           resultsOut: 'veridger/vitest-results.ndjson',
@@ -354,7 +395,7 @@ Vitest는 `beforeEach`와 `afterEach`의 실패를 시험의 실패로 알립니
 ```sh
 VERIDGER_MANIFEST_OUT=veridger/node-manifest.ndjson \
 VERIDGER_RESULTS_OUT=veridger/node-results.ndjson \
-node --test --test-reporter=./adapters/js/veridger-node-reporter.js
+node --test --test-reporter=@jaeseongs95/veridger-test-adapter/veridger-node-reporter.js
 ```
 
 ### 실행 없이 목록 수집
@@ -362,7 +403,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 `veridger-jest-discover.js`와 `veridger-vitest-discover.js`는 지정한 폴더 아래의 시험 파일을 실행하지 않고 읽습니다.
 
 ```sh
-./adapters/js/veridger-jest-discover.js \
+node node_modules/@jaeseongs95/veridger-test-adapter/veridger-jest-discover.js \
   --out=veridger/jest-manifest.ndjson \
   --root=. \
   --suite=frontend \
@@ -371,7 +412,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 
 ## Python
 
-플러그인은 `adapters/pytest/`에 있으며 표준 라이브러리와 pytest만 씁니다. Python 3.10 이상과 pytest 8.0 이상이 필요합니다.
+패키지는 `veridger-pytest`입니다([받는 곳](#패키지-받기)). 표준 라이브러리와 pytest만 씁니다. Python 3.10 이상과 pytest 8.0 이상이 필요합니다.
 
 ```python
 import pytest
@@ -425,7 +466,7 @@ class TestStore:
 
 ### 실행
 
-`pip install -e adapters/pytest`로 패키지를 설치하면 pytest가 플러그인을 자동으로 불러옵니다. `-p no:veridger_pytest`는 플러그인을 끕니다.
+패키지를 설치하면 pytest가 플러그인을 자동으로 불러옵니다. `-p no:veridger_pytest`는 플러그인을 끕니다.
 
 ```sh
 pytest \
@@ -434,7 +475,7 @@ pytest \
   pkg/test_cart.py
 ```
 
-설치하지 않고 쓰려면 폴더와 플러그인을 지정합니다.
+Veridger 저장소를 복제한 곳에서는 설치하지 않고 쓸 수 있습니다. 폴더와 플러그인을 지정합니다.
 
 ```sh
 PYTHONPATH=adapters/pytest pytest -p veridger_pytest \

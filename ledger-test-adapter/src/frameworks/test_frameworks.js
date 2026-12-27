@@ -16,6 +16,8 @@ veridgerKind('INT');
 const REPOSITORY = path.resolve(__dirname, '../../..');
 const ADAPTER_FILES = ['package.json', 'veridger-sdk.js', 'veridger-manifest.js', 'veridger-js-discover.js', 'veridger-run-recorder.js',
   'veridger-jest-reporter.js', 'veridger-vitest-reporter.js'];
+// the project has the adapter as npm installs it, so the names that docs/test-adapters.md gives are the ones that run
+const PACKAGE = JSON.parse(fs.readFileSync(path.join(REPOSITORY, 'adapters', 'js', 'package.json'), 'utf8')).name;
 
 const CART = `
 veridgerKind('UNIT');
@@ -67,7 +69,7 @@ test('never ends', veridgerCase('SHOP-TC-UNIT-0002', () => new Promise(() => {})
 
 const FRAMEWORKS = {
   jest: {
-    header: "const { veridgerCase, veridgerKind } = require('./adapters/js/veridger-sdk.js');\n",
+    header: `const { veridgerCase, veridgerKind } = require('${PACKAGE}/veridger-sdk.js');\n`,
     config: (reporter) => `module.exports = { testEnvironment: 'node', cache: false, reporters: ['default', ${reporter}] };\n`,
     configFile: 'jest.config.js',
     command: ['node_modules/jest/bin/jest.js', '--ci', '--runInBand'],
@@ -79,7 +81,7 @@ const FRAMEWORKS = {
     unstarted: {}
   },
   vitest: {
-    header: "import { beforeAll, beforeEach, describe, test } from 'vitest';\nimport { veridgerCase, veridgerKind } from './adapters/js/veridger-sdk.js';\n",
+    header: `import { beforeAll, beforeEach, describe, test } from 'vitest';\nimport { veridgerCase, veridgerKind } from '${PACKAGE}/veridger-sdk.js';\n`,
     config: (reporter) => `export default { test: { fileParallelism: false, reporters: ['default', ${reporter}] } };\n`,
     configFile: 'vitest.config.mjs',
     command: ['node_modules/vitest/vitest.mjs', 'run'],
@@ -106,9 +108,10 @@ function install(version) {
     execSync('npm ci --ignore-scripts --no-audit --no-fund', { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
     fs.writeFileSync(installed, locked);
   }
-  fs.mkdirSync(path.join(project, 'adapters', 'js'), { recursive: true });
+  const adapter = path.join(project, 'node_modules', PACKAGE);
+  fs.mkdirSync(adapter, { recursive: true });
   for (const name of ADAPTER_FILES) {
-    fs.copyFileSync(path.join(REPOSITORY, 'adapters', 'js', name), path.join(project, 'adapters', 'js', name));
+    fs.copyFileSync(path.join(REPOSITORY, 'adapters', 'js', name), path.join(adapter, name));
   }
   return project;
 }
@@ -127,7 +130,7 @@ function run(name, project, files, ...options) {
     fs.writeFileSync(path.join(project, file), framework.header + source);
   }
   fs.writeFileSync(path.join(project, framework.configFile), framework.config(JSON.stringify([
-    `./adapters/js/veridger-${name}-reporter.js`, { manifestOut: 'manifest.ndjson', resultsOut: 'results.ndjson', suite: 'shop', projectRoot: '.' }])));
+    `${PACKAGE}/veridger-${name}-reporter.js`, { manifestOut: 'manifest.ndjson', resultsOut: 'results.ndjson', suite: 'shop', projectRoot: '.' }])));
   const ran = spawnSync(process.execPath, [...framework.command, ...options], { cwd: project, encoding: 'utf8' });
   const output = `${ran.stdout}\n${ran.stderr}`;
   assert.strictEqual(ran.status, 1, output);

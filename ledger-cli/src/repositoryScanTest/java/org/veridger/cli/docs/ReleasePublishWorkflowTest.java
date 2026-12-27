@@ -47,7 +47,7 @@ class ReleasePublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6198")
     @Test
-    @DisplayName("REL-10 release-publish.yml runs only by hand (workflow_dispatch with a tag) from main, gives no permission at the top, contents: read to the build job and contents: write to the sign job, and uses eight actions")
+    @DisplayName("REL-10 release-publish.yml runs only by hand (workflow_dispatch with a tag) from main, gives no permission at the top, contents: read to the build job and contents: write to the sign job, and uses nine actions")
     void rel10_triggerPermissionsAndPinnedActions() {
         String text = workflow();
         List<String> lines = text.lines().toList();
@@ -59,7 +59,7 @@ class ReleasePublishWorkflowTest {
                 .doesNotContain("contents: write");
         assertThat(job(text, "sign")).contains("    if: github.ref == 'refs/heads/main'\n", "    permissions:\n      contents: write\n");
         assertThat(Pattern.compile("(?m)^\\s*(?:-\\s+)?permissions:").matcher(text).results().count()).isEqualTo(3);
-        assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(8);
+        assertThat(text.lines().filter(line -> line.contains("uses:")).toList()).hasSize(9);
         assertThat(job(text, "build")).contains("^v[0-9]+\\.[0-9]+\\.[0-9]+$", "git merge-base --is-ancestor HEAD origin/main",
                 "gradle.properties", "docs/release-notes/${TAG#v}.md", "echo \"# veridger-release $TAG\"");
         assertThat(job(text, "sign")).contains("git merge-base --is-ancestor HEAD origin/main");
@@ -74,7 +74,8 @@ class ReleasePublishWorkflowTest {
         String sign = job(text, "sign");
         assertThat(build).doesNotContain("environment:").doesNotContain("ssh-keygen");
         assertThat(Pattern.compile("\\bsecrets\\b(\\.\\w+)?").matcher(build).results().map(secret -> secret.group(1)))
-                .as("the two steps that point Gradle to the mirror and that build, and no other").containsExactly(
+                .as("the three steps that point Gradle to the mirror, that build and that point pip to the mirror, and no other").containsExactly(
+                        ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD",
                         ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD",
                         ".NEXUS_MIRROR_URL", ".NEXUS_MIRROR_USER", ".NEXUS_MIRROR_PASSWORD");
         assertThat(sign).contains("    needs: build\n", "    environment: release\n");
@@ -114,7 +115,7 @@ class ReleasePublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6200")
     @Test
-    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the six jars and the six scripts, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
+    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the six jars and the six scripts, and the three packages of the test SDK, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
     void rel12_assets() {
         String text = workflow();
         String build = job(text, "build");
@@ -122,7 +123,8 @@ class ReleasePublishWorkflowTest {
         String listed = build.substring(from, index(build, ")\n          } > \"$dist/SHA256SUMS\""));
         List<String> assets = List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar",
                 "ledger-server-tool.jar", "ledger-client-hook.jar", "ledger-hook-resident.jar", "install.sh", "install.cmd", "install-hook.sh",
-                "install-hook.cmd", "veridger-updater.sh", "veridger-updater.cmd");
+                "install-hook.cmd", "veridger-updater.sh", "veridger-updater.cmd", "ledger-test-adapter.jar",
+                "\"jaeseongs95-veridger-test-adapter-${TAG#v}.tgz\"", "\"veridger_pytest-${TAG#v}-py3-none-any.whl\"");
         for (String asset : assets) {
             assertThat(listed).as(asset).contains(asset);
         }

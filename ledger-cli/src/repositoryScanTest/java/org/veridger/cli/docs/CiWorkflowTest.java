@@ -443,6 +443,7 @@ class CiWorkflowTest {
             });
         }
         assertThat(withPip).containsExactlyInAnyOrder("main-checks.yml:badges", "release-candidate-verification.yml:sonar",
+                "release-publish.yml:build",
                 "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group", "repository-checks.yml:windows-group");
         assertThat(Repository.files(".github/scripts", "-requirements.txt")).hasSize(2).allSatisfy(file -> assertThat(
                 Repository.read(".github/scripts/" + file.getFileName())).contains("--hash=sha256:").doesNotContain("://", "index-url"));
@@ -611,7 +612,7 @@ class CiWorkflowTest {
         List<String> names = Repository.files(".github/workflows", ".yml").stream().map(p -> p.getFileName().toString())
                 .toList();
         assertThat(names).contains("repository-checks.yml", "release-candidate-verification.yml", "release-publish.yml",
-                "main-checks.yml", "docker-publish.yml");
+                "main-checks.yml", "docker-publish.yml", "sdk-publish.yml");
         return names;
     }
 

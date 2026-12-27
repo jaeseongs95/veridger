@@ -38,7 +38,8 @@ class GradleWrapperIntegrityTest {
     private static final String DISTRIBUTION_SHA256 = "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b";
     private static final String WRAPPER_JAR_SHA256 = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
     private static final List<String> WORKFLOWS = List.of(".github/workflows/repository-checks.yml",
-            ".github/workflows/release-candidate-verification.yml", ".github/workflows/release-publish.yml");
+            ".github/workflows/release-candidate-verification.yml", ".github/workflows/release-publish.yml",
+            ".github/workflows/sdk-publish.yml");
     private static final String VALIDATION = "uses: gradle/actions/wrapper-validation@";
     private static final Pattern JOB = Pattern.compile("(?m)^ {2}([a-z][a-z0-9-]*):\\n");
 
@@ -99,7 +100,7 @@ class GradleWrapperIntegrityTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6143")
     @Test
-    @DisplayName("every job of the three workflows that runs Gradle validates the wrapper first, before the first step that sets up or runs Gradle")
+    @DisplayName("every job of the four workflows that runs Gradle validates the wrapper first, before the first step that sets up or runs Gradle")
     void everyGradleJobValidatesTheWrapperFirst() {
         int checked = 0;
         for (String workflow : WORKFLOWS) {
@@ -119,8 +120,8 @@ class GradleWrapperIntegrityTest {
             }
         }
         // the jobs: five of repository-checks (the build, Ubuntu, Windows, the licenses, SonarQube), one of release-candidate-verification
-        // (SonarQube) and one of release-publish (the build)
-        assertThat(checked).isEqualTo(7);
+        // (SonarQube), one of release-publish (the build) and two of sdk-publish (the uploads)
+        assertThat(checked).isEqualTo(9);
     }
 
     private static int positive(int index) {

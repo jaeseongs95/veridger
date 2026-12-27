@@ -6,7 +6,7 @@ name: Release Publish
 #
 # Two jobs, so that no code of the repository runs where the key is:
 #   build: runs the Gradle build of the tag and hands the assets and SHA256SUMS over as one artifact. Its only secret is the
-#          address and the read login of the package mirror, which the two steps that need them get. The libraries and plugins of
+#          address and the read login of the package mirror, which the three steps that need them get. The libraries and plugins of
 #          the build come from that mirror alone: without the login, or with a repository elsewhere, the build stops.
 #   sign:  uses the Environment "release" (its deployment branch is main), whose secret RELEASE_SIGNING_SSH_KEY is the private
 #          key. It runs no code of the repository: it takes the artifact, computes SHA256SUMS again from the files and
@@ -17,7 +17,7 @@ name: Release Publish
 #
 # Run it by hand after the release pull request is merged to main and the tag is pushed:
 #   gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z
-# then check the draft release and publish it.
+# then check the draft release and publish it. Publishing starts sdk-publish.yml, which uploads the test SDKs of the release.
 
 on:
   workflow_dispatch:
@@ -106,6 +106,25 @@ jobs:
           NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
         run: ./gradlew --no-daemon assemble
 
+      # pip takes setuptools, which builds the wheel, from the mirror too
+      - name: Configure pip Nexus mirror
+        env:
+          NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+          NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+          NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+        run: bash .github/scripts/configure-nexus-pip-mirror.sh
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Pack the test SDKs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          bash .github/scripts/pack-test-sdks.sh "$RUNNER_TEMP/release-assets"
+
       - name: Collect the assets and write SHA256SUMS
         run: |
           set -euo pipefail
@@ -130,9 +149,10 @@ jobs:
             echo "# veridger-required-schema V$schema"
             (cd "$dist" && sha256sum -- \
               install-hook.cmd install-hook.sh install.cmd install.sh \
+              "jaeseongs95-veridger-test-adapter-${TAG#v}.tgz" \
               ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar \
-              ledger-mcp-server.jar ledger-server-tool.jar \
-              veridger-updater.cmd veridger-updater.sh)
+              ledger-mcp-server.jar ledger-server-tool.jar ledger-test-adapter.jar \
+              veridger-updater.cmd veridger-updater.sh "veridger_pytest-${TAG#v}-py3-none-any.whl")
           } > "$dist/SHA256SUMS"
 
       - name: Hand the assets over
@@ -222,8 +242,8 @@ jobs:
         run: |
           set -euo pipefail
           dist="$RUNNER_TEMP/release-assets"
-          names=(install-hook.cmd install-hook.sh install.cmd install.sh ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar ledger-mcp-server.jar ledger-server-tool.jar veridger-updater.cmd veridger-updater.sh)
-          # nothing but the twelve assets and SHA256SUMS
+          names=(install-hook.cmd install-hook.sh install.cmd install.sh "jaeseongs95-veridger-test-adapter-${TAG#v}.tgz" ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar ledger-mcp-server.jar ledger-server-tool.jar ledger-test-adapter.jar veridger-updater.cmd veridger-updater.sh "veridger_pytest-${TAG#v}-py3-none-any.whl")
+          # nothing but the fifteen assets and SHA256SUMS
           [[ "$(cd "$dist" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tr '\n' ' ')" == "$(printf '%s\n' "${names[@]}" SHA256SUMS | sort | tr '\n' ' ')" ]]
           # the schema version is taken again from the names of the schema files of the tag (read, not run)
           schema="$(find ledger-database/src/main/resources/db -mindepth 1 -maxdepth 1 -printf '%f\n' | sed -n 's/^V\([1-9][0-9]*\)__[a-z0-9_]*\.sql$/\1/p' | sort -n | tail -n 1)"

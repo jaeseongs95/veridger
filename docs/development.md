@@ -224,8 +224,8 @@ that the private signing key exists only as the secret `RELEASE_SIGNING_SSH_KEY`
 the update check of the admin web verify the signature of `SHA256SUMS` with the public key that they pin (see Verifying a release
 in the installation guide).
 
-The libraries and plugins of Gradle in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, come from the
-package mirror alone. Its address and read login are the repository secrets `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and
+The libraries and plugins of Gradle in both publishing workflows, `release-publish.yml` and `docker-publish.yml`, and the
+packages of pip that build the wheel of the test SDK, come from the package mirror alone. Its address and read login are the repository secrets `NEXUS_MIRROR_URL`, `NEXUS_MIRROR_USER` and
 `NEXUS_MIRROR_PASSWORD`. Only the steps that download get them. The workflows set `NEXUS_MIRROR_REQUIRED=true`, so a build stops when a secret is missing or when Gradle
 meets a repository that is not on the mirror. The mirror serves neither the base images of the `Dockerfile` nor the
 Gradle distribution nor the JDK of `release-publish.yml`: these come from their publishers, the first two checked against the
@@ -284,13 +284,16 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    the release branch after its verification, so the required checks of the pull request do not run again.
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
-   note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
+   note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, packs the test SDKs with `.github/scripts/pack-test-sdks.sh`, writes `SHA256SUMS` (its first line is
    `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
-   `V<n>__*.sql` of the tag, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
+   `V<n>__*.sql` of the tag, then the six jars, the six scripts and the three packages of the test SDK) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.
-4. Check the draft release, then publish it. The date in the title of the release note is the UTC date of the day on which
+4. Check the draft release, then publish it. Publishing starts `.github/workflows/sdk-publish.yml`: it takes the three packages
+   of the test SDK from the release, checks them against the signed `SHA256SUMS`, and uploads them to GitHub Packages and to the
+   package mirror, each registry in a job of its own. A registry refuses a version that it holds, so when an upload failed, start
+   only the failed jobs again. The account of the mirror needs the right to add to its hosted repositories. The date in the title of the release note is the UTC date of the day on which
    the release is published ([release notes format](RELEASE_NOTES_FORMAT.md)).
 5. Right after publishing, check the date of the note against the time at which GitHub published the release:
 
