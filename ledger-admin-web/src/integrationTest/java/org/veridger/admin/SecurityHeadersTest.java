@@ -106,6 +106,8 @@ class SecurityHeadersTest {
 
         owner.perform(owner.get("/probe/fail").accept(MediaType.TEXT_HTML)).andExpect(status().isInternalServerError())
                 .andExpect(content().string(containsString("INTERNAL_ERROR")))
+                // by this mark the script of the console tells the error page from a form that is shown again
+                .andExpect(content().string(containsString("data-error-page")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(containsString(ProbeController.INTERNAL_DETAIL))));
     }
 }

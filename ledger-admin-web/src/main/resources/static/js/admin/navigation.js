@@ -43,6 +43,7 @@ export function startNavigation() {
 
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = appBase();
+  const signInPath = new URL("login", base).pathname;
   const detailPaths = ["specs/detail", "tasks/detail", "codes", "project-attributes",
     "tests/new"];
   const pages = new Set([...navLinks.map((link) => addressOf(link.href)?.pathname),
@@ -78,6 +79,13 @@ export function startNavigation() {
       if (entry > currentEntry) { scrollPositions.delete(entry); }
     }
     return ++nextEntry;
+  }
+
+  // Whether the server sent the request to the sign-in page: that is what a browser gets instead of a 401 when nobody is
+  // signed in any more. A sign-out that the owner asked for leads there too, and says so in its address.
+  function signInLost(response, destination) {
+    return response.redirected && destination.origin === base.origin && destination.pathname === signInPath
+      && !destination.searchParams.has("logout");
   }
 
   function clearNavError() {
@@ -343,7 +351,7 @@ export function startNavigation() {
       const destination = new URL(response.url || url.href);
       const text = await response.text();
       if (pending !== request) { return; }
-      if (response.status === 401) {
+      if (response.status === 401 || signInLost(response, destination)) {
         reportFailure(status.dataset.sessionExpired);
         return;
       }
@@ -360,6 +368,15 @@ export function startNavigation() {
         }
         if (entry === undefined) { window.location.assign(destination); }
         else { window.location.replace(destination); }
+        return;
+      }
+      // A write that failed is told on its form, which stays with what is typed: the error page would replace both. A form that
+      // the server shows again after a refusal is not the error page, and is shown as any page.
+      const errorPage = incoming.querySelector("#main[data-error-page]");
+      if (body && (response.status >= 500 || errorPage)) {
+        const said = errorPage?.querySelector('[role="alert"]')?.textContent.trim();
+        // after a failure of the server, whether the change was saved is not known
+        reportFailure(response.status >= 500 ? [said, status.dataset.writeFailed].filter(Boolean).join(" ") : said);
         return;
       }
 
