@@ -38,6 +38,8 @@ class ErrorSubjectsTest {
         assertThat(text(Locale.KOREAN, LookupCode.NOT_FOUND, "work_rule_set", "DEMO"))
                 .isEqualTo("규칙 세트 DEMO을(를) 찾을 수 없습니다.");
         assertThat(text(Locale.KOREAN, LookupCode.NOT_FOUND, "host key", "work-pc")).startsWith("호스트 키 work-pc");
+        assertThat(text(Locale.KOREAN, LookupCode.NOT_FOUND, "history", "42")).startsWith("이력 항목 42");
+        assertThat(text(Locale.ENGLISH, LookupCode.NOT_FOUND, "history", "42")).startsWith("history entry 42");
         assertThat(text(Locale.KOREAN, ConflictCode.CHANGED_SINCE_READ, "oauth-setting", "1")).contains("OAuth 설정 1의");
         assertThat(text(Locale.KOREAN, TransitionCode.TESTS_INCOMPLETE, "task", "T-1", "unmet=1", "1.0")).startsWith("작업 T-1");
         assertThat(text(Locale.KOREAN, TransitionCode.COVERAGE_INCOMPLETE, "issue", "I-1", "1.0", "NO_CASE", "1", "0"))
