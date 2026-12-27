@@ -64,17 +64,6 @@ public class MilestoneRepository {
             long sortOrder, long testsUnmet, long testsTotal, long unverifiedIssues, long unverifiedSpecs,
             long unverifiedTasks, long version) {
 
-        /**
-         * A new milestone without test counts: of a project whose test gate is off, or with no linked test cases yet.
-         */
-        public Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
-                long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
-                long sortOrder) {
-            this(id, name, description, status, openIssues, totalIssues, openSpecs, totalSpecs, openTasks, totalTasks,
-                    sortOrder, 0L, 0L, 0L, 0L, 0L,
-                    0L);
-        }
-
         /** The items that were rejected, merged or cancelled, which count as done although nobody verified them. */
         public long closedUnverified() {
             return unverifiedIssues + unverifiedSpecs + unverifiedTasks;
