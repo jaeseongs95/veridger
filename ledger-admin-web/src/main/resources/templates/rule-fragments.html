@@ -181,7 +181,7 @@
           </fieldset>
         </div>
         <div class="form-field form-field-full">
-          <label for="new-rule-body" th:text="#{rules.field.body}">Rule body (plain text)</label>
+          <label for="new-rule-body" th:text="#{rules.field.body}">Rule body (Markdown)</label>
           <textarea id="new-rule-body" name="body" required rows="4" maxlength="4000"
                     th:text="${draft != null ? draft.body() : ''}"
                     th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('body')} ? 'true'"

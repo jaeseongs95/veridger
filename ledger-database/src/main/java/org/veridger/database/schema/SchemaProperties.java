@@ -42,5 +42,5 @@ public record SchemaProperties(
     public static final String DEFAULT_NAME = "ledger";
 
     /** An unquoted lower case identifier of at most 30 characters that is neither {@code public} nor a {@code pg_} name. */
-    public static final String NAME_PATTERN = "(?!public$)(?!pg_)[a-z][a-z0-9_]{0,29}";
+    public static final String NAME_PATTERN = "(?!public$)(?!information_schema$)(?!pg_)[a-z][a-z0-9_]{0,29}";
 }

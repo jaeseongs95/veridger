@@ -662,6 +662,9 @@ test('a path that leads to another computer, a device, a stream or through a lin
   const out = `--out=${path.join(tmpRoot, 'ok-out.ndjson')}`;
   assert.throws(() => discover.runCli([out, `--root=${path.join(linkDir, 'sub')}`, realDir]), /symlink or junction/);
   assert.throws(() => discover.runCli([out, `--root=${linkDir}`, realDir]), /symlink or junction/);
+  const noFolder = path.join(realDir, 'a-file');
+  fs.writeFileSync(noFolder, '');
+  assert.throws(() => discover.runCli([out, `--root=${noFolder}`, realDir]), /ancestor is not a directory/);
   writeFile(nestedReal, 'files.txt', `${path.join(nestedReal, 'secret.test.js')}\n`);
   assert.throws(() => discover.runCli([out, `--files-from=${path.join(linkDir, 'sub', 'files.txt')}`]), /symlink or junction/);
   assert.throws(() => manifest.validateOutputPath('dir:stream/../out.ndjson'), /alternate data streams/);

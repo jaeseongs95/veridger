@@ -75,12 +75,13 @@
 
       <p th:if="${#lists.isEmpty(projects)}" class="hint" th:text="#{oauth.consent.projectsNone}">No active projects exist yet. You can approve the connection now (only ledger_whoami will work) and grant project scopes later from Grants.</p>
 
+      <!--/* also without a project to choose from: the session may hold permissions in one that is no longer active */-->
+      <p class="alert alert-info" data-consent-keeps>
+        <span th:text="#{oauth.consent.keepsGrants}">Permissions the session already has stay as they are, with their expiry. Approval only adds the chosen ones it does not have, and takes none away.</span>
+        <a th:href="@{/grants}" target="_blank" rel="noopener" th:text="#{oauth.consent.revokeHere}">Take permissions away on Session grants (opens a new tab)</a>
+      </p>
       <th:block th:if="${!#lists.isEmpty(projects)}">
         <p class="hint" th:text="#{oauth.consent.projectsHint}">Optional: choose what this session may read or change in each project.</p>
-        <p class="alert alert-info" data-consent-keeps>
-          <span th:text="#{oauth.consent.keepsGrants}">Permissions the session already has stay as they are, with their expiry. Approval only adds the chosen ones it does not have, and takes none away.</span>
-          <a th:href="@{/grants}" target="_blank" rel="noopener" th:text="#{oauth.consent.revokeHere}">Take permissions away on Session grants (opens a new tab)</a>
-        </p>
         <!-- one group per project, closed unless it holds a kept choice, so that many projects do not push the decision away -->
         <p th:replace="~{fragments :: inputError('projectScopes', 'oauth-scopes-error')}">Not valid.</p>
         <div class="oauth-project-list" role="group" th:attr="aria-label=#{grants.scopes}"

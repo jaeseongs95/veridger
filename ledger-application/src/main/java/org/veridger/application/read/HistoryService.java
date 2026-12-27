@@ -56,6 +56,7 @@ public class HistoryService {
 
     /** How far a list without a start goes back from its end. */
     public static final Duration DEFAULT_PERIOD = Duration.ofDays(7);
+    private static final String START_SEPARATOR = " ";
 
     /** The criteria, all optional and combined with AND; a blank text is a criterion that is not given. */
     public record HistoryQuery(
@@ -121,15 +122,15 @@ public class HistoryService {
      * @param defaulted whether the caller gave no start, so that {@code atFrom} is the one of {@link #DEFAULT_PERIOD}
      */
     public record Period(@Nullable Instant atFrom, @Nullable Instant atTo, boolean defaulted) {
+    }
 
-        /**
-         * The period of the next page of a list that is read from its oldest row: a default start is no later than the position
-         * the list goes on from. Time passes between two pages, and a start that moved past the position would leave out rows
-         * that no page showed.
-         */
-        private Period reaching(Instant position) {
-            return defaulted && position.isBefore(Objects.requireNonNull(atFrom, "atFrom")) ? new Period(position, atTo, true) : this;
-        }
+    /**
+     * Where a cursor goes on.
+     *
+     * @param start the default start of the first page, null when the list has none. Time passes between two pages, and a start
+     *              that moved on with it would leave out rows that no page showed.
+     */
+    private record Resumed(HistoryQueryRepository.Position position, @Nullable Instant start) {
     }
 
     /** A page of history rows and the period it is limited to. */
@@ -215,16 +216,15 @@ public class HistoryService {
         String rawMilestone = Texts.nullIfBlank(milestoneOverride) != null ? milestoneOverride : q.milestone();
         String name = TextRule.MILESTONE_NAME.optional(rawMilestone);
         boolean narrowed = MilestoneFilters.narrows(given.project(), q.milestoneId(), name);
-        // the cursor is of the criteria as they were given: the start of a default period moves on from page to page
+        // the cursor is of the criteria as they were given, and holds the start of a default period beside them
         Object criteriaKey = asked.cursorCriteria(!narrowed ? given
                 : List.of(given, MilestoneFilters.cursorKey(q.milestoneId(), name)));
         boolean byRecord = given.entityId() != null || (filteredIds != null && !filteredIds.isEmpty());
         // a list of a period is in the order of the time, which is also the index it is read from
         DateQuery dates = byRecord ? asked : asked.defaultOrder(DateQuery.Column.OCCURRED, true);
-        var after = cursors.decode(q.cursor(), PageCursor.Kind.HISTORY, criteriaKey).map(pos -> historyPosition(pos, dates));
-        Period recent = period(given, asked, byRecord);
-        Period period = after.filter(_ -> dates.ascending()).map(HistoryQueryRepository.Position::at).map(recent::reaching)
-                .orElse(recent);
+        var resumed = cursors.decode(q.cursor(), PageCursor.Kind.HISTORY, criteriaKey).map(pos -> resumed(pos, dates));
+        var after = resumed.map(Resumed::position);
+        Period period = period(given, asked, byRecord, resumed.map(Resumed::start).orElse(null));
         HistoryQueryRepository.Filter filter = period.defaulted() ? given.since(Objects.requireNonNull(period.atFrom())) : given;
         String milestoneId = MilestoneFilters.resolve(milestones, filter.project(), q.milestoneId(), name);
         var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, milestoneId))
@@ -267,17 +267,24 @@ public class HistoryService {
         }
         var last = positions.rows().getLast();
         String next = positions.truncated() ? cursors.encode(PageCursor.Kind.HISTORY, criteriaKey,
-                dates.sort() == null ? null : Objects.requireNonNull(last.at(), "at").toString(),
+                dates.sort() == null ? null : sortKey(Objects.requireNonNull(last.at(), "at"), period),
                 Long.toString(last.id())) : null;
         return new HistoryPage(new Page<>(views, positions.truncated(), next, matchingCount), period);
     }
 
-    /** The period of the criteria; without a start, the last {@link #DEFAULT_PERIOD} up to the end or to now. */
-    private Period period(HistoryQueryRepository.Filter given, DateQuery asked, boolean byRecord) {
+    /**
+     * The period of the criteria; without a start, the last {@link #DEFAULT_PERIOD} up to the end or to now.
+     *
+     * @param start the default start of the first page of the same list, null on that page
+     */
+    private Period period(HistoryQueryRepository.Filter given, DateQuery asked, boolean byRecord, @Nullable Instant start) {
         Instant from = given.atFrom() != null ? given.atFrom() : asked.from();
         Instant to = given.atTo() != null ? given.atTo() : asked.until();
         if (from != null || byRecord) {
             return new Period(from, to, false);
+        }
+        if (start != null) {
+            return new Period(start, to, true);
         }
         return new Period((to != null ? to : clock.instant()).minus(DEFAULT_PERIOD).truncatedTo(ChronoUnit.MICROS), to, true);
     }
@@ -288,13 +295,22 @@ public class HistoryService {
         return new PageMeta(meta.projects(), meta.milestones());
     }
 
-    private static HistoryQueryRepository.Position historyPosition(Cursors.Position pos, DateQuery dates) {
+    /** The time of the last row and, when the period has a default start, that start. */
+    private static String sortKey(Instant last, Period period) {
+        return period.defaulted() ? last + START_SEPARATOR + period.atFrom() : last.toString();
+    }
+
+    private static Resumed resumed(Cursors.Position pos, DateQuery dates) {
         if ((dates.sort() == null) != (pos.sortKey() == null)) {
             throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
         }
         try {
-            Instant time = pos.sortKey() == null ? null : UtcInstant.parse("cursor", pos.sortKey()).value();
-            return new HistoryQueryRepository.Position(pos.number(), time);
+            if (pos.sortKey() == null) {
+                return new Resumed(new HistoryQueryRepository.Position(pos.number(), null), null);
+            }
+            String[] times = pos.sortKey().split(START_SEPARATOR, 2);
+            Instant start = times.length == 1 ? null : UtcInstant.parse("cursor", times[1]).value();
+            return new Resumed(new HistoryQueryRepository.Position(pos.number(), UtcInstant.parse("cursor", times[0]).value()), start);
         } catch (ValidationException invalid) {
             throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED, invalid);
         }

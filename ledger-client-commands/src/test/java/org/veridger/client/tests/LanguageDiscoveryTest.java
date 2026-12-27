@@ -27,6 +27,7 @@ import org.veridger.commandline.ErrorKey;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.testformat.TestRecord.TestLine;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 
@@ -197,13 +198,15 @@ class LanguageDiscoveryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7669")
     @Test
-    @DisplayName("a file of the work folder that cannot be deleted stays behind alone: the others are deleted all the same")
+    @DisplayName("a file of the work folder that cannot be deleted stays behind alone: the others are deleted all the same, a link to a folder outside without what is in it")
     void deletesTheRestOfTheWorkFolder() throws Exception {
         Path work = Files.createDirectories(root.resolve("work"));
         for (String name : List.of("a.txt", "held.txt", "z.txt")) {
             Files.writeString(work.resolve(name), "x", StandardCharsets.UTF_8);
         }
         Files.writeString(Files.createDirectory(work.resolve("js")).resolve("tool.js"), "x", StandardCharsets.UTF_8);
+        Path outside = Files.writeString(Files.createDirectory(root.resolve("outside")).resolve("kept.txt"), "x", StandardCharsets.UTF_8);
+        DirectoryLinks.createDirectoryLink(work.resolve("js").resolve("link"), outside.getParent());
         FaultFileSystem held = new FaultFileSystem(FileSystems.getDefault())
                 .failing(Operation.DELETE, path -> path.endsWith("held.txt"));
 
@@ -213,6 +216,7 @@ class LanguageDiscoveryTest {
         try (Stream<Path> left = Files.walk(work)) {
             assertThat(left).containsExactlyInAnyOrder(work, work.resolve("held.txt"));
         }
+        assertThat(outside).exists();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7670")

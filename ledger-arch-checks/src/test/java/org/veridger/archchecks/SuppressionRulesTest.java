@@ -13,11 +13,15 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -40,18 +44,22 @@ class SuppressionRulesTest {
             "__pycache__", "build", "node_modules", "out");
     private static final Set<String> TEXT_EXTENSIONS = Set.of("java", "kt", "kts", "gradle", "properties", "yml", "yaml", "py",
             "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "css", "md", "html", "sh", "bash", "cmd", "bat", "ps1", "psm1", "sql",
-            "xml", "toml", "json", "groovy", "env", "c", "h", "cc", "cpp", "hpp", "cs", "dockerfile");
+            "xml", "toml", "json", "groovy", "env", "c", "h", "cc", "cpp", "hpp", "cs", "dockerfile", "svg",
+            "txt", "jsx", "ini", "cfg", "conf", "config", "scss", "template", "example");
     /** Files that are known by their name or their folder: container builds and the Git hooks, which have no extension. */
     private static final Pattern NAMED_TEXT_FILE = Pattern.compile("(?:.*/)?(?:Dockerfile|Containerfile)(?:\\.[^/]+)?|\\.githooks/.+");
 
-    /** Markers that tell a tool to look away, in any text file (comments included). */
-    private static final List<String> INLINE_MARKERS = List.of("NOSONAR", "noinspection", "@SuppressFBWarnings",
+    /**
+     * Markers that tell a tool to look away, in any text file (comments included). A space in one stands for any number of blanks,
+     * none included, as the tools read them.
+     */
+    private static final Map<String, Pattern> INLINE_MARKERS = patterns(List.of("NOSONAR", "noinspection", "@SuppressFBWarnings",
             "CHECKSTYLE:OFF", "spotless:off", "# noqa", "# nosec", "# pylint: disable", "# type: ignore",
             "# pragma: no cover", "# pyright: ignore", "eslint-disable", "istanbul ignore", "c8 ignore", "v8 ignore",
-            "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "//nolint", "#[allow", "NOLINT",
+            "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "// nolint", "#[allow", "#![allow", "NOLINT",
             "shellcheck disable", "hadolint ignore", "hadolint global ignore", "check=skip", "#pragma warning disable",
             "#pragma warning(disable", "#pragma GCC diagnostic ignored", "#pragma clang diagnostic ignored", "SuppressMessage",
-            "yamllint disable", "zizmor: ignore", "stylelint-disable", "markdownlint-disable");
+            "yamllint disable", "zizmor: ignore", "stylelint-disable", "markdownlint-disable"));
 
     /** SonarQube settings that keep code out of, or findings away from, the analysis. */
     private static final List<String> SONAR_SWITCHES = List.of("sonar.exclusions", "sonar.global.exclusions",
@@ -95,12 +103,21 @@ class SuppressionRulesTest {
 
     static List<String> inlineMarkersIn(String text) {
         List<String> found = new ArrayList<>();
-        for (String marker : INLINE_MARKERS) {
-            if (text.contains(marker)) {
+        INLINE_MARKERS.forEach((marker, pattern) -> {
+            if (pattern.matcher(text).find()) {
                 found.add(marker);
             }
-        }
+        });
         return found;
+    }
+
+    private static Map<String, Pattern> patterns(List<String> markers) {
+        Map<String, Pattern> patterns = new LinkedHashMap<>();
+        for (String marker : markers) {
+            patterns.put(marker, Pattern.compile(Arrays.stream(marker.split(" ")).map(Pattern::quote)
+                    .collect(Collectors.joining("[ \\t]*"))));
+        }
+        return patterns;
     }
 
     /** The text of a file in which a marker acts: all of it, but the code spans of a Markdown document. */
@@ -275,7 +292,8 @@ class SuppressionRulesTest {
         }
         assertThat(List.of("Dockerfile", "deploy/docker/Dockerfile.dev", "tools/web.dockerfile", ".githooks/commit-msg",
                 "deploy/docker/entrypoint.sh", "native/a.cs", "native/a.c", "adapters/gradle/a.groovy", "tsconfig.json",
-                "deploy/server.env", "docs/OLD.MD")).allMatch(SuppressionRulesTest::isRuleText);
+                "deploy/server.env", "docs/OLD.MD", "docs/images/a.svg",
+                "deploy/veridger.service.template")).allMatch(SuppressionRulesTest::isRuleText);
         assertThat(List.of("LICENSE", "docs/images/a.png", "gradle/wrapper/gradle-wrapper.jar"))
                 .noneMatch(SuppressionRulesTest::isRuleText);
         Path root = BuildScriptRulesTest.repoRoot();
@@ -361,7 +379,9 @@ class SuppressionRulesTest {
         assertThat(inlineMarkersIn("x = 1 # pragma: no cover\ny = 2 # pyright: ignore\n// eslint-disable\n/* istanbul ignore next */\n/* c8 ignore next */\n/* v8 ignore next */\n// @ts-ignore\n// @ts-expect-error\n// @ts-nocheck\n/* node:coverage disable */\n//nolint\n#[allow(dead_code)]\n// NOLINT"))
                 .containsExactly("# pragma: no cover", "# pyright: ignore", "eslint-disable",
                         "istanbul ignore", "c8 ignore", "v8 ignore",
-                        "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "//nolint", "#[allow", "NOLINT");
+                        "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "// nolint", "#[allow", "NOLINT");
+        assertThat(inlineMarkersIn("a = 1  #noqa\nb = 2  #  type:ignore\n//  nolint\n#![allow(dead_code)]"))
+                .containsExactly("# noqa", "# type: ignore", "// nolint", "#![allow");
         assertThat(isSelfPath(SELF_RELATIVE_PATH)).isTrue();
         assertThat(isSelfPath("ledger-domain/src/main/java/org/veridger/domain/SuppressionRulesTest.java")).isFalse();
     }

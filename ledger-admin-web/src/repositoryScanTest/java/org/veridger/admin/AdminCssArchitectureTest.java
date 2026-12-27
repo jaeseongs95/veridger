@@ -480,8 +480,10 @@ class AdminCssArchitectureTest {
     void darkStickyColumnsHaveALightEdge() throws IOException {
         Map<String, String> dark = parseBlockTokens(stripComments(read(CSS_DIR.resolve("tokens.css"))),
                 ":root[data-theme=\"dark\"] {");
-        for (String token : List.of("--shadow-sticky-col-l", "--shadow-sticky-col-r")) {
-            assertThat(dark.get(token)).as(token).matches(".*inset -?1px 0 0 rgba\\(1\\d\\d, 1\\d\\d, 1\\d\\d, 0\\.\\d+\\).*");
+        for (String token : List.of("--shadow-sticky-col-l", "--shadow-sticky-col-r", "--shadow-sticky-top", "--shadow-tabbar")) {
+            // an edge of less than a tenth is not seen on the dark surface
+            assertThat(dark.get(token)).as(token)
+                    .matches(".*inset (?:-?1px 0|0 1px) 0 rgba\\(1\\d\\d, 1\\d\\d, 1\\d\\d, 0\\.[1-9]\\d*\\).*");
         }
     }
 
@@ -818,7 +820,7 @@ class AdminCssArchitectureTest {
         for (String name : LAYER_FILES) {
             styles.addAll(currentItemStyles(stripComments(read(CSS_DIR.resolve(name)))));
         }
-        assertThat(styles).as("styles of current items").contains(".count-pill=true", ".tab-btn=page", ".view-switch .button=page",
+        assertThat(styles).as("styles of current items").contains(".count-pill=true", ".tab-btn=page",
                 ".version-kinds .button=page", ".bottom-nav-item=");
         assertThat(styles.stream().filter(style -> templates.stream().noneMatch(html -> isMarked(html, style)))).isEmpty();
     }

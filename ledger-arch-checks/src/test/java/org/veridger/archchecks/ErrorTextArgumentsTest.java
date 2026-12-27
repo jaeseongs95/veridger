@@ -291,6 +291,7 @@ class ErrorTextArgumentsTest {
         for (String name : List.of("messages/ledger-errors", "messages/ledger-reasons", "messages/ledger-subjects")) {
             ResourceBundle english = bundle(name, Locale.ROOT);
             ResourceBundle korean = bundle(name, Locale.KOREAN);
+            assertThat(korean.keySet()).as(name).isEqualTo(english.keySet());
             Set<String> differ = new HashSet<>();
             for (String key : english.keySet()) {
                 if (!Objects.equals(shown(english.getString(key)), shown(korean.getString(key)))) {

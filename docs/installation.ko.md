@@ -29,7 +29,7 @@
 | `ledger.jdbc.idle-timeout-ms` | 전체 | 유휴 연결이 풀에 유지되는 최대 시간(밀리초), 기본 600000 |
 | `ledger.jdbc.keepalive-time-ms` | 전체 | 유휴 풀 연결을 점검하는 주기(밀리초, `0`이면 비활성, 그 외 30000 이상), 기본 0 |
 | `ledger.jdbc.driver` | 전체 | `driver-register`가 기록한 등록된 드라이버(jar, 클래스, SHA-256)이며 시작할 때 읽습니다 |
-| `ledger.schema.name` | 전체 | 표를 담는 스키마. 기본값은 `ledger`이고, 없으면 `migrate`가 만듭니다. 따옴표 없이 쓰는 30자 이하의 소문자 이름이어야 하며, `public`과 `pg_`로 시작하는 이름은 거부합니다 |
+| `ledger.schema.name` | 전체 | 표를 담는 스키마. 기본값은 `ledger`이고, 없으면 `migrate`가 만듭니다. 따옴표 없이 쓰는 30자 이하의 소문자 이름이어야 하며, `public`, `information_schema`와 `pg_`로 시작하는 이름은 거부합니다 |
 | `ledger.schema.require-utc` | 서버, CLI | JVM이나 데이터베이스 세션이 UTC가 아니면 시작을 거부합니다. 기본 true |
 | `ledger.mcp.token` | MCP 서버, `mcp-check` | 에이전트의 bearer 토큰, 16자 이상(비밀) |
 | `ledger.mcp.allowed-hosts` | MCP 서버 | 허용하는 `Host` 값, 기본 `127.0.0.1`과 `localhost` |
@@ -361,7 +361,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 - **서비스 계정은 내장 계정입니다.** `--service-account`는 `NT AUTHORITY\LocalService`, `NT AUTHORITY\NetworkService`, `LocalSystem`(컴퓨터의 모든 권한을 가집니다)을 받습니다. 일반 계정은 비밀번호가 필요한데 설치기에는 받을 방법이 없습니다. 가상 계정(`NT SERVICE\<service>`)은 서비스 하나에 속하지만 두 서비스는 계정 하나를 함께 쓰고, 도메인의 관리형 서비스 계정은 도메인 관리자가 준비하는 계정입니다. 설치기는 둘 다 설정하지 않습니다.
 - **인자에 쓸 수 없는 문자가 있습니다.** `install.cmd`, `install-hook.cmd`, `veridger-updater.cmd`는 인자가 비어 있거나 너무 길 때, `& | < > ^ % !` 가운데 하나나 안쪽 따옴표가 있을 때, 백슬래시로 끝날 때 `refused argument`로 멈춥니다. JDBC URL에 그런 문자가 필요하면 `--jdbc-url`을 빼고 설치기의 질문에 답합니다.
 
-릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`, `net.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
+릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
 
 #### 거부되는 경로
 

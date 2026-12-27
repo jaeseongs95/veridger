@@ -7,6 +7,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.pool.HikariPool.PoolInitializationException;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.concurrent.atomic.AtomicInteger;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -34,9 +35,6 @@ final class Pools {
     static HikariDataSource open(DatabaseSettings settings, String database, String account, @Nullable String password, int size,
             String property,
             String zone) {
-        if (!zone.matches("[A-Za-z_/+\\-0-9]+")) {
-            throw new IllegalArgumentException("not a time zone name: " + zone);
-        }
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(settings.urlOf(database));
         config.setUsername(account);
@@ -47,7 +45,7 @@ final class Pools {
         config.setMinimumIdle(0);
         config.setIdleTimeout(IDLE_TIMEOUT.toMillis());
         config.setConnectionTimeout(CONNECTION_TIMEOUT.toMillis());
-        config.setConnectionInitSql("SET TIME ZONE '" + zone + "'; SET synchronous_commit = off");
+        config.setConnectionInitSql("SET TIME ZONE '" + ZoneId.of(zone).getId() + "'; SET synchronous_commit = off");
         config.setPoolName("ledger-test-" + database + "-" + account + "-" + NUMBER.incrementAndGet());
         try {
             return new HikariDataSource(config);

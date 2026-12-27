@@ -7,17 +7,18 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -423,20 +424,33 @@ final class LanguageDiscovery {
                 : new FailureException(ClientErrorCode.TESTS_DISCOVERY_FAILED, cause, tool.language.token(), reason);
     }
 
-    private static List<Path> below(Path work) throws IOException {
-        try (Stream<Path> walk = Files.walk(work)) {
-            return walk.sorted(Comparator.reverseOrder()).toList();
+    /** What is in {@code folder} and the folder itself, the deepest first; what a symbolic link or a junction leads to is not among it. */
+    private static List<Path> below(Path folder) throws IOException {
+        List<Path> found = new ArrayList<>();
+        try (DirectoryStream<Path> children = Files.newDirectoryStream(folder)) {
+            for (Path child : children) {
+                BasicFileAttributes attributes = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                if (attributes.isDirectory() && !PathGuards.isLinkOrReparse(attributes)) {
+                    found.addAll(below(child));
+                } else {
+                    found.add(child);
+                }
+            }
+        } catch (DirectoryIteratorException unreadable) {
+            throw unreadable.getCause();
         }
+        found.add(folder);
+        return found;
     }
 
     /** Deletes the private work folder; what cannot be deleted stays behind alone, and the log says which and why. */
     static void deleteQuietly(Path work) {
         List<Path> entries;
         try {
-            // the walk follows no link below the folder; a link that has taken the place of the folder or of one above it is refused
+            // a link that has taken the place of the folder or of one above it is refused
             PathGuards.requirePlainDirectories(work, true);
             entries = below(work);
-        } catch (IOException | UncheckedIOException unreadable) {
+        } catch (IOException unreadable) {
             LOG.warn("The private work folder {} of the discoverer could not be listed to delete it.", work, unreadable);
             return;
         }

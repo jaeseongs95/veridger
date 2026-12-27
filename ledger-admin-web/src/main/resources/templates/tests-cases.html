@@ -34,7 +34,7 @@
     </div>
     <div class="page-header-actions" th:if="${testsEnabled}">
       <button type="button" class="secondary btn-sm" data-modal-open="modal-test-tags" th:text="#{tests.cases.tagsManage}">Manage tags</button>
-      <a class="button btn-sm" th:href="@{/tests/new(project=${choice.selected()})}" th:text="#{tests.cases.add}">+ Add test case</a>
+      <a class="button btn-sm" th:href="@{/tests/new(project=${choice.selected()})}" th:text="#{tests.cases.add}">Add test case</a>
     </div>
   </div>
 
