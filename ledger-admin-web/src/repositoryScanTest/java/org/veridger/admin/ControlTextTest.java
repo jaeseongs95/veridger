@@ -122,6 +122,30 @@ class ControlTextTest {
         assertThat(none).isEmpty();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d1-1")
+    @Test
+    @DisplayName("no element of a template writes an ARIA name or description as a fixed value beside the one that Thymeleaf puts in "
+            + "its place")
+    void noAriaAttributeIsWrittenTwice() throws IOException {
+        List<String> twice = new ArrayList<>();
+        for (Path template : templates()) {
+            TAG.matcher(Files.readString(template, StandardCharsets.UTF_8)).results().map(tag -> tag.group(1))
+                    .filter(ControlTextTest::writtenTwice)
+                    .forEach(attributes -> twice.add(template.getFileName() + ": " + attributes.strip()));
+        }
+        assertThat(twice).isEmpty();
+        assertThat(writtenTwice(" aria-label=\"Show\" th:aria-label=\"#{show}\"")).isTrue();
+        assertThat(writtenTwice(" aria-describedby=\"a\" th:attr=\"title=#{t},aria-describedby=${b}\"")).isTrue();
+        assertThat(writtenTwice(" aria-label=\"Show\" th:aria-describedby=\"${b}\"")).isFalse();
+        assertThat(writtenTwice(" th:aria-label=\"#{show}\"")).isFalse();
+    }
+
+    private static boolean writtenTwice(String attributes) {
+        return Stream.of("aria-label", "aria-describedby").anyMatch(name ->
+                Pattern.compile("(?<![\\w:-])" + name + "=\"").matcher(attributes).find()
+                        && Pattern.compile("th:" + name + "=|th:attr=\"(?:[^\"]*[,\\s])?" + name + "=").matcher(attributes).find());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7045")
     @Test
     @DisplayName("a button that is pressed or not shows one text for both states and hides none of it from a screen reader: only "

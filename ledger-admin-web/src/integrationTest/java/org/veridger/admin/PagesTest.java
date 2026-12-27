@@ -29,6 +29,7 @@ import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.testing.TestOwners;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -154,7 +155,8 @@ class PagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10324")
     @Test
-    @DisplayName("The history list names a project by its display name and links the number of the change, in a column of its own, to the record that changed")
+    @DisplayName("The history list names a project by its display name, links the number of the change, in a column of its own, to the "
+            + "record that changed, and titles the column of the kind as such in both languages")
     void theHistoryNamesProjectsAndLinksNumbers() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "changed issue");
@@ -162,10 +164,14 @@ class PagesTest {
 
         String html = page(browser, "/history?entity=issue&entityId=" + issue);
 
-        assertThat(html).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>Target</th>")
+        assertThat(html).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>Kind</th>")
                 .containsPattern("<a [^>]* href=\"/issues/" + Pattern.quote(issue) + "\"[^>]*>#\\d+</a>")
                 .containsPattern("<a class=\"link-target\" href=\"/history\\?project=" + project.project() + "\">"
                         + Pattern.quote(project.code()) + "</a>");
+        String korean = browser.perform(browser.get("/history?entity=issue&entityId=" + issue)
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(korean).containsPattern("(?s)<thead[^>]*>\\s*<tr[^>]*>\\s*<th[^>]*>#</th>\\s*<th[^>]*>구분</th>");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7817")
