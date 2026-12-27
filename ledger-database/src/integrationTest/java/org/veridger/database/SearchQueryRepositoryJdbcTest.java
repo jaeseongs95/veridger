@@ -4,7 +4,11 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
@@ -94,5 +98,47 @@ class SearchQueryRepositoryJdbcTest {
         KeysetPage<Hit> p2 = search.page(allKinds, new MaxRows(2), new Position(last.createdAt(), last.kind(), last.id()));
         assertThat(p2.truncated()).isFalse();
         assertThat(p2.rows()).extracting(Hit::id).containsExactly("P1-S-1", "P1-T-1");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10352")
+    @Test
+    @DisplayName("a search without a keyword over all projects, read page by page, gives every record of every kind once, the newest first, also "
+            + "where many have the same time")
+    void aSearchWithoutAKeywordGivesEveryRecordOnce() {
+        for (String project : List.of("P1", "P2")) {
+            jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES (:id, :id, 'p', 1, 'user:owner')")
+                    .param("id", project).update();
+        }
+        for (int number = 1; number <= 5; number++) {
+            for (String project : List.of("P1", "P2")) {
+                Map<String, Object> row = Map.of("id", project + "-%s-" + number, "project", project,
+                        "at", LocalDateTime.of(2026, 11, 5 + number / 3, 10, 0));
+                insert("issue (id, project_id, title, category, severity, status, symptom, root_cause, version, created_at, "
+                        + "updated_at, created_by) VALUES (:id, :project, 't', 'c', 'P2', 'OPEN', 'b', 'r', 1, :at, :at, 'user:owner')",
+                        row, "I");
+                insert("spec (id, id_key, project_id, title, status, version, created_at, updated_at, created_by) "
+                        + "VALUES (:id, :id, :project, 't', 'DRAFT', 1, :at, :at, 'user:owner')", row, "S");
+                insert("task (id, id_key, project_id, title, state, version, created_at, updated_at, created_by) "
+                        + "VALUES (:id, :id, :project, 't', 'PLANNED', 1, :at, :at, 'user:owner')", row, "T");
+            }
+        }
+        Filter everything = new Filter(null, Set.of(Kind.values()), List.of(), KeywordMatch.ANY, Set.of(), null, null);
+
+        List<Hit> walked = new ArrayList<>();
+        Position after = null;
+        KeysetPage<Hit> page;
+        do {
+            page = search.page(everything, new MaxRows(4), after);
+            walked.addAll(page.rows());
+            after = new Position(walked.getLast().createdAt(), walked.getLast().kind(), walked.getLast().id());
+        } while (page.truncated());
+
+        assertThat(walked).hasSize(30).doesNotHaveDuplicates().isSortedAccordingTo(
+                Comparator.comparing(Hit::createdAt).thenComparing(Hit::id).reversed());
+        assertThat(search.page(everything, MaxRows.DEFAULT, null).rows()).isEqualTo(walked);
+    }
+
+    private void insert(String rest, Map<String, Object> row, String kind) {
+        jdbc.sql("INSERT INTO " + rest).params(row).param("id", String.valueOf(row.get("id")).formatted(kind)).update();
     }
 }

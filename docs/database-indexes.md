@@ -18,7 +18,7 @@ repository that reads several states at once is named without a method. A schema
 | `history` | `ix_history_occurred` | History of a period | `HistoryQueryRepository.positions` | - | `occurred_at` (range, order); `project_id` (filter) |
 | `history` | `ix_history_owner` | History of the links and deliverables of a record | `HistoryQueryRepository.positions`, `HistoryQueryRepository.linkAuthorsOf` | `owner_key` | - |
 | `history_milestone` | `ix_hms_milestone` | History of a milestone in a period | `HistoryQueryRepository.positions`, `HistoryQueryRepository.count` | `project_id`, `milestone_id` | `occurred_at` (range, order) |
-| `issue` | `ix_issue_created` | Issues made per day over all projects: the whole index is read instead of the table | `StatsQueryRepository.issuesCreatedPerDay` | - | - |
+| `issue` | `ix_issue_created` | Issues made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.issuesCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `issue` | `ix_issue_merged_into` | Issues merged into an issue | `MergeChainRepository.childrenOf` | `merged_into` | - |
 | `issue` | `ix_issue_proj_sev_stat` | Counts of issues by severity and state | `StatsQueryRepository.issueBreakdown` | `project_id` | `severity`, `status` (group) |
 | `issue` | `ix_issue_proj_stat_id` | Issues of a project in a state that need attention | `AttentionQueryRepository` | `project_id`, `status` | `id` (range, order) |
@@ -45,14 +45,14 @@ repository that reads several states at once is named without a method. A schema
 | `session_grant` | `ix_session_grant_live` | Live grants of a project or of all sessions | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (filter) |
 | `session_key` | `ix_session_key_author` | Keys that a session had | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (order) |
 | `session_token` | `ix_session_token_author` | Tokens of a session | `SessionTokenStateRepository.findLiveByAuthor` | `author_id` | `id` (order) |
-| `spec` | `ix_spec_created` | Specifications made per day over all projects: the whole index is read instead of the table | `StatsQueryRepository.specsCreatedPerDay` | - | - |
+| `spec` | `ix_spec_created` | Specifications made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.specsCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `spec` | `ix_spec_parent` | Specifications below a specification | `SpecRepository.findByParentId`, `SpecRepository.findByParentIdIn` | `parent_id` | - |
 | `spec` | `ix_spec_proj_stat_id` | Completed specifications of a project that wait for a review | `AttentionQueryRepository`, `StatsQueryRepository.specsByStatus` | `project_id`, `status` | `id` (range, order) |
 | `spec` | `ix_spec_project` | Specifications of a project by creation | `SpecQueryRepository.page` | `project_id` | `created_at`, `id` (range, order) |
 | `spec` | `ix_spec_project_updated` | Specifications of a project by last change | `SpecQueryRepository.page` | `project_id` | `updated_at`, `id` (range, order) |
 | `spec` | `ix_spec_stat_id` | Completed specifications of all projects that wait for a review | `AttentionQueryRepository` | `status` | `id` (range, order) |
 | `spec_task` | `ix_spec_task_task` | Specifications of a task | `LinkRepository.specsOfTask` | `task_id` | `spec_id` (order) |
-| `task` | `ix_task_created` | Tasks made per day over all projects: the whole index is read instead of the table | `StatsQueryRepository.tasksCreatedPerDay` | - | - |
+| `task` | `ix_task_created` | Tasks made per day over all projects: the whole index is read instead of the table; the newest rows of a search without a project and a keyword | `StatsQueryRepository.tasksCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (order) |
 | `task` | `ix_task_proj_stat_id` | Tasks of a project in a state that need attention | `AttentionQueryRepository`, `StatsQueryRepository.tasksByState` | `project_id`, `state` | `id` (range, order) |
 | `task` | `ix_task_project` | Tasks of a project by creation | `TaskQueryRepository.page` | `project_id` | `created_at`, `id` (range, order) |
 | `task` | `ix_task_project_updated` | Tasks of a project by last change | `TaskQueryRepository.page` | `project_id` | `updated_at`, `id` (range, order) |

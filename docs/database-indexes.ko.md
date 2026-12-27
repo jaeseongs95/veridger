@@ -18,7 +18,7 @@
 | `history` | `ix_history_occurred` | 한 기간의 이력 | `HistoryQueryRepository.positions` | - | `occurred_at` (범위, 순서); `project_id` (거름) |
 | `history` | `ix_history_owner` | 한 항목의 연결과 산출물의 이력 | `HistoryQueryRepository.positions`, `HistoryQueryRepository.linkAuthorsOf` | `owner_key` | - |
 | `history_milestone` | `ix_hms_milestone` | 한 기간의 마일스톤 이력 | `HistoryQueryRepository.positions`, `HistoryQueryRepository.count` | `project_id`, `milestone_id` | `occurred_at` (범위, 순서) |
-| `issue` | `ix_issue_created` | 모든 프로젝트의 날짜별 이슈 등록 수: 테이블 대신 인덱스 전체를 읽는다 | `StatsQueryRepository.issuesCreatedPerDay` | - | - |
+| `issue` | `ix_issue_created` | 모든 프로젝트의 날짜별 이슈 등록 수: 테이블 대신 인덱스 전체를 읽는다. 프로젝트와 낱말이 없는 검색의 최신 행 | `StatsQueryRepository.issuesCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (순서) |
 | `issue` | `ix_issue_merged_into` | 한 이슈로 병합된 이슈 | `MergeChainRepository.childrenOf` | `merged_into` | - |
 | `issue` | `ix_issue_proj_sev_stat` | 심각도와 상태별 이슈 수 | `StatsQueryRepository.issueBreakdown` | `project_id` | `severity`, `status` (묶음) |
 | `issue` | `ix_issue_proj_stat_id` | 주의가 필요한 상태의 프로젝트 이슈 | `AttentionQueryRepository` | `project_id`, `status` | `id` (범위, 순서) |
@@ -45,14 +45,14 @@
 | `session_grant` | `ix_session_grant_live` | 프로젝트 또는 전체 세션의 살아 있는 권한 | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (거름) |
 | `session_key` | `ix_session_key_author` | 한 세션이 가졌던 키 | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (순서) |
 | `session_token` | `ix_session_token_author` | 한 세션의 토큰 | `SessionTokenStateRepository.findLiveByAuthor` | `author_id` | `id` (순서) |
-| `spec` | `ix_spec_created` | 모든 프로젝트의 날짜별 명세 등록 수: 테이블 대신 인덱스 전체를 읽는다 | `StatsQueryRepository.specsCreatedPerDay` | - | - |
+| `spec` | `ix_spec_created` | 모든 프로젝트의 날짜별 명세 등록 수: 테이블 대신 인덱스 전체를 읽는다. 프로젝트와 낱말이 없는 검색의 최신 행 | `StatsQueryRepository.specsCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (순서) |
 | `spec` | `ix_spec_parent` | 한 명세의 하위 명세 | `SpecRepository.findByParentId`, `SpecRepository.findByParentIdIn` | `parent_id` | - |
 | `spec` | `ix_spec_proj_stat_id` | 검수를 기다리는 프로젝트의 완료 명세 | `AttentionQueryRepository`, `StatsQueryRepository.specsByStatus` | `project_id`, `status` | `id` (범위, 순서) |
 | `spec` | `ix_spec_project` | 등록 순서의 프로젝트 명세 | `SpecQueryRepository.page` | `project_id` | `created_at`, `id` (범위, 순서) |
 | `spec` | `ix_spec_project_updated` | 변경 순서의 프로젝트 명세 | `SpecQueryRepository.page` | `project_id` | `updated_at`, `id` (범위, 순서) |
 | `spec` | `ix_spec_stat_id` | 검수를 기다리는 전체 완료 명세 | `AttentionQueryRepository` | `status` | `id` (범위, 순서) |
 | `spec_task` | `ix_spec_task_task` | 한 작업의 명세 | `LinkRepository.specsOfTask` | `task_id` | `spec_id` (순서) |
-| `task` | `ix_task_created` | 모든 프로젝트의 날짜별 작업 등록 수: 테이블 대신 인덱스 전체를 읽는다 | `StatsQueryRepository.tasksCreatedPerDay` | - | - |
+| `task` | `ix_task_created` | 모든 프로젝트의 날짜별 작업 등록 수: 테이블 대신 인덱스 전체를 읽는다. 프로젝트와 낱말이 없는 검색의 최신 행 | `StatsQueryRepository.tasksCreatedPerDay`, `SearchQueryRepository.page` | - | `created_at`, `id` (순서) |
 | `task` | `ix_task_proj_stat_id` | 주의가 필요한 상태의 프로젝트 작업 | `AttentionQueryRepository`, `StatsQueryRepository.tasksByState` | `project_id`, `state` | `id` (범위, 순서) |
 | `task` | `ix_task_project` | 등록 순서의 프로젝트 작업 | `TaskQueryRepository.page` | `project_id` | `created_at`, `id` (범위, 순서) |
 | `task` | `ix_task_project_updated` | 변경 순서의 프로젝트 작업 | `TaskQueryRepository.page` | `project_id` | `updated_at`, `id` (범위, 순서) |

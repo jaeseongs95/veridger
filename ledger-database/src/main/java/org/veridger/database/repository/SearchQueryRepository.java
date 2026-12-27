@@ -114,6 +114,12 @@ public class SearchQueryRepository {
                     List.of("title", "context_text", "decision_text", "alternatives", "consequences"), filter, hasAfter,
                     milestoneId));
         }
+        if (filter.keywords().isEmpty()) {
+            // the first rows of all are among the first rows of each table, which its index on the time gives; with a keyword
+            // every row has to be looked at anyway, and a limit for each table would only keep the database from sharing the work
+            selects.replaceAll(rows -> "SELECT kind, id, project_id, title, state, created_at FROM ("
+                    + sqlBuilder.applyLimit(rows + " ORDER BY created_at DESC, id DESC", ":row_count") + ") first_rows");
+        }
         String sql = "SELECT kind, id, project_id, title, state, created_at FROM (" + String.join(" UNION ALL ", selects)
                 + ") hits ORDER BY created_at DESC, id DESC, kind DESC";
         String limitedSql = sqlBuilder.applyLimit(sql, ":row_count");
