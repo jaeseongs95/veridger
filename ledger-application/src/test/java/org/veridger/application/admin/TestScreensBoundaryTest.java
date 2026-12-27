@@ -120,8 +120,8 @@ class TestScreensBoundaryTest {
         TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, pageSessions, consoleTests);
         CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
                 mock(EntityLookupRepository.class), mock(RecordEvidence.class));
-        TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews, runs, cursors,
-                pageSessions, consoleTests, caseRows);
+        TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews,
+                new CaseResultPages(runs, cursors), pageSessions, consoleTests, caseRows);
         TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests,
                 mock(CoverageReads.class), cursors, pageSessions);
         return new Harness(screens, caseScreens, runScreens, choices, milestones, milestoneRepo, attributes, cases, linkedTests, specs,

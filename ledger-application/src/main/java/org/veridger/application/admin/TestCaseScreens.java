@@ -21,7 +21,6 @@ import org.veridger.application.admin.TestCaseViews.CaseSpecView;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.application.read.CaseRows;
 import org.veridger.application.read.CatalogService.ProjectView;
-import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
 import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
@@ -37,7 +36,6 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.VisibleText;
 
@@ -107,17 +105,12 @@ public class TestCaseScreens {
             Instant runAt) {
     }
 
-    /** What a cursor of the results of a case belongs to, so that one of another list or case is refused. */
-    private record ResultsOfCase(String list, String caseId) {
-    }
-
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final MilestoneRepository milestoneRepo;
     private final TestCaseRepository caseRepo;
     private final TestCaseViews caseViews;
-    private final TestRunRepository runs;
-    private final Cursors cursors;
+    private final CaseResultPages resultPages;
     private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
     private final CaseRows caseRows;
@@ -187,20 +180,11 @@ public class TestCaseScreens {
                 .toList();
         List<TestCaseRepository.CaseMilestone> rawMilestones = caseRepo.caseMilestones(project, canonical);
 
-        ResultsOfCase key = new ResultsOfCase("case_results", canonical);
-        long beforeRunNo = cursors.decode(cursor, PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
-                .orElse(Long.MAX_VALUE);
-        List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> rawResults = runs.caseResultsPage(project,
-                canonical, beforeRunNo, limit + 1);
-        boolean truncated = rawResults.size() > limit;
-        List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> resultSlice = truncated
-                ? rawResults.subList(0, limit) : rawResults;
-        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
-                Long.toString(resultSlice.getLast().getKey().runNo())) : null;
+        CaseResultPages.ResultPage results = resultPages.page(project, canonical, limit, cursor);
 
         Set<String> milestoneIds = new LinkedHashSet<>();
         rawMilestones.forEach(m -> milestoneIds.add(m.milestoneId()));
-        resultSlice.forEach(e -> milestoneIds.add(e.getKey().milestoneId()));
+        results.rows().forEach(e -> milestoneIds.add(e.getKey().milestoneId()));
         Map<String, String> milestoneNames = milestoneIds.isEmpty() ? Map.of() : milestoneRepo.names(milestoneIds);
 
         List<TestTagRepository.Tag> caseTags = caseViews.tagsOf(project, List.of(canonical))
@@ -217,7 +201,7 @@ public class TestCaseScreens {
         Set<String> readable = Stream.concat(Stream.of(project), choices.projects().stream().map(ProjectView::id))
                 .collect(Collectors.toUnmodifiableSet());
         CaseRow checked = caseRows.checked(found, readable);
-        List<CaseResultView> resultViews = resultSlice.stream().map(e -> {
+        List<CaseResultView> resultViews = results.rows().stream().map(e -> {
             TestRunRepository.Run r = e.getKey();
             TestRunRepository.Result res = e.getValue();
             return new CaseResultView(r.id(), r.runNo(), r.milestoneId(),
@@ -262,7 +246,7 @@ public class TestCaseScreens {
         model.put("checkedRecords", checked.checks());
         model.put("indirectRecords", checked.indirect());
         model.put("lastResult", checked.lastResult());
-        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
+        model.put("resultsPage", new Page<>(resultViews, results.truncated(), results.nextCursor()));
         model.put("testsNavProject", project);
 
         Stream<@Nullable String> authors = Stream.of(found.createdBy(), found.updatedBy());

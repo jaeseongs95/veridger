@@ -318,7 +318,8 @@ class AdminServicesBranchTest {
         org.veridger.database.repository.TestRunRepository testRuns = mock(
                 org.veridger.database.repository.TestRunRepository.class);
         MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
-                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class), coverageGateOff(), mock(RecordChecks.class));
+                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class),
+                new MilestoneCloseGuard(milestones, coverageGateOff(), mock(RecordChecks.class)));
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L, 0L);
 
@@ -515,7 +516,7 @@ class AdminServicesBranchTest {
         MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
                 mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class),
-                mock(ReopenedMilestones.class), coverageGateOff(), mock(RecordChecks.class));
+                mock(ReopenedMilestones.class), new MilestoneCloseGuard(milestones, coverageGateOff(), mock(RecordChecks.class)));
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());

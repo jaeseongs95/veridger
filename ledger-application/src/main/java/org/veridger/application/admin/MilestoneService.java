@@ -14,7 +14,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -22,7 +21,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.ChangeSet;
-import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.ReopenedMilestones;
@@ -63,9 +61,6 @@ import org.veridger.domain.value.VisibleText;
 @RequiredArgsConstructor
 public class MilestoneService {
 
-
-    /** The most items that a refused change of status names; the rest is told as a number. */
-    private static final int MAX_BLOCKED_SUMMARY_ITEMS = 5;
 
     private static final String EXPECTED_VERSION = "expected_version";
 
@@ -226,8 +221,7 @@ public class MilestoneService {
     private final ConsoleMilestoneHistory linkHistory;
     private final TestRunRepository testRuns;
     private final ReopenedMilestones reopened;
-    private final ProjectAttributeService attributes;
-    private final RecordChecks recordChecks;
+    private final MilestoneCloseGuard closeGuard;
 
     @Transactional(readOnly = true)
     public List<Milestone> list(String project) {
@@ -443,7 +437,7 @@ public class MilestoneService {
             return new BulkStatusResult(target, List.of(), unchangedCount);
         }
         if (target != MilestoneStatus.ACTIVE && !force) {
-            requireAllReady(project, target, toChange);
+            closeGuard.requireAllReady(project, target, toChange);
         }
         List<String> changedNames = new ArrayList<>(toChange.size());
         for (var milestone : toChange) {
@@ -605,47 +599,6 @@ public class MilestoneService {
         selected.stream().filter(item -> !sameProject.contains(item)).findFirst().ifPresent(item -> {
             throw new LookupException(LookupCode.NOT_FOUND, List.of(item.entity().token(), item.id()));
         });
-    }
-
-    private void requireAllReady(ProjectId project, MilestoneStatus target,
-            List<MilestoneRepository.Stored> candidates) {
-        Map<String, MilestoneRepository.Readiness> readinessById = milestones.readiness(project.value(), true).stream()
-                .collect(Collectors.toMap(MilestoneRepository.Readiness::id, Function.identity(),
-                        (existing, ignored) -> existing));
-        List<String> blocked = new ArrayList<>();
-        for (var milestone : candidates) {
-            var readiness = readinessById.get(milestone.id());
-            MilestoneReadinessState state = readiness == null ? MilestoneReadinessState.EMPTY
-                    : readiness.readinessState();
-            long unchecked = uncheckedRecords(project, milestone.id());
-            if (state != MilestoneReadinessState.READY_TO_CLOSE || unchecked > 0L) {
-                long testsUnmet = readiness == null ? 0L : readiness.testsUnmet();
-                blocked.add(milestone.name() + " (" + state.name()
-                        + (testsUnmet > 0L ? ", tests_unmet=" + testsUnmet : "")
-                        + (unchecked > 0L ? ", coverage_incomplete=" + unchecked : "") + ")");
-            }
-        }
-        if (!blocked.isEmpty()) {
-            throw new TransitionException(TransitionCode.MILESTONE_NOT_READY,
-                    List.of(target.name(), String.valueOf(blocked.size()), summarizeBlocked(blocked)));
-        }
-    }
-
-    /** Under the coverage gate of the project, how many records of the milestone are neither checked nor waived; else none. */
-    private long uncheckedRecords(ProjectId project, String milestoneId) {
-        if (!attributes.of(project.value()).coverageGate()) {
-            return 0L;
-        }
-        return recordChecks.milestone(project.value(), milestoneId).kinds().stream().flatMap(k -> k.rows().stream())
-                .filter(r -> !RecordChecks.passes(r.standing())).count();
-    }
-
-    private static String summarizeBlocked(List<String> blocked) {
-        if (blocked.size() <= MAX_BLOCKED_SUMMARY_ITEMS) {
-            return String.join(", ", blocked);
-        }
-        String head = String.join(", ", blocked.subList(0, MAX_BLOCKED_SUMMARY_ITEMS));
-        return head + " +" + (blocked.size() - MAX_BLOCKED_SUMMARY_ITEMS) + " more";
     }
 
     private void requireAvailableName(ProjectId project, String name) {

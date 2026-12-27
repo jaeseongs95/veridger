@@ -92,14 +92,16 @@ class TestReadServiceBoundaryTest {
         EntityLookupRepository lookup = mock(EntityLookupRepository.class);
         when(projects.existsById(ProjectId.of("P1"))).thenReturn(true);
         when(milestones.milestone(eq("P1"), any(), any())).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
-        TestReadService service = new TestReadService(projects, milestones, cases,
-                new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class), mock(EntityLookupRepository.class),
-                        mock(RecordEvidence.class)),
-                new LinkReads(scopes, testGate, lookup, mock(IssueCaseRepository.class), mock(SpecRepository.class),
-                        mock(TaskRepository.class), mock(PurposeRepository.class), mock(RecordChecks.class),
-                        mock(RecordEvidence.class)),
-                tags, runs, standings, mock(CoverageReads.class), mock(PurposeChecks.class), mock(RecordChecks.class),
-                new Cursors());
+        CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
+                mock(EntityLookupRepository.class), mock(RecordEvidence.class));
+        LinkReads linkReads = new LinkReads(scopes, testGate, lookup, mock(IssueCaseRepository.class), mock(SpecRepository.class),
+                mock(TaskRepository.class), mock(PurposeRepository.class), mock(RecordChecks.class), mock(RecordEvidence.class));
+        Cursors cursors = new Cursors();
+        TestReadService service = new TestReadService(projects, cursors,
+                new TestCaseReads(milestones, cases, caseRows, tags, standings, cursors),
+                new TestRunReads(milestones, runs, mock(CoverageReads.class), cases, cursors),
+                new TestStandingReads(milestones, standings, linkReads, caseRows, cursors),
+                new TestCheckReads(milestones, mock(PurposeChecks.class), mock(RecordChecks.class)));
         return new Harness(service, projects, milestones, cases, linkedTests, tags, runs, standings, scopes,
                 testGate, lookup);
     }

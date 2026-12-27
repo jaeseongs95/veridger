@@ -18,34 +18,18 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.TestGate;
-import org.veridger.database.repository.AdrRepository;
-import org.veridger.database.repository.EntityLookupRepository;
-import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.database.repository.PurposeRepository;
-import org.veridger.database.repository.SpecRepository;
-import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
-import org.veridger.database.repository.WorkRuleReadRepository;
-import org.veridger.domain.model.Adr;
-import org.veridger.domain.model.IssueCase;
-import org.veridger.domain.model.Spec;
-import org.veridger.domain.model.Task;
-import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
-import org.veridger.domain.rule.PurposeState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
-import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.SpecId;
-import org.veridger.domain.value.TaskId;
 
 /**
  * How far the records of a project are checked by their test cases: one standing per record, by kind, never merged across kinds.
@@ -70,7 +54,7 @@ public class RecordChecks {
     public static final List<HistoryEntity> PROJECT_KINDS = List.of(HistoryEntity.ADR, HistoryEntity.RULE, HistoryEntity.PURPOSE,
             HistoryEntity.ISSUE_CASE);
 
-    private static final Set<String> LEFT_OUT = Set.of("NOT_AN_ISSUE", "MERGED", "CANCELLED");
+    static final Set<String> LEFT_OUT = Set.of("NOT_AN_ISSUE", "MERGED", "CANCELLED");
     private static final Set<String> DONE = Set.of("RESOLVED", "COMPLETED", "VERIFIED");
 
     private final MilestoneRepository milestones;
@@ -79,13 +63,8 @@ public class RecordChecks {
     private final TestGate testGate;
     private final TestItemRepository items;
     private final TestCompletionWaiverRepository waivers;
-    private final SpecRepository specs;
-    private final TaskRepository tasks;
-    private final AdrRepository adrs;
-    private final PurposeRepository purposes;
-    private final IssueCaseRepository issueCases;
-    private final WorkRuleReadRepository workRules;
-    private final EntityLookupRepository lookup;
+    private final RecordTexts recordTexts;
+    private final RecordsOutsideMilestones outsideMilestones;
 
     /** Where a record stands. The order is the order of the decision: the first that holds is the standing. */
     public enum Standing {
@@ -209,9 +188,9 @@ public class RecordChecks {
         Map<String, TestStanding> standing = latestActiveStandings(project, caseIds);
         List<OfKind> kinds = new ArrayList<>();
         for (HistoryEntity kind : PROJECT_KINDS) {
-            Outside found = outside(project, kind, linked.keySet());
+            RecordsOutsideMilestones.OfKind found = outsideMilestones.of(project, kind, linked.keySet());
             List<Row> rows = new ArrayList<>(found.records().size());
-            for (Subject subject : found.records()) {
+            for (RecordsOutsideMilestones.Subject subject : found.records()) {
                 List<TestScopeRepository.Link> own = linked.getOrDefault(
                         new TestScopeRepository.Owner(kind.name(), subject.id()), List.of());
                 Set<String> ids = caseIdsOf(own);
@@ -338,7 +317,7 @@ public class RecordChecks {
             return List.of();
         }
         Readings read = readings(project, milestoneId, kind, ids);
-        Map<String, String> texts = texts(kind, ids);
+        Map<String, String> texts = recordTexts.of(kind, ids);
         Map<String, List<String>> drops = kind == HistoryEntity.ISSUE ? Map.of() : items.dropTexts(kind.name(), ids);
         Map<String, TestCompletionWaiverRepository.Waiver> waived = waivers.latestOf(DeliverableTarget.of(kind), ids);
         List<Row> rows = new ArrayList<>(list.size());
@@ -434,101 +413,5 @@ public class RecordChecks {
             out.putAll(standings.ofScope(project, m.id(), caseIds, null));
         }
         return out;
-    }
-
-    private Map<String, String> texts(HistoryEntity kind, List<String> ids) {
-        Map<String, String> out = new HashMap<>();
-        if (kind == HistoryEntity.SPEC) {
-            for (Spec s : specs.findByIdIn(ids.stream().map(SpecId::of).toList())) {
-                if (s.acceptanceCriteria() != null) {
-                    out.put(s.id().value(), s.acceptanceCriteria());
-                }
-            }
-        } else if (kind == HistoryEntity.TASK) {
-            for (Task t : tasks.findByIdIn(ids.stream().map(TaskId::of).toList())) {
-                if (t.successCondition() != null) {
-                    out.put(t.id().value(), t.successCondition());
-                }
-            }
-        }
-        return out;
-    }
-
-    /** A record outside milestones as it is listed. */
-    private record Subject(String id, String title, String state) {
-    }
-
-    /** The records of one kind outside milestones that are listed, and those that are left out. */
-    private record Outside(List<Subject> records, List<Left> left) {
-    }
-
-    private Outside outside(String project, HistoryEntity kind, Set<TestScopeRepository.Owner> linked) {
-        return switch (kind) {
-            case ADR -> decisions(project);
-            case RULE -> rules(project, linked);
-            case PURPOSE -> purposes(project);
-            case ISSUE_CASE -> observedCases(project);
-            default -> throw new IllegalStateException("not a kind outside milestones: " + kind);
-        };
-    }
-
-    private Outside decisions(String project) {
-        List<Subject> listed = new ArrayList<>();
-        List<Left> left = new ArrayList<>();
-        for (Adr a : adrs.ofProject(ProjectId.of(project))) {
-            if (AdrStatus.VALID.contains(a.status())) {
-                listed.add(new Subject(a.id().value(), a.title(), a.status().name()));
-            } else {
-                left.add(new Left(a.id().value(), a.title(), a.status().name()));
-            }
-        }
-        return new Outside(listed, left);
-    }
-
-    /** The rules in effect in the project; a linked one that no longer is counts as left out. */
-    private Outside rules(String project, Set<TestScopeRepository.Owner> linked) {
-        long revision = workRules.findHead(project).map(WorkRuleReadRepository.HeadRow::revNo).orElse(0L);
-        List<Subject> listed = workRules.rulesOfProjectRev(project, revision).stream()
-                .map(r -> new Subject(r.ruleId(), r.title(), "")).toList();
-        Set<String> inEffect = new HashSet<>();
-        listed.forEach(r -> inEffect.add(r.id()));
-        List<Left> gone = linked.stream()
-                .filter(o -> Objects.equals(o.entity(), HistoryEntity.RULE.name()) && !inEffect.contains(o.id()))
-                .map(o -> new Left(o.id(), "", "")).toList();
-        return new Outside(listed, gone);
-    }
-
-    private Outside purposes(String project) {
-        List<Subject> listed = new ArrayList<>();
-        List<Left> left = new ArrayList<>();
-        for (PurposeRepository.Purpose p : purposes.ofProject(project)) {
-            if (p.state() == PurposeState.RETIRED) {
-                left.add(new Left(p.id(), p.text(), p.state().name()));
-            } else {
-                listed.add(new Subject(p.id(), p.text(), p.state().name()));
-            }
-        }
-        return new Outside(listed, left);
-    }
-
-    /** The observed cases of the issues of the project, each by the first line of what was observed and the state of its issue. */
-    private Outside observedCases(String project) {
-        List<IssueCase> all = issueCases.ofProject(project);
-        Map<String, String> states = new HashMap<>();
-        lookup.findAny(all.stream().map(c -> c.issueId().value()).distinct().toList())
-                .forEach(f -> states.put(f.row().id(), f.row().state()));
-        List<Subject> listed = new ArrayList<>();
-        List<Left> left = new ArrayList<>();
-        for (IssueCase c : all) {
-            String state = states.get(c.issueId().value());
-            String id = Long.toString(c.id());
-            String title = c.observation().lines().findFirst().orElse("");
-            if (LEFT_OUT.contains(state)) {
-                left.add(new Left(id, title, state));
-            } else {
-                listed.add(new Subject(id, title, state));
-            }
-        }
-        return new Outside(listed, left);
     }
 }
