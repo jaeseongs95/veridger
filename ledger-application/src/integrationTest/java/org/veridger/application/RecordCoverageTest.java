@@ -502,7 +502,8 @@ class RecordCoverageTest {
         String spec = specIn(s, "shared", "Works");
         link(s, "spec", spec, one, null);
         String other = s.otherProject();
-        s.grant(Scenario.AUTHOR, other, "read", "task");
+        // a link needs the write grant of its kind in the projects of both of its ends
+        s.grant(Scenario.AUTHOR, other, "read", "task", "spec_update");
         String foreign = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                 Fields.of(Scenario.taskFieldsIn(other, "elsewhere")), Scenario.REASON)).id();
         s.link("spec_task", spec, foreign);
