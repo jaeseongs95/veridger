@@ -584,6 +584,21 @@ class TestIngestPipelineBoundaryTest {
                 .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_author"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-6")
+    @Test
+    @DisplayName("a project with too many staged files takes no further one, whoever sends it")
+    void theRoomRefusesAProjectWithTooManyStagedFiles() {
+        TestIngestRepository ingests = mock(TestIngestRepository.class);
+        TestIngestRoom room = new TestIngestRoom(ingests, mock(), mock(UploadStagingRepository.class),
+                TestIngestProperties.defaults());
+        TestResultsOperation.Upload upload = new TestResultsOperation.Upload(10, Sha256.ofText("x"), TestIngestFormat.TEST_NDJSON);
+        TestIngestRoom.Destination run = new TestIngestRoom.Destination("M1", "ACME-TR-0001", null);
+        when(ingests.stagedInProject("P1", NOW)).thenReturn(TestIngestProperties.defaults().stagedPerProject());
+
+        assertThatThrownBy(() -> room.stage("P1", AUTHOR.value(), upload, run, NOW))
+                .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_project"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7740")
     @Test
     void aSyncOfAStagedFileIsRefusedWithoutAStoreAndAnUploadIsNot() {
