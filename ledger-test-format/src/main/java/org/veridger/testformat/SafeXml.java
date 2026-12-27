@@ -28,7 +28,7 @@ final class SafeXml {
     }
 
     /** Refuses an element that is nested too deep. */
-    static void requireBounds(XMLStreamReader xml, int depth, long line) {
+    static void requireBounds(int depth, long line) {
         if (depth > IngestLimits.MAX_XML_DEPTH) {
             throw new IngestFormatException(IngestProblem.TOO_DEEP, line);
         }

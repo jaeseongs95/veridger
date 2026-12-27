@@ -219,7 +219,7 @@ class AdrInputTest {
         AtomicReference<@Nullable Supplier<PageModel>> shown = new AtomicReference<>();
         // a key the page sent is kept, for the decision and for the page of its refusal
         String key = Scenario.uuid();
-        screens.changeStatus(OWNER, new StatusForm(HistoryEntity.ADR, a.id(), 2L, "DEPRECATED", Scenario.REASON, key),
+        screens.changeStatus(OWNER, new StatusForm(HistoryEntity.ADR, a.id(), 2L, "DEPRECATED", Scenario.REASON, key, null, null, null),
                 shown::set);
         assertThat(s.bean(AdrRepository.class).findById(AdrId.of(a.id())).orElseThrow().status())
                 .isEqualTo(AdrStatus.DEPRECATED);

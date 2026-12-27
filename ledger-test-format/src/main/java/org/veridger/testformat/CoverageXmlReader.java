@@ -79,7 +79,7 @@ final class CoverageXmlReader {
         private void start(XMLStreamReader xml) {
             String name = xml.getLocalName();
             open.push(name);
-            SafeXml.requireBounds(xml, open.size(), at);
+            SafeXml.requireBounds(open.size(), at);
             if (open.size() == 1) {
                 jacoco = "report".equals(name);
                 if (!jacoco && !"coverage".equals(name)) {

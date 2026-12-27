@@ -456,14 +456,14 @@ class ConsoleScreensTest {
         ItemStatusService.Choices choices = s.bean(ItemStatusService.class).choices("task", task.id());
         StatusForm stale = new StatusForm(HistoryEntity.TASK, task.id(), choices.version() + 100,
                 choices.targets().getFirst(),
-                Scenario.REASON, "operation-key-1");
+                Scenario.REASON, "operation-key-1", null, null, null);
         Expect.fails(() -> screens.changeTaskStatus(TestOwners.OWNER, stale, refused), ConflictCode.VERSION_CONFLICT);
         assertThat(refused.read().attributes()).containsEntry("statusForm", stale).containsEntry("statusFormFailed", true)
                 .containsEntry("statusOperationKey", "operation-key-1");
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(choices.state());
         StatusForm fresh = new StatusForm(HistoryEntity.TASK, task.id(), choices.version(),
                 choices.targets().getFirst(),
-                Scenario.REASON, Scenario.uuid());
+                Scenario.REASON, Scenario.uuid(), null, null, null);
         screens.changeTaskStatus(TestOwners.OWNER, fresh, moved);
         assertThat(moved.shown()).isEqualTo(1);
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(choices.targets().getFirst());

@@ -44,16 +44,6 @@ public class DetailScreens {
     public record StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
             @Nullable String reason, @Nullable String operationKey, @Nullable String verificationWaivedReason,
             @Nullable String testsWaivedReason, @Nullable String rulesWaivedReason) {
-
-        public StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
-                @Nullable String reason, @Nullable String operationKey) {
-            this(entity, id, version, to, reason, operationKey, null, null, null);
-        }
-
-        public StatusForm(HistoryEntity entity, String id, @Nullable Long version, @Nullable String to,
-                @Nullable String reason, @Nullable String operationKey, @Nullable String verificationWaivedReason) {
-            this(entity, id, version, to, reason, operationKey, verificationWaivedReason, null, null);
-        }
     }
 
     /** How many verification records of a record the card of its page shows: the latest and three before it. */

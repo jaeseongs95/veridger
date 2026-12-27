@@ -128,7 +128,7 @@ public final class JUnitXmlReader {
 
         private void start(XMLStreamReader xml) {
             depth++;
-            SafeXml.requireBounds(xml, depth, line);
+            SafeXml.requireBounds(depth, line);
             String name = xml.getLocalName();
             if (depth == 1) {
                 if (!"testsuites".equals(name) && !"testsuite".equals(name)) {

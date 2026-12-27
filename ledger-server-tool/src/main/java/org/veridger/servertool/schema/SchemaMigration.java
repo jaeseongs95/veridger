@@ -106,16 +106,14 @@ public class SchemaMigration {
             applied = target.migrate();
         } catch (InfrastructureException failed) {
             // nothing was changed in any of these cases: the operator is told what to do first
-            if (failed.code() == InfrastructureCode.SCHEMA_UPGRADE_PATH) {
-                throw new FailureException(ServerErrorCode.UPGRADE_PATH_REFUSED, failed, failed.args().toArray(String[]::new));
-            }
-            if (failed.code() == InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED) {
-                throw new FailureException(ServerErrorCode.UPGRADE_UNFINISHED, failed, failed.args().toArray(String[]::new));
-            }
-            if (failed.code() == InfrastructureCode.SCHEMA_ATTRIBUTE_NAME_TAKEN) {
-                throw new FailureException(ServerErrorCode.ATTRIBUTE_NAMES_TAKEN, failed, failed.args().toArray(String[]::new));
-            }
-            throw new FailureException(ServerErrorCode.MIGRATION_FAILED, failed, failed.getMessage());
+            String[] args = failed.args().toArray(String[]::new);
+            throw switch (failed.code()) {
+                case InfrastructureCode.SCHEMA_UPGRADE_PATH -> new FailureException(ServerErrorCode.UPGRADE_PATH_REFUSED, failed, args);
+                case InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED -> new FailureException(ServerErrorCode.UPGRADE_UNFINISHED, failed, args);
+                case InfrastructureCode.SCHEMA_ATTRIBUTE_NAME_TAKEN ->
+                        new FailureException(ServerErrorCode.ATTRIBUTE_NAMES_TAKEN, failed, args);
+                default -> new FailureException(ServerErrorCode.MIGRATION_FAILED, failed, failed.getMessage());
+            };
         } catch (DataAccessException failure) {
             throw new FailureException(ServerErrorCode.DATABASE_FAILED, failure);
         }

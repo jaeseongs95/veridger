@@ -125,7 +125,7 @@ public class WorkRuleDraftService {
         SetRow set = active(lockedAtDraftRev(setCode, expectedDraftRev));
         DraftRow draft = input.action() == WorkRuleDraftAction.RETIRE ? retireDraft(set, input) : changeDraft(set, input);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, setCode.value(),
-                "action=draft_" + input.action().name().toLowerCase(Locale.ROOT) + ", rule_id=" + draft.ruleId());
+                "action=draft_" + draft.action().name().toLowerCase(Locale.ROOT) + ", rule_id=" + draft.ruleId());
         return draft;
     }
 

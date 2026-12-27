@@ -134,7 +134,7 @@ class ConsoleFormOperationKeyTest {
 
         assertKeyRequired(key, () -> s.bean(AdrScreens.class).changeStatus(TestOwners.OWNER,
                 new StatusForm(HistoryEntity.ADR, adr.id(), adrVersion(s, adr.id()), "DEPRECATED", Scenario.REASON,
-                        key), failure));
+                        key, null, null, null), failure));
 
         assertThat(adrStatus(s, adr.id())).isEqualTo(AdrStatus.ACCEPTED);
         assertThat(s.history(HistoryEntity.ADR, adr.id())).hasSize(rows);
@@ -149,7 +149,7 @@ class ConsoleFormOperationKeyTest {
         AdrResult adr = acceptedAdr(s);
         int rows = s.history(HistoryEntity.ADR, adr.id()).size();
         StatusForm form = new StatusForm(HistoryEntity.ADR, adr.id(), adrVersion(s, adr.id()), "DEPRECATED",
-                Scenario.REASON, Scenario.uuid());
+                Scenario.REASON, Scenario.uuid(), null, null, null);
         AdrScreens screens = s.bean(AdrScreens.class);
 
         screens.changeStatus(TestOwners.OWNER, form, new Registered<>());
@@ -164,7 +164,7 @@ class ConsoleFormOperationKeyTest {
     private static StatusForm taskMove(Scenario s, SaveResult task, String key) {
         ItemStatusService.Choices choices = s.bean(ItemStatusService.class).choices("task", task.id());
         return new StatusForm(HistoryEntity.TASK, task.id(), choices.version(), choices.targets().getFirst(),
-                Scenario.REASON, key);
+                Scenario.REASON, key, null, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9576")
