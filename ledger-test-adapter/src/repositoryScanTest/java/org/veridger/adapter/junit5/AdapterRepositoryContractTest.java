@@ -427,27 +427,32 @@ class AdapterRepositoryContractTest {
 
     private static Optional<Path> findPythonWithPytest(Path workDir) throws InterruptedException {
         for (Path candidate : allOnPath(System.getenv("PATH"), "python3", "python")) {
-            if (hasPytest(candidate, workDir)) {
-                return Optional.of(candidate);
+            Optional<Path> python = interpreterWithPytest(candidate, workDir);
+            if (python.isPresent()) {
+                return python;
             }
         }
         return Optional.empty();
     }
 
-    private static boolean hasPytest(Path executable, Path workDir) throws InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder(executable.toString(), "-B", "-c", "import pytest")
+    /**
+     * The interpreter that {@code executable} runs, when it has pytest. The program on the PATH can be an alias of the Python install
+     * manager for Windows, which runs Python inside its own process: up to version 26.4 the standard input of that process is a closed
+     * handle once pytest captures the output, and a program that a test starts then fails with WinError 6.
+     */
+    private static Optional<Path> interpreterWithPytest(Path executable, Path workDir) throws InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder(executable.toString(), "-B", "-X", "utf8", "-c",
+                "import pytest, sys; print(sys.executable)")
                 .directory(workDir.toFile())
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
-        Process proc;
+        ProcessResult result;
         try {
-            proc = pb.start();
-            proc.getOutputStream().close();
+            result = runToEnd(pb);
         } catch (IOException unavailable) {
             // Capability probe across PATH candidates (skip broken alias stubs and continue scanning).
-            return false;
+            return Optional.empty();
         }
-        return proc.waitFor() == 0;
+        return result.exitCode() == 0 ? Optional.of(Path.of(result.output().strip())) : Optional.empty();
     }
 
     /** The programs of these names on the {@code path}, in the order of its folders and in each folder in the order of the names. */
