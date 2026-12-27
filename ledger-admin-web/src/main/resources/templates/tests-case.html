@@ -257,8 +257,9 @@
         </div>
       </dialog>
       <dialog id="card-milestones" class="modal-dialog card-dialog" aria-labelledby="card-milestones-title"
-              th:attr="data-open-on-load=${(formErrorDetail != null and milestoneFormFailed != null)
-                  or (param.card != null and param.card.contains('milestones'))}">
+              th:with="openOnLoad=${(formErrorDetail != null and milestoneFormFailed != null)
+                  or (param.card != null and param.card.contains('milestones'))}"
+              th:attr="data-open-on-load=${openOnLoad}">
         <div th:replace="~{record-cards :: cardHeader('card-milestones-title', #{milestones.related})}"></div>
         <div class="modal-body">
           <section class="card" aria-labelledby="case-milestones-heading">

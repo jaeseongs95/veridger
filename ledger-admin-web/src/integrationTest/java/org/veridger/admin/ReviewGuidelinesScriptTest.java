@@ -42,9 +42,11 @@ class ReviewGuidelinesScriptTest {
             // virtual time of the page does not wait for, so a scenario that waits by timers can look before the read has ended.
             File.prototype.arrayBuffer = () => Promise.resolve(window.awm.bytes.slice().buffer);
             window.addEventListener("error", (event) => { window.awm.errors.push(String(event.message)); });
+            // a page from a file resolves the address of a form to a path that starts with the drive of the file on Windows
+            const pathOf = (url) => new URL(String(url), window.location.href).pathname.replace(/^[/][A-Za-z]:/, "");
             window.fetch = (url, options) => {
               const body = options && options.body ? [...new URLSearchParams(options.body).entries()] : [];
-              window.awm.posts.push({ path: new URL(String(url), window.location.href).pathname,
+              window.awm.posts.push({ path: pathOf(url),
                 fields: body.map(([k, v]) => k + "=" + v) });
               return new Promise(() => {});
             };
@@ -52,7 +54,7 @@ class ReviewGuidelinesScriptTest {
               if (event.defaultPrevented) { return; }
               event.preventDefault();
               const form = event.target;
-              window.awm.posts.push({ path: new URL(form.action).pathname,
+              window.awm.posts.push({ path: pathOf(form.action),
                 fields: [...new FormData(form, event.submitter)].map(([k, v]) => k + "=" + v) });
             });
             window.awm.done = (results) => {

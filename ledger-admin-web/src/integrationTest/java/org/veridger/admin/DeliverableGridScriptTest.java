@@ -146,6 +146,7 @@ class DeliverableGridScriptTest extends AttachmentFolders {
                 """.formatted(JsonMapper.shared().writeValueAsString(view)));
         Path file = folder.resolve("page.html");
         Files.writeString(file, StaticAssets.relative(html).replaceFirst("<head>", "<head><script src=\"before.js\"></script>"));
-        return ScenarioResults.of(browser.get(), file, "grid-results", "the scenario", width, 900);
+        // in real time: the grid draws the rows of the tab that is shown in a frame
+        return ScenarioResults.inRealTime(browser.get(), file, "grid-results", "the scenario", width, 900);
     }
 }

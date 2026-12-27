@@ -467,7 +467,11 @@ export function connectModals(signal) {
   });
   listen("click", (event) => {
     const trigger = event.target.closest("[data-modal-open]");
-    if (trigger) { openFromTrigger(trigger); }
+    if (!trigger) { return; }
+    // a link to what its dialog holds opens the dialog only: the browser would go to the fragment, which is no place that takes
+    // the focus, and take the focus out of the dialog
+    if (trigger instanceof HTMLAnchorElement) { event.preventDefault(); }
+    openFromTrigger(trigger);
   });
 }
 

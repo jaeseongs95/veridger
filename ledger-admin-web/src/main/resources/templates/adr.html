@@ -43,9 +43,9 @@
     <div class="detail-main" data-parts th:attr="data-tabs=#{detail.sections}">
       <p class="hint adr-read-only" th:text="#{adr.readOnly}">This record is read-only here.</p>
       <section class="card" th:each="part : ${#strings.arraySplit('context,decision,alternatives,consequences', ',')}"
-               th:id="'adr-' + ${part}" th:attr="data-tab-label=${@labels.adrPart(part)}"
-               th:with="text=${part == 'context'} ? ${adr.context()} : (${part == 'decision'} ? ${adr.decision()} : (${part == 'alternatives'} ? ${adr.alternatives()} : ${adr.consequences()}))">
-        <h2 th:text="${@labels.adrPart(part)}">Context</h2>
+               th:id="'adr-' + ${part}" th:attr="data-tab-label=${label}"
+               th:with="label=${@labels.adrPart(part)}, text=${part == 'context'} ? ${adr.context()} : (${part == 'decision'} ? ${adr.decision()} : (${part == 'alternatives'} ? ${adr.alternatives()} : ${adr.consequences()}))">
+        <h2 th:text="${label}">Context</h2>
         <div th:if="${!#strings.isEmpty(text)}" class="md-prose" th:utext="${markdown.render(text)}">text</div>
         <p th:if="${#strings.isEmpty(text)}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
