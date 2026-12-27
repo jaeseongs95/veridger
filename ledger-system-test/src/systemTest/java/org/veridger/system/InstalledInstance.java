@@ -72,6 +72,15 @@ final class InstalledInstance {
         return platform == Platform.LINUX ? "/etc/" + LINUX_NAME : slash(etc());
     }
 
+    /**
+     * The key folder of the attachments as the rendered settings name it, outside the settings and the data folder: on Linux the
+     * path of a real installation ({@code /var/lib/<name>.attachment-keys}), on Windows {@code <home>/attachment-keys}.
+     */
+    String renderedAttachmentKeys() {
+        return platform == Platform.LINUX ? "/var/lib/" + LINUX_NAME + ".attachment-keys"
+                : slash(directory.resolve("attachment-keys"));
+    }
+
     /** The directory of the jars of the instance on this host. */
     Path lib() {
         return platform == Platform.LINUX ? directory.resolve("opt").resolve(LINUX_NAME) : directory.resolve("lib");
@@ -135,7 +144,7 @@ final class InstalledInstance {
 
     /**
      * Spring property overrides that map the Linux FHS attachment paths ({@code /var/lib/<name>/attachments} and
-     * {@code /etc/<name>/attachment-keys}) below the temporary {@code --root} so non-root system tests never touch
+     * {@code /var/lib/<name>.attachment-keys}) below the temporary {@code --root} so non-root system tests never touch
      * {@code /var/lib} or {@code /etc}. Empty on Windows, where {@code render-deploy --home} already writes paths below
      * the temporary home.
      */
@@ -145,7 +154,8 @@ final class InstalledInstance {
         }
         return List.of(
                 "--ledger.attachments.directory=" + slash(directory.resolve("var").resolve("lib").resolve(LINUX_NAME).resolve("attachments")),
-                "--ledger.attachments.key-directory=" + slash(etc().resolve("attachment-keys")));
+                "--ledger.attachments.key-directory="
+                        + slash(directory.resolve("var").resolve("lib").resolve(LINUX_NAME + ".attachment-keys")));
     }
 
     /**

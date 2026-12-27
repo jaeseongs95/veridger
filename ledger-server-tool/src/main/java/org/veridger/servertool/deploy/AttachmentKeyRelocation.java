@@ -3,7 +3,6 @@
 package org.veridger.servertool.deploy;
 
 import java.io.IOException;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryStream;
@@ -12,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -23,6 +21,7 @@ import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 import org.veridger.servertool.FolderRemoval;
@@ -59,8 +58,19 @@ public final class AttachmentKeyRelocation {
             Files.move(from, to, StandardCopyOption.ATOMIC_MOVE);
         }
 
+        /**
+         * Writes {@code target}, which has to be free, as the bytes of {@code source}: a temporary file of the folder that takes
+         * the name only when it is whole and flushed. Where there are POSIX permissions it has the owner, group and mode of the
+         * source from the start.
+         */
         default void copy(Path source, Path target) throws IOException {
-            Files.copy(source, target, StandardCopyOption.COPY_ATTRIBUTES, LinkOption.NOFOLLOW_LINKS);
+            NewFile protection = FileKind.of(source) == FileKind.POSIX ? NewFile.like(PosixAccess.read(source))
+                    : NewFile.of(NewFileMode.PRIVATE);
+            try (PinnedDirectory folder = PinnedDirectory.open(source.getParent())) {
+                HostDatabaseUpdate.writePinned(target.getParent(), target.getFileName().toString(),
+                        protection.over(NewFile.Existing.NOTHING),
+                        out -> folder.copyTo(source.getFileName().toString(), Long.MAX_VALUE, out));
+            }
         }
 
         default void delete(Path path) throws IOException {
@@ -182,6 +192,11 @@ public final class AttachmentKeyRelocation {
                     + "nothing was moved. Compare the files, keep one folder with every key at the place that the settings name, "
                     + "remove the other one and run the update again.");
         }
+        // below a staging root nothing has made the folders above the new place yet; on a host they are there
+        Path above = to.toAbsolutePath().getParent();
+        if (above != null && !Files.isDirectory(above)) {
+            Files.createDirectories(above);
+        }
         try {
             files.rename(from, to);
         } catch (AtomicMoveNotSupportedException otherVolume) {
@@ -248,9 +263,6 @@ public final class AttachmentKeyRelocation {
 
     private static void copyVerified(Path source, Path target, FileOps files) throws IOException {
         files.copy(source, target);
-        try (FileChannel channel = FileChannel.open(target, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-            channel.force(true);
-        }
         protectLike(source, target);
         if (Files.mismatch(source, target) != -1L) {
             throw new IOException("The copy of the attachment key " + source.getFileName() + " differs from the original");
