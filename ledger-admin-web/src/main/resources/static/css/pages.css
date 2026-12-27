@@ -1199,7 +1199,56 @@
   }
 
   .verification-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-2);
     min-width: 0;
+    margin: 0;
+  }
+
+  .verification-immutable {
+    margin: var(--space-3) 0 0;
+  }
+
+  /* one target per row: its kind, its ID with the title, and its state at the end */
+  .target-rows {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .target-row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    column-gap: var(--space-3);
+    align-items: center;
+    padding: var(--space-2) 0;
+  }
+
+  .target-row + .target-row {
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .target-kind {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .target-link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-2);
+    min-width: 0;
+  }
+
+  .target-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .verifications-filters .filter-grid {
