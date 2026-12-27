@@ -591,7 +591,7 @@
 </dialog>
 
 <!-- the deliverables of one record as a grid -->
-<div th:fragment="deliverables" class="table-wrap" role="region" tabindex="0" th:attr="aria-label=#{deliverables.title}">
+<div th:fragment="deliverables" class="table-wrap item-deliverables" role="region" tabindex="0" th:attr="aria-label=#{deliverables.title}">
   <!--/*@thymesVar id="items" type="java.util.List<org.veridger.application.read.DetailService.DeliverableView>"*/-->
   <table class="item-deliverables-table adaptive-table" role="table">
     <caption class="sr-only" th:text="#{deliverables.title}">Deliverables</caption>

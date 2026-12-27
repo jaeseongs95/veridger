@@ -2604,6 +2604,12 @@
     gap: var(--space-1);
   }
 
+  /* beside the reference and the time of a record there is no room for two buttons in one line with every font */
+  .item-deliverables .attached-file-actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
+
   .deliverable-source {
     margin: var(--space-1) 0 0;
     font-size: var(--text-sm);

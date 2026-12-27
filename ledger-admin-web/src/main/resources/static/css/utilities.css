@@ -76,6 +76,12 @@
     white-space: nowrap;
   }
 
+  /* a date goes to the next line as a whole, and breaks inside only when no line is wide enough for it (enlarged text on a phone) */
+  .facts .time-part {
+    display: inline-block;
+    white-space: normal;
+  }
+
   .cell-owner {
     overflow-wrap: anywhere;
   }

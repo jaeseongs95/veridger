@@ -142,7 +142,7 @@ class DeliverablesPageTest {
         String issueRow = row(list, r.issueRow());
         String from = "/deliverables?project%3D" + r.project().project() + "%26limit%3D50";
         assertThat(issueRow).contains("href=\"/deliverables/" + r.issueRow() + "?from=" + from + "\"",
-                "aria-label=\"Open deliverable #" + r.issueRow() + "\"", ">#" + r.issueRow() + "</a>",
+                "aria-label=\"Open deliverable #" + r.issueRow() + "\"", ">#<span>" + r.issueRow() + "</span></a>",
                 "href=\"/deliverables?project=" + r.project().project() + "\">" + r.project().code() + "</a>",
                 ">Issue</span>", "href=\"/issues/" + r.issue() + "\">" + r.issue() + "</a>", ">Issue with evidence</span>",
                 ">Code change</span>", "Fixed the &lt;script&gt;alert(1)&lt;/script&gt; issue",
