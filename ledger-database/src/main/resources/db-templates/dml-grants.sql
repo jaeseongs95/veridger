@@ -97,6 +97,7 @@ GRANT SELECT, INSERT, UPDATE ON test_ms_summary TO ${dml_account};
 GRANT SELECT, INSERT ON test_completion_waiver TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON test_ingest TO ${dml_account};
 GRANT SELECT, INSERT, DELETE ON test_ingest_file TO ${dml_account};
+GRANT SELECT, INSERT, UPDATE, DELETE ON test_job TO ${dml_account};
 GRANT SELECT, UPDATE ON work_rule_lock TO ${dml_account};
 GRANT SELECT, INSERT ON code_namespace TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON work_rule_set TO ${dml_account};

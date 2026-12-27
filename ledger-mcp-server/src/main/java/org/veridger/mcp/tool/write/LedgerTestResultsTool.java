@@ -14,6 +14,7 @@ import org.veridger.mcp.tool.TestResultInput;
 import org.veridger.mcp.tool.TestUploadInput;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.mcp.upload.TestJobRunner;
 import org.veridger.mcp.upload.TestUploadAnswers;
 
 /**
@@ -27,6 +28,7 @@ public class LedgerTestResultsTool implements ToolAdapter {
 
     private final TestResultsFlow tests;
     private final TestUploadAnswers answers;
+    private final TestJobRunner background;
 
     @Override
     public String toolName() {
@@ -44,11 +46,16 @@ public class LedgerTestResultsTool implements ToolAdapter {
             @Nullable List<@Nullable TestResultInput> results,
             @McpToolParam(description = "param.test_upload", required = false) @Nullable TestUploadInput upload,
             @McpToolParam(description = "param.test_ingest_id", required = false) @Nullable String ingest_id,
+            @McpToolParam(description = "param.test_background", required = false) @Nullable Boolean background,
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
-        return answers.answer(tests.record(_hostAttestation, new TestResultsCommand(operationKey, project_id,
+        TestResultsCommand command = new TestResultsCommand(operationKey, project_id,
                 milestone_id, milestone, run_key, environment, TestResultInput.inputs(results), TestUploadInput.input(upload),
-                ingest_id, reason)));
+                ingest_id, reason);
+        if (!Boolean.TRUE.equals(background)) {
+            return answers.answer(tests.record(_hostAttestation, command));
+        }
+        return this.background.publish(_hostAttestation, command).either(answers::answer, WriteOutputs::testResultsWaiting);
     }
 }

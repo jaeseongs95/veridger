@@ -51,6 +51,7 @@ final class TableReadProbes {
         TEST_MS_SUMMARY("test_ms_summary", "SELECT COUNT(*) FROM test_ms_summary WHERE 1 = 0"),
         TEST_COMPLETION_WAIVER("test_completion_waiver", "SELECT COUNT(*) FROM test_completion_waiver WHERE 1 = 0"),
         TEST_INGEST("test_ingest", "SELECT COUNT(*) FROM test_ingest WHERE 1 = 0"),
+        TEST_JOB("test_job", "SELECT COUNT(*) FROM test_job WHERE 1 = 0"),
         TEST_INGEST_FILE("test_ingest_file", "SELECT COUNT(*) FROM test_ingest_file WHERE 1 = 0"),
         ID_COUNTER("id_counter", "SELECT COUNT(*) FROM id_counter WHERE 1 = 0"),
         TASK("task", "SELECT COUNT(*) FROM task WHERE 1 = 0"),

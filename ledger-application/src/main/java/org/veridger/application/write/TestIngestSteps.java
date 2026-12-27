@@ -224,6 +224,12 @@ class TestIngestSteps {
     @Transactional(readOnly = true)
     public Start start(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
+        return startAccepted(author, project, ingestId);
+    }
+
+    /** As {@link #start} for a call whose author was proven when it was accepted. */
+    @Transactional(readOnly = true)
+    public Start startAccepted(AuthorId author, ProjectId project, String ingestId) {
         gate.requireLive(author, new Target(project, Scope.TEST_UPLOAD));
         return loadStart(author, null, project, ingestId);
     }
@@ -270,6 +276,12 @@ class TestIngestSteps {
     @Transactional(readOnly = true)
     public ManifestStart startManifest(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
+        return startManifestAccepted(author, project, ingestId);
+    }
+
+    /** As {@link #startManifest} for a call whose author was proven when it was accepted. */
+    @Transactional(readOnly = true)
+    public ManifestStart startManifestAccepted(AuthorId author, ProjectId project, String ingestId) {
         gate.requireLive(author, new Target(project, Scope.TEST_SYNC));
         return loadManifestStart(author, null, project, ingestId);
     }

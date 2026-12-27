@@ -70,6 +70,7 @@ repository that reads several states at once is named without a method. A schema
 | `test_completion_waiver` | `ix_tcwv_target` | Completions of a record without its tests | `TestCompletionWaiverRepository.ofTarget`, `AttentionQueryRepository` | `target_entity`, `target_id` | `history_id` (order) |
 | `test_ingest` | `ix_ting_project` | Uploaded files of a project | `TestIngestRepository.stagedInProject` | `project_id`, `state` | - |
 | `test_ingest` | `ix_ting_purge` | Kept files whose time is over, and their size | `TestIngestRepository.due`, `TestIngestRepository.keptBytes` | `state` | `purge_after` (range) |
+| `test_job` | `ix_tjob_state` | Accepted calls that nobody carries out, and ended ones to clean up | `TestJobRepository.left`, `TestJobRepository.deleteEnded` | `state` | `changed_at` (range) |
 | `test_oidc_jti` | `ix_test_oidc_jti_exp` | Used CI identities to clean up | `OidcJtiRepository.pruneExpired` | - | `expires_at` (range, order) |
 | `test_oidc_trust` | `ix_test_oidc_trust_iss` | Active trust policies of an issuer | `OidcTrustRepository.hasActivePolicyForIssuer` | `issuer`, `state` | - |
 | `test_oidc_trust` | `ix_test_oidc_trust_proj` | Trust policies of a project | `OidcTrustRepository.listActiveByProjectAndIssuer`, `OidcTrustRepository.listByProject` | `project_id`, `state` | `id` (order) |

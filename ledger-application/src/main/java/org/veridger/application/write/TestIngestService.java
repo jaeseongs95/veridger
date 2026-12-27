@@ -27,6 +27,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestFormat;
+import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
 
@@ -63,6 +64,16 @@ public class TestIngestService {
             write(start, read(start));
         }
         return publisher.results(actor, command);
+    }
+
+    /** As {@link #publish} for a call whose author was proven when it was accepted. */
+    TestResultsResult publishAccepted(AuthorId author, TestResultsCommand command) {
+        Start start = steps.startAccepted(author, ProjectId.of(command.projectId()),
+                TestResultsOperation.ingestId(command.ingestId()));
+        if (!start.read()) {
+            write(start, read(start));
+        }
+        return publisher.resultsAccepted(author, command);
     }
 
     /** CI-authenticated variant of {@link #publish}: reads the staged file outside any transaction, then publishes. */

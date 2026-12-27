@@ -86,6 +86,15 @@ public class WriteGate {
             AnsweredCall answered, @Nullable Predicate<Target> preAuthorized) {
         // outside a tool call there is no tool and no digest: that is the call ToolCall.Outside, which matches nothing signed
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
+        return admit(author, channel, lookup, answered, preAuthorized);
+    }
+
+    /**
+     * As {@link #open} for an author who was proven before: the call was accepted then and is carried out now, by the grants that
+     * the author has now.
+     */
+    public GateSession admit(AuthorId author, Channel channel, Supplier<Resolution> lookup, AnsweredCall answered,
+            @Nullable Predicate<Target> preAuthorized) {
         Resolution resolution = lookup.get();
         LedgerException failure = resolution.failure();
         if (failure != null) {

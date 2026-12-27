@@ -5,17 +5,20 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.mcp.support.Args;
 import org.veridger.mcp.support.AttachmentCalls;
@@ -192,6 +195,35 @@ class TestIngestTransferTest {
         WriteOutputs.TestUpload syncedUpload = Objects.requireNonNull(synced.upload());
         assertThat(syncedUpload.state()).isEqualTo("PARSED");
         assertThat(syncedUpload.ticket()).isNull();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10343")
+    @Test
+    @DisplayName("with background=true the call is answered while the work waits, the same call sent again ends in the usual answer, and a call without a file does not take it")
+    void theSameCallAsksForWorkInTheBackground(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String project = scenario.projectId();
+        prepare(scenario, MILESTONE);
+        String author = scenario.actorWith("ingest", "test_sync");
+        byte[] manifest = manifest(TestCaseCalls.create(session, project, "UNIT", "Acme one"),
+                TestCaseCalls.create(session, project, "UNIT", "Acme two"));
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(session.ok("ledger_test_sync", Calls.write(author, "project_id",
+                project, "milestone", MILESTONE, "upload", uploadOf(manifest)), WriteOutputs.TestSynced.class).upload());
+        assertThat(http.post(upload.ticket(), Chunk.ofTestFile(upload.ingestId(), 0, manifest)).statusCode()).isEqualTo(200);
+
+        Map<String, Object> call = Calls.write(author, "project_id", project, "ingest_id", upload.ingestId(), "background", true);
+        WriteOutputs.TestSynced first = session.ok("ledger_test_sync", call, WriteOutputs.TestSynced.class);
+        assertThat(first.status()).isNull();
+        assertThat(first.tests()).isZero();
+        assertThat(Objects.requireNonNull(first.background()).state()).isEqualTo("WAITING");
+
+        WriteOutputs.TestSynced synced = Awaitility.await("the end of the work").atMost(Duration.ofSeconds(30))
+                .until(() -> session.ok("ledger_test_sync", call, WriteOutputs.TestSynced.class), answer -> answer.background() == null);
+        assertThat(synced.status()).isEqualTo(WriteStatus.COMMITTED);
+        assertThat(synced.linkedCases()).isEqualTo(2);
+        assertThat(Objects.requireNonNull(synced.upload()).state()).isEqualTo("PARSED");
+
+        assertThat(session.failed("ledger_test_sync", Calls.write(author, "project_id", project, "milestone", MILESTONE, "upload",
+                uploadOf(manifest), "background", true)).code()).isEqualTo("VALIDATION_FAILED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9683")

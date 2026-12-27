@@ -70,6 +70,7 @@
 | `test_completion_waiver` | `ix_tcwv_target` | 시험 없이 완료한 기록 | `TestCompletionWaiverRepository.ofTarget`, `AttentionQueryRepository` | `target_entity`, `target_id` | `history_id` (순서) |
 | `test_ingest` | `ix_ting_project` | 프로젝트에 올린 파일 | `TestIngestRepository.stagedInProject` | `project_id`, `state` | - |
 | `test_ingest` | `ix_ting_purge` | 보관 기간이 지난 파일과 그 크기 | `TestIngestRepository.due`, `TestIngestRepository.keptBytes` | `state` | `purge_after` (범위) |
+| `test_job` | `ix_tjob_state` | 접수했으나 아무도 실행하지 않는 호출과, 정리할 끝난 호출 | `TestJobRepository.left`, `TestJobRepository.deleteEnded` | `state` | `changed_at` (범위) |
 | `test_oidc_jti` | `ix_test_oidc_jti_exp` | 정리할 사용된 CI 신원 | `OidcJtiRepository.pruneExpired` | - | `expires_at` (범위, 순서) |
 | `test_oidc_trust` | `ix_test_oidc_trust_iss` | 한 발급자의 활성 신뢰 정책 | `OidcTrustRepository.hasActivePolicyForIssuer` | `issuer`, `state` | - |
 | `test_oidc_trust` | `ix_test_oidc_trust_proj` | 프로젝트의 신뢰 정책 | `OidcTrustRepository.listActiveByProjectAndIssuer`, `OidcTrustRepository.listByProject` | `project_id`, `state` | `id` (순서) |

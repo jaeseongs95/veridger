@@ -26,8 +26,8 @@
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
 | `ledger_adr_save` | author | 아키텍처 결정 기록을 만들거나 바꿉니다(`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`). [아키텍처 결정 기록](#아키텍처-결정-기록)을 참고하세요 |
 | `ledger_test_case_save` | author | 프로젝트의 테스트 케이스 하나를 만들거나 수정합니다(`project_id`, `TEST_CASE_KIND`의 `kind`, `title`, `purpose`, 선택 `summary`, `preconditions`, `inputs`, `steps`, `expected_result`, `postconditions`, `environment`, `priority`, `tags`, 수정 시 `state`, 생성 시 `milestone_ids` 또는 `milestones`와 `spec_ids`, `id`, `expected_version`, `reason`). 서버가 번호 `<PROJECT_CODE>-TC-<KIND>-<NNNN>`을 주며, 이 번호를 케이스를 확인하는 테스트에 적고 결과를 보낼 때도 이 번호로 케이스를 가리킵니다 |
-| `ledger_test_sync` | author | 어느 테스트가 어느 케이스를 확인하는지 묶음(suite) 단위로 서버에 알립니다(`project_id`, 선택 `milestone_id`, `milestone`, `milestone_ids`, `milestones`, `source_ref`, `reason`). 동기화는 그 묶음에 대해 알던 테스트를 모두 바꾸고, 테스트에 적힌 번호의 케이스에 연결하며, 케이스를 만들거나 고치거나 폐기하지 않습니다. 테스트는 셋 중 하나로 줍니다: `suite`와 최대 200개의 인라인 `tests`(`name`, `case_kind`, `case_ids`, 선택 `framework`, `path`, `disabled`), `ledger-cli tests-sync send`가 뒤이어 보낼 v3 매니페스트 파일의 `size`와 `sha256`을 담은 `upload`, 또는 그 파일의 `ingest_id`입니다 |
-| `ledger_test_results` | author | 마일스톤에 연결된 케이스에 대한 테스트 실행 하나를 기록합니다(`project_id`, `milestone_id` 또는 `milestone`, 선택 `run_key`와 `environment`, `reason`). 방법은 셋 중 하나입니다. `case_id`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`, `parts`를 가진 `results` 최대 200개를 직접 쓰거나, `upload`(`ledger-cli tests-upload`가 HTTP로 보낼 파일의 `size`, `sha256`, `format`; 답에 `ingest_id`와 서명된 `ticket`이 옵니다)를 주거나, 파일이 도착한 뒤 `ingest_id`를 주면 파일을 읽고 실행을 발행합니다. 같은 `run_key`에 같은 결과나 파일이면 그 실행을 다시 답하고(`replayed`), 다르면 거부합니다(`TEST_RUN_KEY_REUSED`) |
+| `ledger_test_sync` | author | 어느 테스트가 어느 케이스를 확인하는지 묶음(suite) 단위로 서버에 알립니다(`project_id`, 선택 `milestone_id`, `milestone`, `milestone_ids`, `milestones`, `source_ref`, `reason`). 동기화는 그 묶음에 대해 알던 테스트를 모두 바꾸고, 테스트에 적힌 번호의 케이스에 연결하며, 케이스를 만들거나 고치거나 폐기하지 않습니다. 테스트는 셋 중 하나로 줍니다: `suite`와 최대 200개의 인라인 `tests`(`name`, `case_kind`, `case_ids`, 선택 `framework`, `path`, `disabled`), `ledger-cli tests-sync send`가 뒤이어 보낼 v3 매니페스트 파일의 `size`와 `sha256`을 담은 `upload`, 또는 그 파일의 `ingest_id`입니다. `ingest_id`와 함께 `background: true`를 주면 서버가 작업을 따로 합니다([백그라운드 작업](#백그라운드-작업)) |
+| `ledger_test_results` | author | 마일스톤에 연결된 케이스에 대한 테스트 실행 하나를 기록합니다(`project_id`, `milestone_id` 또는 `milestone`, 선택 `run_key`와 `environment`, `reason`). 방법은 셋 중 하나입니다. `case_id`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`, `parts`를 가진 `results` 최대 200개를 직접 쓰거나, `upload`(`ledger-cli tests-upload`가 HTTP로 보낼 파일의 `size`, `sha256`, `format`; 답에 `ingest_id`와 서명된 `ticket`이 옵니다)를 주거나, 파일이 도착한 뒤 `ingest_id`를 주면 파일을 읽고 실행을 발행합니다. 같은 `run_key`에 같은 결과나 파일이면 그 실행을 다시 답하고(`replayed`), 다르면 거부합니다(`TEST_RUN_KEY_REUSED`). `ingest_id`와 함께 `background: true`를 주면 서버가 작업을 따로 합니다([백그라운드 작업](#백그라운드-작업)) |
 | `ledger_rule_propose` | author | 프로젝트에 새 작업 규칙 추가·기존 규칙 수정·폐기를 제안합니다(`project_id`, `set_code`, `action` `ADD`/`CHANGE`/`RETIRE`, `target_rule_id`, `title`, `body`, `level`, `phases`, `role`, `kind`, `adr_ref`, `source_quote`, `overrides_rule_id`, `reason`). `rule_propose` 권한이 필요하며 직접 게시하지 않습니다 |
 | `ledger_rules_ack` | author | 프로젝트의 현재 게시된 작업 규칙을 이 세션이 확인했음을 기록합니다(`project_id`, `rules_rev`, `rules_sha256`). 프로젝트의 유효한 권한 아무거나 있으면 됩니다(별도 권한 없음) |
 | `ledger_rule_drafts` | reviewer | 프로젝트 자체 규칙 세트의 초안, 열린 제안, 차이 미리보기, 현재 `draft_rev`를 서명 조회합니다(`project_id`, `operationKey` 없음). `rule_publish` 권한이 필요하며 규칙 본문과 제안에 `untrusted_content=true`를 표시합니다 |
@@ -345,6 +345,16 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `DRAFT_EXISTS` | 제안한 규칙에 게시 대기 초안이 이미 있어 수락하면 그 초안이 사라집니다. 초안과 제안은 그대로 남습니다. 초안을 게시하거나(`ledger_rules_publish`) 소유자가 관리 웹에서 버린 뒤 다시 결정합니다. 초안을 게시하기 전에 만든 제안은 규칙의 옛 판을 바탕으로 하므로 새 제안을 요청합니다. |
 | `RULES_LIMIT` | 게시하거나 세트를 연결하기 전에 세트당 활성 규칙 수(200건) 또는 프로젝트당 정규 적용 크기(65,536바이트) 이하로 줄입니다. |
 | `NO_CHANGE` | 초안이 최신 개정과 동일한 정규 규칙 세트 해시를 만듭니다. 초안을 수정한 뒤 다시 게시합니다. |
+
+### 백그라운드 작업
+
+`ingest_id`를 준 `ledger_test_sync`와 `ledger_test_results`는 파일을 읽어 그 내용을 모두 쓰므로, 파일에 담긴 것이 많을수록 오래 걸립니다. `background: true`를 주면 서버가 호출을 접수하고 작업을 따로 하므로 클라이언트는 다른 일을 이어 갈 수 있습니다.
+
+1. 첫 호출은 호출한 이, 그 권한, 파일이 도착했는지를 확인합니다. 응답에는 `background`가 있습니다: `state`(`WAITING` 또는 `RUNNING`), `accepted_at`, 그리고 작업이 시작되었으면 `started_at`입니다. `status`는 아직 없고 모든 수는 0입니다.
+2. 같은 `operationKey`로 같은 호출을 다시 보내면 작업이 어디까지 왔는지 알려 줍니다. 작업이 끝났으면 `background` 없이 부를 때와 같은 응답을 주거나, 작업이 거절된 이유로 실패합니다.
+3. 거절된 뒤에는 고친 호출을 새 `operationKey`로 보냅니다.
+
+호출을 몇 번 보내도 작업은 한 번만 합니다. 서버가 다시 시작해도 작업은 이어지며, 작업할 때 작성자의 권한을 다시 확인합니다. `background` 없는 호출은 지금처럼 작업이 끝난 뒤에 응답합니다.
 
 ## 첨부
 

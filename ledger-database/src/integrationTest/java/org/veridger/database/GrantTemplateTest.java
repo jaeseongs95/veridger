@@ -136,7 +136,7 @@ class GrantTemplateTest {
             Map.entry(Set.of("SELECT", "INSERT", "UPDATE", "DELETE"),
                     Set.of("admin_session_family", "admin_session_token", "grant_preset", "oauth_auth_code", "oauth_client",
                     "oauth_pending_consent", "oauth_refresh_token", "oauth_token_family", "test_case_milestone",
-                    "test_case_state", "test_case_test", "test_ci_exchange", "upload_staging", "work_rule_draft",
+                    "test_case_state", "test_case_test", "test_ci_exchange", "test_job", "upload_staging", "work_rule_draft",
                     "work_rule_set_project")));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0289")

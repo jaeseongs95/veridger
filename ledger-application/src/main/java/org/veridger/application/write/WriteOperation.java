@@ -6,11 +6,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiCaller;
+import org.veridger.application.gate.AnsweredCall;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
@@ -126,15 +129,26 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      */
     final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command,
             @Nullable BatchBuffer batch) {
+        return run(channel, command, batch, (lookup, answered) -> tools.gate().open(actor, boundOperationKey, channel, lookup,
+                answered, batch == null ? null : batch::isAuthorized));
+    }
+
+    /** For a call whose author was proven when it was accepted, now that it is carried out. Must be called inside a transaction. */
+    final R runAccepted(AuthorId author, C command) {
+        return run(Channel.AUTHOR, command, null, (lookup, answered) -> tools.gate().admit(author, Channel.AUTHOR, lookup,
+                answered, null));
+    }
+
+    private R run(Channel channel, C command, @Nullable BatchBuffer batch,
+            BiFunction<Supplier<Resolution>, AnsweredCall, GateSession> open) {
         AtomicReference<ReceiptService.@Nullable LoadedReceipt> preloadedReceipt = new AtomicReference<>();
-        GateSession session = tools.gate().open(actor, boundOperationKey, channel, () -> resolve(command, channel),
+        GateSession session = open.apply(() -> resolve(command, channel),
                 (author, now) -> {
                     ReceiptService.LoadedReceipt found = tools.receipts().find(author, command.operationKey());
                     preloadedReceipt.set(found);
                     return tools.receipts().answered(found, operation, resultType)
                             .map(stored -> targetsAnswered(command, stored, now));
-                },
-                batch == null ? null : batch::isAuthorized);
+                });
         anyGrantProject(command).ifPresent(project -> tools.gate().requireAnyLiveOnProject(session.author(), project));
         return execute(session, command, batch, preloadedReceipt.get()).result();
     }

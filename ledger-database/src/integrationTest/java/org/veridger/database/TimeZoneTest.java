@@ -63,6 +63,7 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestJobRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.VerificationRepository;
@@ -124,6 +125,7 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestJobState;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.rule.VerificationVerdict;
@@ -349,6 +351,9 @@ class TimeZoneTest {
             expected.put("test_ingest.created_at", I.plusSeconds(42));
             expected.put("test_ingest.purge_after", I.plusSeconds(43));
             expected.put("test_ingest_file.created_at", I.plusSeconds(44));
+            expected.put("test_job.accepted_at", I.plusSeconds(65));
+            expected.put("test_job.started_at", I.plusSeconds(66));
+            expected.put("test_job.changed_at", I.plusSeconds(66));
             expected.put("test_completion_waiver.waived_at", I.plusSeconds(45));
             expected.put("work_rule_ver.created_at", I.plusSeconds(46));
             expected.put("work_rule_rev.published_at", I.plusSeconds(47));
@@ -425,6 +430,11 @@ class TimeZoneTest {
                     + "created_at) VALUES ('00000000-0000-0000-0000-000000000002', 1, :key, 'k1', 1, :sha, :at)")
                     .param("key", "e".repeat(32)).param("sha", "f".repeat(64))
                     .param("at", UtcTime.toDb(I.plusSeconds(44))).update();
+            TestJobRepository jobs = ctx.bean(TestJobRepository.class);
+            TestJobRepository.Key job = new TestJobRepository.Key("claude:a", "job");
+            jobs.insert(new TestJobRepository.Job(job, ReceiptOperation.TEST_SYNC, p, "00000000-0000-0000-0000-000000000002",
+                    "{}", TestJobState.WAITING, 0, null, I.plusSeconds(65), null));
+            jobs.begin(job, I, I.plusSeconds(66));
         });
     }
 
