@@ -84,20 +84,27 @@ public class DetailScreens {
 
     /** Attaches the issue to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the issue page. */
     public void changeIssueMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(issueModel(id), HistoryEntity.ISSUE, id, null));
+        failure.show(() -> refusedMilestone(withStatusPanel(issueModel(id), HistoryEntity.ISSUE, id, null)));
         milestones.changeItemMilestone(HistoryEntity.ISSUE, id, name, !remove);
     }
 
     /** Attaches the spec to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the spec page. */
     public void changeSpecMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(specModel(id), HistoryEntity.SPEC, id, null));
+        failure.show(() -> refusedMilestone(withStatusPanel(specModel(id), HistoryEntity.SPEC, id, null)));
         milestones.changeItemMilestone(HistoryEntity.SPEC, id, name, !remove);
     }
 
     /** Attaches the task to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the task page. */
     public void changeTaskMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
-        failure.show(() -> withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null));
+        failure.show(() -> refusedMilestone(withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null)));
         milestones.changeItemMilestone(HistoryEntity.TASK, id, name, !remove);
+    }
+
+    /** The page whose milestone panel tells the refusal: no other form of the page was sent. */
+    private static PageModel refusedMilestone(PageModel page) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
+        model.put("milestoneFormFailed", true);
+        return new PageModel(model, page.sessions());
     }
 
     /** Moves the issue to another state as the owner; returns the required work rules that the completion went past. */
