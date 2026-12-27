@@ -131,6 +131,7 @@ class GrantTemplateTest {
                     Set.of("adr_link", "grant_preset_scope", "issue_relation", "issue_rule_link", "issue_spec",
                     "issue_task", "milestone_item", "project_attr", "spec_task", "test_case_spec", "test_case_tag",
                     "test_ingest_file", "test_oidc_jti", "test_result_part", "test_scope_drop", "test_scope_member",
+                    "test_case_demand",
                     "test_selector")),
             // working state and what the retention removes
             Map.entry(Set.of("SELECT", "INSERT", "UPDATE", "DELETE"),

@@ -42,12 +42,22 @@ public class TestsCards {
             String reason, String waivedBy, Instant waivedAt) {
     }
 
+    /** One case that a reviewer asked back with the return of {@code historyId}, and whether the scope has it again and it is met. */
+    public record AskedCaseView(String caseId, String title, String askedBy, Instant askedAt, String reason, long historyId,
+            boolean met) {
+    }
+
     /** Test scope, standings tally, and completion waivers rendered in the detail page tests-card. */
     public record TestsCardView(boolean enabled, boolean supported, boolean gateEnabled, boolean hasScope,
             String projectId, @Nullable String milestoneId, @Nullable String milestoneName, int members, int met,
             int unmet, boolean blocks, List<ScopeSelectorView> selectors,
             List<UnmetScopeCaseView> unmetPreview, boolean hasMoreUnmet,
-            List<TestCompletionWaiverView> completionWaivers, List<DroppedTestView> dropped) {
+            List<TestCompletionWaiverView> completionWaivers, List<DroppedTestView> dropped, List<AskedCaseView> asked) {
+
+        /** Whether a case that a reviewer asked back is still missing. */
+        public boolean owes() {
+            return asked.stream().anyMatch(a -> !a.met());
+        }
     }
 
     private final ProjectAttributeService attributes;
@@ -61,8 +71,9 @@ public class TestsCards {
     /** The sessions that waived tests for a completion or took test cases out of the scope. */
     static Stream<String> authors(@Nullable TestsCardView card) {
         return card == null ? Stream.empty()
-                : Stream.concat(card.completionWaivers().stream().map(TestCompletionWaiverView::waivedBy),
-                        card.dropped().stream().map(DroppedTestView::droppedBy));
+                : Stream.of(card.completionWaivers().stream().map(TestCompletionWaiverView::waivedBy),
+                        card.dropped().stream().map(DroppedTestView::droppedBy),
+                        card.asked().stream().map(AskedCaseView::askedBy)).flatMap(by -> by);
     }
 
     /** The card of an issue, a specification or a task; null when the project keeps no tests. */
@@ -73,7 +84,7 @@ public class TestsCards {
         }
         if (entity == HistoryEntity.SPEC) {
             return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    false, List.of(), List.of(), false, List.of(), List.of());
+                    false, List.of(), List.of(), false, List.of(), List.of(), List.of());
         }
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         List<TestScopeRepository.Selector> selectors = testScopes.selectors(owner);
@@ -83,9 +94,13 @@ public class TestsCards {
                         w.unmet(), w.reason(), w.waivedBy(), w.waivedAt()))
                 .toList();
         List<DroppedTestView> dropped = testScopeDrops.ofOwner(owner, projectId).stream().map(DroppedTestView::of).toList();
+        List<AskedCaseView> asked = testGate.askedBack(owner, projectId).entrySet().stream()
+                .map(e -> new AskedCaseView(e.getKey().caseId(), e.getKey().title(), e.getKey().demandedBy(),
+                        e.getKey().demandedAt(), e.getKey().reason(), e.getKey().historyId(), e.getValue())).toList();
+        boolean owes = asked.stream().anyMatch(a -> !a.met());
         if (selectors.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    attrs.testGate(), List.of(), List.of(), false, completionWaivers, dropped);
+                    attrs.testGate() || owes, List.of(), List.of(), false, completionWaivers, dropped, asked);
         }
         List<ScopeSelectorView> selectorViews = selectors.stream()
                 .map(s -> new ScopeSelectorView(s.selectorNo(), s.mode().name(), s.kind().name(), s.pattern())).toList();
@@ -112,9 +127,9 @@ public class TestsCards {
             TestCaseRepository.Case found = cases.get(e.getKey());
             return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(), e.getValue().name());
         }).toList();
-        boolean blocks = attrs.testGate() && !tally.satisfied();
+        boolean blocks = owes || (attrs.testGate() && !tally.satisfied());
         return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
                 tally.members(), tally.met(), tally.unmet(), blocks, selectorViews, preview, hasMore,
-                completionWaivers, dropped);
+                completionWaivers, dropped, asked);
     }
 }

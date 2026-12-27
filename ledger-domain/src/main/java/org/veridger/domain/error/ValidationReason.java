@@ -190,6 +190,14 @@ public enum ValidationReason {
      * keep: open work whose scope holds cases does not move to another project.
      */
     TEST_SCOPE_REDUCED("reason.TEST_SCOPE_REDUCED"),
+    /** {0} = the cases that a reviewer asked back: open work that owes them does not move to another project. */
+    CASES_ASKED_BACK("reason.CASES_ASKED_BACK"),
+    /** {0} = a case that a reviewer asks back although the work did not lose it before it was met, or has it again. */
+    CASE_NOT_DROPPED("reason.CASE_NOT_DROPPED"),
+    /** {0} = a case that the corrected return does not ask for. */
+    CASE_NOT_ASKED_BACK("reason.CASE_NOT_ASKED_BACK"),
+    /** The argument is about the test cases that a return of reported work asks back, and there is no such return. */
+    ONLY_WITH_A_RETURN("reason.ONLY_WITH_A_RETURN"),
     /**
      * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
      * line applies): the file was refused and nothing of it was published. Nothing of its content is named.

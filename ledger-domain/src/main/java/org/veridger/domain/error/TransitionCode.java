@@ -41,6 +41,11 @@ public enum TransitionCode implements ErrorCode {
      * empty scope), and the milestone whose results were counted.
      */
     TESTS_INCOMPLETE("error.TESTS_INCOMPLETE"),
+    /**
+     * The completion of an issue (RESOLVED) or a task (COMPLETED) that a reviewer returned while asking for test cases back, and one
+     * of these cases is not in its test scope again or is not met there. Arguments: the entity, the id, the cases.
+     */
+    CASES_NOT_RETURNED("error.CASES_NOT_RETURNED"),
     /** A test case tool or operation is used in a project whose attribute {@code test_cases} is off. Argument: the project. */
     TESTS_DISABLED("error.TESTS_DISABLED"),
     /**

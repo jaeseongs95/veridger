@@ -3,6 +3,7 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -782,6 +783,65 @@ class TestCaseToolsTest {
                 WriteOutputs.DeliverableRecorded.class).targetState()).isEqualTo("RESOLVED");
         assertThat(session.ok("ledger_transition", complete.with("tests_waived_reason", reason),
                 WriteOutputs.Transitioned.class).to()).isEqualTo("COMPLETED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10357")
+    @Test
+    @DisplayName("ledger_review takes cases_to_return, ledger_task and ledger_issue list them with whether each is met, and "
+            + "ledger_review_correct takes one of them back")
+    void aReviewerAsksCasesBack(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        enableTests(scenario);
+        TestCaseCalls.attribute(scenario, "test_gate", false);
+        String evidence = Ledger.attachmentOf(scenario, Scenario.REVIEWER);
+        for (String kind : List.of("issue", "task")) {
+            boolean issue = "issue".equals(kind);
+            String id = issue
+                    ? session.ok("ledger_issue_save", Calls.IssueSave.create(project, "work with cases", Scenario.AUTHOR),
+                            WriteOutputs.Saved.class).id()
+                    : session.ok("ledger_task_save", Calls.TaskSave.create(project, "work with cases", Scenario.AUTHOR),
+                            WriteOutputs.Saved.class).id();
+            String milestone = "back-" + kind;
+            scenario.bean(MilestoneService.class).add(project, milestone, null);
+            String one = TestCaseCalls.create(session, project, "UNIT", kind + " one", "milestones", List.of(milestone));
+            String two = TestCaseCalls.create(session, project, "UNIT", kind + " two", "milestones", List.of(milestone));
+            session.ok("ledger_batch", batch(List.of(
+                    Map.of("op", "milestone", "project_id", project, "name", milestone, "link_items", Map.of(kind, List.of(id)),
+                            "reason", Scenario.REASON),
+                    scopeOp(project, kind, id, "INCLUDE", one), scopeOp(project, kind, id, "INCLUDE", two),
+                    scopeOp(project, kind, id, "EXCLUDE", one), scopeOp(project, kind, id, "EXCLUDE", two))),
+                    JsonNode.class);
+            long reported = issue
+                    ? session.ok("ledger_record_deliverable", Ledger.withAttachment(session, Calls.RecordDeliverable.ofIssue(id,
+                            "rev-back", Scenario.AUTHOR), Ledger.attachmentOf(scenario, Scenario.AUTHOR)),
+                            WriteOutputs.DeliverableRecorded.class).version()
+                    : session.ok("ledger_transition", Ledger.withAttachment(session, Calls.Transition.of(kind, id, 1, "COMPLETED",
+                            Scenario.AUTHOR), Ledger.attachmentOf(scenario, Scenario.AUTHOR)),
+                            WriteOutputs.Transitioned.class).version();
+            Args review = Ledger.withAttachment(session, Calls.Review.of(kind, id, reported, issue ? "OPEN" : "ACTIVE",
+                    Scenario.REVIEWER), evidence);
+            long returned = session.ok("ledger_review", review.with("cases_to_return", List.of(one, two)),
+                    WriteOutputs.Transitioned.class).historyId();
+
+            assertThat(askedBack(session, kind, id)).extracting(ReadOutputs.AskedCase::caseId, ReadOutputs.AskedCase::historyId,
+                    ReadOutputs.AskedCase::met).containsExactly(tuple(one, returned, false), tuple(two, returned, false));
+
+            session.ok("ledger_review_correct", Args.from(session.mapper(), Calls.Correct.of(returned, Scenario.REVIEWER))
+                    .with("cases", List.of(one)), WriteOutputs.Corrected.class);
+            assertThat(askedBack(session, kind, id)).extracting(ReadOutputs.AskedCase::caseId).containsExactly(two);
+        }
+    }
+
+    private static Map<String, Object> scopeOp(String project, String kind, String id, String mode, String caseId) {
+        return Map.of("op", "test_scope", "project_id", project, "entity", kind, "id", id, "action", "add", "mode", mode, "kind",
+                "CASE", "pattern", caseId, "reason", Scenario.REASON);
+    }
+
+    private static List<ReadOutputs.AskedCase> askedBack(McpSession session, String kind, String id) {
+        Map<String, Object> read = Map.of("id", id, "_hostAttestation", Scenario.AUTHOR);
+        return Objects.requireNonNull("issue".equals(kind)
+                ? session.ok("ledger_issue", read, ReadOutputs.Issue.class).casesToReturn()
+                : session.ok("ledger_task", read, ReadOutputs.Task.class).casesToReturn());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9680")

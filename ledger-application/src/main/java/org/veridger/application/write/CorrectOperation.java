@@ -28,6 +28,8 @@ import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
+import org.veridger.domain.error.TrustCode;
+import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
@@ -68,15 +70,19 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     private final LedgerJson json;
     private final VerificationRepository verifications;
     private final AdrRepository adrs;
+    private final CaseDemands demands;
+    private final WorkParticipants participants;
 
     public CorrectOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, LedgerJson json,
-            VerificationRepository verifications, AdrRepository adrs) {
+            VerificationRepository verifications, AdrRepository adrs, CaseDemands demands, WorkParticipants participants) {
         super(tools, ReceiptOperation.CORRECT, CorrectResult.class);
         this.historyRows = historyRows;
         this.attachments = attachments;
         this.json = json;
         this.verifications = verifications;
         this.adrs = adrs;
+        this.demands = demands;
+        this.participants = participants;
     }
 
     sealed interface EndpointRef {
@@ -323,8 +329,9 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
     @Override
     protected Prepared<CorrectResult> prepare(CorrectCommand c) {
         long id = c.requireHistoryId();
+        List<String> only = CaseDemands.named("cases", c.cases());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("history_id", Long.toString(id))
-                .text("attachment_id", c.attachmentId());
+                .text("attachment_id", c.attachmentId()).text("cases", only == null ? null : String.join(",", only));
         return new Prepared<>(payload, ctx -> {
             attachments.requireOwnedBy(c.attachmentId(), ctx.author());
             HistoryEntry row = historyRows.findById(id)
@@ -335,7 +342,10 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
                 throw failure;
             }
             boolean retraction = row.entity() == HistoryEntity.VERIFICATION;
-            String primaryProject = pinAndAuthorize(ctx, plan.endpoints(), retraction);
+            // the completion of the work reads the cases that were asked back holding the row of the work
+            boolean asksBack = row.op() == HistoryOp.TRANSITION && !requestedBy(row, null).isEmpty();
+            String primaryProject = pinAndAuthorize(ctx, plan.endpoints(), retraction || asksBack);
+            List<String> withdrawn = withdrawn(ctx, row, only);
             if (retraction && (verifications.retraction(row.entityId()).isPresent()
                     || (ctx.isBatched() && !Objects.requireNonNull(ctx.batch()).claimRetraction(row.entityId())))) {
                 // a retracted record stays retracted: a new check is a new record
@@ -343,6 +353,9 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             }
             String projectId = row.projectId() != null ? row.projectId() : primaryProject;
             ChangeSet changes = retraction ? ChangeSet.empty().with("retracted", null, "true") : ChangeSet.empty();
+            if (!withdrawn.isEmpty()) {
+                changes = changes.with(TransitionOperation.CASES_TO_RETURN, String.join(", ", withdrawn), null);
+            }
             HistoryWriter.Entry entry = HistoryWriter.Entry.of(row.entity(), row.entityId(),
                     HistoryOp.CORRECT, changes).correcting(id).withAttachment(c.attachmentId())
                     .withOwner(row.ownerKey()).withProject(projectId);
@@ -350,8 +363,42 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             if (retraction) {
                 retract(ctx, row.entityId(), newId);
             }
+            if (!withdrawn.isEmpty()) {
+                demands.withdraw(CaseDemands.owner(row.entity(), row.entityId()), withdrawn);
+            }
             return new CorrectResult(WriteStatus.COMMITTED, id, newId, ctx.author().value(), ctx.login());
         });
+    }
+
+    /** The cases that the return of this row still asks for ({@code only} of them when given); none for any other row. */
+    private List<String> requestedBy(HistoryEntry row, @Nullable List<String> only) {
+        return row.entity() == HistoryEntity.ISSUE || row.entity() == HistoryEntity.TASK
+                ? demands.ofReturn(CaseDemands.owner(row.entity(), row.entityId()), Objects.requireNonNull(row.id()), only)
+                : List.of();
+    }
+
+    /**
+     * The cases whose request the correction takes back. Only a reviewer who took no part in the work can do that, and the owner
+     * at the admin console: the request holds the completion of the work, so those who did it must not lift it.
+     */
+    private List<String> withdrawn(WriteContext ctx, HistoryEntry row, @Nullable List<String> only) {
+        List<String> asked = requestedBy(row, only);
+        if (asked.isEmpty()) {
+            if (only != null) {
+                throw ValidationException.invalid("cases", ValidationReason.ONLY_WITH_A_RETURN);
+            }
+            return asked;
+        }
+        if (ctx.session().console()) {
+            return asked;
+        }
+        if (!ctx.session().channel().mayVerify()) {
+            throw new TrustException(TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN, List.of());
+        }
+        if (participants.tookPart(row.entity(), row.entityId(), ctx.author().sessionKey())) {
+            throw new TransitionException(TransitionCode.SAME_SESSION, List.of());
+        }
+        return asked;
     }
 
     /**

@@ -20,6 +20,7 @@ import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
+import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
@@ -64,6 +65,7 @@ public class DetailScreens {
     private final AttachmentPanels attachmentPanels;
     private final VerificationReadService verifications;
     private final TestsCards testsCards;
+    private final ConsoleRetractionService retractions;
 
     @Transactional(readOnly = true)
     public PageModel issue(String id) {
@@ -113,6 +115,28 @@ public class DetailScreens {
         return change(owner, form, failure, this::taskModel);
     }
 
+    /** What the owner sent to take back the request of a reviewer for a test case; kept so that a refusal shows the page again. */
+    public record WithdrawForm(HistoryEntity entity, String id, long historyId, String caseId, @Nullable String reason,
+            @Nullable String operationKey) {
+    }
+
+    /** The owner takes back the request of a reviewer for a test case; {@code failure} gets the page of the issue or task. */
+    public void withdrawCase(OwnerIdentity owner, WithdrawForm form, FailurePage<PageModel> failure) {
+        failure.show(() -> {
+            PageModel page = withStatusPanel(form.entity() == HistoryEntity.ISSUE ? issueModel(form.id())
+                    : taskModel(form.id()), form.entity(), form.id(), null);
+            Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
+            model.put("withdrawForm", form);
+            // a request that somebody else took back meanwhile has no dialog any more that could show why this one was refused
+            model.put("withdrawGone", !(model.get("testsCard") instanceof TestsCardView tc)
+                    || tc.asked().stream().noneMatch(asked -> Objects.equals(asked.caseId(), form.caseId())));
+            model.put("withdrawOperationKey", FormOperationKey.forForm(form.operationKey()));
+            return new PageModel(model, page.sessions());
+        });
+        retractions.withdrawCase(owner, FormOperationKey.required(form.operationKey()), form.historyId(), form.caseId(),
+                form.reason());
+    }
+
     private List<MissingRule> change(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure,
             Function<String, PageModel> page) {
         failure.show(() -> withStatusPanel(page.apply(form.id()), form.entity(), form.id(), form));
@@ -146,6 +170,7 @@ public class DetailScreens {
                 model.put("ruleCheckCompletion", completion);
             }
         }
+        model.put("withdrawOperationKey", FormOperationKey.fresh());
         model.put("statusOperationKey", refused == null ? FormOperationKey.fresh()
                 : FormOperationKey.forForm(refused.operationKey()));
         if (refused != null) {

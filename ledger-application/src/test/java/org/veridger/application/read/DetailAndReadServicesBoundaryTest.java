@@ -24,6 +24,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.write.TestGate;
 import org.veridger.application.write.VerificationGate;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -361,7 +362,7 @@ class DetailAndReadServicesBoundaryTest {
         when(mockVer.forTarget(any(), any(), eq("P1"), eq(VerifiedDetailService.RECENT))).thenReturn(stubVer);
 
         VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer,
-                mock(TestScopeDropRepository.class));
+                mock(TestScopeDropRepository.class), mock(TestGate.class));
         assertThat(verifiedDetails.issue("P1-I-1").detail()).isEqualTo(stubIssue);
         assertThat(verifiedDetails.spec("P1-S-1").detail()).isEqualTo(stubSpec);
         assertThat(verifiedDetails.task("P1-T-1").detail()).isEqualTo(stubTask);

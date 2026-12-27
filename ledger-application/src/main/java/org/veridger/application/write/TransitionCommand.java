@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -9,12 +10,22 @@ import org.jspecify.annotations.Nullable;
  * task without a test case is complete ({@link TestGate}). The owner at the admin console can also complete one whose cases are
  * not met, one without a passing verification record ({@code verificationWaivedReason}, {@link VerificationGate}) and one whose
  * required work rules were not checked ({@code rulesWaivedReason}, {@link WorkRuleCheckGate}); from anyone else these are refused.
+ * {@code casesToReturn} names the test cases that a reviewer who returns the work asks back ({@link CaseDemands}).
  */
 public record TransitionCommand(String operationKey, @Nullable String entity, @Nullable String id,
         @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason, @Nullable String evidenceUri,
         @Nullable String evidenceSha256, @Nullable String mergedInto, @Nullable String attachmentId,
         @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
-        @Nullable String rulesWaivedReason) implements WriteCommand {
+        @Nullable String rulesWaivedReason, @Nullable List<@Nullable String> casesToReturn) implements WriteCommand {
+
+    public TransitionCommand(String operationKey, @Nullable String entity, @Nullable String id,
+            @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason, @Nullable String evidenceUri,
+            @Nullable String evidenceSha256, @Nullable String mergedInto, @Nullable String attachmentId,
+            @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
+            @Nullable String rulesWaivedReason) {
+        this(operationKey, entity, id, expectedVersion, to, reason, evidenceUri, evidenceSha256, mergedInto, attachmentId,
+                verificationWaivedReason, testsWaivedReason, rulesWaivedReason, null);
+    }
 
     public TransitionCommand(String operationKey, @Nullable String entity, @Nullable String id,
             @Nullable Long expectedVersion, @Nullable String to, @Nullable String reason, @Nullable String evidenceUri,

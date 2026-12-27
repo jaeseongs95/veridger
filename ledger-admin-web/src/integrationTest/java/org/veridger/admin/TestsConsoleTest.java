@@ -37,11 +37,13 @@ import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
+import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.PartInput;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand.TestInput;
 import org.veridger.application.write.TestSyncService;
+import org.veridger.application.write.TransitionCommand;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
@@ -85,6 +87,7 @@ class TestsConsoleTest {
     private final TestSyncService testSync;
     private final BatchService batch;
     private final RecordDeliverableService deliverables;
+    private final ReviewService reviews;
     private final TestCaseRepository cases;
     private final TestTagRepository tags;
     private final TestRunRepository runs;
@@ -442,6 +445,64 @@ class TestsConsoleTest {
                 assertThat(pageHtml).contains("data-project-reload-trigger");
             }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10358")
+    @Test
+    @DisplayName("the page of an issue or a task lists the cases that a reviewer asked back, and the owner takes one back there for a reason; a refusal shows the dialog again with what was typed")
+    void theOwnerTakesARequestForACaseBack() throws Exception {
+        Seeded project = testsProject(false);
+        addMilestone(project, MILESTONE);
+        String gone = seeds.testCase(project, "UNIT", "Case that left", MILESTONE);
+        String milestone = seeds.milestoneId(project, MILESTONE);
+        grants.grant(new GrantCommand("codex:asking-reviewer", project.project(), List.of("read", "verify"), null, null),
+                TestOwners.OWNER);
+        Browser owner = Browser.signedIn(mvc);
+        for (HistoryEntity kind : List.of(HistoryEntity.ISSUE, HistoryEntity.TASK)) {
+            boolean issue = kind == HistoryEntity.ISSUE;
+            String id = issue ? seeds.issue(project, "Asked issue") : seeds.task(project, "Asked task");
+            milestones.changeItemLink(project.project(), milestone, kind, id, true);
+            batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(scope(project, kind, id, "INCLUDE", gone),
+                    scope(project, kind, id, "EXCLUDE", gone)));
+            long version = deliverables.recordDeliverable(Seeds.AUTHOR, new RecordDeliverableCommand(UUID.randomUUID().toString(),
+                    kind.token(), id, "code_change", "0123456789abcdef0123456789abcdef01234567", Seeds.REASON, "repo/fix", "fix",
+                    null, null, null, true, seeds.archivedAttachment(), null, 1L)).version();
+            long returned = reviews.review("codex:asking-reviewer", new TransitionCommand(UUID.randomUUID().toString(),
+                    kind.token(), id, version, issue ? "OPEN" : "ACTIVE", Seeds.REASON, "https://evidence.example/1", null, null,
+                    seeds.archivedAttachment("codex:asking-reviewer"), null, null, null, List.of(gone))).historyId();
+            String page = issue ? "/issues/" + id : "/tasks/detail?id=" + id;
+            String action = issue ? "/issues/" + id + "/cases/withdraw" : "/tasks/cases/withdraw?id=" + id;
+
+            String shown = owner.perform(owner.get(page)).andExpect(status().isOk()).andReturn().getResponse()
+                    .getContentAsString();
+            assertThat(shown).contains("id=\"tests-card-asked\"", "action=\"" + action + "\"", "Not back and met yet",
+                    "A reviewer asked for test cases back").contains("name=\"historyId\" value=\"" + returned + "\"");
+
+            String refused = owner.perform(owner.form(action, withdraw(returned, gone, "too short"), owner.csrfOf(page)))
+                    .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            assertThat(refused).containsPattern("<dialog id=\"modal-case-withdraw-0\"[^>]*data-open-on-load=\"true\"")
+                    .containsPattern("aria-invalid=\"true\"[^>]*>too short</textarea>");
+
+            owner.perform(owner.form(action, withdraw(returned, gone, REASON), owner.csrfOf(page)))
+                    .andExpect(status().is3xxRedirection());
+            assertThat(owner.perform(owner.get(page)).andReturn().getResponse().getContentAsString())
+                    .contains("The request for the test case was taken back.").doesNotContain("id=\"tests-card-asked\"");
+
+            // the request is gone: a second page that still showed it is told so
+            String late = owner.perform(owner.form(action, withdraw(returned, gone, REASON), owner.csrfOf(page)))
+                    .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+            assertThat(late).contains("data-refusal");
+        }
+    }
+
+    private static BatchOpInput scope(Seeded project, HistoryEntity kind, String id, String mode, String caseId) {
+        return new BatchOpInput.TestScope(project.project(), kind.token(), id, "add", null, null, mode, "CASE", caseId, null,
+                Seeds.REASON);
+    }
+
+    private static MultiValueMap<String, String> withdraw(long historyId, String caseId, String reason) {
+        return Form.of("historyId", Long.toString(historyId), "caseId", caseId, "reason", reason, "operationKey",
+                UUID.randomUUID().toString());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9784")

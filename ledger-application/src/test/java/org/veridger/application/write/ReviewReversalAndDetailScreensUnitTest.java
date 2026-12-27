@@ -214,7 +214,7 @@ class ReviewReversalAndDetailScreensUnitTest {
                 mock(org.veridger.database.repository.TestCaseRepository.class),
                 mock(org.veridger.database.repository.TestCompletionWaiverRepository.class),
                 mock(org.veridger.application.write.TestGate.class),
-                mock(org.veridger.database.repository.MilestoneRepository.class)));
+                mock(org.veridger.database.repository.MilestoneRepository.class)), mock(ConsoleRetractionService.class));
 
         when(pageSessions.of(any())).thenReturn(List.of());
         when(milestones.list("p1", true)).thenReturn(List.of());

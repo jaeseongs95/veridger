@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
@@ -36,6 +37,10 @@ import org.veridger.domain.value.ProjectId;
  * has no case (research, a document, an installation) is completed with {@code tests_waived_reason}, which its reviewer
  * judges. While a case is unmet only the owner at the admin console can complete the work, for a reason too.
  *
+ * <p>A case that a reviewer asked back when they returned the work ({@link CaseDemands}) holds the completion in every project,
+ * whether its test gate is on or off: until the scope has the case again and it is met, the completion is refused with
+ * {@code CASES_NOT_RETURNED}, and only the owner can go past it, for a reason.
+ *
  * <p>The gate pins the eager {@code test_ms_summary} row of the milestone ({@link TestMilestonePin}, in the order of
  * {@code LockOrder}) before reading case states and scope membership so a concurrent publication or unlink cannot slip
  * past the gate.
@@ -46,15 +51,15 @@ public class TestGate {
 
     /**
      * Where a completion stands: whether the gate holds it ({@code required}), the milestone its scope targets (null when it
-     * has no scope), and the counts of the scope.
+     * has no scope), the counts of the scope, and the cases that a reviewer asked back and that are not met in the scope.
      */
-    public record Status(boolean required, @Nullable String milestoneId, TestTally tally) {
+    public record Status(boolean required, @Nullable String milestoneId, TestTally tally, List<String> askedBack) {
 
-        static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY);
+        static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY, List.of());
 
         /** Whether a completion is refused without a waiver reason that counts. */
         public boolean blocks() {
-            return required && !tally.satisfied();
+            return !askedBack.isEmpty() || (required && !tally.satisfied());
         }
     }
 
@@ -64,6 +69,7 @@ public class TestGate {
     private final TestMilestonePin milestonePin;
     private final ReviewReversals reversals;
     private final TestCompletionWaiverRepository waivers;
+    private final TestCaseDemandRepository demands;
     private final Clock clock;
 
     /** The status of the completion of an issue or task of {@code project} as it is now (read-only console display). */
@@ -75,19 +81,22 @@ public class TestGate {
         if (entity != HistoryEntity.ISSUE && entity != HistoryEntity.TASK) {
             return Status.NOT_REQUIRED;
         }
-        if (!attributes.of(project.value()).testGate()) {
+        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
+        boolean required = attributes.of(project.value()).testGate();
+        List<String> askedBack = demands.ofOwner(owner).stream().map(TestCaseDemandRepository.Demand::caseId).toList();
+        if (!required && askedBack.isEmpty()) {
             return Status.NOT_REQUIRED;
         }
-        TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
         List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
         if (selectors.isEmpty()) {
-            return new Status(true, null, TestTally.EMPTY);
+            return new Status(required, null, TestTally.EMPTY, askedBack);
         }
         String milestone = selectors.getFirst().milestoneId();
         if (pin) {
             milestonePin.pin(project.value(), milestone);
         }
-        return new Status(true, milestone, TestTally.of(standingsOf(owner, project.value(), milestone).values()));
+        Map<String, TestStanding> standing = standingsOf(owner, project.value(), milestone);
+        return new Status(required, milestone, TestTally.of(standing.values()), notMet(askedBack, standing));
     }
 
     /**
@@ -102,6 +111,29 @@ public class TestGate {
         }
         Optional<Instant> returned = returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
         return standings.ofScope(project, milestoneId, members, returned.isPresent() ? returned.orElseThrow() : null);
+    }
+
+    /** The cases that a reviewer asked back from the issue or task, each with whether it is met in its scope again. */
+    public Map<TestCaseDemandRepository.Demand, Boolean> askedBack(TestScopeRepository.Owner owner, String project) {
+        List<TestCaseDemandRepository.Demand> asked = demands.ofOwner(owner);
+        if (asked.isEmpty()) {
+            return Map.of();
+        }
+        List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
+        Map<String, TestStanding> standing = selectors.isEmpty() ? Map.of()
+                : standingsOf(owner, project, selectors.getFirst().milestoneId());
+        List<String> missing = notMet(asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList(), standing);
+        Map<TestCaseDemandRepository.Demand, Boolean> out = new LinkedHashMap<>();
+        asked.forEach(d -> out.put(d, !missing.contains(d.caseId())));
+        return out;
+    }
+
+    /** Those of the cases that the scope does not hold or that are not met in it. */
+    private static List<String> notMet(List<String> caseIds, Map<String, TestStanding> standing) {
+        return caseIds.stream().filter(id -> {
+            TestStanding of = standing.get(id);
+            return of == null || !of.satisfied();
+        }).toList();
     }
 
     /** When a reviewer last returned the work, unless the return was undone: results published until then do not count. */
@@ -125,6 +157,11 @@ public class TestGate {
             return null;
         }
         TestTally t = status.tally();
+        if (!status.askedBack().isEmpty() && (waiverReason == null || !ctx.session().console())) {
+            throw new TransitionException(TransitionCode.CASES_NOT_RETURNED, List.of(entity.token(), id,
+                    String.join(", ", status.askedBack())), Map.of("target", List.of(entity.token(), id),
+                    "cases", status.askedBack()));
+        }
         if (waiverReason == null || (t.members() > 0 && !ctx.session().console())) {
             String milestoneId = status.milestoneId();
             Map<String, List<String>> details = new LinkedHashMap<>();

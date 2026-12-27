@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.rule.HistoryEntity;
@@ -31,20 +32,28 @@ public class VerifiedDetailService {
     public record DroppedCase(String caseId, String title, String by, Instant at, String reason) {
     }
 
+    /**
+     * A test case that a reviewer asked back when they returned the work, and the return that asked for it. {@code met} tells
+     * whether the scope of the work has it again and it is met there: until then the work cannot be completed.
+     */
+    public record AskedCase(String caseId, String title, String by, Instant at, String reason, long historyId, boolean met) {
+    }
+
     public record Issue(DetailService.IssueDetail detail, VerificationReadService.ForTarget verification,
-            List<DroppedCase> droppedCases) {
+            List<DroppedCase> droppedCases, List<AskedCase> askedCases) {
     }
 
     public record Spec(DetailService.SpecDetail detail, VerificationReadService.ForTarget verification) {
     }
 
     public record Task(DetailService.TaskDetail detail, VerificationReadService.ForTarget verification,
-            List<DroppedCase> droppedCases) {
+            List<DroppedCase> droppedCases, List<AskedCase> askedCases) {
     }
 
     private final DetailService details;
     private final VerificationReadService verifications;
     private final TestScopeDropRepository drops;
+    private final TestGate testGate;
 
     public Issue issue(String rawId) {
         return issue(rawId, null);
@@ -53,7 +62,8 @@ public class VerifiedDetailService {
     public Issue issue(String rawId, @Nullable Set<ProjectId> allowedProjects) {
         DetailService.IssueDetail detail = details.issue(rawId, allowedProjects);
         return new Issue(detail, verifications.forTarget(HistoryEntity.ISSUE, detail.id(), detail.projectId(), RECENT),
-                droppedCases(HistoryEntity.ISSUE, detail.id(), detail.projectId()));
+                droppedCases(HistoryEntity.ISSUE, detail.id(), detail.projectId()),
+                askedCases(HistoryEntity.ISSUE, detail.id(), detail.projectId()));
     }
 
     public Spec spec(String rawId) {
@@ -72,7 +82,14 @@ public class VerifiedDetailService {
     public Task task(String rawId, @Nullable Set<ProjectId> allowedProjects) {
         DetailService.TaskDetail detail = details.task(rawId, allowedProjects);
         return new Task(detail, verifications.forTarget(HistoryEntity.TASK, detail.id(), detail.projectId(), RECENT),
-                droppedCases(HistoryEntity.TASK, detail.id(), detail.projectId()));
+                droppedCases(HistoryEntity.TASK, detail.id(), detail.projectId()),
+                askedCases(HistoryEntity.TASK, detail.id(), detail.projectId()));
+    }
+
+    private List<AskedCase> askedCases(HistoryEntity entity, String id, String project) {
+        return testGate.askedBack(new TestScopeRepository.Owner(entity.name(), id), project).entrySet().stream()
+                .map(e -> new AskedCase(e.getKey().caseId(), e.getKey().title(), e.getKey().demandedBy(),
+                        e.getKey().demandedAt(), e.getKey().reason(), e.getKey().historyId(), e.getValue())).toList();
     }
 
     private List<DroppedCase> droppedCases(HistoryEntity entity, String id, String project) {

@@ -15,6 +15,7 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.LookupCode;
@@ -64,9 +65,11 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final TestScopeRepository scopes;
     private final TestScopes scoping;
     private final CaseMilestones caseMilestones;
+    private final TestCaseDemandRepository demands;
 
     TestScopeOperation(WriteTools tools, TestMilestones milestones, MilestoneRepository milestoneRows, TestCaseRepository cases,
-            TestTags tags, TestScopeRepository scopes, TestScopes scoping, CaseMilestones caseMilestones) {
+            TestTags tags, TestScopeRepository scopes, TestScopes scoping, CaseMilestones caseMilestones,
+            TestCaseDemandRepository demands) {
         super(tools, ReceiptOperation.BATCH, TestScopeResult.class);
         this.milestones = milestones;
         this.milestoneRows = milestoneRows;
@@ -75,6 +78,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         this.scopes = scopes;
         this.scoping = scoping;
         this.caseMilestones = caseMilestones;
+        this.demands = demands;
     }
 
     /** The records that own a scope. */
@@ -194,11 +198,18 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
 
     /**
      * Ends the test scope of a task that moves to another project: its selectors and members are of a milestone of the project
-     * it leaves. Open work does not move while its scope holds a case. Each selector is one history row in the project it leaves.
+     * it leaves. Open work does not move while its scope holds a case, nor while a reviewer asks for a case back. Each selector is one history row in the project it leaves.
      * The caller holds the rows of both projects.
      */
     void endMoved(WriteContext ctx, TaskId task) {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(HistoryEntity.TASK.name(), task.value());
+        List<String> asked = demands.ofOwner(owner).stream().map(TestCaseDemandRepository.Demand::caseId).toList();
+        if (!asked.isEmpty()) {
+            if (!scoping.openOwners(List.of(owner)).isEmpty()) {
+                throw ValidationException.invalid("project_id", ValidationReason.CASES_ASKED_BACK, String.join(", ", asked));
+            }
+            demands.delete(owner, asked);
+        }
         List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
         if (selectors.isEmpty()) {
             return;

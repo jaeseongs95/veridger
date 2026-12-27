@@ -50,6 +50,7 @@ import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestIngestRepository;
@@ -306,7 +307,7 @@ class TestOperationsBoundaryTest {
             operation = new TestScopeOperation(new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class),
                     CLOCK), milestones, milestoneRows, catalog, new TestTags(mock(TestTagRepository.class)), scopes, scoping,
                     new CaseMilestones(catalog, mock(TestRunRepository.class), mock(TestMilestonePin.class), milestoneRows, scoping,
-                            mock(TestStandings.class)));
+                            mock(TestStandings.class)), mock(TestCaseDemandRepository.class));
             when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
             when(scopes.selectors(OWNER)).thenReturn(List.of());
             issueOf("P1");
@@ -538,7 +539,7 @@ class TestOperationsBoundaryTest {
             when(scopes.selectors(ScopeBench.OWNER)).thenReturn(List.of(rule(1, "M1", TestPatternKind.KIND, "UNIT")));
             when(scopes.members(ScopeBench.OWNER)).thenReturn(Set.of());
             gate = new TestGate(attributes, scopes, mock(TestStandings.class), pin, mock(ReviewReversals.class),
-                    mock(TestCompletionWaiverRepository.class), CLOCK);
+                    mock(TestCompletionWaiverRepository.class), mock(TestCaseDemandRepository.class), CLOCK);
         }
 
         private static ProjectAttrDef flag(String code, int position) {
@@ -601,7 +602,7 @@ class TestOperationsBoundaryTest {
         TestScopeOperation scope = new TestScopeOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
                 mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(MilestoneRepository.class), cases,
                 new TestTags(mock(TestTagRepository.class)), mock(TestScopeRepository.class), mock(TestScopes.class),
-                mock(CaseMilestones.class));
+                mock(CaseMilestones.class), mock(TestCaseDemandRepository.class));
 
         refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
                 "KIND", "UNIT", null, null)), "entity");
