@@ -91,8 +91,8 @@ class UserTextInputTest {
     @DisplayName("the merge target of a transition and the time of a case are left out when they show nothing and refused with a control character")
     void optionalFieldsOfATransitionAndACase() {
         TransitionOperation transition = new TransitionOperation(tools, mock(HistoryRepository.class), attachments,
-                mock(ReviewReversals.class), mock(WorkParticipants.class), mock(VerificationGate.class), mock(TestGate.class),
-                mock(WorkRuleCheckGate.class), mock(CaseDemands.class), mock(ItemChecks.class), mock(CoverageGate.class));
+                mock(ReviewReversals.class), mock(WorkParticipants.class), mock(CompletionGates.class), mock(CaseDemands.class),
+                mock(ItemChecks.class));
         assertThat(transition.prepare(transition(FILLER)).payload()).isEqualTo(transition.prepare(transition(null)).payload());
         assertThatThrownBy(() -> transition.prepare(transition("\t")))
                 .satisfies(refusal("merged_into", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));

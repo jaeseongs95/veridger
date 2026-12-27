@@ -55,7 +55,6 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.PurposeRepository;
 import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestMilestonePin;
@@ -310,12 +309,14 @@ class TestOperationsBoundaryTest {
 
         ScopeBench() {
             TestScopes scoping = mock(TestScopes.class);
-            operation = new TestLinkOperation(new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class),
-                    CLOCK), milestones, milestoneRows, catalog, new TestTags(mock(TestTagRepository.class)), scopes, scoping,
-                    new CaseMilestones(catalog, mock(TestRunRepository.class), mock(TestMilestonePin.class), milestoneRows, scoping,
-                            mock(TestStandings.class)), mock(TestCaseDemandRepository.class), mock(IssueCaseRepository.class),
-                    mock(AdrRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class),
-                    mock(TestItemRepository.class), mock(PurposeRepository.class));
+            WriteTools tools = new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class), CLOCK);
+            NewLinks newLinks = new NewLinks(tools, catalog, new TestTags(mock(TestTagRepository.class)), scopes);
+            LinkSubjects subjects = new LinkSubjects(tools, mock(IssueCaseRepository.class), mock(AdrRepository.class),
+                    mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), mock(PurposeRepository.class));
+            CaseMilestones caseMilestones = new CaseMilestones(catalog, mock(TestRunRepository.class),
+                    mock(TestMilestonePin.class), milestoneRows, scoping, mock(TestStandings.class));
+            operation = new TestLinkOperation(tools, milestones, scopes, mock(TestItemRepository.class), subjects, newLinks,
+                    new ScopeLinkChange(tools, milestones, milestoneRows, scopes, scoping, caseMilestones, newLinks));
             when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
             when(scopes.links("P1", OWNER)).thenReturn(List.of());
             issueOf("P1");
@@ -552,8 +553,7 @@ class TestOperationsBoundaryTest {
             when(milestones.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
                     new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1, 0L)));
             gate = new TestGate(attributes, scopes, mock(TestCaseRepository.class), milestones, mock(TestStandings.class), pin, mock(ReviewReversals.class),
-                    mock(TestCompletionWaiverRepository.class), mock(TestCaseDemandRepository.class),
-                    mock(TestScopeDropRepository.class), CLOCK);
+                    mock(TestCaseDemandRepository.class), mock(TestScopeDropRepository.class));
         }
 
         private static ProjectAttrDef flag(String code, int position) {
@@ -612,11 +612,9 @@ class TestOperationsBoundaryTest {
     @DisplayName("a value of a control character is refused for that character in every field of a test scope, a milestone and a staged file, not taken for one that was left out")
     void aControlCharacterIsNoMissingValue() {
         TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
-        TestCaseRepository cases = mock(TestCaseRepository.class);
         TestLinkOperation scope = new TestLinkOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
-                mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(MilestoneRepository.class), cases,
-                new TestTags(mock(TestTagRepository.class)), mock(TestScopeRepository.class), mock(TestScopes.class),
-                mock(CaseMilestones.class), mock(TestCaseDemandRepository.class), mock(IssueCaseRepository.class), mock(AdrRepository.class), mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), mock(TestItemRepository.class), mock(PurposeRepository.class));
+                mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(TestScopeRepository.class),
+                mock(TestItemRepository.class), mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class));
 
         refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
                 "KIND", "UNIT", null, null, null)), "entity");

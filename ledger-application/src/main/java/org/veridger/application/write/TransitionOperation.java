@@ -75,10 +75,6 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     /** The key of the change that a return carries: the test cases that the reviewer asks back. */
     static final String CASES_TO_RETURN = "cases_to_return";
 
-    /** The three waiver reasons of a call, each null when not given. */
-    private record Waivers(@Nullable String verification, @Nullable String tests, @Nullable String rules) {
-    }
-
     private static final HistoryEntity[] STATEFUL = {
         HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK
     };
@@ -93,27 +89,20 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final AttachmentLinks attachments;
     private final ReviewReversals reversals;
     private final WorkParticipants participants;
-    private final VerificationGate verificationGate;
-    private final TestGate testGate;
-    private final WorkRuleCheckGate workRuleCheckGate;
+    private final CompletionGates gates;
     private final CaseDemands demands;
     private final ItemChecks itemChecks;
-    private final CoverageGate coverageGate;
 
     TransitionOperation(WriteTools tools, HistoryRepository historyRows, AttachmentLinks attachments, ReviewReversals reversals,
-            WorkParticipants participants, VerificationGate verificationGate, TestGate testGate,
-            WorkRuleCheckGate workRuleCheckGate, CaseDemands demands, ItemChecks itemChecks, CoverageGate coverageGate) {
+            WorkParticipants participants, CompletionGates gates, CaseDemands demands, ItemChecks itemChecks) {
         super(tools, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.historyRows = historyRows;
         this.attachments = attachments;
         this.reversals = reversals;
         this.participants = participants;
-        this.verificationGate = verificationGate;
-        this.testGate = testGate;
-        this.workRuleCheckGate = workRuleCheckGate;
+        this.gates = gates;
         this.demands = demands;
         this.itemChecks = itemChecks;
-        this.coverageGate = coverageGate;
     }
 
     @Override
@@ -200,7 +189,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         }
         String id = EntityId.of(c.id()).value();
         Evidence evidence = Evidence.of(c.evidenceUri(), c.evidenceSha256(), c.attachmentId());
-        Waivers waiver = new Waivers(TextRule.VERIFICATION_WAIVED_REASON.optional(c.verificationWaivedReason()),
+        var waiver = CompletionGates.Reasons.ofTransition(
+                TextRule.VERIFICATION_WAIVED_REASON.optional(c.verificationWaivedReason()),
                 TextRule.TESTS_WAIVED_REASON.optional(c.testsWaivedReason()),
                 TextRule.RULES_WAIVED_REASON.optional(c.rulesWaivedReason()));
         IssueId mergedInto = VisibleText.isBlank("merged_into", c.mergedInto()) ? null
@@ -312,7 +302,8 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     private TransitionResult issue(WriteContext ctx, IssueId id, long expected, IssueStatus to, Evidence evidence,
-            @Nullable IssueId mergedInto, @Nullable String attachment, Waivers waiver, @Nullable List<String> asked) {
+            @Nullable IssueId mergedInto, @Nullable String attachment, CompletionGates.Reasons waiver,
+            @Nullable List<String> asked) {
         Instant now = now();
         ctx.requirePinnedIssue(id);
         if (to == IssueStatus.MERGED && mergedInto != null) {
@@ -379,57 +370,31 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         // the rule refuses MERGED without a target, so from here on a merge has one
         IssueId mergedTo = to == IssueStatus.MERGED ? Objects.requireNonNull(target, "merge target").id() : null;
         requireEvidenceAttachment(ctx, evidence, row.status(), to, reviewScoped);
-        Optional<String> waived = reversal ? Optional.empty()
-                : verificationGate.requireForCompletion(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to,
-                        waiver.verification());
-        TestGate.Status testsWaived = reversal ? null
-                : testGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.tests());
-        CoverageGate.Waived coverageWaived = !reversal && to == IssueStatus.RESOLVED
-                ? coverageGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), waiver.tests()) : null;
+        var completion = new CompletionGates.Completion(HistoryEntity.ISSUE, id.value(), row.projectId(), to);
+        CompletionGates.Passed beforeSave = reversal ? CompletionGates.Passed.NONE : gates.checkIssue(ctx, completion, waiver);
         requireDropped(HistoryEntity.ISSUE, id.value(), row.projectId(), asked);
         List<String> lifted = liftedBy(reversal, HistoryEntity.ISSUE, id.value());
         Issue saved = rows().saveIssue(row.transitioned(to, mergedTo, now));
         if (!locked) {
             authorizeAgent(ctx, authTargets);
         }
-        WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
-                : workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.rules());
-        ChangeSet changes = mergedTo != null
-                ? ChangeSet.empty().with("merged_into", null, mergedTo.value()) : ChangeSet.empty();
-        if (waived.isPresent()) {
-            changes = changes.with(VERIFICATION_WAIVED, null, waived.orElseThrow());
-        }
-        if (testsWaived != null || coverageWaived != null) {
-            changes = changes.with(TESTS_WAIVED, null, waiver.tests());
-        }
-        if (rulesWaived != null) {
-            changes = changes.with(RULES_WAIVED, null, rulesWaived.reason());
-        }
+        CompletionGates.Passed passed = reversal ? beforeSave
+                : beforeSave.withRules(gates.rules(ctx, completion, waiver.rules()));
+        ChangeSet changes = passed.addTo(mergedTo != null
+                ? ChangeSet.empty().with("merged_into", null, mergedTo.value()) : ChangeSet.empty(), waiver.tests());
         changes = withCases(changes, asked, lifted);
         long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.ISSUE, id.value(),
                 HistoryOp.TRANSITION, changes).withStates(row.status().name(), to.name()).withEvidence(evidence)
                 .withBefore(Snapshot.IssueRow.of(row)).withAttachment(attachment)
                 .withProject(row.projectId().value()));
         recordCases(HistoryEntity.ISSUE, id.value(), row.projectId(), asked, lifted, historyId);
-        waived.ifPresent(reason -> verificationGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(),
-                row.projectId(), to.name(), reason));
-        if (testsWaived != null) {
-            testGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(), row.projectId(), to.name(),
-                    Objects.requireNonNull(waiver.tests()), testsWaived);
-        } else if (coverageWaived != null) {
-            coverageGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(), row.projectId(), to.name(),
-                    Objects.requireNonNull(waiver.tests()), coverageWaived);
-        }
-        if (rulesWaived != null) {
-            workRuleCheckGate.recordWaiver(ctx, historyId, HistoryEntity.ISSUE, id.value(), row.projectId(), to.name(),
-                    rulesWaived);
-        }
+        gates.recordWaivers(ctx, historyId, completion, passed, waiver.tests());
         return result(ctx, HistoryEntity.ISSUE, id.value(), row.status().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
     }
 
     private TransitionResult spec(WriteContext ctx, SpecId id, long expected, SpecStatus to, Evidence evidence,
-            @Nullable String attachment, Waivers waiver, @Nullable List<String> items) {
+            @Nullable String attachment, CompletionGates.Reasons waiver, @Nullable List<String> items) {
         Instant now = now();
         ProjectId pinnedProject = ctx.pinSpec(rows(), id);
         Spec row = rows().spec(id);
@@ -449,16 +414,12 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 : row.status();
         rulesFrom.requireTransitionTo(to, evidence, actor, contributors, reports);
         requireEvidenceAttachment(ctx, evidence, row.status(), to, reviewReturn || reversal);
-        CoverageGate.Waived coverageWaived = null;
-        if (!reversal && to == SpecStatus.COMPLETED) {
-            itemChecks.requireReturned(ctx, HistoryEntity.SPEC, id.value(), pinnedProject.value(), row.acceptanceCriteria(),
-                    waiver.tests());
-            coverageWaived = coverageGate.waiverOf(ctx, HistoryEntity.SPEC, id.value(), pinnedProject, waiver.tests());
-        }
+        var completion = new CompletionGates.Completion(HistoryEntity.SPEC, id.value(), pinnedProject, to);
+        CompletionGates.Passed passed = reversal ? CompletionGates.Passed.NONE
+                : gates.check(ctx, completion, row.acceptanceCriteria(), waiver);
         List<String> liftedItems = reversal ? liftedItems(HistoryEntity.SPEC, id.value()) : List.of();
         Spec saved = rows().saveSpec(row.transitioned(to, now));
-        ChangeSet specChanges = coverageWaived == null ? ChangeSet.empty()
-                : ChangeSet.empty().with(TESTS_WAIVED, null, waiver.tests());
+        ChangeSet specChanges = passed.addTo(ChangeSet.empty(), waiver.tests());
         long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.SPEC, id.value(),
                 HistoryOp.TRANSITION, withItems(specChanges, items, liftedItems))
                 .withStates(row.status().name(), to.name())
@@ -467,16 +428,14 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (items != null) {
             itemChecks.demand(HistoryEntity.SPEC, id.value(), pinnedProject.value(), items, historyId);
         }
-        if (coverageWaived != null) {
-            coverageGate.recordWaiver(ctx, historyId, HistoryEntity.SPEC, id.value(), pinnedProject, to.name(),
-                    Objects.requireNonNull(waiver.tests()), coverageWaived);
-        }
+        gates.recordWaivers(ctx, historyId, completion, passed, waiver.tests());
         return result(ctx, HistoryEntity.SPEC, id.value(), row.status().name(), to.name(), saved.version(), historyId,
                 reviewReturn, reversal);
     }
 
     private TransitionResult task(WriteContext ctx, TaskId id, long expected, TaskState to, Evidence evidence,
-            @Nullable String attachment, Waivers waiver, @Nullable List<String> asked, @Nullable List<String> items) {
+            @Nullable String attachment, CompletionGates.Reasons waiver, @Nullable List<String> asked,
+            @Nullable List<String> items) {
         Instant now = now();
         ProjectId pinnedProject = ctx.pinTask(rows(), id);
         Task row = rows().task(id);
@@ -496,31 +455,15 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         TaskState rulesFrom = to == TaskState.VERIFIED && reversal ? TaskState.valueOf(reported.orElseThrow()) : row.state();
         rulesFrom.requireTransitionTo(to, evidence, actor, registrants, reports);
         requireEvidenceAttachment(ctx, evidence, row.state(), to, reviewReturn || reversal);
-        Optional<String> waived = reversal ? Optional.empty()
-                : verificationGate.requireForCompletion(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to,
-                        waiver.verification());
-        TestGate.Status testsWaived = reversal ? null
-                : testGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.tests());
-        WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
-                : workRuleCheckGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, to, waiver.rules());
+        var completion = new CompletionGates.Completion(HistoryEntity.TASK, id.value(), pinnedProject, to);
+        CompletionGates.Passed passed = reversal ? CompletionGates.Passed.NONE
+                : gates.check(ctx, completion, row.successCondition(), waiver);
+        // only a return asks cases back, and no gate applies to a return: the order of the two does not show
         requireDropped(HistoryEntity.TASK, id.value(), pinnedProject, asked);
-        CoverageGate.Waived coverageWaived = null;
-        if (!reversal && to == TaskState.COMPLETED) {
-            itemChecks.requireReturned(ctx, HistoryEntity.TASK, id.value(), pinnedProject.value(), row.successCondition(),
-                    waiver.tests());
-            coverageWaived = coverageGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, waiver.tests());
-        }
         List<String> lifted = liftedBy(reversal, HistoryEntity.TASK, id.value());
         List<String> liftedItems = reversal ? liftedItems(HistoryEntity.TASK, id.value()) : List.of();
         Task saved = rows().saveTask(row.transitioned(to, now));
-        ChangeSet changes = waived.map(reason -> ChangeSet.empty().with(VERIFICATION_WAIVED, null, reason))
-                .orElse(ChangeSet.empty());
-        if (testsWaived != null || coverageWaived != null) {
-            changes = changes.with(TESTS_WAIVED, null, waiver.tests());
-        }
-        if (rulesWaived != null) {
-            changes = changes.with(RULES_WAIVED, null, rulesWaived.reason());
-        }
+        ChangeSet changes = passed.addTo(ChangeSet.empty(), waiver.tests());
         changes = withItems(withCases(changes, asked, lifted), items, liftedItems);
         long historyId = append(ctx, HistoryWriter.Entry.of(HistoryEntity.TASK, id.value(),
                 HistoryOp.TRANSITION, changes).withStates(row.state().name(), to.name())
@@ -530,19 +473,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         if (items != null) {
             itemChecks.demand(HistoryEntity.TASK, id.value(), pinnedProject.value(), items, historyId);
         }
-        waived.ifPresent(reason -> verificationGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(),
-                pinnedProject, to.name(), reason));
-        if (testsWaived != null) {
-            testGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(), pinnedProject, to.name(),
-                    Objects.requireNonNull(waiver.tests()), testsWaived);
-        } else if (coverageWaived != null) {
-            coverageGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(), pinnedProject, to.name(),
-                    Objects.requireNonNull(waiver.tests()), coverageWaived);
-        }
-        if (rulesWaived != null) {
-            workRuleCheckGate.recordWaiver(ctx, historyId, HistoryEntity.TASK, id.value(), pinnedProject, to.name(),
-                    rulesWaived);
-        }
+        gates.recordWaivers(ctx, historyId, completion, passed, waiver.tests());
         return result(ctx, HistoryEntity.TASK, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
     }

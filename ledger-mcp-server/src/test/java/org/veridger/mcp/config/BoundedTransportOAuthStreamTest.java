@@ -21,7 +21,6 @@ import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.ProtocolVersions;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -278,10 +277,10 @@ class BoundedTransportOAuthStreamTest {
     /** A transport whose family check is the given token service and OAuth policy. */
     private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokens,
             OAuthEndpointPolicy endpointPolicy) {
-        return fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(rawMapper,
+        return fixture.closedAfterTest(TransportFixture.transport(rawMapper,
                 TransportFixture.streamable(false, null),
                 TransportFixture.settings(TransportFixture.SECRET, Duration.ofSeconds(30), 4L), CLOCK, tokens,
-                endpointPolicy, new SecureRandom()));
+                endpointPolicy));
     }
 
     /** An OAuth policy in the given runtime state whose existing tokens live for {@code retentionWindow}. */

@@ -31,7 +31,6 @@ import jakarta.servlet.WriteListener;
 import java.io.IOException;
 import java.io.Serial;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -106,7 +105,7 @@ class BoundedTransportEdgeTest {
         OAuthEndpointPolicy policy = TransportFixture.oauthOn();
 
         BoundedStreamableServerTransportProvider transport = fixture.closedAfterTest(
-                new BoundedStreamableServerTransportProvider(rawMapper, streamable, mcpProps, clock, tokens, policy, new SecureRandom()));
+                TransportFixture.transport(rawMapper, streamable, mcpProps, clock, tokens, policy));
         McpTransportConfiguration config = new McpTransportConfiguration();
         assertThat(config.webMvcStreamableServerRouterFunction(transport)).isSameAs(transport.getRouterFunction());
         assertThat(transport.activeSessionCount()).isZero();
