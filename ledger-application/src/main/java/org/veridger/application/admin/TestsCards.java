@@ -3,16 +3,17 @@
 package org.veridger.application.admin;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.RecordItems;
 import org.veridger.application.write.TestGate;
 import org.veridger.database.repository.MilestoneRepository;
@@ -29,6 +30,7 @@ import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.ProjectId;
@@ -50,8 +52,11 @@ public class TestsCards {
             boolean recheck) {
     }
 
-    /** One item of the text of a specification or a task: its number, its text, and the cases that links name for it. */
-    public record ItemView(int no, String text, List<String> caseIds) {
+    /**
+     * One item of the text of a specification or a task: its number, its text, the cases that links name for it, and where it
+     * stands by them.
+     */
+    public record ItemView(int no, String text, List<String> caseIds, RecordChecks.ItemStanding standing) {
     }
 
     /** One unmet case shown in the preview list of the tests card. */
@@ -68,13 +73,21 @@ public class TestsCards {
             boolean met) {
     }
 
-    /** Test scope, standings tally, and completion waivers rendered in the detail page tests-card. */
+    /**
+     * Test scope, standings tally, and completion waivers rendered in the detail page tests-card. The unmet cases are
+     * {@code unmetPreview} followed by {@code unmetRest}, so that they and {@code metCases} list what the counts count.
+     */
     public record TestsCardView(boolean enabled, boolean supported, boolean gateEnabled, boolean hasScope,
             String projectId, @Nullable String milestoneId, @Nullable String milestoneName, int members, int met,
             int unmet, boolean blocks, List<ScopeLinkView> links, List<String> outside, boolean milestoneLeft,
-            List<UnmetScopeCaseView> unmetPreview, boolean hasMoreUnmet,
+            List<UnmetScopeCaseView> unmetPreview, List<UnmetScopeCaseView> unmetRest, List<String> metCases,
             List<TestCompletionWaiverView> completionWaivers, List<DroppedTestView> dropped, List<AskedCaseView> asked,
             List<ItemView> items, List<String> droppedItems) {
+
+        /** Whether there are more unmet cases than the preview shows. */
+        public boolean hasMoreUnmet() {
+            return !unmetRest.isEmpty();
+        }
 
         /** Whether a case that a reviewer asked back is still missing. */
         public boolean owes() {
@@ -92,6 +105,7 @@ public class TestsCards {
     private final TestItemRepository testItems;
     private final SpecRepository specs;
     private final TaskRepository tasks;
+    private final RecordChecks checks;
 
     /** The sessions that waived tests for a completion or took test cases out of the scope. */
     static Stream<String> authors(@Nullable TestsCardView card) {
@@ -114,14 +128,19 @@ public class TestsCards {
         parts.forEach(i -> present.add(i.key()));
         List<ScopeLinkView> linkViews = links.stream().map(l -> new ScopeLinkView(l.linkNo(), l.mode().name(), l.kind().name(),
                 l.pattern(), l.itemText(), l.itemKey() != null && !present.contains(l.itemKey()))).toList();
-        List<ItemView> items = parts.stream().map(i -> new ItemView(i.no(), i.text(), links.stream()
-                .filter(l -> Objects.equals(i.key(), l.itemKey()) && l.kind() == TestPatternKind.CASE).map(TestScopeRepository.Link::pattern)
-                .toList())).toList();
+        List<List<String>> casesOfItems = parts.stream().map(i -> links.stream()
+                .filter(l -> Objects.equals(i.key(), l.itemKey()) && l.kind() == TestPatternKind.CASE
+                        && l.mode() == TestSelectorMode.INCLUDE)
+                .map(TestScopeRepository.Link::pattern).toList()).toList();
+        List<RecordChecks.ItemStanding> standings = checks.itemStandings(projectId, entity, id, casesOfItems);
+        List<ItemView> items = IntStream.range(0, parts.size()).mapToObj(i -> new ItemView(parts.get(i).no(), parts.get(i).text(),
+                casesOfItems.get(i), standings.get(i))).toList();
         List<String> droppedItems = entity == HistoryEntity.ISSUE ? List.of()
                 : testItems.dropsOf(owner).stream().map(TestItemRepository.Change::text).toList();
         if (entity == HistoryEntity.SPEC) {
             return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    false, linkViews, List.of(), false, List.of(), false, List.of(), List.of(), List.of(), items, droppedItems);
+                    false, linkViews, List.of(), false, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), items,
+                    droppedItems);
         }
         List<TestCompletionWaiverView> completionWaivers = testCompletionWaivers
                 .ofTarget(DeliverableTarget.of(entity), id).stream()
@@ -135,8 +154,8 @@ public class TestsCards {
         boolean owes = asked.stream().anyMatch(a -> !a.met());
         if (links.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    attrs.testGate() || owes, List.of(), List.of(), false, List.of(), false, completionWaivers, dropped,
-                    asked, items, droppedItems);
+                    attrs.testGate() || owes, List.of(), List.of(), false, List.of(), List.of(), List.of(), completionWaivers,
+                    dropped, asked, items, droppedItems);
         }
         TestGate.Status status = testGate.status(entity, id, ProjectId.of(projectId));
         String milestoneId = Objects.requireNonNull(links.getFirst().milestoneId());
@@ -144,28 +163,20 @@ public class TestsCards {
                 .map(MilestoneRepository.Stored::name).orElse(milestoneId);
         Map<String, TestStanding> scoped = testGate.standingsOf(owner, projectId, milestoneId);
         TestTally tally = TestTally.of(scoped.values());
-        List<Map.Entry<String, TestStanding>> unmetEntries = new ArrayList<>();
-        boolean hasMore = false;
-        for (Map.Entry<String, TestStanding> entry : scoped.entrySet()) {
-            if (!entry.getValue().satisfied()) {
-                if (unmetEntries.size() < TESTS_UNMET_PREVIEW) {
-                    unmetEntries.add(entry);
-                } else {
-                    hasMore = true;
-                    break;
-                }
-            }
-        }
-        Map<String, TestCaseRepository.Case> cases = unmetEntries.isEmpty() ? Map.of()
-                : testCases.cases(unmetEntries.stream().map(Map.Entry::getKey).toList());
-        List<UnmetScopeCaseView> preview = unmetEntries.stream().map(e -> {
+        List<Map.Entry<String, TestStanding>> unmet = scoped.entrySet().stream().filter(e -> !e.getValue().satisfied()).toList();
+        List<String> met = scoped.entrySet().stream().filter(e -> e.getValue().satisfied()).map(Map.Entry::getKey).toList();
+        Map<String, TestCaseRepository.Case> cases = unmet.isEmpty() ? Map.of()
+                : testCases.cases(unmet.stream().map(Map.Entry::getKey).toList());
+        List<UnmetScopeCaseView> unmetViews = unmet.stream().map(e -> {
             TestCaseRepository.Case found = cases.get(e.getKey());
             return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(), e.getValue().name());
         }).toList();
+        int shown = Math.min(unmetViews.size(), TESTS_UNMET_PREVIEW);
         boolean blocks = owes || (attrs.testGate() && !status.met());
         return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
                 tally.members(), tally.met(), tally.unmet(), blocks, linkViews, status.outside(), status.milestoneLeft(),
-                preview, hasMore, completionWaivers, dropped, asked, items, droppedItems);
+                unmetViews.subList(0, shown), unmetViews.subList(shown, unmetViews.size()), met, completionWaivers, dropped, asked,
+                items, droppedItems);
     }
 
     /** The text whose items test cases check: the acceptance criteria of a specification, the success condition of a task. */

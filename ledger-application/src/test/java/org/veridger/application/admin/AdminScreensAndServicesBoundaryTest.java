@@ -149,7 +149,8 @@ class AdminScreensAndServicesBoundaryTest {
 
         DetailScreens screens = new DetailScreens(details, milestones, transitions, pageSessions, attachmentPanels,
                 verifications, new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), testCases,
-                        testCompletionWaivers, testGate, milestoneRepo, mock(TestItemRepository.class), mock(SpecRepository.class), mock(TaskRepository.class)), mock(ConsoleRetractionService.class));
+                        testCompletionWaivers, testGate, milestoneRepo, mock(TestItemRepository.class), mock(SpecRepository.class), mock(TaskRepository.class),
+                        mock(RecordChecks.class)), mock(ConsoleRetractionService.class));
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);

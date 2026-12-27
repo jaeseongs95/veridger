@@ -37,6 +37,7 @@ import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.tests.CoverageReads;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
 import org.veridger.application.write.WriteStatus;
@@ -118,7 +119,7 @@ class TestScreensBoundaryTest {
         TestCaseViews caseViews = new TestCaseViews(linkedTests, tags, specs, scopes);
         TestScreens screens = new TestScreens(choices, milestones, cases, caseViews, tags, cursors, pageSessions, consoleTests);
         CaseRows caseRows = new CaseRows(cases, linkedTests, scopes, tags, mock(LinkRepository.class),
-                mock(EntityLookupRepository.class));
+                mock(EntityLookupRepository.class), mock(RecordEvidence.class));
         TestCaseScreens caseScreens = new TestCaseScreens(choices, milestones, milestoneRepo, cases, caseViews, runs, cursors,
                 pageSessions, consoleTests, caseRows);
         TestRunScreens runScreens = new TestRunScreens(choices, milestoneRepo, attributes, cases, runs, ingests,

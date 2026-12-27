@@ -105,6 +105,18 @@ public class RecordChecks {
         CONFIRMED_UNSPLIT
     }
 
+    /** Where an item of a specification or a task stands by the cases linked to it. */
+    public enum ItemStanding {
+        /** Each of its cases that counts passed. */
+        MET,
+        /** A case of it failed, errored or is unstable. */
+        FAILED,
+        /** A case of it was not run or skipped, or none of its cases counts. */
+        NOT_RUN,
+        /** No link names a case for it. */
+        NO_CASE
+    }
+
     /**
      * What stands behind the counts of a record: the cases that count and those that do not (retired, disabled or not of the
      * milestone), those whose latest result came before the record was returned and is ignored, and for a specification or a task
@@ -238,6 +250,39 @@ public class RecordChecks {
         return readings(project, milestoneId, kind, List.of(id)).standings().getOrDefault(id, Map.of());
     }
 
+    /**
+     * Where each item of a record stands, in the order of {@code casesPerItem}: the cases that links name for it, read in each
+     * milestone that holds the record as its coverage reads them, the worst milestone deciding; without a milestone no case counts.
+     */
+    public List<ItemStanding> itemStandings(String project, HistoryEntity kind, String id,
+            List<? extends Collection<String>> casesPerItem) {
+        if (casesPerItem.isEmpty()) {
+            return List.of();
+        }
+        List<Map<String, TestStanding>> judged = milestones.milestonesForItem(project, kind, id).stream()
+                .map(m -> caseStandings(project, m.id(), kind, id)).toList();
+        return casesPerItem.stream().map(cases -> itemStanding(cases, judged)).toList();
+    }
+
+    private static ItemStanding itemStanding(Collection<String> cases, List<Map<String, TestStanding>> judged) {
+        if (cases.isEmpty()) {
+            return ItemStanding.NO_CASE;
+        }
+        boolean notRun = judged.isEmpty();
+        for (Map<String, TestStanding> of : judged) {
+            List<TestStanding> counted = cases.stream().map(of::get).filter(Objects::nonNull).toList();
+            if (counted.stream().anyMatch(RecordChecks::failing)) {
+                return ItemStanding.FAILED;
+            }
+            notRun = notRun || counted.isEmpty() || counted.stream().anyMatch(s -> s != TestStanding.MET);
+        }
+        return notRun ? ItemStanding.NOT_RUN : ItemStanding.MET;
+    }
+
+    private static boolean failing(TestStanding standing) {
+        return standing == TestStanding.FAIL || standing == TestStanding.ERROR || standing == TestStanding.UNSTABLE;
+    }
+
     /** The standings that let a record be completed and a milestone be closed under the coverage gate. */
     public static boolean passes(Standing standing) {
         return standing == Standing.CONFIRMED || standing == Standing.CONFIRMED_UNSPLIT || standing == Standing.WAIVED;
@@ -347,7 +392,7 @@ public class RecordChecks {
             return Standing.NOT_RUN;
         }
         Collection<TestStanding> all = of.values();
-        if (all.stream().anyMatch(s -> s == TestStanding.FAIL || s == TestStanding.ERROR || s == TestStanding.UNSTABLE)) {
+        if (all.stream().anyMatch(RecordChecks::failing)) {
             return Standing.FAILED;
         }
         if (all.stream().anyMatch(s -> s != TestStanding.MET)) {

@@ -11,10 +11,12 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.read.TestReadService.GapRow;
 import org.veridger.application.read.TestReadService.TestRow;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.LinkedTestRepository;
@@ -39,6 +41,7 @@ public class CaseRows {
     private final TestTagRepository tags;
     private final LinkRepository relations;
     private final EntityLookupRepository lookup;
+    private final RecordEvidence evidence;
 
     /** The rows of the cases of a page, with what is known of each: its kind and title and its test. */
     Function<Map.Entry<String, TestStanding>, GapRow> gapRows(String project,
@@ -93,15 +96,16 @@ public class CaseRows {
                 test == null ? null : new TestRow(test.testName(), test.suite(), test.framework(), test.sourcePath(),
                         test.disabled()),
                 msIds, links.checks().getOrDefault(c.id(), List.of()), c.createdBy(), c.createdAt(),
-                c.updatedBy(), c.updatedAt(), List.of());
+                c.updatedBy(), c.updatedAt(), List.of(), null);
     }
 
     /**
      * One case with all that it checks: the records that name it, and those of the projects in {@code readable} that are linked
-     * to them. {@code ledger_tests view=case} and the page of a case read this.
+     * to them, with its newest published result. {@code ledger_tests view=case} and the page of a case read this.
      */
     public CaseRow checked(TestCaseRepository.Case found, Set<String> readable) {
-        return withIndirect(caseRow(found, links(found.projectId(), List.of(found))), readable);
+        RecordEvidence.LastResult last = evidence.lastResultsOf(found.projectId(), List.of(found.id())).get(found.id());
+        return withIndirect(caseRow(found, links(found.projectId(), List.of(found))), readable, last);
     }
 
     /**
@@ -109,7 +113,7 @@ public class CaseRows {
      * issues, specifications and tasks. A record that names the case itself is not repeated, and only records of the projects in
      * {@code readable} are named: a link may lead into a project that the reader may not read.
      */
-    CaseRow withIndirect(CaseRow row, Set<String> readable) {
+    private CaseRow withIndirect(CaseRow row, Set<String> readable, RecordEvidence.@Nullable LastResult last) {
         List<TestReadService.CheckRef> out = new ArrayList<>();
         for (TestReadService.CheckRef direct : row.checks()) {
             List<TestReadService.CheckRef> near = new ArrayList<>();
@@ -137,6 +141,6 @@ public class CaseRows {
         return new CaseRow(row.id(), row.kind(), row.title(), row.summary(), row.purpose(), row.preconditions(), row.inputs(),
                 row.steps(), row.expectedResult(), row.postconditions(), row.environment(), row.priority(), row.tags(),
                 row.priorId(), row.state(), row.version(), row.test(), row.milestoneIds(), row.checks(), row.createdBy(),
-                row.createdAt(), row.updatedBy(), row.updatedAt(), List.copyOf(out));
+                row.createdAt(), row.updatedBy(), row.updatedAt(), List.copyOf(out), last);
     }
 }

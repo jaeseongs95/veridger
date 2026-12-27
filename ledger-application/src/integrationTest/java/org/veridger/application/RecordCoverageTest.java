@@ -651,4 +651,69 @@ class RecordCoverageTest {
                     assertThat(last.runId()).isEqualTo(runId);
                 });
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d28-1")
+    @Test
+    @DisplayName("view=case and view=links give each case its newest published result with the commit and the time, and the page "
+            + "of the case and the list of the coverage page give the same")
+    void theLastResultHasItsCommitAndTime(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "l::ran", "l::never");
+        String ran = TestRuns.caseId(s, "l::ran");
+        String never = TestRuns.caseId(s, "l::never");
+        String spec = specIn(s, "traced", "Works");
+        link(s, "spec", spec, ran, null);
+        link(s, "spec", spec, never, null);
+        TestRuns.publish(s, MILESTONE, "FAIL", "l::ran");
+        String commit = "0123456789abcdef0123456789abcdef01234567";
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        String runId = s.bean(TestSyncService.class).resultsAsCi(TestRuns.ci(s, commit), new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), milestoneId(s), null, "ci-last", "ci",
+                List.of(TestRuns.result(s, "l::ran", "PASS")), Scenario.REASON)).runId();
+
+        RecordEvidence.LastResult last = Objects.requireNonNull(Objects.requireNonNull(read(s, "case", ran).testCase())
+                .lastResult());
+        assertThat(last.outcome()).isEqualTo("PASS");
+        assertThat(last.runId()).isEqualTo(runId);
+        assertThat(last.commit()).isEqualTo(commit);
+        assertThat(last.publishedAt()).isNotNull();
+        assertThat(Objects.requireNonNull(read(s, "case", never).testCase()).lastResult()).isNull();
+        assertThat(links(s, spec).lastResults()).containsExactly(last);
+        assertThat(listed(s, "spec", "CASES", spec)).extracting(RecordCoverageScreens.Entry::caseId,
+                RecordCoverageScreens.Entry::last).containsExactlyInAnyOrder(tuple(ran, last), tuple(never, null));
+        assertThat(Objects.requireNonNull(s.bean(TestCaseScreens.class).caseDetail(ran, 50, null).page()).attributes())
+                .containsEntry("lastResult", last);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d28-2")
+    @Test
+    @DisplayName("view=links tells where each item stands by its cases: met, failed, not run or without a case, the worst of the "
+            + "milestones of the record deciding")
+    void eachItemHasItsStanding(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "i::pays", "i::ships", "i::refunds");
+        String items = "1. Pays\n2. Ships\n3. Refunds\n4. Audits\n";
+        String task = taskIn(s, "itemized", items);
+        String spec = specIn(s, "twice", "1. Pays\n");
+        link(s, "task", task, TestRuns.caseId(s, "i::pays"), 1);
+        link(s, "task", task, TestRuns.caseId(s, "i::ships"), 2);
+        link(s, "task", task, TestRuns.caseId(s, "i::refunds"), 3);
+        link(s, "spec", spec, TestRuns.caseId(s, "i::pays"), 1);
+        TestRuns.publish(s, MILESTONE, "PASS", "i::pays");
+        TestRuns.publish(s, MILESTONE, "FAIL", "i::ships");
+
+        assertThat(links(s, task).items()).extracting(TestReadService.ItemRow::standing).containsExactly(
+                RecordChecks.ItemStanding.MET, RecordChecks.ItemStanding.FAILED, RecordChecks.ItemStanding.NOT_RUN,
+                RecordChecks.ItemStanding.NO_CASE);
+        assertThat(links(s, spec).items()).extracting(TestReadService.ItemRow::standing)
+                .containsExactly(RecordChecks.ItemStanding.MET);
+
+        String other = "18.10.0";
+        s.ensureMilestone(other);
+        s.bean(MilestoneService.class).changeItemLink(s.projectId(),
+                s.bean(MilestoneRepository.class).find(s.projectId(), other).orElseThrow().id(), HistoryEntity.SPEC, spec, true);
+        assertThat(links(s, spec).items()).extracting(TestReadService.ItemRow::standing)
+                .as("the case is not of the second milestone of the specification")
+                .containsExactly(RecordChecks.ItemStanding.NOT_RUN);
+    }
 }

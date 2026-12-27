@@ -12,6 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.Tokens;
@@ -46,9 +47,10 @@ public class RecordCoverageScreens {
 
     /**
      * One entry of the list behind a count: the record it belongs to, and the test case or else the text it is, with the state of
-     * a record that is left out.
+     * a record that is left out, and the newest published result of a case.
      */
-    public record Entry(String record, @Nullable String caseId, String text, String state) {
+    public record Entry(String record, @Nullable String caseId, String text, String state,
+            RecordEvidence.@Nullable LastResult last) {
     }
 
     /**
@@ -62,6 +64,7 @@ public class RecordCoverageScreens {
     private final ChoiceLists choices;
     private final RecordChecks checks;
     private final TestMilestones milestones;
+    private final RecordEvidence evidence;
 
     /** The page of the coverage. */
     public PageModel coverage(CoverageRequest request) {
@@ -91,15 +94,23 @@ public class RecordCoverageScreens {
         model.put("rows", coverage == null ? List.of() : coverage.kinds().stream().filter(k -> kind == null || k.kind() == kind)
                 .flatMap(k -> k.rows().stream()).filter(r -> standing == null || r.standing() == standing)
                 .filter(r -> !request.withoutRegression() || Boolean.FALSE.equals(r.regression())).toList());
-        model.put("entries", coverage == null || listing == null ? List.of() : coverage.kinds().stream()
-                .filter(k -> kind == null || k.kind() == kind).flatMap(k -> entries(k, listing, record)).toList());
+        model.put("entries", project == null || coverage == null || listing == null ? List.of()
+                : withLastResults(project, coverage.kinds().stream().filter(k -> kind == null || k.kind() == kind)
+                        .flatMap(k -> entries(k, listing, record)).toList()));
         return PageModel.of(model);
+    }
+
+    private List<Entry> withLastResults(String project, List<Entry> entries) {
+        Map<String, RecordEvidence.LastResult> last = evidence.lastResultsOf(project,
+                entries.stream().map(Entry::caseId).filter(Objects::nonNull).distinct().toList());
+        return entries.stream().map(e -> e.caseId() == null ? e
+                : new Entry(e.record(), e.caseId(), e.text(), e.state(), last.get(e.caseId()))).toList();
     }
 
     /** What the count {@code listing} of one kind is made of, of one record or of all of them. */
     private static Stream<Entry> entries(RecordChecks.OfKind of, Listing listing, @Nullable String record) {
         if (listing == Listing.LEFT_OUT) {
-            return of.left().stream().map(left -> new Entry(left.id(), null, left.title(), left.state()));
+            return of.left().stream().map(left -> new Entry(left.id(), null, left.title(), left.state(), null));
         }
         return of.rows().stream().filter(r -> record == null || Objects.equals(r.id(), record))
                 .flatMap(r -> switch (listing) {
@@ -114,10 +125,10 @@ public class RecordCoverageScreens {
     }
 
     private static Stream<Entry> cases(RecordChecks.Row row, List<String> caseIds) {
-        return caseIds.stream().map(caseId -> new Entry(row.id(), caseId, "", ""));
+        return caseIds.stream().map(caseId -> new Entry(row.id(), caseId, "", "", null));
     }
 
     private static Stream<Entry> texts(RecordChecks.Row row, List<String> texts) {
-        return texts.stream().map(text -> new Entry(row.id(), null, text, ""));
+        return texts.stream().map(text -> new Entry(row.id(), null, text, "", null));
     }
 }

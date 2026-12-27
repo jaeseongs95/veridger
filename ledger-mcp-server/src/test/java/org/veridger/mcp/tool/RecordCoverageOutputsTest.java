@@ -4,14 +4,17 @@ package org.veridger.mcp.tool;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.domain.rule.HistoryEntity;
 
 @VeridgerKind("UNIT")
@@ -32,5 +35,22 @@ class RecordCoverageOutputsTest {
 
         assertThat(kind.returnedResults()).isEqualTo(2);
         assertThat(kind.records()).singleElement().extracting(TestOutputs.RecordRow::returnedResults).isEqualTo(2);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d28-4")
+    @Test
+    @DisplayName("view=links of ledger_tests answers the standing of each item and the last result of each case with its commit "
+            + "and time")
+    void theItemStandingsAndLastResultsAreAnswered() {
+        Instant at = Instant.parse("2026-12-27T00:00:00Z");
+        TestReadService.LinksRow links = new TestReadService.LinksRow("task", "t-1", "m", List.of(),
+                List.of(new TestReadService.ItemRow(1, "Pays", List.of("A"), RecordChecks.ItemStanding.FAILED)),
+                List.of(new RecordEvidence.LastResult("A", "FAIL", "r-1", 3, "abc1234", at)));
+
+        TestOutputs.Links answered = Objects.requireNonNull(TestOutputs.of(new TestReadService.View("links", "p", "m", null, null,
+                null, null, null, null, null, false, null, links, null)).links());
+
+        assertThat(answered.items()).singleElement().extracting(TestOutputs.Item::standing).isEqualTo("FAILED");
+        assertThat(answered.lastResults()).containsExactly(new TestOutputs.CaseLastResult("A", "FAIL", "r-1", 3, "abc1234", at));
     }
 }

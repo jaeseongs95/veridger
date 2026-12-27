@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.tests.CoverageReads;
 import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.TestTally;
 
@@ -36,6 +37,20 @@ public final class TestOutputs {
             @JsonProperty("disabled") boolean disabled) {
     }
 
+    /** The newest published result of a case, with the run that gave it, the commit of that run and when it was published. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LastResult(@JsonProperty("outcome") String outcome, @JsonProperty("run_id") String runId,
+            @JsonProperty("run_no") long runNo, @JsonProperty("commit") @Nullable String commit,
+            @JsonProperty("published_at") @Nullable Instant publishedAt) {
+    }
+
+    /** The {@link LastResult} of one of the cases that a record names. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CaseLastResult(@JsonProperty("case_id") String caseId, @JsonProperty("outcome") String outcome,
+            @JsonProperty("run_id") String runId, @JsonProperty("run_no") long runNo,
+            @JsonProperty("commit") @Nullable String commit, @JsonProperty("published_at") @Nullable Instant publishedAt) {
+    }
+
     /** A test case; {@code test} is the test that checks it, left out when no synced suite has one. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Case(@JsonProperty("id") String id, @JsonProperty("kind") String kind,
@@ -53,7 +68,8 @@ public final class TestOutputs {
             @JsonProperty("checks") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CheckRef> checks,
             @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt,
             @JsonProperty("updated_by") String updatedBy, @JsonProperty("updated_at") Instant updatedAt,
-            @JsonProperty("indirect_checks") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CheckRef> indirectChecks) {
+            @JsonProperty("indirect_checks") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CheckRef> indirectChecks,
+            @JsonProperty("last_result") @Nullable LastResult lastResult) {
     }
 
     /** A record that a test case checks: its kind as {@code ledger_batch op=test_link} names it, and its id. */
@@ -138,16 +154,20 @@ public final class TestOutputs {
             @JsonProperty("linked_by") String linkedBy, @JsonProperty("linked_at") Instant linkedAt) {
     }
 
-    /** One item of a specification or a task: its number, its text, and the cases that links name as checking it. */
+    /**
+     * One item of a specification or a task: its number, its text, the cases that links name as checking it, and where it stands
+     * by them (MET, FAILED, NOT_RUN or NO_CASE).
+     */
     public record Item(@JsonProperty("no") int no, @JsonProperty("text") String text,
-            @JsonProperty("case_ids") List<String> caseIds) {
+            @JsonProperty("case_ids") List<String> caseIds, @JsonProperty("standing") String standing) {
     }
 
     /** A record with its links, the milestone that judges an issue or a task, and the items of a specification or a task. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Links(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
             @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("links") List<Link> links,
-            @JsonProperty("items") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Item> items) {
+            @JsonProperty("items") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Item> items,
+            @JsonProperty("last_results") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CaseLastResult> lastResults) {
     }
 
     /** A tag of the project; {@code version} is the version that a change of it needs. */
@@ -234,7 +254,9 @@ public final class TestOutputs {
                 v.links() == null ? null : new Links(v.links().entity(), v.links().id(), v.links().milestoneId(),
                         v.links().links().stream().map(l -> new Link(l.linkNo(), l.mode(), l.kind(), l.pattern(), l.itemNo(),
                                 l.itemText(), l.carried(), l.recheck(), l.linkedBy(), l.linkedAt())).toList(),
-                        v.links().items().stream().map(i -> new Item(i.no(), i.text(), i.caseIds())).toList()),
+                        v.links().items().stream().map(i -> new Item(i.no(), i.text(), i.caseIds(), i.standing().name())).toList(),
+                        v.links().lastResults().stream().map(l -> new CaseLastResult(l.caseId(), l.outcome(), l.runId(), l.runNo(),
+                                l.commit(), l.publishedAt())).toList()),
                 v.tags() == null ? null : v.tags().stream().map(t -> new Tag(t.code(), t.name(), t.state(), t.version()))
                         .toList(),
                 coverage(v.coverage()), v.purposes() == null ? null : v.purposes().stream().map(p -> new Purpose(p.id(),
@@ -282,12 +304,15 @@ public final class TestOutputs {
 
     private static Case item(TestReadService.CaseRow c) {
         TestReadService.TestRow t = c.test();
+        RecordEvidence.LastResult last = c.lastResult();
         return new Case(c.id(), c.kind(), c.title(), c.summary(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
                 c.expectedResult(), c.postconditions(), c.environment(), c.priority(), c.tags(), c.priorId(), c.state(),
                 c.version(), t == null ? null : new Test(t.name(), t.suite(), t.framework(), t.path(), t.disabled()),
                 c.milestoneIds(), c.checks().stream().map(r -> new CheckRef(r.entity(), r.id())).toList(), c.createdBy(),
                 c.createdAt(), c.updatedBy(), c.updatedAt(),
-                c.indirect().stream().map(r -> new CheckRef(r.entity(), r.id())).toList());
+                c.indirect().stream().map(r -> new CheckRef(r.entity(), r.id())).toList(),
+                last == null ? null
+                        : new LastResult(last.outcome(), last.runId(), last.runNo(), last.commit(), last.publishedAt()));
     }
 
     private static Result result(TestReadService.ResultRow r) {

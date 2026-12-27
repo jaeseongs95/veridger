@@ -261,6 +261,7 @@ public class TestCaseScreens {
         model.put("aliases", aliasViews);
         model.put("checkedRecords", checked.checks());
         model.put("indirectRecords", checked.indirect());
+        model.put("lastResult", checked.lastResult());
         model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
         model.put("testsNavProject", project);
 

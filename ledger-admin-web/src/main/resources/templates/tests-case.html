@@ -18,6 +18,7 @@
 <!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestCaseScreens.CaseResultView>"*/-->
 <!--/*@thymesVar id="checkedRecords" type="java.util.List<org.veridger.application.read.TestReadService.CheckRef>"*/-->
 <!--/*@thymesVar id="indirectRecords" type="java.util.List<org.veridger.application.read.TestReadService.CheckRef>"*/-->
+<!--/*@thymesVar id="lastResult" type="org.veridger.application.tests.RecordEvidence.LastResult"*/-->
 <!--/*@thymesVar id="specLinkOperationKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="specUnlinkOperationKeys" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="testCase" type="org.veridger.application.admin.TestCaseViews.CaseItemView"*/-->
@@ -225,6 +226,10 @@
 
       <section class="card">
         <h2 th:text="#{tests.cases.recentResults}">Published results</h2>
+        <p th:if="${lastResult != null}" id="case-last-result">
+          <span th:text="#{tests.cases.lastResult}">Last result</span>:
+          <th:block th:replace="~{tests-case :: lastResult(${lastResult})}"></th:block>
+        </p>
         <div th:if="${!#lists.isEmpty(resultsPage.items())}" class="table-wrap results-table" role="region" tabindex="0"
              th:attr="aria-label=#{tests.cases.recentResults}">
           <table class="adaptive-table" role="table">
@@ -424,6 +429,14 @@
       <a th:if="${href != null}" class="code" th:href="@{${href}}" th:text="${o.id()}">ID</a>
       <span th:if="${href == null}" class="code" th:text="${o.id()}">ID</span>
     </th:block>
+  </th:block>
+  <th:block th:fragment="lastResult(last)">
+    <!--/*@thymesVar id="last" type="org.veridger.application.tests.RecordEvidence.LastResult"*/-->
+    <span th:class="${@testPages.badgeClass(last.outcome())}" th:text="${@labels.testOutcome(last.outcome())}">PASS</span>
+    <code th:if="${last.commit() != null}" th:text="${last.commit()}">commit</code>
+    <span th:if="${last.commit() == null}" class="hint" th:text="#{tests.cases.lastResult.noCommit}">No commit recorded</span>
+    <th:block th:replace="~{fragments :: time(${last.publishedAt()})}"></th:block>
+    <a class="code" th:href="@{/tests/runs/{id}(id=${last.runId()})}" th:text="${last.runId()}">PRJ-TR-0001</a>
   </th:block>
 </th:block>
 </body>
