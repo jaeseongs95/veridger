@@ -45,8 +45,6 @@ import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
-import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
-import org.veridger.application.oauth.OAuthConsentScreens.ConsentSubmission;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.application.oauth.OAuthScreens.SettingInput;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;

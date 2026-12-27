@@ -17,8 +17,9 @@ public final class StoredResults {
         for (Result result : results) {
             jdbc.sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts, duration_ms, message) "
                     + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-                    .params(runId, result.caseId(), result.shardNo(), result.outcome().name(), result.flaky() ? 1 : 0,
-                            result.attempts(), result.durationMs(), result.message()).update();
+                    .param(runId).param(result.caseId()).param(result.shardNo()).param(result.outcome().name())
+                    .param(result.flaky() ? 1 : 0).param(result.attempts())
+                    .param(result.durationMs()).param(result.message()).update();
         }
     }
 }
