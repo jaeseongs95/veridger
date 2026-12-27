@@ -129,6 +129,16 @@ class DeployScriptGuardTest {
                         "\"%VH_CERTUTIL%\" -hashfile ", "\"%VH_ICACLS%\" ", "%%~aI");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d12-7")
+    @Test
+    @DisplayName("the usage line of install.cmd names --download, which the script takes")
+    void theUsageOfInstallCmdNamesDownload() {
+        String script = Repository.read("deploy/install.cmd");
+        assertThat(script).contains("if \"%VI_ARG%\"==\"--download\" goto :download");
+        assertThat(script.lines().filter(line -> line.startsWith("echo Usage: "))).singleElement().asString()
+                .contains("[--download [vX.Y.Z^|latest]]");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7144")
     @ParameterizedTest
     @ValueSource(strings = {"deploy/install.cmd", "deploy/veridger-updater.cmd", "deploy/install-hook.cmd"})

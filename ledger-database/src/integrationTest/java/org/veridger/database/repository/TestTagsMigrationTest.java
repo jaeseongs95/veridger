@@ -226,12 +226,18 @@ class TestTagsMigrationTest {
         selector("a", "t", 1, "INCLUDE", "TAG", longest);
         selector("a", "t", 2, "INCLUDE", "TAG", longest + "가");
         List<String> texts = texts("SELECT case_tags FROM test_case ORDER BY id");
+        String selectorRows = "SELECT owner_id || ' ' || selector_no || ' ' || pattern FROM test_selector ORDER BY 1";
+        String historyRows = "SELECT version || ' ' || attempt || ' ' || outcome FROM schema_history ORDER BY version, attempt";
+        List<String> selectors = texts(selectorRows);
+        List<String> history = texts(historyRows);
 
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, migrator::migrate);
 
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
         assertThat(refused.args()).containsExactly("64", FILE, "test_case.long_tag=1, test_selector.long_tag=1", "2");
         assertThat(texts("SELECT case_tags FROM test_case ORDER BY id")).as("nothing is changed").isEqualTo(texts);
+        assertThat(texts(selectorRows)).as("no selector is changed").isEqualTo(selectors);
+        assertThat(texts(historyRows)).as("no attempt is recorded").isEqualTo(history);
 
         jdbc.sql("DELETE FROM test_selector WHERE selector_no = 2").update();
         jdbc.sql("UPDATE test_case SET case_tags = 'web' WHERE id = 'a-2'").update();
