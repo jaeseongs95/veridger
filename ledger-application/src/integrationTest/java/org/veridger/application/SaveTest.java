@@ -224,11 +224,19 @@ class SaveTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8696")
     @Test
-    @DisplayName("E-14 / SVC-SAV-09: an issue cannot move to another project")
+    @DisplayName("E-14 / SVC-SAV-09: an issue cannot move to another project; an edit that names its own project again is saved")
     void sav09_projectMove(Scenario s) {
         SaveResult i = s.newIssue("i");
+        String other = s.otherProject();
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
-                Map.of("project_id", s.projectId()))), TransitionCode.PROJECT_MOVE_FORBIDDEN);
+                Map.of("project_id", other))), TransitionCode.PROJECT_MOVE_FORBIDDEN);
+        assertThat(s.issue(i.id()).version()).isEqualTo(1);
+
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
+                Map.of("project_id", s.projectId(), "title", "i again")));
+
+        assertThat(s.issue(i.id()).title()).isEqualTo("i again");
+        assertThat(s.issue(i.id()).projectId().value()).isEqualTo(s.projectId());
     }
 
     static Stream<String> keysOfAnotherEntity() {

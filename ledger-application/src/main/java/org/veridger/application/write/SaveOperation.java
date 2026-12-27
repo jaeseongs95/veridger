@@ -136,9 +136,6 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             fields.requireCreatable();
         } else {
             fields.requireEditable();
-            if (fields instanceof IssueFields i && i.projectId().mentioned()) {
-                throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
-            }
         }
         Map<String, @Nullable String> mentioned = editors.mentioned(fields);
         CanonicalPayload.Fields payloadFields = CanonicalPayload.Fields.empty();
@@ -359,6 +356,10 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 IssueId issueId = IssueId.of(id);
                 ctx.requirePinnedIssue(issueId);
                 Issue row = rows().issueForWrite(issueId, expectedVersion);
+                // an issue stays in its project: naming that project again is no move
+                if (f.projectId().mentioned() && !row.projectId().equals(f.projectId().orNull())) {
+                    throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
+                }
                 row.requireNotVerified();
                 Issue after = row.edited(f, now);
                 if (after.category() == null || after.severity() == null) {
