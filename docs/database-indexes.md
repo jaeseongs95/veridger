@@ -79,7 +79,7 @@ repository that reads several states at once is named without a method. A schema
 | `test_run` | `ix_trun_proj_ms_pub_nonci` | Newest published runs of a milestone that CI did not report | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (range, order) |
 | `test_scope_drop` | `ix_tsd_milestone` | Cases that a milestone, or work in it, lost before they were met | `TestScopeDropRepository.casePage`, `TestScopeDropRepository.countOfMilestone`, `TestScopeDropRepository.ofMilestone`, `TestScopeDropRepository.deleteReturned` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_milestone` | Members of the test scopes of a milestone | `TestScopeRepository.membersOfMilestone` | `milestone_id`, `case_id` | - |
-| `test_scope_member` | `ix_tsm_proj_case` | Test scopes that hold a case | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromMilestone` | `project_id`, `case_id` | - |
+| `test_scope_member` | `ix_tsm_proj_case` | Test scopes that hold a case | `TestScopeRepository.ownersOfCases`, `TestScopeRepository.removeCaseFromMilestone` | `project_id`, `case_id` | - |
 | `upload_staging` | `ix_upload_staging_state_expiry` | Uploads whose time is over, and the open ones | `UploadStagingRepository.expired`, `UploadStagingRepository.declaredOpenBytes` | `state` | `expires_at` (range, order) |
 | `verification` | `ix_verification_proj` | Verification records of a project by time | `VerificationQueryRepository.page` | `project_id` | `recorded_at`, `id` (range, order) |
 | `verification` | `ix_verification_rec` | Verification records of all projects by time | `VerificationQueryRepository.page` | - | `recorded_at`, `id` (range, order) |
