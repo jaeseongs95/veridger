@@ -487,7 +487,7 @@ class TestOperationsBoundaryTest {
 
         chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), true);
         verify(rules).addMember(task, "P1", "M1", "ACME-TC-UNIT-0001");
-        when(rules.holdersOfCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Set.of(task));
+        when(rules.ownersOfCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of("ACME-TC-UNIT-0001", List.of(task)));
         chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), false);
         verify(rules).removeMember(task, "ACME-TC-UNIT-0001");
     }

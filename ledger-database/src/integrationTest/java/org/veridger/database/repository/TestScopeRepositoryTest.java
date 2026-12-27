@@ -173,8 +173,8 @@ class TestScopeRepositoryTest {
                 .filteredOn(sql -> sql.contains("test_scope_member")).hasSize(2)
                 .allSatisfy(sql -> assertThat(sql).startsWith("INSERT INTO test_scope_member").contains("ON CONFLICT"));
         assertThat(scopes.members(issue)).containsExactly(ids.get(1), ids.get(3));
-        assertThat(scopes.holdersOfCase(project, ids.get(3))).containsExactly(issue);
-        assertThat(scopes.holdersOfCase(project, ids.get(2))).isEmpty();
+        assertThat(scopes.ownersOfCases(project, List.of(ids.get(3)))).containsExactly(entry(ids.get(3), List.of(issue)));
+        assertThat(scopes.ownersOfCases(project, List.of(ids.get(2)))).isEmpty();
 
         scopes.removeMember(issue, ids.get(1));
         assertThat(scopes.members(issue)).containsExactly(ids.get(3));

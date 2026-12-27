@@ -158,7 +158,8 @@ class TestScopes {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> all = scopes.linksOfMilestone(project,
                 milestone);
         boolean activeAndEnabled = enabledInMilestone && c.state() == TestCaseState.ACTIVE;
-        Set<TestScopeRepository.Owner> holders = all.isEmpty() ? Set.of() : scopes.holdersOfCase(project, c.id());
+        Set<TestScopeRepository.Owner> holders = all.isEmpty() ? Set.of()
+                : Set.copyOf(scopes.ownersOfCases(project, List.of(c.id())).getOrDefault(c.id(), List.of()));
         for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : all.entrySet()) {
             boolean wanted = activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags);
             if (wanted != holders.contains(e.getKey())) {

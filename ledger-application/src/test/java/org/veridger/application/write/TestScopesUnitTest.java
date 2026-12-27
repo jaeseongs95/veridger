@@ -61,7 +61,7 @@ class TestScopesUnitTest {
         when(scopes.linksOfMilestone("p1", "ms1")).thenReturn(Map.of(openTask, List.of(dbSel)));
         service.updateCaseInMilestone("p1", "ms1", active, none, true);
         verify(scopes).addMember(openTask, "p1", "ms1", active.id());
-        when(scopes.holdersOfCase("p1", retired.id())).thenReturn(Set.of(openTask));
+        when(scopes.ownersOfCases("p1", List.of(retired.id()))).thenReturn(Map.of(retired.id(), List.of(openTask)));
         service.updateCaseInMilestone("p1", "ms1", retired, none, true);
         verify(scopes).removeMember(openTask, retired.id());
 
@@ -84,12 +84,12 @@ class TestScopesUnitTest {
         when(scopes.linksOfMilestone("p1", "ms1")).thenReturn(Map.of(gains, List.of(kindRule(gains, "UNIT")),
                 keeps, List.of(kindRule(keeps, "UNIT")), loses, List.of(kindRule(loses, "INT")),
                 never, List.of(kindRule(never, "INT"))));
-        when(scopes.holdersOfCase("p1", active.id())).thenReturn(Set.of(keeps, loses));
+        when(scopes.ownersOfCases("p1", List.of(active.id()))).thenReturn(Map.of(active.id(), List.of(keeps, loses)));
 
         service.updateCaseInMilestone("p1", "ms1", active, Set.of(), true);
 
         verify(scopes).linksOfMilestone("p1", "ms1");
-        verify(scopes).holdersOfCase("p1", active.id());
+        verify(scopes).ownersOfCases("p1", List.of(active.id()));
         verify(scopes).addMember(gains, "p1", "ms1", active.id());
         verify(scopes).removeMember(loses, active.id());
         verifyNoMoreInteractions(scopes);
