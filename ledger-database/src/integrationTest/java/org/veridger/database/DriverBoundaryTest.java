@@ -59,6 +59,7 @@ import org.veridger.testing.database.PostgresDriver;
 import org.veridger.testing.database.TestDatabaseSettings;
 import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.support.SchemaFiles;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -280,13 +281,15 @@ class DriverBoundaryTest {
                 HikariDataSource pool = DriverDataSources.create(registered, properties, schema)) {
             JdbcClient jdbc = JdbcClient.create(pool);
             TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(pool));
-            transaction.executeWithoutResult(_ -> jdbc.sql("CREATE TABLE kept (id INTEGER NOT NULL)").update());
+            // the file holds the statements in the order they run here: create, write, count, write, read
+            List<String> kept = SchemaFiles.seedStatements("DriverBoundaryTest-kept.sql");
+            transaction.executeWithoutResult(_ -> jdbc.sql(kept.get(0)).update());
 
-            jdbc.sql("INSERT INTO kept (id) VALUES (1)").update();
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM kept").query(Long.class).single()).isZero();
+            jdbc.sql(kept.get(1)).update();
+            assertThat(jdbc.sql(kept.get(2)).query(Long.class).single()).isZero();
 
-            transaction.executeWithoutResult(_ -> jdbc.sql("INSERT INTO kept (id) VALUES (2)").update());
-            assertThat(jdbc.sql("SELECT id FROM kept").query(Integer.class).list()).containsExactly(2);
+            transaction.executeWithoutResult(_ -> jdbc.sql(kept.get(3)).update());
+            assertThat(jdbc.sql(kept.get(4)).query(Integer.class).list()).containsExactly(2);
             assertThat(jdbc.sql("SELECT current_schema()").query(String.class).single()).isEqualTo(schema);
         }
     }

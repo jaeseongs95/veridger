@@ -82,9 +82,7 @@ class TestTagsMigrationTest {
     /** Inserts the case {@code <project>-<number>}, linked to the milestone of its project, with its tags in the text of before. */
     private void testCase(String project, int number, String kind, @Nullable String tags) {
         String id = project + "-" + number;
-        jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, case_tags, "
-                + "state, version, created_by, created_at, updated_by, updated_at) VALUES (:id, :project, :kind, :no, :no, "
-                + "'a title', 'a purpose', :id, :tags, 'ACTIVE', 0, 'claude:a', :at, 'claude:a', :at)")
+        jdbc.sql(SchemaFiles.seedStatement("TestTagsMigrationTest-case.sql"))
                 .param("id", id).param("project", project).param("kind", kind).param("no", number)
                 .param("tags", tags, Types.VARCHAR).param("at", UtcTime.toDb(T0)).update();
         jdbc.sql("INSERT INTO test_case_milestone (project_id, case_id, milestone_id, disabled_flag, linked_seq, linked_by, "
@@ -93,9 +91,8 @@ class TestTagsMigrationTest {
     }
 
     private void selector(String project, String task, int number, String mode, String kind, String pattern) {
-        jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, pattern_kind, "
-                + "pattern, created_by, created_at) VALUES (:project, 'TASK', :task, :no, :milestone, :mode, :kind, :pattern, "
-                + "'claude:a', :at)").param("project", project).param("task", task).param("no", number)
+        jdbc.sql(SchemaFiles.seedStatement("TestTagsMigrationTest-selector.sql"))
+                .param("project", project).param("task", task).param("no", number)
                 .param("milestone", project + "|1.0").param("mode", mode).param("kind", kind).param("pattern", pattern)
                 .param("at", UtcTime.toDb(T0)).update();
     }
@@ -111,7 +108,7 @@ class TestTagsMigrationTest {
     /** The tags of each case as the text of before the upgrade tells them. */
     private Map<String, Set<String>> tagsInText() {
         Map<String, Set<String>> out = new TreeMap<>();
-        jdbc.sql("SELECT id, case_tags FROM test_case WHERE case_tags IS NOT NULL").query(rs -> {
+        jdbc.sql(SchemaFiles.seedStatement("TestTagsMigrationTest-tags-in-text.sql")).query(rs -> {
             out.put(rs.getString(1), new HashSet<>(Arrays.asList(rs.getString(2).split(","))));
         });
         return out;
@@ -138,7 +135,7 @@ class TestTagsMigrationTest {
         Function<Kase, TestSelector.Candidate> facts = c -> new TestSelector.Candidate(c.id(),
                 tagsOf.getOrDefault(c.id(), Set.of()), c.kind());
         Map<String, List<TestSelector>> selectors = new TreeMap<>();
-        jdbc.sql("SELECT project_id || ' ' || owner_id, sel_mode, pattern_kind, pattern FROM test_selector").query(rs -> {
+        jdbc.sql(SchemaFiles.seedStatement("TestTagsMigrationTest-scope-selectors.sql")).query(rs -> {
             selectors.computeIfAbsent(rs.getString(1), _ -> new ArrayList<>()).add(new TestSelector(
                     TestSelectorMode.valueOf(rs.getString(2)), TestPatternKind.valueOf(rs.getString(3)), rs.getString(4)));
         });
@@ -200,7 +197,7 @@ class TestTagsMigrationTest {
                 "a TAG_5 smoke", "a TAG_6 로그인", "a V1_2 v1.2", "b SMOKE Smoke");
         assertThat(texts("SELECT DISTINCT state || ' ' || version || ' ' || created_by FROM test_tag"))
                 .containsExactly("ACTIVE 0 user:owner");
-        assertThat(texts("SELECT pattern FROM test_selector")).containsExactly("ONLY_SELECTED");
+        assertThat(texts(SchemaFiles.seedStatement("TestTagsMigrationTest-selector-patterns.sql"))).containsExactly("ONLY_SELECTED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10045")
@@ -225,8 +222,9 @@ class TestTagsMigrationTest {
         testCase("a", 2, "UNIT", "smoke," + longest + "가,web");
         selector("a", "t", 1, "INCLUDE", "TAG", longest);
         selector("a", "t", 2, "INCLUDE", "TAG", longest + "가");
-        List<String> texts = texts("SELECT case_tags FROM test_case ORDER BY id");
-        String selectorRows = "SELECT owner_id || ' ' || selector_no || ' ' || pattern FROM test_selector ORDER BY 1";
+        String textRows = SchemaFiles.seedStatement("TestTagsMigrationTest-case-tag-texts.sql");
+        List<String> texts = texts(textRows);
+        String selectorRows = SchemaFiles.seedStatement("TestTagsMigrationTest-selector-rows.sql");
         String historyRows = "SELECT version || ' ' || attempt || ' ' || outcome FROM schema_history ORDER BY version, attempt";
         List<String> selectors = texts(selectorRows);
         List<String> history = texts(historyRows);
@@ -235,12 +233,12 @@ class TestTagsMigrationTest {
 
         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATA_CONFLICT);
         assertThat(refused.args()).containsExactly("64", FILE, "test_case.long_tag=1, test_selector.long_tag=1", "2");
-        assertThat(texts("SELECT case_tags FROM test_case ORDER BY id")).as("nothing is changed").isEqualTo(texts);
+        assertThat(texts(textRows)).as("nothing is changed").isEqualTo(texts);
         assertThat(texts(selectorRows)).as("no selector is changed").isEqualTo(selectors);
         assertThat(texts(historyRows)).as("no attempt is recorded").isEqualTo(history);
 
-        jdbc.sql("DELETE FROM test_selector WHERE selector_no = 2").update();
-        jdbc.sql("UPDATE test_case SET case_tags = 'web' WHERE id = 'a-2'").update();
+        SchemaFiles.seedStatements("TestTagsMigrationTest-shorten-long-tags.sql")
+                .forEach(statement -> jdbc.sql(statement).update());
         assertThat(migrator.migrate()).startsWith(64);
         assertThat(tags()).containsExactly("a SMOKE smoke", "a TAG_1 " + longest, "a WEB web");
     }
