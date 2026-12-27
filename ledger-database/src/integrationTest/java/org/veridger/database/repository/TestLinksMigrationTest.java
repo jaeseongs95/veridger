@@ -82,16 +82,14 @@ class TestLinksMigrationTest {
     }
 
     private void selector(String entity, String owner, int number, String mode, String kind, String pattern) {
-        jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, pattern_kind, "
-                + "pattern, created_by, created_at) VALUES ('a', :entity, :owner, :no, 'a|1.0', :mode, :kind, :pattern, 'claude:a', :at)")
+        jdbc.sql(SchemaFiles.seedStatement("TestLinksMigrationTest-selector.sql"))
                 .param("entity", entity).param("owner", owner).param("no", number).param("mode", mode).param("kind", kind)
                 .param("pattern", pattern).param("at", UtcTime.toDb(T0)).update();
     }
 
     private void specLink(String spec, String caseId, int second) {
-        jdbc.sql("INSERT INTO test_case_spec (project_id, case_id, spec_id, linked_by, linked_at) VALUES ('a', :case, :spec, "
-                + "'claude:b', :at)").param("case", caseId).param("spec", spec).param("at", UtcTime.toDb(T0.plusSeconds(second)))
-                .update();
+        jdbc.sql(SchemaFiles.seedStatement("TestLinksMigrationTest-spec-link.sql")).param("case", caseId)
+                .param("spec", spec).param("at", UtcTime.toDb(T0.plusSeconds(second))).update();
     }
 
     private List<String> texts(String sql) {

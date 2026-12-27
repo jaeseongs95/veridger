@@ -58,9 +58,7 @@ class CaseWaiverRemovalMigrationTest {
                     .param("id", id).param("outcome", outcome).param("at", UtcTime.toDb(BEFORE)).update();
         }
         if (waived) {
-            jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, waiver_kind, reason, state, "
-                    + "requested_by, requested_at, decided_by, decided_at, decide_reason, version) VALUES (:id, 'P1', 'M1', :id, "
-                    + "'FAIL', 'known', 'APPROVED', 'claude:a', :at, 'claude:r', :at, 'ok', 1)")
+            jdbc.sql(SchemaFiles.seedStatement("CaseWaiverRemovalMigrationTest-waiver.sql"))
                     .param("id", id).param("at", UtcTime.toDb(BEFORE)).update();
         }
     }
@@ -89,8 +87,7 @@ class CaseWaiverRemovalMigrationTest {
             addCase(jdbc, 2, "PASS", true);
             addCase(jdbc, 3, "FAIL", true);
             addCase(jdbc, 4, null, true);
-            jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
-                    + "waived_count, publish_seq, version) VALUES ('P1', 'M1', 4, 1, 0, 0, 3, 1, 7)").update();
+            jdbc.sql(SchemaFiles.seedStatement("CaseWaiverRemovalMigrationTest-summary-of-results.sql")).update();
             jdbc.sql("INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance, "
                     + "operation_key, occurred_at, owner_key, project_id) VALUES (900, 'TEST_CASE', 'P1-TC-UNIT-0003', 'EDIT', '{}', "
                     + "'waived for now', 'claude:r', 'reviewer', 'DECLARED', 'op', :at, 'P1-TC-UNIT-0003', 'P1')")
@@ -138,8 +135,7 @@ class CaseWaiverRemovalMigrationTest {
             jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, last_run_id, "
                     + "publish_seq, result_at) VALUES ('P1', 'M1', 'P1-TC-UNIT-0001', 'PASS', 1, 'R3', 3, :at)")
                     .param("at", UtcTime.toDb(BEFORE)).update();
-            jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, not_run_count, "
-                    + "waived_count, publish_seq, version) VALUES ('P1', 'M1', 1, 0, 0, 0, 1, 3, 7)").update();
+            jdbc.sql(SchemaFiles.seedStatement("CaseWaiverRemovalMigrationTest-summary-of-one-waived.sql")).update();
 
             assertThat(SchemaFiles.migrator(schema.dataSource(), schema.name(),
                     SchemaFiles.shippedUpTo(temp.resolve("v70"), 70).toUri().toString(), NOW).migrate()).containsExactly(68, 69, 70);

@@ -75,8 +75,7 @@ class TestCaseNumbersMigrationTest {
     }
 
     private void selector(String task, int number, String mode, String kind, String pattern, String author) {
-        jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, pattern_kind, "
-                + "pattern, created_by, created_at) VALUES ('a', 'TASK', :task, :no, 'a|1.0', :mode, :kind, :pattern, :author, :at)")
+        jdbc.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-selector.sql"))
                 .param("task", task).param("no", number).param("mode", mode).param("kind", kind).param("pattern", pattern)
                 .param("author", author).param("at", UtcTime.toDb(T0.plusSeconds(number))).update();
     }
@@ -87,8 +86,7 @@ class TestCaseNumbersMigrationTest {
     }
 
     private List<String> selectors() {
-        return texts("SELECT owner_id || ' ' || selector_no || ' ' || sel_mode || ' ' || pattern_kind || ' ' || pattern || ' ' "
-                + "|| created_by || ' ' || milestone_id FROM test_selector ORDER BY owner_id, selector_no");
+        return texts(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-selector-rows.sql"));
     }
 
     private List<String> members() {
@@ -158,19 +156,20 @@ class TestCaseNumbersMigrationTest {
         try (Connection connection = app.getConnection()) {
             account = connection.getMetaData().getUserName();
         }
-        for (String grant : List.of("GRANT USAGE ON SCHEMA %s TO %s", "GRANT SELECT, INSERT, DELETE ON %s.test_selector TO %s")) {
-            jdbc.sql(String.format(grant, jdbc.sql("SELECT current_schema()").query(String.class).single(), account)).update();
-        }
+        String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
+        jdbc.sql(String.format("GRANT USAGE ON SCHEMA %s TO %s", schema, account)).update();
+        jdbc.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-selector-grant.sql")
+                .replace("application_account", account)).update();
 
         migrator.migrate();
 
         JdbcClient application = TestSql.client(app);
-        assertThat(application.sql("SELECT pattern FROM test_selector WHERE owner_id = 'by-name'").query(String.class).list())
-                .containsExactly("a-2");
-        assertThat(application.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, "
-                + "sel_mode, pattern_kind, pattern, created_by, created_at) VALUES ('a', 'TASK', 'by-name', 2, 'a|1.0', 'INCLUDE', "
-                + "'CASE', 'a-3', 'claude:a', :at)").param("at", UtcTime.toDb(T0)).update()).isEqualTo(1);
-        assertThat(application.sql("DELETE FROM test_selector WHERE owner_id = 'by-name'").update()).isEqualTo(2);
+        assertThat(application.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-account-read.sql"))
+                .query(String.class).list()).containsExactly("a-2");
+        assertThat(application.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-account-insert.sql"))
+                .param("at", UtcTime.toDb(T0)).update()).isEqualTo(1);
+        assertThat(application.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-account-delete.sql")).update())
+                .isEqualTo(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9970")
