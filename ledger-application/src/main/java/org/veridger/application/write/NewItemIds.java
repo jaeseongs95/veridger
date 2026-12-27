@@ -17,6 +17,7 @@ import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -46,9 +47,7 @@ class NewItemIds {
         }
         IssueId candidate = IssueId.of(explicit);
         if (!Objects.equals(candidate.projectCode(), project.code())) {
-            String prefix = project.code().value() + "-I-";
-            throw new ValidationException(ValidationCode.ID_PREFIX_MISMATCH, List.of(explicit, prefix),
-                    List.of(new ValidationIssue("id", ValidationReason.MUST_START_WITH, List.of(prefix))), Map.of());
+            throw prefixMismatch(explicit, project.code().value() + "-I-");
         }
         requireCanonical(explicit, candidate.number(), number -> IssueId.of(project.code(), number).value());
         if (issues.existsById(candidate)) {
@@ -67,14 +66,13 @@ class NewItemIds {
         }
         SpecId candidate = SpecId.of(explicit);
         if (candidate.number().isPresent() && candidate.numberIn(project.code()).isEmpty()) {
-            String prefix = project.code().value() + "-S-";
-            throw new ValidationException(ValidationCode.ID_PREFIX_MISMATCH, List.of(explicit, prefix),
-                    List.of(new ValidationIssue("id", ValidationReason.MUST_START_WITH, List.of(prefix))), Map.of());
+            throw prefixMismatch(explicit, project.code().value() + "-S-");
         }
         candidate.numberIn(project.code()).ifPresent(number -> requireCanonical(explicit, number,
                 numberOfId -> SpecId.issue(project.code(), numberOfId).value()));
         specs.findByIdKey(candidate.key()).ifPresent(existing -> {
-            throw taken(ctx, HistoryEntity.SPEC, existing.projectId(), existing.id().value(), explicit);
+            throw taken(ctx, HistoryEntity.SPEC, project, existing.projectId(), existing.id().value(),
+                    explicit);
         });
         OptionalLong explicitNumber = candidate.numberIn(project.code());
         if (explicitNumber.isPresent()) {
@@ -92,14 +90,13 @@ class NewItemIds {
         }
         TaskId candidate = TaskId.of(explicit);
         if (candidate.number().isPresent() && candidate.numberIn(project.code()).isEmpty()) {
-            String prefix = project.code().value() + "-T-";
-            throw new ValidationException(ValidationCode.ID_PREFIX_MISMATCH, List.of(explicit, prefix),
-                    List.of(new ValidationIssue("id", ValidationReason.MUST_START_WITH, List.of(prefix))), Map.of());
+            throw prefixMismatch(explicit, project.code().value() + "-T-");
         }
         candidate.numberIn(project.code()).ifPresent(number -> requireCanonical(explicit, number,
                 numberOfId -> TaskId.issue(project.code(), numberOfId).value()));
         tasks.findByIdKey(candidate.key()).ifPresent(existing -> {
-            throw taken(ctx, HistoryEntity.TASK, existing.projectId(), existing.id().value(), explicit);
+            throw taken(ctx, HistoryEntity.TASK, project, existing.projectId(), existing.id().value(),
+                    explicit);
         });
         OptionalLong explicitNumber = candidate.numberIn(project.code());
         if (explicitNumber.isPresent()) {
@@ -126,12 +123,22 @@ class NewItemIds {
     }
 
     /**
-     * The refusal of an id that a record of {@code holder} has, in any case of its letters. A session that does not see that
-     * project gets back only the id as it wrote it, not how the record writes it.
+     * The refusal of an id that a record of {@code holder} has, in any case of its letters. A record of the project of the create,
+     * or of one that the session may read, is a duplicate. For any other the refusal is that of an id of another project's
+     * numbered form, which the session gets whether or not a record has it: it names no record, no project and no spelling.
      */
-    private ConflictException taken(WriteContext ctx, HistoryEntity entity, ProjectId holder, String existing,
+    private LedgerException taken(WriteContext ctx, HistoryEntity entity, Project project, ProjectId holder, String existing,
             String given) {
-        return duplicate(entity, gate.sees(ctx.session(), holder) ? existing : given);
+        if (Objects.equals(holder, project.id()) || gate.reads(ctx.session(), holder)) {
+            return duplicate(entity, existing);
+        }
+        String letter = entity == HistoryEntity.SPEC ? "-S-" : "-T-";
+        return prefixMismatch(given, project.code().value() + letter);
+    }
+
+    private static ValidationException prefixMismatch(String explicit, String prefix) {
+        return new ValidationException(ValidationCode.ID_PREFIX_MISMATCH, List.of(explicit, prefix),
+                List.of(new ValidationIssue("id", ValidationReason.MUST_START_WITH, List.of(prefix))), Map.of());
     }
 
     private static ConflictException duplicate(HistoryEntity entity, String id) {

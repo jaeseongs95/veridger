@@ -278,6 +278,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `verify`만 가진 검수자가 담당자를 지정하거나 일반 작성자 상태를 변경 | `SESSION_NOT_GRANTED`와 해당 항목의 수정 권한 |
 | 세션에 활성 권한이 하나도 없는 프로젝트의 항목을 ID로 지정해 쓰기 | `NOT_FOUND`. 없는 ID일 때와 똑같습니다 |
 | 세션에 활성 권한이 하나도 없는 프로젝트를 지정해 쓰기(프로젝트가 있든 없든) | `SESSION_NOT_GRANTED` |
+| 다른 프로젝트의 기록이 가진 ID로 명세나 작업을 만드는데 세션이 그 프로젝트를 읽을 수 없음 | `ID_PREFIX_MISMATCH`. 다른 프로젝트의 번호 형식 ID일 때와 같습니다 |
 | `ledger_transition`에 `VERIFIED`를 목표 상태로 지정 | `VALIDATION_FAILED` |
 | 작성자 연산으로 기존 검증 상태를 되돌림 | `VERIFY_NEEDS_REVIEWER_LOGIN` |
 | 작업에 참여한 세션이 해당 보고를 승인 또는 반려 | `SAME_SESSION` |

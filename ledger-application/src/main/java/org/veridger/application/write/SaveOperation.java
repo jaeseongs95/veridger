@@ -483,7 +483,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         try {
             return insert.get();
         } catch (DuplicateKeyException e) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(entity.token(), id), e);
+            // A specification or task id that was free a moment ago was taken by another request, maybe in a project that the
+            // session may not read: the request is sent again, and NewItemIds then answers by what the session may read. An
+            // issue id that a caller chooses is of the project of the create.
+            ConflictCode code = entity == HistoryEntity.ISSUE ? ConflictCode.DUPLICATE_KEY
+                    : ConflictCode.CONCURRENT_MODIFICATION;
+            throw new ConflictException(code, List.of(entity.token(), id), e);
         }
     }
 
