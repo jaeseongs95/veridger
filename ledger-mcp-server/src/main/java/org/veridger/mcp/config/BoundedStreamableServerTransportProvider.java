@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.security.Principal;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -351,6 +352,21 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     /** Evicts expired sessions after their in-flight requests have finished. */
     public void evictIdleSessions() {
         sessions.removeExpired().forEach(entry -> closeEvictedSession(entry.session));
+        forgetEndedSessions();
+    }
+
+    /**
+     * Forgets the deleted sessions whose token family is not live any more. With OAuth {@code OFF} nothing is forgotten: it
+     * can be turned on again, and a failed check forgets nothing either.
+     */
+    private void forgetEndedSessions() {
+        Set<String> families = sessions.endedFamilies();
+        if (families.isEmpty() || endpointPolicy.effectiveState() == OAuthOperationalState.OFF) {
+            return;
+        }
+        Set<String> dead = new HashSet<>(families);
+        dead.removeAll(oauthTokens.liveFamilies(families, endpointPolicy.existingTokenRetentionWindow()));
+        sessions.forgetEnded(dead);
     }
 
     private static PrincipalBinding resolvePrincipal(ServerRequest request) {
@@ -476,7 +492,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     /**
      * Acquires an active session or, for an authenticated OAuth caller presenting a server-authenticated
      * {@code mcp-session-id} whose token family is still live, transparently re-establishes an in-memory session after
-     * a server restart or idle eviction. Arbitrary or cross-principal session IDs are rejected, and concurrent requests for the same {@code mcp-session-id} share a single recovery.
+     * a server restart or idle eviction. Arbitrary or cross-principal session IDs and the IDs of deleted sessions are rejected,
+     * and concurrent requests for the same {@code mcp-session-id} share a single recovery.
      */
     private @Nullable McpSessionEntry acquireOrRecoverSession(String sessionId, PrincipalBinding principal,
             boolean trackRequest, String method) {
@@ -485,7 +502,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             return accepted(known, principal.sessionKey(), method);
         }
         String oauthFamily = principal.oauthFamily();
-        if (oauthFamily == null || !sessionIds.verify(sessionId, principal.sessionKey())) {
+        if (oauthFamily == null || !sessionIds.verify(sessionId, principal.sessionKey(), oauthFamily)) {
             LOG.info("mcp transport rejected: method={} status=404 reason=session_not_found principal={}",
                     method, principal.sessionKey());
             return null;
@@ -516,13 +533,18 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             case McpSessions.Claim.Closing _ -> {
                 return null;
             }
+            case McpSessions.Claim.Ended _ -> {
+                LOG.info("mcp transport rejected: method={} status=404 reason=session_not_found principal={}",
+                        method, principal.sessionKey());
+                return null;
+            }
             case McpSessions.Claim.Join(var existingRecovery) -> {
                 existingRecovery.join();
                 return acquireSession(sessionId, principal.sessionKey(), trackRequest, method);
             }
             case McpSessions.Claim.Own claimed -> own = claimed;
         }
-        return recover(own, factory, sessionId, principal, trackRequest, method);
+        return recover(own, factory, sessionId, principal, oauthFamily, trackRequest, method);
     }
 
     /**
@@ -530,7 +552,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
      * it, or abandons it when it fails.
      */
     private @Nullable McpSessionEntry recover(McpSessions.Claim.Own own, McpStreamableServerSession.Factory factory,
-            String sessionId, PrincipalBinding principal, boolean trackRequest, String method) {
+            String sessionId, PrincipalBinding principal, String family, boolean trackRequest, String method) {
         CompletableFuture<@Nullable McpSessionEntry> ownRecovery = own.recovery();
         boolean claimHeld = true;
         try {
@@ -543,7 +565,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             init.initResult().block();
             McpStreamableServerSession recoveredSession = init.session();
             McpSessionEntry result = sessions.completeRecovery(sessionId, ownRecovery, recoveredSession,
-                    principal.sessionKey(), trackRequest);
+                    principal.sessionKey(), family, trackRequest);
             claimHeld = false;
             ownRecovery.complete(result);
             if (result == null) {
@@ -758,14 +780,14 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         try {
             McpSchema.InitializeRequest initRequest = jsonMapper.convertValue(req.params(),
                     McpSchema.InitializeRequest.class);
-            boolean oauthCaller = principal.oauthFamily() != null;
+            String family = principal.oauthFamily();
             McpStreamableServerSession.McpStreamableServerSessionInit init = factory.startSession(initRequest);
             McpSchema.InitializeResult result = init.initResult().block();
             McpStreamableServerSession session = init.session();
-            String issuedSessionId = oauthCaller
-                    ? sessionIds.sign(session.getId(), principal.sessionKey())
-                    : session.getId();
-            if (!sessions.register(issuedSessionId, session, principal.sessionKey())) {
+            String issuedSessionId = family == null
+                    ? session.getId()
+                    : sessionIds.sign(session.getId(), principal.sessionKey(), family);
+            if (!sessions.register(issuedSessionId, session, principal.sessionKey(), family)) {
                 session.closeGracefully().block();
                 return jsonRpcError(HttpStatus.SERVICE_UNAVAILABLE, McpSchema.ErrorCodes.INTERNAL_ERROR, "Server is shutting down");
             }

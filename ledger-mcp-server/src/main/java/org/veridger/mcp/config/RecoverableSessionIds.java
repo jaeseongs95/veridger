@@ -21,8 +21,8 @@ import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.domain.value.Sha256;
 
 /**
- * The session IDs that a server can recognise again after it lost the session: the ID of the SDK session with an HMAC tag over it
- * and over the principal it was issued to. The key comes from the static agent token, so it survives a restart; a server without
+ * The session IDs that a server can recognise again after it lost the session: the ID of the SDK session with an HMAC tag over it,
+ * over the principal it was issued to and over the OAuth token family of that request, so only that family recovers it. The key comes from the static agent token, so it survives a restart; a server without
  * the token has a key of its own run only.
  */
 @Component
@@ -41,14 +41,14 @@ public final class RecoverableSessionIds {
         this.sessionMacKey = deriveSessionMacKey(mcpProperties.token(), random);
     }
 
-    /** The session ID to issue to the principal for the session of this ID. */
-    String sign(String rawSessionId, String principalSessionKey) {
-        byte[] tag = computeSessionTag(rawSessionId, principalSessionKey);
+    /** The session ID to issue to the principal of this token family for the session of this ID. */
+    String sign(String rawSessionId, String principalSessionKey, String familyId) {
+        byte[] tag = computeSessionTag(rawSessionId, principalSessionKey, familyId);
         return rawSessionId + "." + URL_ENCODER.encodeToString(tag);
     }
 
-    /** Whether this server, or one with the same token, issued the session ID to the principal. */
-    boolean verify(String sessionId, String principalSessionKey) {
+    /** Whether this server, or one with the same token, issued the session ID to the principal of this token family. */
+    boolean verify(String sessionId, String principalSessionKey, String familyId) {
         if (!isValidRecoverableSessionId(sessionId)) {
             return false;
         }
@@ -58,7 +58,7 @@ public final class RecoverableSessionIds {
         }
         String rawId = sessionId.substring(0, dot);
         String encodedTag = sessionId.substring(dot + 1);
-        String expectedEncodedTag = URL_ENCODER.encodeToString(computeSessionTag(rawId, principalSessionKey));
+        String expectedEncodedTag = URL_ENCODER.encodeToString(computeSessionTag(rawId, principalSessionKey, familyId));
         return MessageDigest.isEqual(
                 expectedEncodedTag.getBytes(StandardCharsets.UTF_8),
                 encodedTag.getBytes(StandardCharsets.UTF_8));
@@ -74,11 +74,12 @@ public final class RecoverableSessionIds {
         return new SecretKeySpec(keyBytes, SESSION_MAC_ALGORITHM);
     }
 
-    private byte[] computeSessionTag(String rawSessionId, String principalSessionKey) {
+    private byte[] computeSessionTag(String rawSessionId, String principalSessionKey, String familyId) {
         try {
             Mac mac = Mac.getInstance(SESSION_MAC_ALGORITHM);
             mac.init(sessionMacKey);
-            byte[] full = mac.doFinal((rawSessionId + "\0" + principalSessionKey).getBytes(StandardCharsets.UTF_8));
+            byte[] full = mac.doFinal((rawSessionId + "\0" + principalSessionKey + "\0" + familyId)
+                    .getBytes(StandardCharsets.UTF_8));
             return Arrays.copyOf(full, SESSION_MAC_TAG_BYTES);
         } catch (GeneralSecurityException unavailable) {
             throw new IllegalStateException("HMAC-SHA-256 unavailable", unavailable);
