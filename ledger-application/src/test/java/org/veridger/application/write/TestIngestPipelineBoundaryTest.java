@@ -51,6 +51,7 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
