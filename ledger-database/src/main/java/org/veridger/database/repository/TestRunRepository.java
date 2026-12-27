@@ -885,6 +885,34 @@ public class TestRunRepository {
                 .query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list();
     }
 
+    /**
+     * The published runs of a project made on a commit, newest first, at most {@code limit}: {@code commitPrefix} is at least the
+     * first seven hexadecimal digits of the commit, as a deliverable names it.
+     */
+    public List<Run> publishedRunsOfCommit(String project, String commitPrefix, int limit) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project "
+                + "AND state = :published AND ci_commit LIKE :commit ORDER BY run_no DESC", ":row_count"))
+                .param("project", project).param("published", TestRunState.PUBLISHED.name())
+                .param("commit", commitPrefix + "%").param("row_count", limit).query((rs, _) -> runRow(rs)).list();
+    }
+
+    /** The latest published result of each case of the project up to {@code at}, with its run; a case without one is left out. */
+    public Map<String, Map.Entry<Run, Result>> lastResultsUpTo(String project, Collection<String> caseIds, Instant at) {
+        Map<String, Map.Entry<Run, Result>> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(caseIds)) {
+            jdbc.sql("SELECT * FROM (SELECT " + runColumnsOfU() + ", r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, "
+                    + "r.duration_ms, r.message, ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.published_at DESC, "
+                    + "u.run_no DESC) AS place_n FROM test_result r JOIN test_run u ON u.id = r.run_id "
+                    + "WHERE u.project_id = :project AND u.state = :published AND u.published_at <= :at "
+                    + "AND r.case_id IN (:ids)) p WHERE p.place_n = 1")
+                    .param("project", project).param("published", TestRunState.PUBLISHED.name())
+                    .param("at", UtcTime.toDb(at)).param("ids", chunk)
+                    .query((rs, _) -> Map.entry(runRow(rs), resultRow(rs))).list()
+                    .forEach(e -> out.put(e.getValue().caseId(), e));
+        }
+        return out;
+    }
+
     /** The run columns qualified with the alias {@code u} that the joined queries give {@code test_run}. */
     private static String runColumnsOfU() {
         StringBuilder out = new StringBuilder();

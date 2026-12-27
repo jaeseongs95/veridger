@@ -28,6 +28,7 @@ import org.veridger.application.read.ReviewGuidelineReadService;
 import org.veridger.application.read.SearchService;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.read.VerifiedDetailService;
+import org.veridger.application.tests.RecordEvidence;
 
 /**
  * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the read tools.
@@ -94,7 +95,21 @@ public final class ReadOutputs {
             @JsonProperty("check_result") @Nullable String checkResult,
             @JsonProperty("checked_at") @Nullable Instant checkedAt,
             @JsonProperty("attachment_id") @Nullable String attachmentId, @JsonProperty("by") String by,
-            @JsonProperty("at") Instant at) {
+            @JsonProperty("at") Instant at,
+            @JsonProperty("evidence_runs") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<EvidenceRun> evidenceRuns) {
+    }
+
+    /**
+     * A published run of the project made on the commit of a code change, with the results of the test cases of the record in it.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record EvidenceRun(@JsonProperty("run_id") String runId, @JsonProperty("run_no") long runNo,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("commit") @Nullable String commit,
+            @JsonProperty("published_at") @Nullable Instant publishedAt, @JsonProperty("results") List<CaseOutcome> results) {
+    }
+
+    /** The result of one test case in a run. */
+    public record CaseOutcome(@JsonProperty("case_id") String caseId, @JsonProperty("outcome") String outcome) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -438,8 +453,16 @@ public final class ReadOutputs {
     }
 
     private static List<Deliverable> deliverables(List<DetailService.DeliverableView> list) {
+        return deliverables(list, Map.of());
+    }
+
+    private static List<Deliverable> deliverables(List<DetailService.DeliverableView> list,
+            Map<Long, List<RecordEvidence.EvidenceRun>> runs) {
         return list.stream().map(d -> new Deliverable(d.id(), d.kind(), d.deliverableRef(), d.location(), d.summary(),
-                d.checkRef(), d.checkResult(), d.checkedAt(), d.attachmentId(), d.by(), d.at())).toList();
+                d.checkRef(), d.checkResult(), d.checkedAt(), d.attachmentId(), d.by(), d.at(),
+                runs.getOrDefault(d.id(), List.of()).stream().map(r -> new EvidenceRun(r.runId(), r.runNo(), r.milestoneId(),
+                        r.commit(), r.publishedAt(), r.results().stream().map(c -> new CaseOutcome(c.caseId(), c.outcome()))
+                                .toList())).toList())).toList();
     }
 
     private static List<ChangeSummary> changes(List<DetailService.ChangeSummary> list) {
@@ -447,16 +470,16 @@ public final class ReadOutputs {
     }
 
     public static Issue issue(DetailService.IssueDetail d) {
-        return issue(d, null, null, null, null);
+        return issue(d, null, null, null, Map.of(), null);
     }
 
     /** The issue with its verification state and dropped cases ({@code ledger_issue}); {@code ledger_get} details carry none. */
     private static Issue issue(DetailService.IssueDetail d, VerificationOutputs.@Nullable State verification,
             @Nullable List<DroppedCase> droppedCases, @Nullable List<AskedCase> casesToReturn,
-            @Nullable String reviewNotice) {
+            Map<Long, List<RecordEvidence.EvidenceRun>> runs, @Nullable String reviewNotice) {
         return new Issue(d.id(), d.projectId(), d.title(), d.category(), d.severity(), d.status(), d.mergedInto(),
                 d.symptom(), d.rootCause(), d.ownerActorId(), d.version(), d.updatedAt(), d.createdBy(),
-                d.resolvedBy(), d.resolvedAt(), lastChange(d.lastChange()), deliverables(d.deliverables()),
+                d.resolvedBy(), d.resolvedAt(), lastChange(d.lastChange()), deliverables(d.deliverables(), runs),
                 d.tasks().stream().map(t -> new TaskRef(t.task(), t.state(), t.owner())).toList(),
                 d.specs(),
                 d.cases().stream().map(c -> new Case(c.source(), c.issue(), c.caseId(), c.observation(),
@@ -467,16 +490,17 @@ public final class ReadOutputs {
     }
 
     public static Spec spec(DetailService.SpecDetail s) {
-        return spec(s, null, null, null, null);
+        return spec(s, null, null, null, Map.of(), null);
     }
 
     /** The specification with its verification state ({@code ledger_spec}). */
     private static Spec spec(DetailService.SpecDetail s, VerificationOutputs.@Nullable State verification,
-            @Nullable List<ItemChange> droppedItems, @Nullable List<ItemChange> itemsToReturn, @Nullable String reviewNotice) {
+            @Nullable List<ItemChange> droppedItems, @Nullable List<ItemChange> itemsToReturn,
+            Map<Long, List<RecordEvidence.EvidenceRun>> runs, @Nullable String reviewNotice) {
         return new Spec(s.id(), s.projectId(), s.parentId(), s.title(), s.summary(), s.acceptanceCriteria(),
                 s.priority(), s.status(), s.ownerActorId(), s.originRef(), s.originQuote(), s.version(),
                 s.createdAt(), s.updatedAt(), s.createdBy(), s.completedBy(), lastChange(s.lastChange()),
-                deliverables(s.deliverables()), s.childSpecs(), s.tasks(), s.issues(),
+                deliverables(s.deliverables(), runs), s.childSpecs(), s.tasks(), s.issues(),
                 changes(s.recentChanges()), milestoneRefs(s.milestones()),
                 s.testCases().stream().map(c -> new SpecCase(c.linkNo(), c.caseId(), c.kind(), c.title(), c.state(),
                         c.withoutTest(), c.itemNo(), c.itemText(), c.recheck(), c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
@@ -484,16 +508,17 @@ public final class ReadOutputs {
     }
 
     public static Task task(DetailService.TaskDetail t) {
-        return task(t, null, null, null, null, null, null);
+        return task(t, null, null, null, null, null, Map.of(), null);
     }
 
     /** The task with its verification state and dropped cases ({@code ledger_task}). */
     private static Task task(DetailService.TaskDetail t, VerificationOutputs.@Nullable State verification,
             @Nullable List<DroppedCase> droppedCases, @Nullable List<AskedCase> casesToReturn,
-            @Nullable List<ItemChange> droppedItems, @Nullable List<ItemChange> itemsToReturn, @Nullable String reviewNotice) {
+            @Nullable List<ItemChange> droppedItems, @Nullable List<ItemChange> itemsToReturn,
+            Map<Long, List<RecordEvidence.EvidenceRun>> runs, @Nullable String reviewNotice) {
         return new Task(t.id(), t.projectId(), t.title(), t.purpose(), t.successCondition(), t.originRef(),
                 t.originQuote(), t.state(), t.ownerActorId(), t.version(), t.createdAt(), t.updatedAt(),
-                t.createdBy(), t.completedBy(), deliverables(t.deliverables()), t.issues(), t.specs(),
+                t.createdBy(), t.completedBy(), deliverables(t.deliverables(), runs), t.issues(), t.specs(),
                 milestoneRefs(t.milestones()), verification, droppedCases,
                 casesToReturn, droppedItems, itemsToReturn, reviewNotice);
     }
@@ -519,20 +544,20 @@ public final class ReadOutputs {
     public static Issue issue(Noticed<VerifiedDetailService.Issue> noticed) {
         VerifiedDetailService.Issue v = noticed.read();
         return issue(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()),
-                casesToReturn(v.askedCases()), noticed.reviewNotice());
+                casesToReturn(v.askedCases()), v.evidenceRuns(), noticed.reviewNotice());
     }
 
     public static Spec spec(Noticed<VerifiedDetailService.Spec> noticed) {
         VerifiedDetailService.Spec v = noticed.read();
         return spec(v.detail(), VerificationOutputs.state(v.verification()), itemChanges(v.droppedItems()),
-                itemChanges(v.askedItems()), noticed.reviewNotice());
+                itemChanges(v.askedItems()), v.evidenceRuns(), noticed.reviewNotice());
     }
 
     public static Task task(Noticed<VerifiedDetailService.Task> noticed) {
         VerifiedDetailService.Task v = noticed.read();
         return task(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()),
                 casesToReturn(v.askedCases()), itemChanges(v.droppedItems()), itemChanges(v.askedItems()),
-                noticed.reviewNotice());
+                v.evidenceRuns(), noticed.reviewNotice());
     }
 
     /** @param includeBefore whether the caller asked for {@code before_data}: when not, the key is left out */

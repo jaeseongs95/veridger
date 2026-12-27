@@ -29,7 +29,12 @@ public enum TestView implements Token {
      * The purposes of the project; with a milestone, where each confirmed purpose stands there by its end-to-end test cases, the
      * ones not checked first.
      */
-    PURPOSES("purposes");
+    PURPOSES("purposes"),
+    /**
+     * How far the records are checked by their test cases: with a milestone its issues, specifications and tasks, without one
+     * the records of the project that belong to no milestone; one standing per record, by kind.
+     */
+    COVERAGE("coverage");
 
     @Getter
     private final String token;

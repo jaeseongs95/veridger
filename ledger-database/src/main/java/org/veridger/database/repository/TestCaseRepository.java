@@ -107,10 +107,17 @@ public class TestCaseRepository {
      */
     public record CaseFilter(@Nullable String milestoneId, @Nullable String kindCode, @Nullable TestCaseState state,
             @Nullable TestCasePriority priority, @Nullable String specId, @Nullable String tagCode, boolean withoutTest,
-            @Nullable String contains) {
+            @Nullable String contains, boolean unlinked) {
 
         /** Every case of the project. */
-        public static final CaseFilter ALL = new CaseFilter(null, null, null, null, null, null, false, null);
+        public static final CaseFilter ALL = new CaseFilter(null, null, null, null, null, null, false, null, false);
+
+        /** A filter of cases whether a record links them or not. */
+        public CaseFilter(@Nullable String milestoneId, @Nullable String kindCode, @Nullable TestCaseState state,
+                @Nullable TestCasePriority priority, @Nullable String specId, @Nullable String tagCode, boolean withoutTest,
+                @Nullable String contains) {
+            this(milestoneId, kindCode, state, priority, specId, tagCode, withoutTest, contains, false);
+        }
     }
 
     static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, summary, purpose, preconditions, "
@@ -264,6 +271,13 @@ public class TestCaseRepository {
         if (filter.withoutTest()) {
             sql.append(" AND NOT EXISTS (SELECT 1 FROM test_case_test t WHERE t.project_id = tc.project_id"
                     + " AND t.case_id = tc.id)");
+        }
+        if (filter.unlinked()) {
+            // a case that no record names and that no rule of an issue or a task picks
+            sql.append(" AND NOT EXISTS (SELECT 1 FROM test_link tl WHERE tl.project_id = tc.project_id"
+                    + " AND tl.pattern_kind = 'CASE' AND tl.link_mode = 'INCLUDE' AND tl.pattern = tc.id)"
+                    + " AND NOT EXISTS (SELECT 1 FROM test_scope_member m WHERE m.project_id = tc.project_id"
+                    + " AND m.case_id = tc.id)");
         }
         if (filter.contains() != null) {
             sql.append(" AND (LOWER(tc.id) LIKE LOWER(:contains) ESCAPE '\\'"

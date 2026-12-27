@@ -4,7 +4,9 @@ package org.veridger.database.repository;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -63,6 +65,16 @@ public class TestItemRepository {
     /** The items that a reviewer asked back, in the order of the returns that named them. */
     public List<Change> demandsOf(Owner owner) {
         return changes("test_item_demand", owner);
+    }
+
+    /** How many items each of the records of {@code entity} lost, by id; a record that lost none is left out. */
+    public Map<String, Integer> dropCounts(String entity, Collection<String> ids) {
+        Map<String, Integer> out = new HashMap<>();
+        InLists.read(List.copyOf(ids), chunk -> jdbc.sql("SELECT owner_id, COUNT(*) FROM test_item_drop WHERE owner_entity = :entity "
+                + "AND owner_id IN (:ids) GROUP BY owner_id").param("entity", entity).param("ids", chunk)
+                .query((rs, _) -> Map.entry(rs.getString(1), rs.getInt(2))).list())
+                .forEach(e -> out.put(e.getKey(), e.getValue()));
+        return out;
     }
 
     /** Forgets every loss and request of the record, as when it leaves its project. */

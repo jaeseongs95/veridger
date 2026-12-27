@@ -6,12 +6,15 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.TestReadService;
 import org.veridger.application.tests.CoverageReads;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.database.repository.TestRunCoverageRepository.OfMilestone;
 import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.TestTally;
@@ -50,7 +53,8 @@ public final class TestOutputs {
             @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
             @JsonProperty("checks") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CheckRef> checks,
             @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt,
-            @JsonProperty("updated_by") String updatedBy, @JsonProperty("updated_at") Instant updatedAt) {
+            @JsonProperty("updated_by") String updatedBy, @JsonProperty("updated_at") Instant updatedAt,
+            @JsonProperty("indirect_checks") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CheckRef> indirectChecks) {
     }
 
     /** A record that a test case checks: its kind as {@code ledger_batch op=test_link} names it, and its id. */
@@ -179,6 +183,29 @@ public final class TestOutputs {
             @JsonProperty("reference") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<PurposeCase> reference) {
     }
 
+    /**
+     * One record and how its test cases check it: {@code standing} is WAIVED, NO_CASE, FAILED, NOT_RUN, PARTIAL, CONFIRMED or
+     * CONFIRMED_UNSPLIT; {@code cases_left_out} counts linked cases that are retired, disabled or not of the milestone;
+     * {@code items_without_case}, {@code recheck} and {@code dropped_items} are why a record is PARTIAL; {@code regression} tells
+     * for an issue whether a case is linked to it directly.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record RecordRow(@JsonProperty("id") String id, @JsonProperty("title") String title,
+            @JsonProperty("state") @JsonInclude(JsonInclude.Include.NON_EMPTY) String state,
+            @JsonProperty("standing") String standing, @JsonProperty("cases") int cases,
+            @JsonProperty("cases_left_out") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int casesLeftOut,
+            @JsonProperty("items_without_case") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int itemsWithoutCase,
+            @JsonProperty("recheck") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int recheck,
+            @JsonProperty("dropped_items") @JsonInclude(JsonInclude.Include.NON_DEFAULT) int droppedItems,
+            @JsonProperty("regression") @Nullable Boolean regression,
+            @JsonProperty("waiver_reason") @Nullable String waiverReason) {
+    }
+
+    /** The records of one kind with how many stand each way, and how many records of the kind were left out. */
+    public record RecordKind(@JsonProperty("kind") String kind, @JsonProperty("counts") Map<String, Integer> counts,
+            @JsonProperty("left_out") int leftOut, @JsonProperty("records") List<RecordRow> records) {
+    }
+
     /** The answer of {@code ledger_tests}: the rows of the view asked for, with the cursor of the next page. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Tests(@JsonProperty("view") String view, @JsonProperty("project_id") String projectId,
@@ -190,6 +217,7 @@ public final class TestOutputs {
             @JsonProperty("tags") @Nullable List<Tag> tags,
             @JsonProperty("coverage") @Nullable MilestoneCoverage coverage,
             @JsonProperty("purposes") @Nullable List<Purpose> purposes,
+            @JsonProperty("record_coverage") @Nullable List<RecordKind> recordCoverage,
             @JsonProperty("truncated") boolean truncated, @JsonProperty("next_cursor") @Nullable String nextCursor) {
     }
 
@@ -210,7 +238,16 @@ public final class TestOutputs {
                 coverage(v.coverage()), v.purposes() == null ? null : v.purposes().stream().map(p -> new Purpose(p.id(),
                         p.text(), p.state(), p.proposedText(), p.version(), p.standing(), purposeCases(p.endToEnd()),
                         purposeCases(p.reference()))).toList(),
+                v.records() == null ? null : v.records().kinds().stream().map(TestOutputs::recordKind).toList(),
                 v.truncated(), v.nextCursor());
+    }
+
+    private static RecordKind recordKind(RecordChecks.OfKind k) {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        k.counts().forEach((s, n) -> counts.put(s.name(), n));
+        return new RecordKind(k.kind().token(), counts, k.leftOut(), k.rows().stream().map(r -> new RecordRow(r.id(), r.title(),
+                r.state(), r.standing().name(), r.cases(), r.casesLeftOut(), r.itemsWithoutCase(), r.recheck(), r.droppedItems(),
+                r.regression(), r.waiverReason())).toList());
     }
 
     private static List<PurposeCase> purposeCases(List<TestReadService.PurposeCaseRow> rows) {
@@ -245,7 +282,9 @@ public final class TestOutputs {
         return new Case(c.id(), c.kind(), c.title(), c.summary(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
                 c.expectedResult(), c.postconditions(), c.environment(), c.priority(), c.tags(), c.priorId(), c.state(),
                 c.version(), t == null ? null : new Test(t.name(), t.suite(), t.framework(), t.path(), t.disabled()),
-                c.milestoneIds(), c.checks().stream().map(r -> new CheckRef(r.entity(), r.id())).toList(), c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());
+                c.milestoneIds(), c.checks().stream().map(r -> new CheckRef(r.entity(), r.id())).toList(), c.createdBy(),
+                c.createdAt(), c.updatedBy(), c.updatedAt(),
+                c.indirect().stream().map(r -> new CheckRef(r.entity(), r.id())).toList());
     }
 
     private static Result result(TestReadService.ResultRow r) {

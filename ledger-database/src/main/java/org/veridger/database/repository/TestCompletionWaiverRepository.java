@@ -7,7 +7,10 @@ import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
@@ -65,6 +68,16 @@ public class TestCompletionWaiverRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver WHERE target_entity = :entity "
                 + "AND target_id = :target ORDER BY history_id DESC")
                 .param("entity", entity.name()).param("target", targetId).query((rs, _) -> row(rs)).list();
+    }
+
+    /** The latest waiver of each of the issues or tasks, by id; one without a waiver is left out. */
+    public Map<String, Waiver> latestOf(DeliverableTarget entity, Collection<String> targetIds) {
+        Map<String, Waiver> out = new HashMap<>();
+        InLists.read(List.copyOf(targetIds), chunk -> jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver "
+                + "WHERE target_entity = :entity AND target_id IN (:ids) ORDER BY history_id")
+                .param("entity", entity.name()).param("ids", chunk).query((rs, _) -> row(rs)).list())
+                .forEach(w -> out.put(w.targetId(), w));
+        return out;
     }
 
     private static Waiver row(ResultSet rs) throws SQLException {

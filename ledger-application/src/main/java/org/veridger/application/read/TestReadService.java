@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.CoverageReads.MilestoneCoverage;
 import org.veridger.application.tests.CoverageReads;
 import org.veridger.application.tests.PurposeChecks;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.TestMilestones;
 import org.veridger.database.repository.KeysetPage;
@@ -64,7 +65,16 @@ public class TestReadService {
             @Nullable String view, @Nullable String id, @Nullable String kind, @Nullable String state,
             @Nullable String priority, @Nullable String specId, @Nullable String tag, @Nullable Boolean withoutTest,
             @Nullable String contains,
-            @Nullable Boolean unmetOnly, @Nullable Integer maxRows, @Nullable String cursor) {
+            @Nullable Boolean unmetOnly, @Nullable Integer maxRows, @Nullable String cursor, @Nullable Boolean unlinked) {
+
+        /** A query without the filter of the cases that no record links. */
+        public Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
+                @Nullable String view, @Nullable String id, @Nullable String kind, @Nullable String state,
+                @Nullable String priority, @Nullable String specId, @Nullable String tag, @Nullable Boolean withoutTest,
+                @Nullable String contains, @Nullable Boolean unmetOnly, @Nullable Integer maxRows, @Nullable String cursor) {
+            this(project, milestoneId, milestone, view, id, kind, state, priority, specId, tag, withoutTest, contains, unmetOnly,
+                    maxRows, cursor, null);
+        }
 
         /** Convenience constructor without the filters of the catalog other than a text. */
         public Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
@@ -89,7 +99,7 @@ public class TestReadService {
             @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
             List<String> tags, @Nullable String priorId, String state, long version, @Nullable TestRow test,
             List<String> milestoneIds, List<CheckRef> checks, String createdBy, Instant createdAt, String updatedBy,
-            Instant updatedAt) {
+            Instant updatedAt, List<CheckRef> indirect) {
     }
 
     /** A record that a test case checks: its kind as the name of {@code op=test_link} takes it, and its id. */
@@ -169,7 +179,18 @@ public class TestReadService {
             @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
             @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
             boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links,
-            @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage, @Nullable List<PurposeRow> purposes) {
+            @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage, @Nullable List<PurposeRow> purposes,
+            RecordChecks.@Nullable Coverage records) {
+
+        /** A view with the purposes of a project and without the coverage of its records. */
+        public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
+                @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
+                @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
+                boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links, @Nullable List<TagRow> tags,
+                @Nullable MilestoneCoverage coverage, @Nullable List<PurposeRow> purposes) {
+            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, links,
+                    tags, coverage, purposes, null);
+        }
 
         /** A view with the code coverage of a milestone and without purposes. */
         public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
@@ -210,6 +231,7 @@ public class TestReadService {
     private final TestStandings standings;
     private final CoverageReads coverages;
     private final PurposeChecks purposeChecks;
+    private final RecordChecks recordChecks;
     private final Cursors cursors;
 
     public View read(Query q) {
@@ -235,6 +257,7 @@ public class TestReadService {
             case LINKS -> links(project, id, limit, q.cursor());
             case TAGS -> tagList(project, limit, q.cursor());
             case PURPOSES -> purposes(project, q);
+            case COVERAGE -> recordCoverage(project, q);
         };
     }
 
@@ -252,7 +275,8 @@ public class TestReadService {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("test_tag", tag));
         }
         TestCaseRepository.CaseFilter wanted = new TestCaseRepository.CaseFilter(milestoneId, kind, state, priority,
-                specId == null ? null : SpecId.of(specId).value(), tag, Boolean.TRUE.equals(q.withoutTest()), contains);
+                specId == null ? null : SpecId.of(specId).value(), tag, Boolean.TRUE.equals(q.withoutTest()), contains,
+                Boolean.TRUE.equals(q.unlinked()));
         Filter filter = new Filter(project, milestoneId, "catalog", null, wanted, false);
         long after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::number).orElse(0L);
         List<TestCaseRepository.Case> rows = caseRepo.casePage(project, wanted, after, limit + 1);
@@ -277,7 +301,8 @@ public class TestReadService {
             found = caseRepo.findCase(project, canonical)
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         }
-        return new View("case", project, null, null, CaseRows.caseRow(found, caseRows.links(project, List.of(found))), null, null, null,
+        CaseRow row = CaseRows.caseRow(found, caseRows.links(project, List.of(found)));
+        return new View("case", project, null, null, caseRows.withIndirect(row), null, null, null,
                 null, null, false, null, null, null);
     }
 
@@ -370,6 +395,19 @@ public class TestReadService {
                 c.purpose().version(), c.standing().name(), purposeCases(c.endToEnd()), purposeCases(c.reference()))).toList();
         return new View("purposes", project, milestoneId, null, null, null, null, null, null, null, false, null, null, null, null,
                 rows);
+    }
+
+    /**
+     * How far the records are checked: with a milestone its issues, specifications and tasks, without one the records of the
+     * project that belong to no milestone.
+     */
+    private View recordCoverage(String project, Query q) {
+        boolean named = !VisibleText.isBlank("milestone_id", q.milestoneId()) || !VisibleText.isBlank("milestone", q.milestone());
+        String milestoneId = named ? milestones.milestone(project, q.milestoneId(), q.milestone()).id() : null;
+        RecordChecks.Coverage found = milestoneId == null ? recordChecks.project(project)
+                : recordChecks.milestone(project, milestoneId);
+        return new View("coverage", project, milestoneId, null, null, null, null, null, null, null, false, null, null, null,
+                null, null, found);
     }
 
     private static List<PurposeCaseRow> purposeCases(List<PurposeChecks.Check> checks) {

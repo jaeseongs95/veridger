@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="milestone" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestones" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="kind" type="java.lang.String"*/-->
+<!--/*@thymesVar id="standing" type="java.lang.String"*/-->
+<!--/*@thymesVar id="withoutRegression" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="coverage" type="org.veridger.application.tests.RecordChecks.Coverage"*/-->
+<!--/*@thymesVar id="standings" type="java.util.List<org.veridger.application.tests.RecordChecks.Standing>"*/-->
+<!--/*@thymesVar id="rows" type="java.util.List<org.veridger.application.tests.RecordChecks.Row>"*/-->
+<head th:replace="~{fragments :: head(#{coverage.title})}"><title>Ledger admin</title></head>
+<body>
+<th:block th:replace="~{fragments :: header('coverage')}"></th:block>
+<main id="main" class="record-page">
+  <div class="page-header">
+    <div class="page-header-text">
+      <h1 th:text="#{coverage.title}">Record coverage</h1>
+      <p class="hint" th:text="#{coverage.intro}">How far the records are checked by their test cases.</p>
+    </div>
+  </div>
+
+  <form method="get" th:action="@{/coverage}" class="filters list-filters">
+    <div class="filter-grid">
+      <div class="filter-field">
+        <label for="project" th:text="#{common.project}">Project</label>
+        <select id="project" name="project">
+          <option th:each="p : ${choice.projects()}" th:value="${p.id()}" th:text="${p.displayName()}"
+                  th:selected="${p.id() == choice.selected()}">p1</option>
+        </select>
+      </div>
+      <div class="filter-field">
+        <label for="milestone" th:text="#{coverage.milestone}">Milestone</label>
+        <select id="milestone" name="milestone">
+          <option value="" th:text="#{coverage.milestone.none}">Records outside milestones</option>
+          <option th:each="m : ${milestones}" th:value="${m}" th:text="${m}" th:selected="${m == milestone}">1.0.0</option>
+        </select>
+      </div>
+    </div>
+    <div class="filter-controls">
+      <div class="filter-actions">
+        <button type="submit" th:text="#{common.search}">Search</button>
+      </div>
+    </div>
+  </form>
+
+  <section th:if="${coverage != null}" class="card" aria-labelledby="coverage-counts-heading">
+    <div class="card-header">
+      <h2 id="coverage-counts-heading" th:text="#{coverage.counts}">By kind</h2>
+    </div>
+    <div class="table-wrap">
+      <table id="coverage-counts">
+        <caption class="visually-hidden" th:text="#{coverage.counts}">By kind</caption>
+        <thead>
+        <tr>
+          <th scope="col" th:text="#{coverage.col.kind}">Kind</th>
+          <th scope="col" th:each="s : ${standings}" th:text="#{'coverage.standing.' + ${s.name()}}">Confirmed</th>
+          <th scope="col" th:text="#{coverage.col.leftOut}">Left out</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="k : ${coverage.kinds()}">
+          <th scope="row"><a th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${k.kind().token()})}"
+                             th:text="#{'entity.' + ${k.kind().token()}}">Issue</a></th>
+          <td th:each="s : ${standings}">
+            <a th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${k.kind().token()},standing=${s.name()})}"
+               th:text="${k.counts().get(s)}">0</a>
+          </td>
+          <td th:text="${k.leftOut()}">0</td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+    <p th:if="${milestone != null}">
+      <a th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind='issue',withoutRegression=true)}"
+         th:text="#{coverage.withoutRegression}">Issues without a regression case</a>
+    </p>
+  </section>
+
+  <section th:if="${coverage != null}" class="card" aria-labelledby="coverage-rows-heading">
+    <div class="card-header">
+      <h2 id="coverage-rows-heading" th:text="#{coverage.rows(${#lists.size(rows)})}">Records</h2>
+    </div>
+    <p th:if="${rows.isEmpty()}" class="hint" th:text="#{coverage.rows.none}">No record.</p>
+    <div th:unless="${rows.isEmpty()}" class="table-wrap">
+      <table id="coverage-rows">
+        <caption class="visually-hidden" th:text="#{coverage.rows(${#lists.size(rows)})}">Records</caption>
+        <thead>
+        <tr>
+          <th scope="col" th:text="#{coverage.col.record}">Record</th>
+          <th scope="col" th:text="#{coverage.col.standing}">Standing</th>
+          <th scope="col" th:text="#{coverage.col.cases}">Cases</th>
+          <th scope="col" th:text="#{coverage.col.why}">Why</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="r : ${rows}">
+          <td><span class="mono" th:text="${r.id()}">ID</span> <span th:text="${r.title()}">title</span></td>
+          <td th:text="#{'coverage.standing.' + ${r.standing().name()}}">Confirmed</td>
+          <td th:text="${r.casesLeftOut() > 0} ? #{coverage.cases.leftOut(${r.cases()}, ${r.casesLeftOut()})} : ${r.cases()}">2</td>
+          <td>
+            <span th:if="${r.itemsWithoutCase() > 0}" th:text="#{coverage.why.items(${r.itemsWithoutCase()})}">1 item without a case</span>
+            <span th:if="${r.recheck() > 0}" th:text="#{coverage.why.recheck(${r.recheck()})}">1 link to check again</span>
+            <span th:if="${r.droppedItems() > 0}" th:text="#{coverage.why.dropped(${r.droppedItems()})}">1 item dropped</span>
+            <span th:if="${r.regression() != null and !r.regression()}" th:text="#{coverage.why.noRegression}">No regression case</span>
+            <span th:if="${r.waiverReason() != null}" th:text="#{coverage.why.waived(${r.waiverReason()})}">Waived: reason</span>
+          </td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<th:block th:replace="~{fragments :: footer}"></th:block>
+</body>
+</html>

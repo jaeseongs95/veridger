@@ -5,10 +5,12 @@ package org.veridger.application.read;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.RecordItems;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.domain.rule.TestPatternKind;
@@ -56,17 +58,21 @@ public class VerifiedDetailService {
     }
 
     public record Issue(DetailService.IssueDetail detail, VerificationReadService.ForTarget verification,
-            List<DroppedCase> droppedCases, List<AskedCase> askedCases) {
+            List<DroppedCase> droppedCases, List<AskedCase> askedCases, Map<Long, List<RecordEvidence.EvidenceRun>> evidenceRuns) {
     }
 
     public record Spec(DetailService.SpecDetail detail, VerificationReadService.ForTarget verification,
-            List<ItemChange> droppedItems, List<ItemChange> askedItems) {
+            List<ItemChange> droppedItems, List<ItemChange> askedItems,
+            Map<Long, List<RecordEvidence.EvidenceRun>> evidenceRuns) {
     }
 
     public record Task(DetailService.TaskDetail detail, VerificationReadService.ForTarget verification,
             List<DroppedCase> droppedCases, List<AskedCase> askedCases, List<ItemChange> droppedItems,
-            List<ItemChange> askedItems) {
+            List<ItemChange> askedItems, Map<Long, List<RecordEvidence.EvidenceRun>> evidenceRuns) {
     }
+
+    /** The kind of a deliverable that names a commit. */
+    private static final String CODE_CHANGE = "code_change";
 
     private final DetailService details;
     private final VerificationReadService verifications;
@@ -74,6 +80,7 @@ public class VerifiedDetailService {
     private final TestGate testGate;
     private final TestItemRepository items;
     private final TestScopeRepository links;
+    private final RecordEvidence evidence;
 
     public Issue issue(String rawId) {
         return issue(rawId, null);
@@ -83,7 +90,8 @@ public class VerifiedDetailService {
         DetailService.IssueDetail detail = details.issue(rawId, allowedProjects);
         return new Issue(detail, verifications.forTarget(HistoryEntity.ISSUE, detail.id(), detail.projectId(), RECENT),
                 droppedCases(HistoryEntity.ISSUE, detail.id(), detail.projectId()),
-                askedCases(HistoryEntity.ISSUE, detail.id(), detail.projectId()));
+                askedCases(HistoryEntity.ISSUE, detail.id(), detail.projectId()),
+                evidenceRuns(HistoryEntity.ISSUE, detail.id(), detail.projectId(), detail.deliverables()));
     }
 
     public Spec spec(String rawId) {
@@ -94,7 +102,8 @@ public class VerifiedDetailService {
         DetailService.SpecDetail detail = details.spec(rawId, allowedProjects);
         return new Spec(detail, verifications.forTarget(HistoryEntity.SPEC, detail.id(), detail.projectId(), RECENT),
                 droppedItems(HistoryEntity.SPEC, detail.id()),
-                askedItems(HistoryEntity.SPEC, detail.id(), detail.projectId(), detail.acceptanceCriteria()));
+                askedItems(HistoryEntity.SPEC, detail.id(), detail.projectId(), detail.acceptanceCriteria()),
+                evidenceRuns(HistoryEntity.SPEC, detail.id(), detail.projectId(), detail.deliverables()));
     }
 
     public Task task(String rawId) {
@@ -107,7 +116,23 @@ public class VerifiedDetailService {
                 droppedCases(HistoryEntity.TASK, detail.id(), detail.projectId()),
                 askedCases(HistoryEntity.TASK, detail.id(), detail.projectId()),
                 droppedItems(HistoryEntity.TASK, detail.id()),
-                askedItems(HistoryEntity.TASK, detail.id(), detail.projectId(), detail.successCondition()));
+                askedItems(HistoryEntity.TASK, detail.id(), detail.projectId(), detail.successCondition()),
+                evidenceRuns(HistoryEntity.TASK, detail.id(), detail.projectId(), detail.deliverables()));
+    }
+
+    /** The runs on the commit of each code change of the record, by deliverable; a deliverable without one is left out. */
+    private Map<Long, List<RecordEvidence.EvidenceRun>> evidenceRuns(HistoryEntity entity, String id, String project,
+            List<DetailService.DeliverableView> deliverables) {
+        Map<Long, List<RecordEvidence.EvidenceRun>> out = new HashMap<>();
+        for (DetailService.DeliverableView d : deliverables) {
+            if (CODE_CHANGE.equals(d.kind())) {
+                List<RecordEvidence.EvidenceRun> found = evidence.runsOfCommit(project, entity, id, d.deliverableRef());
+                if (!found.isEmpty()) {
+                    out.put(d.id(), found);
+                }
+            }
+        }
+        return out;
     }
 
     private List<ItemChange> droppedItems(HistoryEntity entity, String id) {

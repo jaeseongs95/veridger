@@ -191,6 +191,26 @@ public class TestScopeRepository {
         return out;
     }
 
+    /** The cases of the scopes of the records of {@code entity}, by owner; a record without a scope is left out. */
+    public Map<Owner, Set<String>> membersOf(String entity, Collection<String> ids) {
+        Map<Owner, Set<String>> out = new LinkedHashMap<>();
+        InLists.read(List.copyOf(ids), chunk -> jdbc.sql("SELECT owner_id, case_id FROM test_scope_member WHERE owner_entity = :entity "
+                + "AND owner_id IN (:ids) ORDER BY owner_id, case_id").param("entity", entity).param("ids", chunk)
+                .query((rs, _) -> Map.entry(rs.getString(1), rs.getString(2))).list())
+                .forEach(e -> out.computeIfAbsent(new Owner(entity, e.getKey()), _ -> new LinkedHashSet<>()).add(e.getValue()));
+        return out;
+    }
+
+    /** The links of the records of a project of the kinds {@code entities}, by owner, each list in the order of the number. */
+    public Map<Owner, List<Link>> linksOfProject(String project, Collection<String> entities) {
+        Map<Owner, List<Link>> out = new LinkedHashMap<>();
+        jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE project_id = :project AND owner_entity IN (:entities) "
+                + "ORDER BY owner_entity, owner_id, link_no")
+                .param("project", project).param("entities", List.copyOf(entities)).query((rs, _) -> linkRow(rs)).list()
+                .forEach(l -> out.computeIfAbsent(new Owner(l.ownerEntity(), l.ownerId()), _ -> new ArrayList<>()).add(l));
+        return out;
+    }
+
     /** Those of the cases that are in the scope of an owner. */
     public Set<String> membersAmong(Owner owner, Collection<String> caseIds) {
         return new LinkedHashSet<>(InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT case_id FROM test_scope_member "

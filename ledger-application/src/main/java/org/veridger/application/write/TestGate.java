@@ -173,7 +173,7 @@ public class TestGate {
     }
 
     /** When a reviewer last returned the work, unless the return was undone: results published until then do not count. */
-    Optional<Instant> returnedAt(HistoryEntity entity, String id) {
+    public Optional<Instant> returnedAt(HistoryEntity entity, String id) {
         return reversals.lastReturn(entity, id).map(HistoryEntry::at);
     }
 

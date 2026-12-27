@@ -16,6 +16,47 @@
     <p class="hint" th:text="#{testsCard.spec}">Specifications do not hold test scopes.</p>
     <a th:href="@{/tests(project=${tc.projectId()})}" th:text="#{testsCard.openCatalog}">Open test catalog</a>
   </th:block>
+  <th:block th:if="${!#lists.isEmpty(tc.items())}">
+    <h3 id="tests-card-items" th:text="#{testsCard.items}">Items and the cases that check them</h3>
+    <div class="table-wrap">
+      <table aria-labelledby="tests-card-items">
+        <thead>
+        <tr>
+          <th scope="col" th:text="#{testsCard.items.no}">No.</th>
+          <th scope="col" th:text="#{testsCard.items.text}">Item</th>
+          <th scope="col" th:text="#{testsCard.items.cases}">Cases</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="i : ${tc.items()}">
+          <!--/*@thymesVar id="i" type="org.veridger.application.admin.TestsCards.ItemView"*/-->
+          <td th:text="${i.no()}">1</td>
+          <td th:text="${i.text()}">item</td>
+          <td>
+            <span th:if="${#lists.isEmpty(i.caseIds())}" class="badge badge-FAIL" th:text="#{testsCard.items.none}">No case</span>
+            <a th:each="c : ${i.caseIds()}" class="code" th:href="@{/tests/{id}(id=${c})}" th:text="${c}">TC</a>
+          </td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </th:block>
+  <th:block th:if="${!#lists.isEmpty(tc.droppedItems())}">
+    <h3 id="tests-card-dropped-items" th:text="#{testsCard.droppedItems}">Items taken out of the text</h3>
+    <ul class="plain-list" aria-labelledby="tests-card-dropped-items">
+      <li th:each="d : ${tc.droppedItems()}" th:text="${d}">item</li>
+    </ul>
+  </th:block>
+  <th:block th:if="${!tc.supported() and !#lists.isEmpty(tc.links())}">
+    <h3 th:text="#{testsCard.links}">Test links</h3>
+    <ul class="plain-list">
+      <li th:each="s : ${tc.links()}">
+        <code th:text="${s.pattern()}">pattern</code>
+        <span th:if="${s.itemText() != null}" class="hint" th:text="${s.itemText()}">The item it checks</span>
+        <span th:if="${s.recheck()}" class="badge badge-FAIL" th:text="#{testsCard.recheck}">Check again</span>
+      </li>
+    </ul>
+  </th:block>
   <th:block th:if="${tc.supported()}">
     <p th:if="${!tc.hasScope()}" class="hint" th:text="#{testsCard.noScope}">No test scope attached.</p>
     <th:block th:if="${tc.hasScope()}">
@@ -57,6 +98,7 @@
             <span class="badge" th:title="${s.kind()}" th:text="${@labels.testSelectorKind(s.kind())}">Case number</span>
             <code th:text="${s.pattern()}">pattern</code>
             <span th:if="${s.itemText() != null}" class="hint" th:text="${s.itemText()}">The item it checks</span>
+            <span th:if="${s.recheck()}" class="badge badge-FAIL" th:text="#{testsCard.recheck}">Check again</span>
           </li>
         </ul>
       </th:block>

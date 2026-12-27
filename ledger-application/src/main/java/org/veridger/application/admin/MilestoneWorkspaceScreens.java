@@ -23,6 +23,7 @@ import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.tests.PurposeChecks;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.domain.error.LookupCode;
@@ -92,6 +93,7 @@ public class MilestoneWorkspaceScreens {
     private final ConsoleTestService consoleTests;
     private final Cursors cursors;
     private final PurposeChecks purposeChecks;
+    private final RecordChecks recordChecks;
 
     @Transactional(readOnly = true)
     public PageModel page(WorkspaceRequest request) {
@@ -204,6 +206,7 @@ public class MilestoneWorkspaceScreens {
         model.put("milestone", milestone);
         model.put("tests", tests);
         model.put("purposeChecks", tests.enabled() ? purposeChecks.ofMilestone(project, milestone.id()) : List.of());
+        model.put("recordCoverage", tests.enabled() ? recordChecks.milestone(project, milestone.id()) : null);
         model.put("kind", kind.token());
         model.put("tabs", tabs(project, milestone, tests));
         model.put("q", TestScreens.cleanQuery(request.q()));

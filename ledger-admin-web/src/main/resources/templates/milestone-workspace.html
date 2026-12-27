@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="recordCoverage" type="org.veridger.application.tests.RecordChecks.Coverage"*/-->
 <!--/*@thymesVar id="purposeChecks" type="java.util.List<org.veridger.application.tests.PurposeChecks.PurposeCheck>"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
@@ -137,6 +138,23 @@
         </details>
       </div>
     </details>
+  </section>
+
+  <section th:if="${recordCoverage != null}" id="milestone-record-coverage" class="card"
+           aria-labelledby="milestone-record-coverage-title">
+    <div class="card-header">
+      <h2 id="milestone-record-coverage-title" th:text="#{milestones.recordCoverage}">Record coverage</h2>
+      <a th:href="@{/coverage(project=${project},milestone=${milestone.name()})}" th:text="#{coverage.title}">Record coverage</a>
+    </div>
+    <ul class="link-list">
+      <li th:each="k : ${recordCoverage.kinds()}">
+        <span th:text="#{'entity.' + ${k.kind().token()}}">Issue</span>
+        <th:block th:each="e : ${k.counts()}" th:if="${e.value > 0}">
+          <a th:href="@{/coverage(project=${project},milestone=${milestone.name()},kind=${k.kind().token()},standing=${e.key.name()})}"
+             th:text="|#{'coverage.standing.' + ${e.key.name()}} ${e.value}|">Checked 1</a>
+        </th:block>
+      </li>
+    </ul>
   </section>
 
   <section th:unless="${purposeChecks.isEmpty()}" id="milestone-purposes" class="card" aria-labelledby="milestone-purposes-title">

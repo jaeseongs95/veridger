@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckRow;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
@@ -62,9 +63,12 @@ public class VerificationReadService {
     private record TargetKey(HistoryEntity entity, String id) {
     }
 
-    /** A target of a record with the title and state it has now; {@code found} is false when the row is not there. */
+    /**
+     * A target of a record with the title and state it has now; {@code found} is false when the row is not there.
+     * {@code lastResults} are the last results of the test cases of the target published up to the time the record was made.
+     */
     public record TargetView(String entity, String id, @Nullable String title, @Nullable String state,
-            boolean found) {
+            boolean found, List<RecordEvidence.LastResult> lastResults) {
     }
 
     /** One record in short. */
@@ -207,6 +211,7 @@ public class VerificationReadService {
     private final ProjectRepository projects;
     private final Cursors cursors;
     private final WorkRuleReadService workRules;
+    private final RecordEvidence evidence;
 
     /**
      * The verification state of {@code entity} {@code id} of {@code project}, with at most {@code recent} newest records.
@@ -268,7 +273,7 @@ public class VerificationReadService {
         Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated = hydrateTargets(recordTargets);
         List<TargetView> visibleTargets = recordTargets.stream()
                 .filter(t -> isTargetAllowed(t, hydrated, allowedProjects))
-                .map(t -> targetView(t, hydrated)).toList();
+                .map(t -> withResults(targetView(t, hydrated), stored)).toList();
         return new Detail(stored.id(), stored.projectId(), stored.verdict().name(), stored.methodSummary(),
                 stored.environment(),
                 stored.performedAt(), stored.recordedAt(), stored.createdBy(),
@@ -430,14 +435,21 @@ public class VerificationReadService {
         return byKey;
     }
 
+    /** The target with the last results of its cases up to the time the record was made; none for a target that is gone. */
+    private TargetView withResults(TargetView view, VerificationRepository.Stored stored) {
+        HistoryEntity entity = Tokens.parse("entity", view.entity(), HistoryEntity.values());
+        return !view.found() ? view : new TargetView(view.entity(), view.id(), view.title(), view.state(), true,
+                evidence.lastResultsUpTo(stored.projectId(), entity, view.id(), stored.recordedAt()));
+    }
+
     private static TargetView targetView(VerificationRepository.Target target,
             Map<TargetKey, EntityLookupRepository.TargetSummaryRow> hydrated) {
         HistoryEntity entity = target.entity().historyEntity();
         EntityLookupRepository.TargetSummaryRow found = hydrated.get(new TargetKey(entity, target.id()));
         if (found != null) {
-            return new TargetView(entity.token(), target.id(), found.title(), found.state(), true);
+            return new TargetView(entity.token(), target.id(), found.title(), found.state(), true, List.of());
         }
-        return new TargetView(entity.token(), target.id(), null, null, false);
+        return new TargetView(entity.token(), target.id(), null, null, false, List.of());
     }
 
     private static Summary summary(VerificationRepository.Summary s) {

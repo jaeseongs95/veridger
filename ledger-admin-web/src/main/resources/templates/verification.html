@@ -137,6 +137,18 @@
             <span th:if="${t.found()}" class="badge" th:data-state="${t.state()}" th:text="${@labels.historyState(t.entity(), t.state())}">Open</span>
             <span th:unless="${t.found()}" class="target-link"><span class="code" th:text="${t.id()}">ID</span></span>
             <span th:unless="${t.found()}" class="hint" th:text="#{verifications.targetMissing}">not found</span>
+            <details th:if="${!#lists.isEmpty(t.lastResults())}" class="disclosure">
+              <summary th:text="#{verification.lastResults(${t.lastResults().size()})}">Test results when it was recorded (1)</summary>
+              <ul class="link-list">
+                <li th:each="r : ${t.lastResults()}">
+                  <a class="code" th:href="@{/tests/{id}(id=${r.caseId()})}" th:text="${r.caseId()}">TC</a>
+                  <span th:class="${r.outcome() == 'PASS'} ? 'badge badge-PASS' : 'badge badge-FAIL'" th:text="${r.outcome()}">PASS</span>
+                  <a th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="|#${r.runNo()}|">#1</a>
+                  <span th:if="${r.commit() != null}" class="mono" th:text="${#strings.abbreviate(r.commit(), 12)}">abc</span>
+                  <time th:if="${r.publishedAt() != null}" th:replace="~{fragments :: time(${r.publishedAt()})}">t</time>
+                </li>
+              </ul>
+            </details>
           </li>
         </ul>
       </section>

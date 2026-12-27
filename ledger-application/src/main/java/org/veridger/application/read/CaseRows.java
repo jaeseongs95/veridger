@@ -2,6 +2,8 @@
 
 package org.veridger.application.read;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -10,15 +12,17 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.read.TestReadService.GapRow;
 import org.veridger.application.read.TestReadService.TestRow;
+import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import java.util.ArrayList;
-import java.util.HashMap;
 import org.veridger.database.repository.TestScopeRepository;
+import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.TestSelectorMode;
-import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.value.IssueId;
+import org.veridger.domain.value.SpecId;
+import org.veridger.domain.value.TaskId;
 
 /** The rows of test cases: with everything that a case is linked to, or with where it stands. */
 @Component
@@ -29,6 +33,7 @@ class CaseRows {
     private final LinkedTestRepository linkedTests;
     private final TestScopeRepository links;
     private final TestTagRepository tags;
+    private final LinkRepository relations;
 
     /** The rows of the cases of a page, with what is known of each: its kind and title and its test. */
     Function<Map.Entry<String, TestStanding>, GapRow> gapRows(String project,
@@ -78,6 +83,36 @@ class CaseRows {
                 test == null ? null : new TestRow(test.testName(), test.suite(), test.framework(), test.sourcePath(),
                         test.disabled()),
                 msIds, links.checks().getOrDefault(c.id(), List.of()), c.createdBy(), c.createdAt(),
-                c.updatedBy(), c.updatedAt());
+                c.updatedBy(), c.updatedAt(), List.of());
+    }
+
+    /**
+     * The row with the records that the case checks one step away: those linked to a record that names it, by the links between
+     * issues, specifications and tasks. A record that names the case itself is not repeated.
+     */
+    CaseRow withIndirect(CaseRow row) {
+        List<TestReadService.CheckRef> out = new ArrayList<>();
+        for (TestReadService.CheckRef direct : row.checks()) {
+            List<TestReadService.CheckRef> near = new ArrayList<>();
+            if (HistoryEntity.ISSUE.token().equals(direct.entity())) {
+                IssueId issue = IssueId.of(direct.id());
+                relations.specsOfIssue(issue).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.SPEC.token(), id)));
+                relations.tasksOf(issue).forEach(l -> near.add(new TestReadService.CheckRef(HistoryEntity.TASK.token(),
+                        l.taskId().value())));
+            } else if (HistoryEntity.SPEC.token().equals(direct.entity())) {
+                SpecId spec = SpecId.of(direct.id());
+                relations.issuesOfSpec(spec).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.ISSUE.token(), id)));
+                relations.tasksOfSpec(spec).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.TASK.token(), id)));
+            } else if (HistoryEntity.TASK.token().equals(direct.entity())) {
+                TaskId task = TaskId.of(direct.id());
+                relations.issuesOfTask(task).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.ISSUE.token(), id)));
+                relations.specsOfTask(task).forEach(id -> near.add(new TestReadService.CheckRef(HistoryEntity.SPEC.token(), id)));
+            }
+            near.stream().filter(r -> !row.checks().contains(r) && !out.contains(r)).forEach(out::add);
+        }
+        return new CaseRow(row.id(), row.kind(), row.title(), row.summary(), row.purpose(), row.preconditions(), row.inputs(),
+                row.steps(), row.expectedResult(), row.postconditions(), row.environment(), row.priority(), row.tags(),
+                row.priorId(), row.state(), row.version(), row.test(), row.milestoneIds(), row.checks(), row.createdBy(),
+                row.createdAt(), row.updatedBy(), row.updatedAt(), List.copyOf(out));
     }
 }
