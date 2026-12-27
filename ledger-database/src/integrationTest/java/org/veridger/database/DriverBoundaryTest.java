@@ -637,7 +637,7 @@ class DriverBoundaryTest {
         DriverRegistration registration = LOADER.describe(DRIVER_JAR, PostgresDriver.CLASS_NAME, url, NOW);
         LedgerJdbcProperties defaults = new LedgerJdbcProperties(url, settings.user(), password, 1, registration);
         LedgerJdbcProperties changed = new LedgerJdbcProperties(url, settings.user(), password, 1, registration, 5_000L, 120_000L,
-                45_000L);
+                45_000L, 0);
         try (RegisteredDriver registered = LOADER.load(registration);
                 HikariDataSource pool = DriverDataSources.create(registered, defaults, "ledger");
                 HikariDataSource timed = DriverDataSources.create(registered, changed, "ledger")) {
@@ -648,6 +648,9 @@ class DriverBoundaryTest {
             assertThat(timed.getConnectionTimeout()).isEqualTo(5_000L);
             assertThat(timed.getIdleTimeout()).isEqualTo(120_000L);
             assertThat(timed.getKeepaliveTime()).isEqualTo(45_000L);
+            // without the setting the pool keeps itself full, with it as many idle connections as it says
+            assertThat(pool.getMinimumIdle()).isEqualTo(pool.getMaximumPoolSize());
+            assertThat(timed.getMinimumIdle()).isZero();
         }
     }
 }

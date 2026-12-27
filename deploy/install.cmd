@@ -18,7 +18,7 @@ set "VI_FINDSTR=%VI_SYS32%\findstr.exe"
 set "VI_CURL=%VI_SYS32%\curl.exe" & set "VI_CERTUTIL=%VI_SYS32%\certutil.exe"
 set "VI_ICACLS=%VI_SYS32%\icacls.exe" & set "VI_WHOAMI=%VI_SYS32%\whoami.exe"
 set "VI_SSHKEYGEN=%VI_SYS32%\OpenSSH\ssh-keygen.exe"
-set "JVMOPTS=-Duser.timezone=UTC"
+set "JVMOPTS=-Duser.timezone=UTC -XX:TieredStopAtLevel=1"
 rem Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
 set "RELEASE_SIGNING_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing"
 set "SCRIPT_DIR=%~dp0" & set "VI_REPO=jaeseongs95/veridger"

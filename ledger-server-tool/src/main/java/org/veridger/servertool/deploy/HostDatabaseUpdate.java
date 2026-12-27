@@ -658,7 +658,9 @@ public final class HostDatabaseUpdate {
 
     private static void migrate(Configuration config, Path candidate, Path backup) throws IOException, InterruptedException {
         Path java = currentJava(System.getProperty("java.home"));
-        var arguments = new ArrayList<>(List.of(java.toString(), JvmPreset.OPTIONS, "-jar",
+        var arguments = new ArrayList<>(List.of(java.toString()));
+        arguments.addAll(JvmPreset.commandArguments());
+        arguments.addAll(List.of("-jar",
                 DeployLayout.serverCommands(candidate).toString(), "--spring.config.location=classpath:/application.properties",
                 "--ledger.secrets.home=" + config.directory().toString().replace('\\', '/'),
                 "--ledger.jdbc.url=" + config.database().url(),

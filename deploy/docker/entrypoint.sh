@@ -81,9 +81,10 @@ case "$COMPONENT" in
     cli)
         # A command such as mcp-check runs in the client program, which keeps its files in the home folder. The user of the image
         # has none, and the root file system is read-only; the program ends with the container.
-        set -- -Duser.home=/tmp/veridger-cli "$@"
+        set -- -XX:TieredStopAtLevel=1 -Duser.home=/tmp/veridger-cli "$@"
         ;;
-    server-tool) ;;
+    # a command lives for seconds: the second compiler tier never pays back what it compiles
+    server-tool) set -- -XX:TieredStopAtLevel=1 "$@" ;;
     *) set -- -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 "$@" ;;
 esac
 set -- -Duser.timezone=UTC "$@"

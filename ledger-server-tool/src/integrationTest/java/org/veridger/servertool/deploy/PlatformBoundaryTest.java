@@ -143,7 +143,8 @@ class PlatformBoundaryTest {
                 }
             }
         }
-        assertThat(JvmPreset.OPTIONS).isEqualTo("-Duser.timezone=UTC");
+        assertThat(JvmPreset.OPTIONS).isEqualTo("-Duser.timezone=UTC -XX:TieredStopAtLevel=1");
+        assertThat(JvmPreset.commandArguments()).containsExactly("-Duser.timezone=UTC", "-XX:TieredStopAtLevel=1");
         assertThat(JvmPreset.SERVICE_OPTIONS).isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1");
         assertThat(JvmPreset.serviceJar("/opt/x/y.jar"))
                 .isEqualTo("-Duser.timezone=UTC -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 -jar /opt/x/y.jar");
@@ -156,7 +157,7 @@ class PlatformBoundaryTest {
         String cmd = Files.readString(root.resolve("deploy/install.cmd"), StandardCharsets.UTF_8);
         assertThat(shell.split("-Duser\\.timezone", -1)).as("install.sh writes the option once").hasSize(2);
         assertThat(cmd.split("-Duser\\.timezone", -1)).as("install.cmd writes the option once").hasSize(2);
-        assertThat(shell).contains("\nJVM_OPTS=" + JvmPreset.OPTIONS + "\n");
+        assertThat(shell).contains("\nJVM_OPTS='" + JvmPreset.OPTIONS + "'\n");
         assertThat(cmd).contains("set \"JVMOPTS=" + JvmPreset.OPTIONS + "\"");
         assertThat(shell.lines().filter(line -> line.contains(" -jar ") && line.contains("\"$JAVA\"") && !line.startsWith("echo "))
                 .toList()).isNotEmpty().allSatisfy(line -> assertThat(line).contains("\"$JAVA\" $JVM_OPTS -jar "));
