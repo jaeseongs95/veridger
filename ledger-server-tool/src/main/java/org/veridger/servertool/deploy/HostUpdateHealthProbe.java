@@ -3,14 +3,16 @@
 package org.veridger.servertool.deploy;
 
 import java.util.Objects;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.StringNode;
 
 /** Injectable loopback probe for a service {@code /healthz} endpoint. */
 @FunctionalInterface
 public interface HostUpdateHealthProbe extends AutoCloseable {
 
-    Pattern UP_STATUS = Pattern.compile("\"status\"\\s*:\\s*\"UP\"");
+    JsonMapper JSON = JsonMapper.shared();
 
     /** Result of one {@code /healthz} check. */
     record ProbeResult(boolean up, String detail) {
@@ -36,8 +38,15 @@ public interface HostUpdateHealthProbe extends AutoCloseable {
     default void close() {
     }
 
-    /** Returns {@code true} when a 200 OK {@code /healthz} body declares {@code "status":"UP"}. */
+    /** Whether the {@code status} of a {@code /healthz} answer itself is {@code UP}; that of a component of it does not count. */
     static boolean isUpBody(@Nullable String body) {
-        return body != null && UP_STATUS.matcher(body).find();
+        if (body == null) {
+            return false;
+        }
+        try {
+            return JSON.readTree(body).path("status") instanceof StringNode status && "UP".equals(status.stringValue());
+        } catch (JacksonException notJson) {
+            return false;
+        }
     }
 }

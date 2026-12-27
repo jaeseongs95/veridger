@@ -324,7 +324,7 @@ final class SystemInstallPlatform implements InstallPlatform {
             }
             Path wrapper = plan.lib().resolve(service + ".exe");
             if (!InstallFiles.isPlainRegularFile(wrapper)) {
-                continue;
+                throw new IOException("the service " + service + " ran before, but its wrapper is missing: " + wrapper);
             }
             registerWindowsService(plan, service);
             requireSuccess(runTool(plan, List.of(wrapper.toString(), "start")), service + ".exe start (restore)");

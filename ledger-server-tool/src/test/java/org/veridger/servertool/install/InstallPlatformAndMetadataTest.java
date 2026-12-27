@@ -266,6 +266,8 @@ class InstallPlatformAndMetadataTest {
             assertRestoreStops(plan, step, new CommandResult(5, "access denied", "", false), name + " failed (exit 5):\naccess denied");
             assertRestoreStops(plan, step, new CommandResult(-1, "", "", true), name + " timed out");
         }
+        Files.delete(Path.of(wrapper));
+        assertRestoreStops(plan, "install", ok(""), "the service acme ran before, but its wrapper is missing: " + wrapper);
     }
 
     private void assertRestoreStops(InstallPlan plan, String step, CommandResult result, String message) throws IOException {
@@ -307,7 +309,7 @@ class InstallPlatformAndMetadataTest {
 
         assertThatThrownBy(() -> runner.tokenGenerateMcp(plan)).isInstanceOf(IOException.class)
                 .hasMessage("token-generate ledger.mcp.token failed (exit 1):\n" + "line\n".repeat(StepOutput.MAX_LINES - 1)
-                        + "DATABASE_VERSION_TOO_OLD: the server is PostgreSQL 16 [0m");
+                        + "DATABASE_VERSION_TOO_OLD: the server is PostgreSQL 16");
     }
 
     private static String windowsForm(Path path) {

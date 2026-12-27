@@ -259,7 +259,8 @@ The release files are run with the rights of the host (the installers as root or
   said is part of the message.
 - **The host updater.** The host updater (`veridger-updater.sh`, `veridger-updater.cmd`) verifies the signature and the release
   line of the `SHA256SUMS` that it fetches for the requested version. The admin web also verifies them before staging anything.
-  A host updater does not replace itself; the installer installs the updater of its own release. An update from the admin web
+  From 18.2.0 an update also replaces the updater script by the one of the release, after the same check with the signed list; an
+  older host updater leaves the script as it is, and the installer installs the updater of its own release. An update from the admin web
   is never a major upgrade (the admin web sends you to the installer for that). Every move to 11.0.0 therefore runs the
   installer. An installation made before 11.0.0 keeps its old updater, which does not verify signatures, until the installer of
   11.0.0 or later runs again on that host. Run it after upgrading, and do not rely on the Update button of an older

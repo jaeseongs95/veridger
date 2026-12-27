@@ -108,7 +108,7 @@ class LedgerRefusalsTest {
     @Test
     @DisplayName("CLI-HK-13 host-key-register: DUPLICATE_KEY is HOST_KEY_IN_USE and a validation failure of the label, the key, the block or the fingerprint is INVALID_HOST_LABEL, INVALID_PUBLIC_KEY, INVALID_KEY_BLOCK or FINGERPRINT_MISMATCH; no value the owner typed is echoed, only the fingerprint of the key itself; every other refusal is LEDGER_REFUSED")
     void hostKeyRegister() {
-        assertRefusedAs(new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host key label work-pc")),
+        assertRefusedAs(new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host_key_label", "work-pc")),
                 Context.HOST_KEY_REGISTER, ServerErrorCode.HOST_KEY_IN_USE);
         assertRefusedAs(ValidationException.invalid("label", ValidationReason.MUST_MATCH, "[A-Z]"),
                 Context.HOST_KEY_REGISTER, ServerErrorCode.INVALID_HOST_LABEL);

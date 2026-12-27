@@ -46,6 +46,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.commandline.testing.RecordingOutput;
@@ -67,6 +69,8 @@ class HostUpdateApplyServiceTest {
     private static final byte[] NEW_MCP = "new-mcp-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEW_ADMIN = "new-admin-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEW_TOOL = "new-server-tool-jar".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] OLD_SCRIPT = "old-updater-script".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] NEW_SCRIPT = "new-updater-script".getBytes(StandardCharsets.UTF_8);
     private static final byte[] VALID_SIG = "valid-sig".getBytes(StandardCharsets.UTF_8);
     private static final String MANIFEST_FLOOR_VERSION = "17.1.0";
 
@@ -421,6 +425,50 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.readAllBytes(incomplete.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8153")
+    @ParameterizedTest
+    @ValueSource(strings = {DeployLayout.UPDATER_SH, DeployLayout.UPDATER_CMD})
+    @DisplayName("an update replaces the updater script that the installation has by the one of the release and brings no other; a rollback puts the old one back")
+    void theInstalledUpdaterScriptIsReplaced(String script, @TempDir Path root) throws Exception {
+        Fixture updated = new Fixture(root.resolve("updated"), "17.0.2", true);
+        Files.write(updated.lib.resolve(script), OLD_SCRIPT);
+        updated.stageRelease("17.0.3");
+        assertThat(updated.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+        assertThat(updated.lib.resolve(script)).hasBinaryContent(NEW_SCRIPT);
+        for (String other : List.of(DeployLayout.UPDATER_SH, DeployLayout.UPDATER_CMD)) {
+            assertThat(Files.exists(updated.lib.resolve(other))).isEqualTo(other.equals(script));
+        }
+
+        Fixture rolledBack = new Fixture(root.resolve("rolled-back"), "17.0.2", true);
+        Files.write(rolledBack.lib.resolve(script), OLD_SCRIPT);
+        rolledBack.stageRelease("17.0.3");
+        rolledBack.healthyAfterRollback = true;
+        rolledBack.probeFailure = new IllegalStateException("probe failure");
+        assertThat(rolledBack.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+        assertThat(rolledBack.lib.resolve(script)).hasBinaryContent(OLD_SCRIPT);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8154")
+    @Test
+    @DisplayName("an updater script that differs from the signed list, or that the list does not name, stops the update before a service is stopped")
+    void anUnverifiedUpdaterScriptStopsTheUpdate(@TempDir Path root) throws Exception {
+        Fixture changed = new Fixture(root.resolve("changed"), "17.0.2", true);
+        changed.downloadedScript = "another script".getBytes(StandardCharsets.UTF_8);
+        Fixture unlisted = new Fixture(root.resolve("unlisted"), "17.0.2", true);
+        unlisted.scriptsListed = false;
+
+        for (Fixture fixture : List.of(changed, unlisted)) {
+            Files.write(fixture.lib.resolve(DeployLayout.UPDATER_SH), OLD_SCRIPT);
+            fixture.stageRelease("17.0.3");
+            HostUpdateApplyResult result = fixture.run();
+            assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+            assertThat(result.detail()).contains(DeployLayout.UPDATER_SH);
+            assertThat(fixture.events).isEmpty();
+            assertThat(fixture.lib.resolve(DeployLayout.UPDATER_SH)).hasBinaryContent(OLD_SCRIPT);
+            assertThat(fixture.lib.resolve(DeployLayout.CLI_JAR)).hasBinaryContent(OLD_CLI);
+        }
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7393")
     @Test
     @DisplayName("MIGRATE happy path executes backup, marker, swap, migrate, start, health check, and clears marker")
@@ -681,6 +729,8 @@ class HostUpdateApplyServiceTest {
 
         Duration healthCeiling = Duration.ofSeconds(600);
         byte[] newCli = NEW_CLI;
+        byte[] downloadedScript = NEW_SCRIPT;
+        boolean scriptsListed = true;
         @Nullable FolderChange atFirstStop;
         HostUpdateDatabaseOperations.Plan plan = HostUpdateDatabaseOperations.Plan.JARS_ONLY;
         @Nullable IOException adminStopFailure;
@@ -869,6 +919,11 @@ class HostUpdateApplyServiceTest {
                     manifest.append(digest).append("  ").append(entry.getKey()).append('\n');
                 }
             }
+            if (scriptsListed) {
+                for (String script : List.of(DeployLayout.UPDATER_SH, DeployLayout.UPDATER_CMD)) {
+                    manifest.append(sha256(NEW_SCRIPT)).append("  ").append(script).append('\n');
+                }
+            }
             Files.writeString(updDir.resolve("request.properties"), request.toString());
             Files.writeString(stagedDir.resolve(HostUpdateApplyService.SUMS_FILE_NAME), "untrusted-staged-copy\n");
 
@@ -883,6 +938,9 @@ class HostUpdateApplyServiceTest {
                 }
                 if (sigUri.equals(requested)) {
                     return VALID_SIG;
+                }
+                if (requested.getPath().contains("/v" + version + "/veridger-updater.")) {
+                    return downloadedScript;
                 }
                 throw new ReleaseDownloadException(ReleaseDownloadException.Reason.HTTP_STATUS, 404, "not found");
             });

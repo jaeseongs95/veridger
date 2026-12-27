@@ -8,6 +8,7 @@ import java.util.Objects;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.veridger.files.FileKind;
+import org.veridger.servertool.deploy.DeployLayout;
 
 /**
  * Target host platform capabilities selected by explicit {@code --platform} or file-system attribute capability
@@ -19,8 +20,8 @@ public interface InstallPlatform {
     @RequiredArgsConstructor
     @Getter
     enum Kind {
-        LINUX("linux", "veridger-updater.sh"),
-        WINDOWS("windows", "veridger-updater.cmd");
+        LINUX("linux", DeployLayout.UPDATER_SH),
+        WINDOWS("windows", DeployLayout.UPDATER_CMD);
 
         private final String optionValue;
         private final String updaterFileName;
