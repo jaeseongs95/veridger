@@ -31,6 +31,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.release.ChecksumMismatchException;
 import org.veridger.release.ChecksumVerifier;
+import org.veridger.release.ReleaseDownloader;
 import org.veridger.release.SemVer;
 import org.veridger.release.TargetWriteException;
 import org.veridger.release.UpdateState;
@@ -51,7 +52,6 @@ public final class UpdateService {
     private static final String SHA256SUMS_SIGNATURE = "SHA256SUMS.sig";
     private static final long MAX_SUMS_BYTES = 1_048_576L;
     private static final long MAX_SIGNATURE_BYTES = 16_384L;
-    private static final long MAX_JAR_BYTES = 134_217_728L;
     private static final Duration INSPECT_CACHE_TTL = Duration.ofMinutes(5);
 
     /** A release asset (the manifest, its signature or a jar) could not be downloaded. */
@@ -521,7 +521,7 @@ public final class UpdateService {
 
     private void downloadToFile(ReleaseAsset asset, Path file) throws ApplyFailure {
         try {
-            releases.downloadToFile(asset.downloadUrl(), file, MAX_JAR_BYTES);
+            releases.downloadToFile(asset.downloadUrl(), file, ReleaseDownloader.MAX_SERVER_JAR_BYTES);
         } catch (TargetWriteException e) {
             throw new ApplyFailure(ERROR_STAGING, "could not write " + asset.name() + " to disk", e);
         } catch (IOException e) {
