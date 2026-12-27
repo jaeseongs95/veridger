@@ -113,7 +113,8 @@ public class ToolErrorMapper {
 
     private String reason(ValidationIssue issue) {
         MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
-                new String[] {issue.reason().messageKey()}, issue.reasonArgs().toArray(), issue.reason().name());
+                new String[] {issue.reason().messageKey()}, ErrorSubjects.reasonArguments(issue.reason(), issue.reasonArgs()),
+                issue.reason().name());
         return messages.getMessage(resolvable);
     }
 }

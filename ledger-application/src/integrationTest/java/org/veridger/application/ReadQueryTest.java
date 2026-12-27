@@ -89,7 +89,7 @@ class ReadQueryTest {
 
     private static HistoryQuery history(@Nullable String project, @Nullable Boolean includeBefore) {
         return new HistoryQuery(null, null, null, null, null, project, null, null, null, null, includeBefore, 1000,
-                null);
+                null, null, null);
     }
 
     private List<HistoryView> rows(Scenario s) {
@@ -104,7 +104,7 @@ class ReadQueryTest {
         List<Long> all = rows(s).stream().map(HistoryView::id).toList();
         List<Long> pick = List.of(all.get(8), all.get(2), all.get(6));
         var page = history(s).history(new HistoryQuery(pick, null, null, null, null, null, null, null, null, null,
-                null, null, null));
+                null, null, null, null, null));
         assertThat(page.items()).extracting(HistoryView::id).containsExactly(all.get(2), all.get(6), all.get(8));
     }
 
@@ -115,7 +115,7 @@ class ReadQueryTest {
         IntStream.range(0, 10).forEach(i -> s.newIssue("i" + i));
         List<Long> all = rows(s).stream().map(HistoryView::id).toList();
         var page = history(s).history(new HistoryQuery(null, all.get(3), all.get(7), null, null, null, null, null,
-                null, null, null, null, null));
+                null, null, null, null, null, null, null));
         assertThat(page.items()).extracting(HistoryView::id).containsExactlyElementsOf(all.subList(3, 8));
     }
 
@@ -129,7 +129,7 @@ class ReadQueryTest {
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("issue", i.id(), 3, "VERIFIED",
                 Scenario.EVIDENCE)));
         var page = history(s).history(new HistoryQuery(null, null, null, "issue", i.id(), null, null, null, null,
-                null, null, null, null));
+                null, null, null, null, null, null));
         assertThat(page.items()).extracting(HistoryView::op).containsExactly("CREATE", "EDIT", "TRANSITION",
                 "TRANSITION");
         assertThat(page.items().get(2).fromState()).isEqualTo("OPEN");
@@ -157,7 +157,7 @@ class ReadQueryTest {
         s.bean(SaveService.class).save(Scenario.ISSUE_ONLY, s.edit("issue", i.id(), 1, Map.of("title", "two")));
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 2, Map.of("title", "three")));
         var page = history(s).history(new HistoryQuery(null, null, null, null, null, s.projectId(), "EDIT",
-                Scenario.ISSUE_ONLY, null, null, null, null, null));
+                Scenario.ISSUE_ONLY, null, null, null, null, null, null, null));
         assertThat(page.items()).hasSize(1).allSatisfy(h -> assertThat(h.authorId()).isEqualTo(Scenario.ISSUE_ONLY));
     }
 
@@ -181,7 +181,7 @@ class ReadQueryTest {
             return s.newIssue("" + (char) ('a' + n)).id();
         }).toList();
         var page = history(s).history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, from,
-                to, null, null, null));
+                to, null, null, null, null, null));
         List<String> found = page.items().stream().map(HistoryView::entityId).toList();
         assertThat(found).containsExactlyElementsOf(titles.stream().map(t -> ids.get(t.charAt(0) - 'a')).toList());
     }
@@ -214,7 +214,7 @@ class ReadQueryTest {
         SaveResult i = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(operationKey, "issue", null, 0L,
                 Fields.of(s.issueFields("i")), Scenario.REASON));
         var page = history(s).history(new HistoryQuery(List.of(i.historyId()), null, null, null, null, null, null,
-                null, null, null, null, null, null));
+                null, null, null, null, null, null, null, null));
         assertThat(page.items()).hasSize(1);
         assertThat(page.items().getFirst().operationKey()).isEqualTo(operationKey);
         assertThat(page.items().getFirst().authorId()).isEqualTo(Scenario.AUTHOR);
@@ -236,7 +236,7 @@ class ReadQueryTest {
         // the history of one record has no period: the imported row is older than the last seven days
         assertThat(rows(s)).extracting(HistoryView::op).doesNotContain("IMPORT");
         HistoryView imported = history(s).history(new HistoryQuery(null, null, null, null, i.id(), null, null, null, null, null,
-                null, null, null)).items().stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
+                null, null, null, null, null)).items().stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
         assertThat(imported.sourceRef()).isEqualTo("import-7");
         assertThat(imported.actorAssurance()).isEqualTo("IMPORTED_LOGIN");
         assertThat(imported.vendor()).isEqualTo("claude");
@@ -288,12 +288,12 @@ class ReadQueryTest {
         IntStream.range(1, 31).forEach(n -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(),
                 n, Map.of("title", "t" + n))));
         var page = history(s).history(new HistoryQuery(null, null, null, "issue", i.id(), null, null, null, null,
-                null, true, 20, null));
+                null, true, 20, null, null, null));
         assertThat(page.items()).hasSize(20);
         assertThat(page.truncated()).isTrue();
         assertThat(page.items().stream().skip(1)).allSatisfy(h -> assertThat(h.beforeData()).isNotNull());
         var all = history(s).history(new HistoryQuery(null, null, null, "issue", i.id(), null, null, null, null,
-                null, true, 1000, null));
+                null, true, 1000, null, null, null));
         assertThat(all.items()).hasSize(31);
         assertThat(all.truncated()).isFalse();
     }
@@ -351,7 +351,7 @@ class ReadQueryTest {
         ids.addAll(List.of(one, two));
 
         assertThat(history(s).history(new HistoryQuery(ids, null, null, null, null, null, null, null, null, null, null, 1000,
-                null)).items()).extracting(HistoryView::id).containsExactly(one, two);
+                null, null, null)).items()).extracting(HistoryView::id).containsExactly(one, two);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8601")

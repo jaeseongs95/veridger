@@ -20,6 +20,7 @@ import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.files.PathGuards;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -91,7 +92,7 @@ public class AttachmentsUploadCommand implements Command {
                 .map(line -> listed(list, line))
                 .toList();
         if (paths.isEmpty()) {
-            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, list.toString(), "no files listed");
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, list.toString(), ErrorPhrase.NO_FILES_LISTED.text());
         }
         return paths;
     }

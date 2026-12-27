@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.veridger.application.LedgerIdConfiguration;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -164,7 +165,7 @@ public class AttachmentKeys {
 
     private Path fileOf(@Nullable String keyId) {
         if (keyId == null || !KEY_ID.matcher(keyId).matches()) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of("(not a key id)"));
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(ErrorPhrase.NOT_A_KEY_ID.text()));
         }
         return properties.keyDirectory().resolve(keyId);
     }

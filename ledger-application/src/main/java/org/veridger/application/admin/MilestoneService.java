@@ -32,6 +32,7 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -470,14 +471,16 @@ public class MilestoneService {
         ChangeSet changes = ChangeSet.empty();
         if (change.create()) {
             if (milestoneId != null) {
-                throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.EXISTS_ONLY_FOR, "edit");
+                throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.EXISTS_ONLY_FOR,
+                        ErrorPhrase.ACTION_EDIT.text());
             }
             if (change.move() != null) {
                 throw ValidationException.invalid(change.move().anchorField() == null ? "move_to"
-                        : change.move().anchorField(), ValidationReason.EXISTS_ONLY_FOR, "edit");
+                        : change.move().anchorField(), ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_EDIT.text());
             }
             if (change.expectedVersion() != null) {
-                throw ValidationException.invalid(EXPECTED_VERSION, ValidationReason.EXISTS_ONLY_FOR, "edit");
+                throw ValidationException.invalid(EXPECTED_VERSION, ValidationReason.EXISTS_ONLY_FOR,
+                        ErrorPhrase.ACTION_EDIT.text());
             }
             if (name == null) {
                 throw ValidationException.invalid("name", ValidationReason.REQUIRED);

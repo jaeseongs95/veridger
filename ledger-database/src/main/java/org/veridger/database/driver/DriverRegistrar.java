@@ -13,6 +13,7 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -41,7 +42,7 @@ import org.veridger.domain.error.InfrastructureException;
 public final class DriverRegistrar {
 
     /** The one reason a client gets for a jar or class that cannot be used, whatever the cause is. */
-    public static final String REFUSED_REASON = "the jar or the class cannot be used for a driver";
+    public static final String REFUSED_REASON = ErrorPhrase.DRIVER_REFUSED.text();
 
     /** A Spring property placeholder start. */
     private static final String PLACEHOLDER_START = "${";
@@ -60,8 +61,8 @@ public final class DriverRegistrar {
     /** The configured JDBC URL the driver has to accept, null when none is configured. */
     private final @Nullable String jdbcUrl;
     /** The reasons for a form with an empty field. */
-    public static final String JAR_MISSING = "the jar path is missing";
-    public static final String CLASS_MISSING = "the driver class name is missing";
+    public static final String JAR_MISSING = ErrorPhrase.DRIVER_JAR_PATH_MISSING.text();
+    public static final String CLASS_MISSING = ErrorPhrase.DRIVER_CLASS_NAME_MISSING.text();
 
     /** The one directory a driver jar must be in. */
     private final Path allowedDirectory;

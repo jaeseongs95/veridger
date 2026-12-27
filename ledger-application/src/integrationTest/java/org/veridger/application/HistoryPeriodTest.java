@@ -59,12 +59,13 @@ class HistoryPeriodTest {
     private static HistoryPage read(Scenario s, @Nullable List<Long> ids, @Nullable Long idFrom, @Nullable String entityId,
             @Nullable String atFrom, @Nullable String atTo, int limit, @Nullable String cursor) {
         return s.bean(HistoryService.class).history(new HistoryQuery(ids, idFrom, null, null, entityId, s.projectId(), null, null,
-                atFrom, atTo, null, limit, cursor), DateRange.NONE, true, null);
+                atFrom, atTo, null, limit, cursor, null, null), DateRange.NONE, true, null);
     }
 
     private static HistoryPage readNewestFirst(Scenario s, int limit, @Nullable String cursor) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null,
-                null, null, null, limit, cursor), new DateRange(null, null, null, DateRange.Column.OCCURRED, false), true, null);
+                null, null, null, limit, cursor,
+                null, null), new DateRange(null, null, null, DateRange.Column.OCCURRED, false), true, null);
     }
 
     private static List<Long> ids(HistoryPage page) {

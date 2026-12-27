@@ -20,6 +20,7 @@ import org.veridger.application.ci.CiCaller;
 import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache;
 import org.veridger.database.repository.GrantStateRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
@@ -204,7 +205,7 @@ public class WriteGate {
         boolean hasWrite = grants.findLive(author, clock.instant()).stream()
                 .anyMatch(grant -> grant.scope().isWriteScope());
         if (!hasWrite) {
-            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), "write", "any"),
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), "write", ErrorPhrase.ANY_GRANT.text()),
                     Map.of("author", List.of(author.value())));
         }
     }
@@ -213,7 +214,7 @@ public class WriteGate {
     public void requireAnyLiveOnProject(AuthorId author, ProjectId project) {
         if (grants.findLive(author, project, clock.instant()).isEmpty()) {
             throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
-                    List.of(author.value(), "any", project.value()),
+                    List.of(author.value(), ErrorPhrase.ANY_GRANT.text(), project.value()),
                     Map.of("author", List.of(author.value()), "project", List.of(project.value())));
         }
     }
@@ -223,7 +224,7 @@ public class WriteGate {
         List<SessionGrant> live = grants.findLive(author, project, clock.instant());
         if (live.isEmpty()) {
             throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
-                    List.of(author.value(), "any", project.value()),
+                    List.of(author.value(), ErrorPhrase.ANY_GRANT.text(), project.value()),
                     Map.of("author", List.of(author.value()), "project", List.of(project.value())));
         }
         Scope chosen = live.stream().map(SessionGrant::scope).min(LockOrder.SCOPE).orElseThrow();
@@ -233,7 +234,8 @@ public class WriteGate {
     /** Verifies that {@code author} still holds at least one live grant (used by unsigned capability upload paths). */
     public void requireAnyLiveGrant(AuthorId author) {
         if (grants.findLive(author, clock.instant()).isEmpty()) {
-            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), "any", "any"),
+            throw new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of(author.value(), ErrorPhrase.ANY_GRANT.text(),
+                    ErrorPhrase.ANY_GRANT.text()),
                     Map.of("author", List.of(author.value())));
         }
     }

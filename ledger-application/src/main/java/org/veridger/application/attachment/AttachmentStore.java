@@ -31,6 +31,7 @@ import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
@@ -406,7 +407,7 @@ public class AttachmentStore {
                     throw new InfrastructureException(InfrastructureCode.ARTIFACT_CORRUPTED, List.of());
                 }
                 if (!marked && size > storedBytes && !isTorn(channel, storedBytes, size, SegmentCipher.OVERHEAD)) {
-                    throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of("a chunk is not recorded"));
+                    throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(ErrorPhrase.CHUNK_NOT_RECORDED.text()));
                 }
                 long[] plainBytesHolder = new long[1];
                 String computedSha256 = Sha256Hex.stream(
@@ -414,11 +415,11 @@ public class AttachmentStore {
                 long plainBytes = plainBytesHolder[0];
                 if (plainBytes < declaredSize) {
                     throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE,
-                            List.of("received " + plainBytes + " of " + declaredSize + " bytes"));
+                            List.of(ErrorPhrase.RECEIVED_BYTES.text(plainBytes, declaredSize)));
                 }
                 if (plainBytes != declaredSize) {
                     throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH,
-                            List.of("size " + plainBytes + ", declared " + declaredSize));
+                            List.of(ErrorPhrase.SIZE_DECLARED.text(plainBytes, declaredSize)));
                 }
                 if (!Objects.equals(computedSha256, declaredSha256.hex())) {
                     throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of("SHA-256"));

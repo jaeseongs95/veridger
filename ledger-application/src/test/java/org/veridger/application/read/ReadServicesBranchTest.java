@@ -452,7 +452,7 @@ class ReadServicesBranchTest {
                 mock(HistoryRedaction.class), java.time.Clock.fixed(T1, java.time.ZoneOffset.UTC));
 
         HistoryQuery noProject = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
-                null, 10, null);
+                null, 10, null, null, null);
         assertThatThrownBy(() -> history.history(noProject, DateRange.NONE, false, "1.0.0"))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
@@ -461,7 +461,7 @@ class ReadServicesBranchTest {
                 });
 
         HistoryQuery withProject = new HistoryQuery(null, null, null, null, null, "p1", null, null, null, null,
-                null, 10, null);
+                null, 10, null, null, null);
         when(milestoneRepo.find("p1", "9.9.9")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> history.history(withProject, DateRange.NONE, true, "9.9.9"))
                 .isInstanceOfSatisfying(LookupException.class,
@@ -474,7 +474,7 @@ class ReadServicesBranchTest {
                 null, null, null, null, null);
         String unexpectedSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, oneRecord, T1.toString(), "10");
         HistoryQuery badNoneCursor = new HistoryQuery(null, null, null, null, "PRJ-I-0001", null, null, null, null, null,
-                null, 10, unexpectedSortKeyCursor);
+                null, 10, unexpectedSortKeyCursor, null, null);
         assertThatThrownBy(() -> history.history(badNoneCursor, DateRange.NONE))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
@@ -486,21 +486,21 @@ class ReadServicesBranchTest {
         DateRange occurredOrder = new DateRange(null, null, null, DateRange.Column.OCCURRED, false);
         String missingSortKeyCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedKey, null, "10");
         HistoryQuery badSortedMissing = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
-                null, 10, missingSortKeyCursor);
+                null, 10, missingSortKeyCursor, null, null);
         assertThatThrownBy(() -> history.history(badSortedMissing, occurredOrder))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
         String invalidTimeCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedKey, "bad-instant", "10");
         HistoryQuery badSortedTime = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
-                null, 10, invalidTimeCursor);
+                null, 10, invalidTimeCursor, null, null);
         assertThatThrownBy(() -> history.history(badSortedTime, occurredOrder))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
         String validSortedCursor = cursors.encode(PageCursor.Kind.HISTORY, sortedKey, T1.toString(), "10");
         HistoryQuery validSortedQuery = new HistoryQuery(null, null, null, null, null, null, null, null, null, null,
-                null, 10, validSortedCursor);
+                null, 10, validSortedCursor, null, null);
         when(historyQueryRepo.positions(eq(lastWeek), any(), eq(sortedByOccurred),
                 eq(new HistoryQueryRepository.Position(10L, T1)), isNull()))
                 .thenReturn(new KeysetPage<>(List.of(), false));
@@ -535,7 +535,7 @@ class ReadServicesBranchTest {
                 eq(new HistoryQueryRepository.Position(1L, T1)), isNull()))
                 .thenReturn(new KeysetPage<>(List.of(), false));
         HistoryService.HistoryPage histPage2 = history.history(new HistoryQuery(null, null, null, null, null, null, null, null,
-                null, null, null, 10, histTruncated.nextCursor()), DateRange.NONE, true, null);
+                null, null, null, 10, histTruncated.nextCursor(), null, null), DateRange.NONE, true, null);
         assertThat(histPage2.matchingCount()).isEqualTo(5L);
         verify(historyQueryRepo, org.mockito.Mockito.times(2)).count(lastWeek, oldestFirst, null);
     }

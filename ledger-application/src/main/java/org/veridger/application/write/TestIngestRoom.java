@@ -18,6 +18,7 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -102,10 +103,10 @@ class TestIngestRoom {
     private void requireRoom(String project, long size, Instant now) {
         gateRow.lockQuotaGate();
         if (ingests.stagedInProject(project, now) >= limits.stagedPerProject()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of("test_ingest_project"));
+            throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of(ErrorPhrase.TEST_INGEST_PROJECT.text()));
         }
         if (ingests.keptBytes() + size > limits.budgetBytes().toBytes()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of("test_ingest_budget"));
+            throw new ConflictException(ConflictCode.ARTIFACT_LIMIT, List.of(ErrorPhrase.TEST_INGEST_BUDGET.text()));
         }
     }
 

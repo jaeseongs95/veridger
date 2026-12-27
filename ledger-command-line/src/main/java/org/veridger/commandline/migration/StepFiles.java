@@ -11,6 +11,7 @@ import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.migration.MigrationFiles.StepFile;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.testformat.IngestLimits;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
@@ -39,7 +40,8 @@ public class StepFiles {
         try {
             JsonNode root = json.readTree(CliPaths.readText(file, MAX_BYTES));
             if (!root.isObject()) {
-                throw new UsageException(ErrorCode.TESTS_MIGRATE_FILE_INVALID, file.toString(), "it is not a JSON object");
+                throw new UsageException(ErrorCode.TESTS_MIGRATE_FILE_INVALID, file.toString(),
+                        ErrorPhrase.NOT_A_JSON_OBJECT.text());
             }
             return json.treeToValue(root, type);
         } catch (IOException | JacksonException refused) {

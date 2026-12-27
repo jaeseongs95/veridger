@@ -12,6 +12,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.rule.MilestoneReadinessState;
@@ -75,6 +76,6 @@ public class MilestoneCloseGuard {
             return String.join(", ", blocked);
         }
         String head = String.join(", ", blocked.subList(0, MAX_BLOCKED_SUMMARY_ITEMS));
-        return head + " +" + (blocked.size() - MAX_BLOCKED_SUMMARY_ITEMS) + " more";
+        return ErrorPhrase.AND_MORE.text(head, blocked.size() - MAX_BLOCKED_SUMMARY_ITEMS);
     }
 }

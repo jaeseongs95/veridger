@@ -27,6 +27,7 @@ import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.OperatorStepException;
 import org.veridger.commandline.UsageException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.workrule.ExportLanguage;
 import org.veridger.domain.workrule.WorkRuleMarkdown;
@@ -93,7 +94,8 @@ public class RulesExportCommand implements Command {
     private void runCheck(CliLedger target, String projectId, Path outPath, String fallbackLang) {
         Optional<BasicFileAttributes> attrs = readTargetMeta(outPath);
         if (attrs.isEmpty()) {
-            throw new OperatorStepException(ServerErrorCode.RULES_EXPORT_DRIFT, outPath.toString(), "missing");
+            throw new OperatorStepException(ServerErrorCode.RULES_EXPORT_DRIFT, outPath.toString(),
+                    ErrorPhrase.EXPORT_MISSING.text());
         }
         if (!attrs.orElseThrow().isRegularFile()) {
             throw new FailureException(ServerErrorCode.RULES_FILE_INVALID, outPath.toString());

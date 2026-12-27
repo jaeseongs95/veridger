@@ -14,6 +14,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -46,10 +47,10 @@ public final class RegisteredDriver implements AutoCloseable {
             }
         } catch (SQLException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("the driver cannot read the JDBC URL " + sanitize(url)), e);
+                    List.of(ErrorPhrase.DRIVER_URL_UNREADABLE.text(sanitize(url))), e);
         }
         throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                List.of("the driver does not accept the JDBC URL " + sanitize(url)));
+                List.of(ErrorPhrase.DRIVER_URL_REFUSED.text(sanitize(url))));
     }
 
     /** The URL without any password. */

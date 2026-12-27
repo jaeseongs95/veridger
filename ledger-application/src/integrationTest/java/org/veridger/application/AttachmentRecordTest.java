@@ -209,7 +209,7 @@ class AttachmentRecordTest {
 
     private static HistoryView read(Scenario s, long historyId) {
         List<HistoryView> rows = s.bean(HistoryService.class).history(new HistoryQuery(List.of(historyId), null, null,
-                null, null, null, null, null, null, null, null, null, null)).items();
+                null, null, null, null, null, null, null, null, null, null, null, null)).items();
         assertThat(rows).hasSize(1);
         return rows.getFirst();
     }

@@ -62,23 +62,6 @@ public class HistoryService {
             @Nullable String atTo, @Nullable Boolean includeBefore, @Nullable Number maxRows, @Nullable String cursor,
             @Nullable String milestone, @Nullable String milestoneId) {
 
-        public HistoryQuery(@Nullable List<@Nullable Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
-                @Nullable String entity, @Nullable String entityId, @Nullable String project, @Nullable String op,
-                @Nullable String authorId, @Nullable String atFrom, @Nullable String atTo,
-                @Nullable Boolean includeBefore, @Nullable Number maxRows, @Nullable String cursor,
-                @Nullable String milestone) {
-            this(ids, idFrom, idTo, entity, entityId, project, op, authorId, atFrom, atTo, includeBefore, maxRows,
-                    cursor, milestone, null);
-        }
-
-        public HistoryQuery(@Nullable List<@Nullable Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
-                @Nullable String entity, @Nullable String entityId, @Nullable String project, @Nullable String op,
-                @Nullable String authorId, @Nullable String atFrom, @Nullable String atTo,
-                @Nullable Boolean includeBefore, @Nullable Number maxRows, @Nullable String cursor) {
-            this(ids, idFrom, idTo, entity, entityId, project, op, authorId, atFrom, atTo, includeBefore, maxRows,
-                    cursor, null);
-        }
-
         public HistoryQuery {
             entity = Texts.nullIfBlank(entity);
             entityId = Texts.nullIfBlank(entityId);

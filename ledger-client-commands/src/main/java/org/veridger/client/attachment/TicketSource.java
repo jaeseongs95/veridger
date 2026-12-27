@@ -13,6 +13,7 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
 import org.veridger.commandline.UsageException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.hookclient.CommandRequest;
 
 /**
@@ -34,7 +35,8 @@ final class TicketSource {
         Path path = AttachmentsPrepareCommand.parsePath(call, source);
         if (Files.exists(path) && !Files.isRegularFile(path)) {
             // the program that runs the command would wait for the writer of a pipe, also when its caller is long gone
-            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, CommandCall.shown(source), "not a regular file");
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, CommandCall.shown(source),
+                    ErrorPhrase.NOT_A_REGULAR_FILE.text());
         }
         try (InputStream file = Files.newInputStream(path)) {
             return line(file, CommandCall.shown(source));

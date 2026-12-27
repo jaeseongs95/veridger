@@ -236,7 +236,7 @@ class ReadGateIsolationRegressionTest {
         Expect.fails(() -> queryReads.stats(readerA, new StatsService.StatsQuery(projB, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> queryReads.history(readerA, new HistoryService.HistoryQuery(null, null, null, null, null,
-                projB, null, null, null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
+                projB, null, null, null, null, null, 10, null, null, null)), TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> queryReads.verifications(readerA, new VerificationReadService.Query(projB, null, null, null,
                 null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
     }

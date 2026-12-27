@@ -36,6 +36,7 @@ import org.veridger.attestation.Sha256Hex;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -89,7 +90,7 @@ public class AttachmentFlow {
             NewFile file = given.get(seq);
             if (file != null && file.text() != null && (file.sha256() != null || file.size() != null)) {
                 throw ValidationException.invalid("files[" + seq + "].text", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "text",
-                        "size and sha256");
+                        ErrorPhrase.SIZE_AND_SHA256.text());
             }
         }
         List<@Nullable BeginFile> declared = new ArrayList<>(given.size());
@@ -138,7 +139,7 @@ public class AttachmentFlow {
             throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of("The file is stored already"));
         }
         if (contentLength >= 0 && contentLength != size) {
-            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of("size"));
+            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of(ErrorPhrase.SIZE.text()));
         }
         long first = Objects.requireNonNull(held.sequence());
         List<byte[]> last = new ArrayList<>(1);

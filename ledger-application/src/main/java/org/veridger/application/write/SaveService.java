@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.domain.error.ErrorPhrase;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
@@ -28,7 +29,7 @@ public class SaveService {
 
     public SaveResult createForMilestone(OwnerIdentity owner, SaveCommand command, String milestoneName) {
         if (!command.isCreate()) {
-            throw ValidationException.invalid("milestone", ValidationReason.EXISTS_ONLY_FOR, "create");
+            throw ValidationException.invalid("milestone", ValidationReason.EXISTS_ONLY_FOR, ErrorPhrase.ACTION_CREATE.text());
         }
         TextRule.MILESTONE_NAME.required(milestoneName);
         Objects.requireNonNull(owner);

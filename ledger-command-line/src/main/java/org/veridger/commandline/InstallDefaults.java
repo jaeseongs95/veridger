@@ -5,6 +5,7 @@ package org.veridger.commandline;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.veridger.domain.error.ErrorPhrase;
 
 /**
  * The defaults of an installation, from the seed bundle: the one place they are written ({@code install-defaults.properties}).
@@ -34,7 +35,7 @@ public class InstallDefaults {
     public String value(String name) {
         String value = seed.installDefaults().get(name);
         if (value == null) {
-            throw new FailureException(ErrorCode.SEED_UNAVAILABLE, "no install default named " + name);
+            throw new FailureException(ErrorCode.SEED_UNAVAILABLE, ErrorPhrase.NO_INSTALL_DEFAULT.text(name));
         }
         return value;
     }
@@ -55,7 +56,8 @@ public class InstallDefaults {
         try {
             return Integer.parseInt(value(name));
         } catch (NumberFormatException notANumber) {
-            throw new FailureException(ErrorCode.SEED_UNAVAILABLE, notANumber, "the install default " + name + " is no number");
+            throw new FailureException(ErrorCode.SEED_UNAVAILABLE, notANumber,
+                    ErrorPhrase.INSTALL_DEFAULT_NOT_NUMBER.text(name));
         }
     }
 }
