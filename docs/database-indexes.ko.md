@@ -59,7 +59,6 @@
 | `test_case` | `ix_test_case_proj_state` | 프로젝트의 활성 케이스 | `TestCaseRepository.activeCasesOfProject`, `TestCaseRepository.scopeCandidatesOfMilestone` | `project_id`, `state` | `case_no` (순서) |
 | `test_case_alias` | `ix_tca_new` | 한 케이스의 예전 번호 | `TestCaseRepository.aliasesByCase` | `project_id`, `new_case_id` | - |
 | `test_case_milestone` | `ix_tcm_milestone` | 한 마일스톤의 케이스 | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.milestoneCasePage`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (범위, 순서) |
-| `test_case_spec` | `ix_tcsp_spec` | 한 명세를 확인하는 케이스 | `TestCaseSpecRepository.casesOfSpec`, `TestCaseSpecRepository.casesOfSpecs` | `spec_id` | `case_id` (순서) |
 | `test_case_tag` | `ix_tctg_tag` | 한 태그가 붙은 케이스 | `TestTagRepository.casesOfTags`, `TestCaseRepository.scopeCandidatesOfRule` | `project_id`, `tag_code` | `case_id` (순서) |
 | `test_case_test` | `ix_tct_suite` | 한 스위트의 시험 | `LinkedTestRepository.ofSuite`, `LinkedTestRepository.replaceSuite` | `project_id`, `suite` | `case_id` (순서) |
 | `test_ci_exchange` | `ix_test_ci_exchange_exp` | 정리할 만료 CI 토큰 | `CiExchangeTokenRepository.pruneExpired` | - | `expires_at` (범위, 순서) |
@@ -73,13 +72,15 @@
 | `test_oidc_trust` | `ix_test_oidc_trust_iss` | 한 발급자의 활성 신뢰 정책 | `OidcTrustRepository.hasActivePolicyForIssuer` | `issuer`, `state` | - |
 | `test_oidc_trust` | `ix_test_oidc_trust_proj` | 프로젝트의 신뢰 정책 | `OidcTrustRepository.listActiveByProjectAndIssuer`, `OidcTrustRepository.listByProject` | `project_id`, `state` | `id` (순서) |
 | `test_result` | `ix_tres_case` | 한 케이스의 결과 | `TestRunRepository.flakyInWindow`, `TestRunRepository.caseResults` | `case_id` | `run_id` (순서) |
+| `test_link` | `ix_tlink_milestone` | 한 마일스톤의 테스트 범위 연결 | `TestScopeRepository.linksOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (순서) |
+| `test_link` | `ix_tlink_owner` | 한 프로젝트에서 한 종류 기록의 연결 | `TestScopeRepository.linksOfProject` | `project_id`, `owner_entity` | `owner_id`, `link_no` (범위, 순서) |
+| `test_link` | `ix_tlink_pattern` | 케이스를 가리키는 연결 | `TestScopeRepository.linksOfCases`, `TestScopeRepository.linkedCases`, `TestCaseRepository.casePage` | `project_id`, `pattern_kind`, `pattern` | - |
 | `test_run` | `ix_trun_milestone` | 번호 순서의 마일스톤 실행 | `TestRunRepository.runs`, `TestRunRepository.runPage` | `milestone_id` | `run_no` (범위, 순서) |
 | `test_run` | `ix_trun_proj_ms_pub` | 한 마일스톤의 최신 공개 실행 | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (범위, 순서) |
 | `test_run` | `ix_trun_proj_ms_pub_nonci` | CI가 보고하지 않은 최신 공개 실행 | `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `publish_seq` (범위, 순서) |
 | `test_scope_drop` | `ix_tsd_milestone` | 한 마일스톤이나 그 안의 일에서 충족되지 않은 채 빠진 케이스 | `TestScopeDropRepository.casePage`, `TestScopeDropRepository.countOfMilestone`, `TestScopeDropRepository.ofMilestone`, `TestScopeDropRepository.deleteReturned` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_milestone` | 한 마일스톤의 시험 범위 구성원 | `TestScopeRepository.membersOfMilestone` | `milestone_id`, `case_id` | - |
 | `test_scope_member` | `ix_tsm_proj_case` | 한 케이스가 든 시험 범위 | `TestScopeRepository.ownersOfCase`, `TestScopeRepository.removeCaseFromMilestone` | `project_id`, `case_id` | - |
-| `test_selector` | `ix_tsel_milestone` | 한 마일스톤의 시험 범위 규칙 | `TestScopeRepository.selectorsOfMilestone` | `milestone_id` | `owner_entity`, `owner_id` (순서) |
 | `upload_staging` | `ix_upload_staging_state_expiry` | 시간이 지난 업로드와 열린 업로드 | `UploadStagingRepository.expired`, `UploadStagingRepository.declaredOpenBytes` | `state` | `expires_at` (범위, 순서) |
 | `verification` | `ix_verification_proj` | 시간 순서의 프로젝트 검증 기록 | `VerificationQueryRepository.page` | `project_id` | `recorded_at`, `id` (범위, 순서) |
 | `verification` | `ix_verification_rec` | 시간 순서의 전체 검증 기록 | `VerificationQueryRepository.page` | - | `recorded_at`, `id` (범위, 순서) |

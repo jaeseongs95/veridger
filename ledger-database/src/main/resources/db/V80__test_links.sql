@@ -37,6 +37,7 @@ CREATE TABLE test_link (
 );
 CREATE INDEX ix_tlink_milestone ON test_link (milestone_id, owner_entity, owner_id);
 CREATE INDEX ix_tlink_pattern ON test_link (project_id, pattern_kind, pattern);
+CREATE INDEX ix_tlink_owner ON test_link (project_id, owner_entity, owner_id, link_no);
 
 INSERT INTO test_link (project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, pattern_kind, pattern, linked_by,
     linked_at)

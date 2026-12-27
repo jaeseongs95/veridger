@@ -33,6 +33,11 @@ error codes `RULES_LIMIT`, `GRANT_PRESET_LIMIT` and `TESTS_TOO_MANY_FILES`, whic
 the reason that the argument is required, no longer with a range of counts. The numbers that are left bound a size or a form, or
 belong to what anybody can reach without signing in: the dynamic registration of OAuth clients.
 
+18.2.0 also replaces the old ways of linking test cases, by a decision of the owner: the link kind `test_case_spec` of `ledger_link`,
+`spec_ids` of `ledger_test_case_save` and `op=test_case_save`, the batch operation `op=test_scope` and the view `scope` of `ledger_tests`
+with its selectors. One link, `op=test_link`, now links a case to any record that it checks, and the view `links` reads it. `migrate` moves
+every existing link of a case to a specification and every selector of a test scope to the new links, so none is lost.
+
 The test adapters of 18.2.0 write as many case numbers, parts and attempts as a test has. A server of 18.1.1 or earlier refuses a
 file with more than 100 case numbers on a test, more than 200 parts of a result or more than 100 attempts, so upgrade the server
 before the adapters.

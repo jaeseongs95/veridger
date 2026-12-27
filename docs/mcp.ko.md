@@ -19,9 +19,9 @@
 | `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다. 점검 정보를 바꾸거나 `mark_done=true`를 줄 때는 대상의 `expected_version`이 필요하고, 산출물을 더하기만 할 때는 필요 없습니다 |
 | `ledger_record_case` | author | 이슈 아래에 관찰된 사례를 추가합니다(`MERGED` 이슈는 거절되며 병합 대상을 알려 줍니다) |
 | `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
-| `ledger_link` | author | 이슈, 명세, 작업, 테스트 케이스와 그 마일스톤·명세를 연결(`issue_task`, `issue_spec`, `spec_task`, `test_case_milestone`, `test_case_spec`, `issue_rule` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
+| `ledger_link` | author | 이슈, 명세, 작업, 테스트 케이스와 그 마일스톤·명세를 연결(`issue_task`, `issue_spec`, `spec_task`, `test_case_milestone`, `issue_rule` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
 | `ledger_correct` | author | 이력 행이 잘못되었음을 표시합니다. 검증 기록의 `CREATE` 행에 쓰면 그 기록을 철회합니다 |
-| `ledger_batch` | author | 마일스톤 변경(`op=milestone`)과 테스트 케이스 단건 생성·수정(`op=test_case_save`), 이슈·작업 테스트 범위 선택자(`op=test_scope`), 프로젝트의 태그(`op=test_tag`, `create`, `rename`, `retire`, `restore`)를 포함한 작성자 작업을 한 트랜잭션에서 개수 제한 없이 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
+| `ledger_batch` | author | 마일스톤 변경(`op=milestone`)과 테스트 케이스 단건 생성·수정(`op=test_case_save`), 테스트케이스와 그것이 확인하는 기록의 연결(`op=test_link`: 이슈, 작업, 명세, 결정 기록, 작업 규칙, 목적, 발생 사례이며, 연결마다 확인하는 본문 항목을 `item`으로 지정할 수 있음), 제품의 목적(`op=purpose`의 `propose`, `propose_retire`. 확인은 소유자가 관리 웹에서 함), 프로젝트의 태그(`op=test_tag`, `create`, `rename`, `retire`, `restore`)를 포함한 작성자 작업을 한 트랜잭션에서 개수 제한 없이 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
 | `ledger_review` | reviewer | 확정된 `attachment_id`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다. |
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
 | `ledger_adr_save` | author | 아키텍처 결정 기록을 만들거나 바꿉니다(`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`). [아키텍처 결정 기록](#아키텍처-결정-기록)을 참고하세요 |
@@ -68,7 +68,7 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 | `ledger_adrs` | 프로젝트의 아키텍처 결정 기록을 번호 내림차순으로 조회합니다. `status`는 `valid`(기본: `PROPOSED`와 `ACCEPTED`), `all` 또는 상태 하나이며, `query`는 ID·제목과 일치합니다 |
 | `ledger_verifications` | 한 프로젝트(또는 전체 프로젝트)의 검증 기록과 생략 사유가 있는 완료를 최신 순으로 나열하고 종류별 건수를 셉니다. 대상, 대상 종류, `show`(`PASS`, `FAIL`, `RETRACTED`, `WAIVED`), 기록자, 기록 시각으로 거르며, `latest_only`는 대상마다 완료를 정하는 기록만 남깁니다 |
 | `ledger_verification` | 검증 기록 하나의 대상, 번호 매긴 점검 항목, 증빙, 철회를 조회합니다 |
-| `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 케이스 하나의 모든 본문, 마일스톤과 명세, 그것을 확인하는 테스트 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
+| `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 케이스 하나의 모든 본문, 마일스톤과 명세, 그것을 확인하는 테스트 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스), `links`(기록 하나의 연결과, 이슈·작업이면 테스트 범위 안 케이스별 상태), `purposes`(확인된 목적과 각각을 확인하는 끝까지 도는 케이스), `coverage`(기록마다 얼마나 확인되었는지: `milestone`을 주면 그 이슈·명세·작업, 주지 않으면 결정 기록·작업 규칙·목적·발생 사례. `catalog`의 `unlinked=true`는 어느 기록에도 연결되지 않은 케이스를 나열), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
 | `ledger_review_guidelines` | 유효한 `verify` 권한이 있는 세션이 소유자의 검수 지침을 읽습니다(`part`, 1부터). `version`, `saved_at`, `part`, `parts`, `text`를 돌려주며, 한 부분은 최대 10,000자이고 쓴 그대로입니다. 지침이 없으면 `parts`가 0입니다 |
 | `ledger_rules` | 프로젝트에 적용 중인 게시된 작업 규칙을 조회합니다(`project`, `format` `json` 또는 `markdown`, `lang` `ko` 또는 `en`, 선택 `since_rev`, `phase`, `role`, `include_text`). 현재 `rules_rev`, 정규 `rules_sha256`, `rules_enforce`와 정렬된 규칙 목록을 돌려줍니다 |
 
@@ -215,14 +215,16 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 반영됩니다.
 
 프로젝트가 테스트 케이스를 쓰고 테스트 게이트가 켜져 있으면(`ledger_projects`의 `tests_enabled`와 `test_gate`) 이슈·작업의
-같은 완료에는 테스트 범위(`op=test_scope`)도 필요합니다. 범위에는 범위 마일스톤에 활성 상태로 연결된 케이스가 하나 이상 있고, 그 케이스가 모두 충족돼야
+같은 완료에는 테스트 범위(연결, `op=test_link`)도 필요합니다. 범위에는 범위 마일스톤에 활성 상태로 연결된 케이스가 하나 이상 있고, 그 케이스가 모두 충족돼야
 합니다. 케이스 연결 시점(`linked_seq`) 및 검수자의 마지막 재작업 반려 뒤에 게시된 결과로 통과한 케이스만 충족으로 봅니다. 그렇지 않으면
 (이슈·작업에 테스트 범위가 없을 때도) `TESTS_INCOMPLETE`로 거절됩니다. 조사, 문서, 설치처럼 케이스가 없는 일은 `tests_waived_reason`을 주고 완료하며, 검수자가 그 사유를 판단합니다. 충족되지 않은 케이스가 있으면 사유를 주어도 거절되고, 소유자만 관리 웹에서 사유를 적고 완료할 수 있습니다. 사유는 판단 당시의 집계와
 함께 남고, 검수자가 검증하거나 다시 전이할 때까지 `ledger_attention`에 `RESOLVED_TESTS_WAIVED` 또는
 `DONE_TESTS_WAIVED`로 나옵니다. 완료 뒤에 게시된 결과에서 범위의 케이스가 실패하면, 이후
 결과가 그 케이스를 충족할 때까지 `RESOLVED_THEN_FAILED` 또는 `DONE_THEN_FAILED`로 나옵니다. 두 게이트는 따로라서 소유자가 두 사유를 모두 적어야 할 수 있습니다. 사유가 케이스를 충족시키지는 않으므로,
 충족되지 않은 활성 연결 케이스가 있는 마일스톤은 `BLOCKED`로 남고
-종료되지 않습니다. 확인하던 기능을 없앤 경우처럼 케이스가 더 필요하지 않으면, 충족 여부와 관계없이 사용을 중지하거나(`ledger_test_case_save`의 `state=RETIRED`) 마일스톤에서 뺍니다(`ledger_link`의 `test_case_milestone`, `remove=true`). 그러면 집계와 테스트 범위에서 빠지고, 작성자와 사유가 이력에 남습니다. 범위의 선택자(`op=test_scope`)나 케이스의 태그를 바꾸거나, 테스트를 소스에서 끄고 동기화해도 똑같이 빠집니다. 충족되지 않은 채 열린 일이나 마일스톤에서 빠진 케이스는 다시 들어올 때까지 계속 보입니다. `ledger_issue`와 `ledger_task`는 `dropped_cases`에, 관리 웹은 이슈, 작업, 마일스톤 화면에 누가 언제 왜 뺐는지와 함께 보여 줍니다. 검수자는 빠진 것이 타당한지 판단하고, 케이스가 다시 필요하면 일을 반려합니다. 반려하면서 `cases_to_return`에 다시 넣을 케이스를 지정하면, 테스트 게이트가 켜져 있든 꺼져 있든 각 케이스가 범위에 돌아와 충족될 때까지 일을 완료할 수 없습니다(`CASES_NOT_RETURNED`). 지정한 케이스는 `ledger_issue`, `ledger_task`와 관리 웹의 화면에 보입니다. 그 일에 참여하지 않은 검수자는 반려에 `ledger_review_correct`를 써서 지정을 모두 거두거나 `cases`에 준 것만 거둡니다. 반려를 되돌려도 지정이 거두어지고, 소유자는 이슈나 작업 화면에서 거둡니다. 케이스가 마일스톤 집계에 다시 들어오면(재활성화, 다시 켬, 다시 연결) 그 뒤에 게시된 결과만 세므로, 새 결과가 올 때까지 미실행입니다. 결과는 케이스의 번호에 속하므로, 번호를 적은 테스트의 이름이나 위치가 바뀌어도, 다른 테스트가 그 번호를 넘겨받아도 유지됩니다. `ledger_test_sync`는 케이스의 본문을 바꾸지 않습니다. `ledger_test_case_save`는 뺀 필드를 그대로 두고, `""`(태그는 `[]`)로 선택 필드를 비웁니다.
+종료되지 않습니다. 확인하던 기능을 없앤 경우처럼 케이스가 더 필요하지 않으면, 충족 여부와 관계없이 사용을 중지하거나(`ledger_test_case_save`의 `state=RETIRED`) 마일스톤에서 뺍니다(`ledger_link`의 `test_case_milestone`, `remove=true`). 그러면 집계와 테스트 범위에서 빠지고, 작성자와 사유가 이력에 남습니다. 범위의 연결(`op=test_link`)이나 케이스의 태그를 바꾸거나, 테스트를 소스에서 끄고 동기화해도 똑같이 빠집니다. 충족되지 않은 채 열린 일이나 마일스톤에서 빠진 케이스는 다시 들어올 때까지 계속 보입니다. `ledger_issue`와 `ledger_task`는 `dropped_cases`에, 관리 웹은 이슈, 작업, 마일스톤 화면에 누가 언제 왜 뺐는지와 함께 보여 줍니다. 검수자는 빠진 것이 타당한지 판단하고, 케이스가 다시 필요하면 일을 반려합니다. 반려하면서 `cases_to_return`에 다시 넣을 케이스를 지정하면, 테스트 게이트가 켜져 있든 꺼져 있든 각 케이스가 범위에 돌아와 충족될 때까지 일을 완료할 수 없습니다(`CASES_NOT_RETURNED`). 지정한 케이스는 `ledger_issue`, `ledger_task`와 관리 웹의 화면에 보입니다. 그 일에 참여하지 않은 검수자는 반려에 `ledger_review_correct`를 써서 지정을 모두 거두거나 `cases`에 준 것만 거둡니다. 반려를 되돌려도 지정이 거두어지고, 소유자는 이슈나 작업 화면에서 거둡니다. 케이스가 마일스톤 집계에 다시 들어오면(재활성화, 다시 켬, 다시 연결) 그 뒤에 게시된 결과만 세므로, 새 결과가 올 때까지 미실행입니다. 결과는 케이스의 번호에 속하므로, 번호를 적은 테스트의 이름이나 위치가 바뀌어도, 다른 테스트가 그 번호를 넘겨받아도 유지됩니다. `ledger_test_sync`는 케이스의 본문을 바꾸지 않습니다. `ledger_test_case_save`는 뺀 필드를 그대로 두고, `""`(태그는 `[]`)로 선택 필드를 비웁니다.
+
+**어떤 기록이 확인되는가.** 테스트케이스는 `ledger_batch`의 `op=test_link`(`entity`, `id`, `action`은 `add` 또는 `remove`)로 그것이 확인하는 기록에 연결합니다. 대상은 이슈, 작업, 명세, 결정 기록, 작업 규칙, 목적, 발생 사례입니다. 이슈·작업의 연결은 그 마일스톤의 케이스를 읽어 테스트 범위가 되고, 그 밖의 기록의 연결은 케이스 하나를 가리킵니다. 기록의 항목은 본문의 최상위 목록 항목이며, 명세는 인수 기준, 작업은 성공 조건이 그 본문입니다. 연결은 확인하는 항목을 `item`(번호나 문장)으로 지정합니다. 항목이 고쳐지면 연결은 남고 다시 확인할 것으로 표시되며(`recheck`), 항목이 본문에서 빠지면 `ledger_spec`과 `ledger_task`가 `dropped_items`에 보여 줍니다. 명세나 작업을 반려하는 검수자는 `items_to_return`으로 되돌아와야 할 항목을 지정할 수 있으며, 각 항목이 본문에 다시 있고 거기에 연결된 케이스가 충족되어야 완료됩니다(`ITEMS_NOT_RETURNED`). `ledger_tests`의 `view=coverage`는 기록마다 완료 때와 같은 방식으로 계산한 상태 하나를 줍니다. `WAIVED`, `NO_CASE`, `FAILED`, `NOT_RUN`, `PARTIAL`(케이스 없는 항목, 바뀐 항목을 가리키는 연결, 본문에서 빠진 항목이 있음), `CONFIRMED`, `CONFIRMED_UNSPLIT`(항목이 없는 기록) 중 하나입니다. 취소·병합되었거나 이슈가 아닌 기록은 따로 셉니다. 한 기록을 따라가려면 그 `id`로 `view=links`를 읽고 케이스마다 `view=case`를 읽습니다. `deliverable_ref`가 커밋인 코드 변경에는 `evidence_runs`(그 커밋에서 낸 게시된 실행과 거기서 기록의 케이스가 낸 결과)가, 검증 기록의 대상마다 `last_results`(기록한 때까지 게시된, 그 대상 케이스의 마지막 결과)가 붙습니다. 제품의 목적은 따로 된 기록(`<CODE>-P-NNNN`)입니다. 에이전트는 `op=purpose`로 제안하고, 확인·거절·은퇴는 소유자만 관리 웹에서 합니다. `view=purposes`는 확인된 목적마다 끝까지 도는 케이스를 보여 줍니다. 프로젝트 속성 `coverage_gate`를 켜면(기본은 꺼짐) 이슈의 해결과 명세·작업의 완료는 각 마일스톤에서 `CONFIRMED`, `CONFIRMED_UNSPLIT`, `WAIVED`일 때만 되고(`COVERAGE_INCOMPLETE`), 마일스톤은 모든 기록이 그럴 때만 종료됩니다.
 
 테스트 케이스의 태그는 프로젝트에 속합니다. `ledger_batch`의 `op=test_tag`로 `code`(`^[A-Z][A-Z0-9_]{0,31}$`)와 `name`(200자 이하)을 주어 만들고, 이름을 바꾸고, 사용을 중지하고, 다시 사용합니다. 뒤의 세 가지에는 `ledger_tests(view=tags)`가 주는 `expected_version`이 필요합니다. 코드는 바뀌지 않으며, 같은 프로젝트에 이름이 같은 태그는 둘 수 없습니다. 케이스의 이력에는 태그의 이름을 쉼표로 이어 적으며, 쉼표나 큰따옴표가 든 이름은 큰따옴표로 묶습니다. 케이스의 `tags`와 `TAG` 선택자의 `pattern`에는 코드를 씁니다. 프로젝트에 없는 코드나 사용 중지된 태그의 코드는 `CODE_INVALID`로 거절하고 쓸 수 있는 코드를 알려 줍니다. 사용 중지된 태그는 이미 붙어 있는 케이스와 선택자에 그대로 남습니다.
 
@@ -249,9 +251,9 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `adr_create` | `ledger_adr_save`로 아키텍처 결정 기록을 제안합니다. |
 | `adr_update` | 제안된 기록을 수정하고, 결정(승인·반려)하고, 승인된 기록을 대체·폐기하며, 연결을 관리합니다. 바로 결정된 기록, 다른 기록을 대체하는 기록, 연결이 있는 기록을 만들 때도 `adr_update`가 필요합니다. |
 | `verify` | 독립 판정, 재작업 반려, 판정 철회나 검수 이력 정정을 기록합니다. 검증 기록(`verification_record`)은 점검한 사람이 어떻게 점검했는지 남기는 기록이며 판정이 아닙니다. |
-| `test_sync` | 테스트 케이스를 만들거나 고치고(`ledger_test_case_save`, `op=test_case_save`), 케이스를 점검하는 테스트를 동기화하며(`ledger_test_sync`), 케이스와 마일스톤(`ledger_link` `test_case_milestone`) 또는 케이스와 명세(`test_case_spec`, `spec_update`도 필요)를 연결하거나 해제하고, 프로젝트의 태그를 관리합니다(`op=test_tag`). |
+| `test_sync` | 테스트 케이스를 만들거나 고치고(`ledger_test_case_save`, `op=test_case_save`), 케이스를 점검하는 테스트를 동기화하며(`ledger_test_sync`), 케이스와 마일스톤(`ledger_link` `test_case_milestone`) 연결하거나 해제하고, 프로젝트의 태그를 관리합니다(`op=test_tag`). |
 | `test_upload` | `ledger_test_results`로 테스트 결과 실행을 기록하고 게시합니다. |
-| `test_scope` | 이슈·작업의 테스트 범위를 정합니다(`op=test_scope`). |
+| `test_scope` | 테스트케이스를 그것이 확인하는 기록에 연결합니다(`op=test_link`). |
 | `rule_propose` | `ledger_rule_propose`로 작업 규칙 추가·수정·폐기를 제안합니다. 제안은 검토 대기 상태로만 남고 직접 게시되지 않으며, 결과는 `ledger_rule_drafts`로 봅니다. |
 | `rule_publish` | `ledger_reviewer` 채널로 프로젝트 자체 규칙 세트의 초안 조회(`ledger_rule_drafts`), 제안 결정(`ledger_rule_decide`), 초안 게시(`ledger_rules_publish`)를 수행합니다. 공유·전체 프로젝트 세트는 다룰 수 없으며 전담 검토 세션에 단독으로 부여하는 것을 권장합니다. |
 
@@ -352,7 +354,9 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `SAME_SESSION` | 해당 기록의 독립성 요건을 충족하는 검토자에게 맡깁니다. |
 | `VERIFICATION_REQUIRED` | 프로젝트가 검증 기록을 요구하는데 그 이슈·작업에 통과한 최신 기록이 없습니다. `error.details`가 이유를 알려 줍니다: `NONE`(기록 없음), `LATEST_FAILED`(최신 기록 실패, 철회했어도 해당), `STALE_AFTER_RETURN`(통과한 최신 기록이 마지막 재작업 반려보다 오래됨). 작업을 점검해 `ledger_record_verification`(`result` `PASS`)으로 기록한 뒤 다시 완료합니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다. 완료하지 않고 산출물만 남기려면 `mark_done`을 생략합니다. |
 | `TESTS_INCOMPLETE` | 프로젝트의 테스트 게이트가 켜져 있고, 이슈·작업에 테스트 범위가 없거나 범위에 충족되지 않은 활성 연결 케이스가 있거나 일치하는 케이스가 하나도 없습니다. `error.details`에 `target`, `milestone_id`(범위가 없으면 생략), `members`, `not_run`, `fail`, `error`, `skip`, `unstable`이 있습니다. 테스트 범위를 정하고 결과를 게시합니다. 케이스가 없는 일이면 `tests_waived_reason`을 줍니다. 충족되지 않은 케이스가 있으면 소유자만 관리 웹에서 사유를 적고 완료할 수 있습니다. |
-| `CASES_NOT_RETURNED` | 이슈·작업을 반려한 검수자가 다시 넣으라고 한 테스트케이스가 테스트 범위에 없거나 충족되지 않았습니다. `error.details`에 `target`과 `cases`가 있습니다. `op=test_scope`로 다시 넣고 결과를 게시하거나, 검수자에게 지정을 거두어 달라고 요청합니다. |
+| `CASES_NOT_RETURNED` | 이슈·작업을 반려한 검수자가 다시 넣으라고 한 테스트케이스가 테스트 범위에 없거나 충족되지 않았습니다. `error.details`에 `target`과 `cases`가 있습니다. `op=test_link`로 다시 넣고 결과를 게시하거나, 검수자에게 지정을 거두어 달라고 요청합니다. |
+| `ITEMS_NOT_RETURNED` | 명세나 작업을 반려한 검수자가 되돌아와야 한다고 지정한 항목 중 본문에 다시 없거나, 연결된 케이스가 없거나, 그 케이스가 충족되지 않은 것이 있습니다. 항목을 되돌리고 `op=test_link`로 케이스를 연결해 결과를 게시하거나, 검수자에게 지정을 거두어 달라고 요청합니다. |
+| `COVERAGE_INCOMPLETE` | 프로젝트의 커버리지 막기가 켜져 있고, 기록이 어느 마일스톤에서 `CONFIRMED`, `CONFIRMED_UNSPLIT`, `WAIVED`가 아닙니다. `error.details`에 `target`, `milestone`, `standing`이 있습니다. 항목마다 케이스를 연결해 결과를 게시하고 `ledger_tests`의 `view=coverage`로 확인합니다. 케이스가 없는 일이면 `tests_waived_reason`을 줍니다. |
 | `MILESTONE_NOT_ACTIVE` | `ACTIVE` 상태의 마일스톤을 지정하거나, 항목 등록·연결 전에 소유자가 관리 웹에서 `CLOSED`·`ARCHIVED` 마일스톤을 복원하도록 요청합니다. |
 | `RULES_NOT_ACKNOWLEDGED` | `ledger_rules`로 프로젝트의 게시된 작업 규칙을 읽고 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출한 뒤 쓰기를 진행합니다. |
 | `RULES_REV_MISMATCH` | 새 작업 규칙 개정이 게시되었습니다. `ledger_rules`로 최신 개정을 다시 읽고 새 `rules_rev`와 `rules_sha256`을 확인합니다. |
