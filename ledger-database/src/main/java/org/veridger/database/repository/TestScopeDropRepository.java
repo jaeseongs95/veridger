@@ -80,7 +80,7 @@ public class TestScopeDropRepository {
     public List<Drop> ofOwner(Owner owner, String project) {
         return jdbc.sql(DROPS + "WHERE d.owner_entity = :entity AND d.owner_id = :id AND d.project_id = :project "
                 + "AND NOT EXISTS (SELECT 1 FROM test_scope_member m WHERE m.owner_entity = d.owner_entity "
-                + "AND m.owner_id = d.owner_id AND m.case_id = d.case_id) ORDER BY d.case_id, d.history_id")
+                + "AND m.owner_id = d.owner_id AND m.case_id = d.case_id) " + CaseNumbers.ORDER + ", d.history_id")
                 .param("entity", owner.entity()).param("id", owner.id()).param("project", project)
                 .query((rs, _) -> row(rs)).list();
     }
@@ -93,16 +93,16 @@ public class TestScopeDropRepository {
 
     /**
      * The ids after {@code afterCaseId} of the cases that a milestone, or work in it, lost and whose id or title contains
-     * {@code contains} (null: every one), in order, at most {@code limit}.
+     * {@code contains} (null: every one), in the order of their numbers, at most {@code limit}.
      */
     public List<String> casePage(String milestone, @Nullable String contains, String afterCaseId, int limit) {
-        String sql = "SELECT DISTINCT d.case_id FROM test_scope_drop d "
+        String sql = "SELECT DISTINCT c.id, c.kind_code, c.kind_seq FROM test_scope_drop d "
                 + "JOIN test_case c ON c.project_id = d.project_id AND c.id = d.case_id "
-                + "WHERE d.milestone_id = :milestone AND d.case_id > :after " + (contains == null ? ""
+                + "WHERE d.milestone_id = :milestone AND " + CaseNumbers.AFTER + (contains == null ? ""
                 : "AND (LOWER(d.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
-                + "ORDER BY d.case_id";
-        var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("milestone", milestone).param("after", afterCaseId)
-                .param("row_count", limit);
+                + CaseNumbers.ORDER;
+        var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("milestone", milestone)
+                .params(CaseNumbers.after(afterCaseId)).param("row_count", limit);
         if (contains != null) {
             spec = spec.param("contains", LikePattern.contains(contains));
         }
@@ -112,7 +112,7 @@ public class TestScopeDropRepository {
     /** Who in a milestone lost each of the cases, in the order of the case. */
     public List<Drop> ofMilestone(String milestone, Collection<String> caseIds) {
         return InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql(DROPS + "WHERE d.milestone_id = :milestone "
-                + "AND d.case_id IN (:ids) ORDER BY d.case_id, d.owner_entity, d.owner_id")
+                + "AND d.case_id IN (:ids) ORDER BY c.kind_code, c.kind_seq, d.owner_entity, LENGTH(d.owner_id), d.owner_id")
                 .param("milestone", milestone).param("ids", chunk).query((rs, _) -> row(rs)).list());
     }
 

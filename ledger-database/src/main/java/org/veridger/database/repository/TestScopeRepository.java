@@ -23,6 +23,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
+import org.veridger.domain.value.IdOrder;
 
 /**
  * The test scopes of the issues and tasks: the selectors that an author writes and the membership that they give among the
@@ -111,11 +112,13 @@ public class TestScopeRepository {
 
     // ---- membership
 
-    /** The cases of the scope of an owner, in the order of their id. */
+    /** The cases of the scope of an owner, in the order of their numbers. */
     public Set<String> members(Owner owner) {
-        return new LinkedHashSet<>(jdbc.sql("SELECT case_id FROM test_scope_member WHERE owner_entity = :entity "
-                + "AND owner_id = :id ORDER BY case_id")
+        List<String> found = new ArrayList<>(jdbc.sql("SELECT case_id FROM test_scope_member WHERE owner_entity = :entity "
+                + "AND owner_id = :id")
                 .param("entity", owner.entity()).param("id", owner.id()).query((rs, _) -> rs.getString(1)).list());
+        found.sort(IdOrder.BY_NUMBER);
+        return new LinkedHashSet<>(found);
     }
 
     /** How many cases are in the scope of an owner. */
@@ -124,18 +127,11 @@ public class TestScopeRepository {
                 .param("entity", owner.entity()).param("id", owner.id()).query(Integer.class).single();
     }
 
-    /** Keyset page of case ids in the scope of an owner after {@code afterCaseId}, at most {@code limit}. */
-    public List<String> memberPage(Owner owner, String afterCaseId, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT case_id FROM test_scope_member WHERE owner_entity = :entity "
-                + "AND owner_id = :id AND case_id > :after ORDER BY case_id", ":row_count"))
-                .param("entity", owner.entity()).param("id", owner.id()).param("after", afterCaseId)
-                .param("row_count", limit).query((rs, _) -> rs.getString(1)).list();
-    }
-
     /** Issues and tasks whose current test scope includes {@code caseId}, ordered by entity and id. */
     public List<Owner> ownersOfCase(String project, String caseId, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT DISTINCT owner_entity, owner_id FROM test_scope_member "
-                + "WHERE project_id = :project AND case_id = :case ORDER BY owner_entity, owner_id", ":row_count"))
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT owner_entity, owner_id FROM test_scope_member "
+                + "WHERE project_id = :project AND case_id = :case GROUP BY owner_entity, owner_id "
+                + "ORDER BY owner_entity, LENGTH(owner_id), owner_id", ":row_count"))
                 .param("project", project).param("case", caseId).param("row_count", limit)
                 .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
@@ -206,12 +202,6 @@ public class TestScopeRepository {
         jdbc.sql("DELETE FROM test_scope_member WHERE project_id = :project AND milestone_id = :milestone "
                 + "AND case_id = :case")
                 .param("project", project).param("milestone", milestone).param("case", caseId).update();
-    }
-
-    /** Removes a case from all scope memberships across a project. */
-    public void removeCaseFromProject(String project, String caseId) {
-        jdbc.sql("DELETE FROM test_scope_member WHERE project_id = :project AND case_id = :case")
-                .param("project", project).param("case", caseId).update();
     }
 
     private static Selector selectorRow(ResultSet rs) throws SQLException {

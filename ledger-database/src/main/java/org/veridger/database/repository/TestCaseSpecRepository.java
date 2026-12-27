@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.value.IdOrder;
 
 /**
  * The specifications that a test case checks ({@code test_case_spec}), read from either side. A link is written once and deleted.
@@ -31,6 +33,8 @@ public class TestCaseSpecRepository {
 
     /** The primary key of {@code test_case_spec}, its only unique key. */
     private static final List<String> KEY = List.of("project_id", "case_id", "spec_id");
+
+    private static final Comparator<Link> BY_CASE = Comparator.comparing(Link::caseId, IdOrder.BY_NUMBER);
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -63,11 +67,11 @@ public class TestCaseSpecRepository {
 
     /** The links of a specification, in the order of their cases. */
     public List<Link> casesOfSpec(String specId) {
-        return jdbc.sql("SELECT project_id, case_id, spec_id, linked_by, linked_at FROM test_case_spec WHERE spec_id = :spec "
-                + "ORDER BY case_id").param("spec", specId)
+        return jdbc.sql("SELECT project_id, case_id, spec_id, linked_by, linked_at FROM test_case_spec WHERE spec_id = :spec")
+                .param("spec", specId)
                 .query((rs, _) -> new Link(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         UtcTime.readPresent(rs, "linked_at")))
-                .list();
+                .stream().sorted(BY_CASE).toList();
     }
 
     /** The links of the specifications of a project, by specification, each list in the order of the cases; one without a link has no entry. */
@@ -75,10 +79,10 @@ public class TestCaseSpecRepository {
         Map<String, List<Link>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(specIds)) {
             jdbc.sql("SELECT project_id, case_id, spec_id, linked_by, linked_at FROM test_case_spec WHERE spec_id IN (:ids) "
-                    + "AND project_id = :project ORDER BY spec_id, case_id").param("ids", chunk).param("project", project)
+                    + "AND project_id = :project").param("ids", chunk).param("project", project)
                     .query((rs, _) -> new Link(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                             UtcTime.readPresent(rs, "linked_at")))
-                    .list().forEach(link -> out.computeIfAbsent(link.specId(), _ -> new ArrayList<>()).add(link));
+                    .stream().sorted(BY_CASE).forEach(link -> out.computeIfAbsent(link.specId(), _ -> new ArrayList<>()).add(link));
         }
         return out;
     }
@@ -88,7 +92,7 @@ public class TestCaseSpecRepository {
         Map<String, List<Link>> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
             jdbc.sql("SELECT project_id, case_id, spec_id, linked_by, linked_at FROM test_case_spec WHERE project_id = :project "
-                    + "AND case_id IN (:ids) ORDER BY case_id, spec_id").param("project", project).param("ids", chunk)
+                    + "AND case_id IN (:ids) ORDER BY case_id, LENGTH(spec_id), spec_id").param("project", project).param("ids", chunk)
                     .query((rs, _) -> new Link(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                             UtcTime.readPresent(rs, "linked_at")))
                     .list().forEach(link -> out.computeIfAbsent(link.caseId(), _ -> new ArrayList<>()).add(link));

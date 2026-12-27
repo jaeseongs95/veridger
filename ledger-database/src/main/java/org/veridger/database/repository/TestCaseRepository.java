@@ -572,16 +572,16 @@ public class TestCaseRepository {
 
     /**
      * Keyset page of the active, enabled cases of a milestone that {@code view} may show and whose id or title contains
-     * {@code contains} (null: every one), ordered by case id after {@code afterCaseId}. A case that passed on a retry is a
+     * {@code contains} (null: every one), ordered by its number after {@code afterCaseId}. A case that passed on a retry is a
      * candidate of the unmet and of the failed ones; its latest results decide whether it is unstable.
      */
     public List<CaseCandidate> milestoneCasePage(String project, String milestone, MilestoneCaseView view,
             @Nullable String contains, String afterCaseId, int limit, boolean includeCi) {
         String sql = candidatesSql(includeCi, view) + (contains == null ? ""
                 : "AND (LOWER(tcm.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
-                + "ORDER BY tcm.case_id";
+                + CaseNumbers.ORDER;
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("project", project).param("milestone", milestone)
-                .param("activeState", TestCaseState.ACTIVE.token()).param("after", afterCaseId).param("row_count", limit)
+                .param("activeState", TestCaseState.ACTIVE.token()).params(CaseNumbers.after(afterCaseId)).param("row_count", limit)
                 .param("passOutcome", TestOutcome.PASS.name()).param("skipOutcome", TestOutcome.SKIP.name())
                 .param("failedOutcomes", List.of(TestOutcome.FAIL.name(), TestOutcome.ERROR.name()));
         if (contains != null) {
@@ -613,7 +613,7 @@ public class TestCaseRepository {
                 + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
                 + "AND s.case_id = tcm.case_id AND " + seqCol + " > tcm.linked_seq "
                 + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
-                + "AND c.state = :activeState AND tcm.case_id > :after " + shown;
+                + "AND c.state = :activeState AND " + CaseNumbers.AFTER + shown;
     }
 
     static Case caseRow(ResultSet rs) throws SQLException {

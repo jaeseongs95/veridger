@@ -53,6 +53,7 @@ import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.SpecId;
@@ -730,7 +731,7 @@ public class TestScreens {
                 .map(link -> SpecId.of(link.specId())).toList();
         return InLists.read(ids, specs::findByIdIn).stream()
                 .map(s -> new CaseSpecView(s.id().value(), s.title(), s.status().name()))
-                .sorted(Comparator.comparing(CaseSpecView::id)).toList();
+                .sorted(Comparator.comparing(CaseSpecView::id, IdOrder.BY_NUMBER)).toList();
     }
 
     private static List<ResultPartView> partViews(TestCaseResult result) {

@@ -35,6 +35,7 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.rule.TestView;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -267,7 +268,8 @@ public class TestReadService {
         Filter filter = Filter.of(project, milestone.id(), "gaps", null, false);
         String after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
         List<Map.Entry<String, TestStanding>> unmet = all.entrySet().stream().filter(e -> !e.getValue().satisfied())
-                .filter(e -> e.getKey().compareTo(after) > 0).sorted(Map.Entry.comparingByKey())
+                .filter(e -> IdOrder.BY_NUMBER.compare(e.getKey(), after) > 0)
+                .sorted(Map.Entry.comparingByKey(IdOrder.BY_NUMBER))
                 .limit(limit + 1L).toList();
         Page<GapRow> page = page(unmet, limit, filter, gapRows(project, unmet), Map.Entry::getKey);
         return new View("gaps", project, milestone.id(), TestTally.of(all.values()), null, null, null, null, null,

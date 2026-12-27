@@ -78,4 +78,9 @@ public record TestCaseId(String value) {
         }
         return m.group(2);
     }
+
+    /** The number of the case within its kind. */
+    public long number() {
+        return Long.parseLong(value.substring(value.lastIndexOf('-') + 1));
+    }
 }
