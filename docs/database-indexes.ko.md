@@ -37,7 +37,7 @@
 | `oauth_auth_code` | `ix_oauth_acode_exp` | 정리할 만료 코드 | `OAuthAuthCodeRepository.pruneExpired` | - | `expires_at` (범위, 순서) |
 | `oauth_pending_consent` | `ix_oauth_pend_client` | 한 클라이언트의 대기 요청 | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_pending_consent` | `ix_oauth_pend_exp` | 만료되지 않은 대기 요청과 만료된 요청 | `OAuthPendingConsentRepository.countLive`, `OAuthPendingConsentRepository.pruneExpiredOrConsumed` | - | `expires_at` (범위, 순서) |
-| `oauth_refresh_token` | `ix_oauth_rtok_family` | 한 로그인의 갱신 토큰 | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
+| `oauth_refresh_token` | `ix_oauth_rtok_family` | 한 로그인의 갱신 토큰 | `OAuthTokenRepository.findFamiliesOfLiveClients` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | 한 클라이언트의 로그인 | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | 클라이언트의 살아 있는 로그인과 정리할 종료된 로그인 | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
 | `owner_audit` | `ix_owner_audit_subject` | 한 대상의 감사 기록 | `OwnerAuditRepository.findBySubjectOrderById` | `subject` | `id` (순서) |

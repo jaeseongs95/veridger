@@ -37,7 +37,7 @@ repository that reads several states at once is named without a method. A schema
 | `oauth_auth_code` | `ix_oauth_acode_exp` | Expired codes to clean up | `OAuthAuthCodeRepository.pruneExpired` | - | `expires_at` (range, order) |
 | `oauth_pending_consent` | `ix_oauth_pend_client` | Waiting requests of a client | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_pending_consent` | `ix_oauth_pend_exp` | Waiting requests that have not expired, and the expired ones | `OAuthPendingConsentRepository.countLive`, `OAuthPendingConsentRepository.pruneExpiredOrConsumed` | - | `expires_at` (range, order) |
-| `oauth_refresh_token` | `ix_oauth_rtok_family` | Refresh tokens of a sign-in | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
+| `oauth_refresh_token` | `ix_oauth_rtok_family` | Refresh tokens of a sign-in | `OAuthTokenRepository.findFamiliesOfLiveClients` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | Sign-ins of a client | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | Live sign-ins of clients, and the ended ones to clean up | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
 | `owner_audit` | `ix_owner_audit_subject` | Audit rows about a subject | `OwnerAuditRepository.findBySubjectOrderById` | `subject` | `id` (order) |
