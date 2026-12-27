@@ -25,6 +25,8 @@ final class McpSessionEntry {
     final String sessionId;
     final McpStreamableServerSession session;
     final String principalKey;
+    /** The OAuth token family that the session ID was signed for, or {@code null} for an ID that is never recovered. */
+    final @Nullable String family;
     /** The opening of the current listening stream, with the token family that opened it. */
     volatile @Nullable ListeningOpening listening;
     /** How many listening streams the session has opened; {@link #streamLock} guards it. */
@@ -36,10 +38,12 @@ final class McpSessionEntry {
     Instant lastActivity;
     int inFlight;
 
-    McpSessionEntry(String sessionId, McpStreamableServerSession session, String principalKey, Instant lastActivity) {
+    McpSessionEntry(String sessionId, McpStreamableServerSession session, String principalKey, @Nullable String family,
+            Instant lastActivity) {
         this.sessionId = sessionId;
         this.session = session;
         this.principalKey = principalKey;
+        this.family = family;
         this.lastActivity = lastActivity;
     }
 }

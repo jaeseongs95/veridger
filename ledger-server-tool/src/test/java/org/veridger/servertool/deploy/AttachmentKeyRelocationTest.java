@@ -206,6 +206,28 @@ class AttachmentKeyRelocationTest {
         assertThat(Files.readString(settings)).isEqualTo(before);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-f5-4")
+    @Test
+    @DisplayName("a host update that runs again after it stopped between the move and the settings names the new folder, and undo puts both back")
+    void repointsAfterAnInterruptedRun() throws IOException {
+        formerKeys();
+        Path settings = etc.resolve("application.yaml");
+        String before = "ledger:\n  attachments:\n    key-directory: '" + former.toString().replace('\\', '/') + "'\n";
+        Files.writeString(settings, before);
+        AttachmentKeyRelocation.relocate(etc, target).orElseThrow();
+
+        var moved = AttachmentKeyRelocation.relocateAndRepoint(etc, target).orElseThrow();
+
+        assertKeys(target);
+        String after = before.replace(former.toString().replace('\\', '/'), target.toString().replace('\\', '/'));
+        assertThat(Files.readString(settings)).isEqualTo(after);
+        assertThat(AttachmentKeyRelocation.relocateAndRepoint(etc, target)).isEmpty();
+        assertThat(Files.readString(settings)).isEqualTo(after);
+        moved.undo();
+        assertKeys(former);
+        assertThat(Files.readString(settings)).isEqualTo(before);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8351")
     @Test
     @DisplayName("a host update moves nothing when application.yaml names another folder or the settings folder is not the standard one")

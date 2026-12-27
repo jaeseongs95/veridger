@@ -503,6 +503,31 @@ public class UploadService {
         return uploadStatusFor(owner, binding, uploadId);
     }
 
+    /** The row of an upload of the author named by a signed upload ticket, who must still hold a live write grant. */
+    @Transactional(readOnly = true)
+    public UploadStaging ticketUpload(AuthorId owner, TicketBinding binding, String uploadId) {
+        gate.requireAnyLiveWriteGrant(owner);
+        return findOwnedUpload(owner, binding, uploadId);
+    }
+
+    /**
+     * Gives up the chunks that are recorded for an upload of the author of a signed upload ticket: the upload begins again at its
+     * first byte, in a new file. The row changes in one statement, so a stop at any point leaves either the old chunks or none.
+     *
+     * @param nextSequence the number of chunks that the caller saw; another number means that another request changed the upload
+     * @return the key of the file that the upload no longer names, for the caller to remove after the commit
+     */
+    @Transactional
+    public StorageKey restartTicketUpload(AuthorId owner, TicketBinding binding, String uploadId, long nextSequence) {
+        gate.requireAnyLiveWriteGrant(owner);
+        UploadStaging row = findOwnedUpload(owner, binding, uploadId);
+        if (!uploads.restart(uploadId, nextSequence, storageKeys.next(), now())) {
+            throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT,
+                    List.of("The upload changed while the file was sent"));
+        }
+        return row.storageKey();
+    }
+
     private Status uploadStatusFor(@Nullable AuthorId caller, @Nullable TicketBinding binding, String uploadId) {
         UploadStaging row = findOwnedUpload(caller, binding, uploadId);
         return new Status(

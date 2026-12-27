@@ -192,6 +192,22 @@ public class UploadStagingRepository {
         return rows == 1;
     }
 
+    /**
+     * Forgets the recorded chunks of one open upload and gives it the storage key of a new file, when it still has
+     * {@code expectedSequence} chunks.
+     */
+    public boolean restart(String id, @PositiveOrZero long expectedSequence, StorageKey newStorageKey, Instant updatedAt) {
+        int rows = jdbc.sql("UPDATE upload_staging SET storage_key = ?, stored_bytes = 0, received_bytes = 0, next_sequence = 0, "
+                + "last_chunk_sha256 = NULL, updated_at = ? WHERE id = ? AND state = ? AND next_sequence = ?")
+                .param(newStorageKey.hex())
+                .param(UtcTime.toDb(updatedAt))
+                .param(id)
+                .param(UploadState.STAGING.name())
+                .param(expectedSequence)
+                .update();
+        return rows == 1;
+    }
+
     /** Extends the expiry of every open file of the same bundle together so no file expires before its siblings finish. */
     public void extendBundle(String attachmentId, Instant expiresAt, Instant updatedAt) {
         jdbc.sql("UPDATE upload_staging SET expires_at = ?, updated_at = ? WHERE attachment_id = ? AND state = ?")

@@ -8,9 +8,11 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
@@ -24,6 +26,10 @@ import org.springframework.stereotype.Component;
  * The sessions of the Streamable HTTP transport and who may have one. What changes them runs under one lock: a session with a
  * request in flight is never evicted, and a server that is shutting down takes no new session. A session leaves when its caller
  * deletes it or when it was idle for too long. Closing the sessions that leave is up to the caller, outside the lock.
+ *
+ * <p>A deleted session is ended for good: its ID is kept, so that it is not recovered. It is kept only as long as the token
+ * family it was signed for is live, because no other family and no dead one can recover it. The IDs are in memory, as the
+ * sessions are.
  */
 @Component
 @Conditional({McpServerStdioDisabledCondition.class, McpServerAutoConfiguration.EnabledStreamableServerCondition.class})
@@ -68,6 +74,10 @@ public final class McpSessions {
         record Closing() implements Claim {
         }
 
+        /** The session was deleted: it is not recovered. */
+        record Ended() implements Claim {
+        }
+
         /** Another request recovers the session: wait for it. */
         record Join(CompletableFuture<@Nullable McpSessionEntry> recovery) implements Claim {
         }
@@ -81,6 +91,8 @@ public final class McpSessions {
     private final Clock clock;
     private final ConcurrentHashMap<String, McpSessionEntry> sessions = new ConcurrentHashMap<>();
     private final Object admissionLock = new Object();
+    /** The IDs of the deleted sessions that could be recovered, each with its token family. */
+    private final Map<String, String> endedSessions = new HashMap<>();
     private final Map<String, CompletableFuture<@Nullable McpSessionEntry>> inFlightRecoveries = new HashMap<>();
     private volatile boolean closing;
 
@@ -174,7 +186,25 @@ public final class McpSessions {
                 return Acquired.refused(Rejection.PRINCIPAL_MISMATCH);
             }
             sessions.remove(sessionId);
+            String family = existing.family;
+            if (family != null) {
+                endedSessions.put(sessionId, family);
+            }
             return Acquired.of(existing);
+        }
+    }
+
+    /** The token families of the deleted sessions that are still kept. */
+    Set<String> endedFamilies() {
+        synchronized (admissionLock) {
+            return new HashSet<>(endedSessions.values());
+        }
+    }
+
+    /** Forgets the deleted sessions of families that are not live any more: nothing can recover them. */
+    void forgetEnded(Set<String> deadFamilies) {
+        synchronized (admissionLock) {
+            endedSessions.values().removeIf(deadFamilies::contains);
         }
     }
 
@@ -195,12 +225,12 @@ public final class McpSessions {
     }
 
     /** Puts a new session in its place; false when the server is shutting down and does not keep it. */
-    boolean register(String sessionId, McpStreamableServerSession session, String principalKey) {
+    boolean register(String sessionId, McpStreamableServerSession session, String principalKey, @Nullable String family) {
         synchronized (admissionLock) {
             if (closing) {
                 return false;
             }
-            sessions.put(sessionId, new McpSessionEntry(sessionId, session, principalKey, clock.instant()));
+            sessions.put(sessionId, new McpSessionEntry(sessionId, session, principalKey, family, clock.instant()));
             return true;
         }
     }
@@ -214,6 +244,9 @@ public final class McpSessions {
             if (closing) {
                 return new Claim.Closing();
             }
+            if (endedSessions.containsKey(sessionId)) {
+                return new Claim.Ended();
+            }
             CompletableFuture<@Nullable McpSessionEntry> existing = inFlightRecoveries.get(sessionId);
             if (existing != null) {
                 return new Claim.Join(existing);
@@ -226,13 +259,13 @@ public final class McpSessions {
 
     /** Puts a recovered session in its place; null when the server began to shut down meanwhile and does not keep it. */
     @Nullable McpSessionEntry completeRecovery(String sessionId, CompletableFuture<@Nullable McpSessionEntry> recovery,
-            McpStreamableServerSession session, String principalKey, boolean trackRequest) {
+            McpStreamableServerSession session, String principalKey, String family, boolean trackRequest) {
         synchronized (admissionLock) {
             inFlightRecoveries.remove(sessionId, recovery);
             if (closing) {
                 return null;
             }
-            McpSessionEntry created = new McpSessionEntry(sessionId, session, principalKey, clock.instant());
+            McpSessionEntry created = new McpSessionEntry(sessionId, session, principalKey, family, clock.instant());
             if (trackRequest) {
                 created.inFlight++;
             }

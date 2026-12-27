@@ -111,4 +111,34 @@ class PlainUploadTest {
         scenario.bean(GrantService.class).revoke(new RevokeCommand(author, scenario.projectId(), null), TestOwners.OWNER);
         assertThat(http.put(later, small).statusCode()).isEqualTo(403);
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-f5-3")
+    @Test
+    @DisplayName("a file of several chunks with another content of the same size leaves nothing stored, so the right file is taken next; a wrong part that a broken request left is discarded when the right file arrives, and the next request stores it")
+    void aWrongFileDoesNotBlockTheUpload(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String author = scenario.actorWith("web-wrong", "issue");
+        byte[] large = file(2 * AttachmentProperties.CHUNK_BYTES + 100);
+        byte[] other = large.clone();
+        other[0] = '#';
+        StagedUpload staged = StagedUpload.begin(session, author, large, large);
+        String once = staged.files().get(0).ticket();
+        String broken = staged.files().get(1).ticket();
+
+        assertThat(http.put(once, other).body()).contains("ARTIFACT_HASH_MISMATCH");
+        assertThat(received(session, http, once, staged.files().get(0).uploadId())).isZero();
+        assertThat(http.put(once, large).body()).contains("\"sealed\":false");
+
+        assertThat(http.send(http.requestWithoutVersion(TransferHttp.UPLOAD_PATH).header(TransferHeaders.UPLOAD, broken)
+                .PUT(BodyPublishers.fromPublisher(BodyPublishers.ofByteArray(other, 0, AttachmentProperties.CHUNK_BYTES + 5))))
+                .body()).contains("ARTIFACT_INCOMPLETE");
+        assertThat(http.put(broken, large).body()).contains("ARTIFACT_CHUNK_CONFLICT");
+        assertThat(received(session, http, broken, staged.files().get(1).uploadId())).isZero();
+        assertThat(http.put(broken, large).body()).contains("\"sealed\":true");
+        assertThat(stored(session, http, author, staged.attachmentId(), 0)).isEqualTo(large);
+        assertThat(stored(session, http, author, staged.attachmentId(), 1)).isEqualTo(large);
+    }
+
+    private static long received(McpSession session, TransferHttp http, String ticket, String uploadId) throws Exception {
+        return session.mapper().readTree(http.uploadProgress(ticket, uploadId).body()).path("received").asLong();
+    }
 }

@@ -753,6 +753,57 @@ class BoundedTransportSessionRecoveryTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-f5-1")
+    @Test
+    @DisplayName("A session that DELETE ended is not recovered and stays 404 for as long as its token family is live")
+    void deletedSessionIsNotRecovered() throws Exception {
+        OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
+        BoundedStreamableServerTransportProvider transport = newTransport(SHARED_SECRET);
+        McpStreamableServerSession.Factory factory = mockFactory();
+        transport.setSessionFactory(factory);
+        AtomicInteger familyChecks = new AtomicInteger();
+        AtomicBoolean familyLive = new AtomicBoolean(true);
+        fixture.liveFamilies(transport, _ -> {
+            familyChecks.incrementAndGet();
+            return familyLive.get();
+        });
+        String issued = initializeSession(transport, caller);
+
+        assertThat(sendDelete(transport, issued, caller).statusCode()).isEqualTo(HttpStatus.OK);
+        transport.evictIdleSessions();
+
+        assertThat(sendPost(transport, issued, NOTIFICATION, caller).statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(sendPost(transport, issued, TOOLS_LIST, caller).statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(sendGet(transport, issued, caller).statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(transport.activeSessionCount()).isZero();
+        verify(factory, times(1)).startSession(any());
+
+        // Once the family is dead the ID is forgotten: the next sweep has no family left to ask about
+        familyLive.set(false);
+        transport.evictIdleSessions();
+        int checksAfterForgetting = familyChecks.get();
+        transport.evictIdleSessions();
+        assertThat(familyChecks).hasValue(checksAfterForgetting);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-f5-2")
+    @Test
+    @DisplayName("A session ID is recovered only by the token family it was issued to, not by a later family of the same client")
+    void sessionIdIsRecoveredOnlyByItsTokenFamily() throws Exception {
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(SHARED_SECRET);
+        beforeRestart.setSessionFactory(mockFactory());
+        String issued = initializeSession(beforeRestart, oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-first"));
+
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(SHARED_SECRET);
+        McpStreamableServerSession.Factory restartFactory = mockFactory();
+        afterRestart.setSessionFactory(restartFactory);
+
+        OAuthCallerAuthentication authorizedAgain = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-second");
+        assertThat(sendPost(afterRestart, issued, NOTIFICATION, authorizedAgain).statusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        verify(restartFactory, never()).startSession(any());
+    }
+
     private static void awaitThreadsParked(List<Thread> threads) {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
