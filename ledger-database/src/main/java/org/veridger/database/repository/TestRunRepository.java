@@ -435,7 +435,7 @@ public class TestRunRepository {
         }
         sql.append(CaseNumbers.ORDER);
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("run", runId)
-                .params(CaseNumbers.after(afterCase)).param("row_count", limit);
+                .params(CaseNumbers.startingAfter(afterCase)).param("row_count", limit);
         if (outcome != null) {
             spec = spec.param("outcome", outcome.name());
         }

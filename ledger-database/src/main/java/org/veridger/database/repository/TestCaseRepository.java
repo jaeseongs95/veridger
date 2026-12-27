@@ -585,7 +585,7 @@ public class TestCaseRepository {
                 : "AND (LOWER(tcm.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
                 + CaseNumbers.ORDER;
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("project", project).param("milestone", milestone)
-                .param("activeState", TestCaseState.ACTIVE.token()).params(CaseNumbers.after(afterCaseId)).param("row_count", limit)
+                .param("activeState", TestCaseState.ACTIVE.token()).params(CaseNumbers.startingAfter(afterCaseId)).param("row_count", limit)
                 .param("passOutcome", TestOutcome.PASS.name()).param("skipOutcome", TestOutcome.SKIP.name())
                 .param("failedOutcomes", List.of(TestOutcome.FAIL.name(), TestOutcome.ERROR.name()));
         if (contains != null) {

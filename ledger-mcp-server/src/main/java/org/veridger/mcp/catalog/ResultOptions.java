@@ -19,7 +19,7 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
     static final String STRUCTURED_ONLY = "structured_only";
     static final int MAX_PATH_LENGTH = 120;
     /** Names joined by dots. */
-    private static final Pattern FIELD_PATH = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*");
+    private static final Pattern FIELD_PATH = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*+(?:\\.[A-Za-z_][A-Za-z0-9_]*+)*+");
     private static final TypeReference<Map<String, Object>> DATA_OBJECT = new TypeReference<>() {};
 
     static ResultOptions parse(@Nullable Map<String, Object> arguments, SchemaDocument output) {

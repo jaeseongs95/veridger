@@ -18,7 +18,7 @@ final class CaseNumbers {
     }
 
     /** The parameters of {@link #AFTER} for the page after a case, or for the first page when it is empty. */
-    static Map<String, Object> after(String caseId) {
+    static Map<String, Object> startingAfter(String caseId) {
         if (caseId.isEmpty()) {
             return Map.of("afterKind", "", "afterNumber", 0L);
         }

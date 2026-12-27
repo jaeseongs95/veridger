@@ -102,7 +102,7 @@ public class TestScopeDropRepository {
                 : "AND (LOWER(d.case_id) LIKE LOWER(:contains) ESCAPE '\\' OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\') ")
                 + CaseNumbers.ORDER;
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count")).param("milestone", milestone)
-                .params(CaseNumbers.after(afterCaseId)).param("row_count", limit);
+                .params(CaseNumbers.startingAfter(afterCaseId)).param("row_count", limit);
         if (contains != null) {
             spec = spec.param("contains", LikePattern.contains(contains));
         }

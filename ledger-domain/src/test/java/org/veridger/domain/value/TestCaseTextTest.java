@@ -165,12 +165,6 @@ class TestCaseTextTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7824")
-    @Test
-    @DisplayName("a title and a purpose made from an older text keep the text behind leading invisible or dropped characters, in NFC")
-    void clippedTextsKeepTheVisibleText() {
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7825")
     @Test
     @DisplayName("priority and the codes of the tags of a case follow one rule for every channel: the exact priority token, blank tags refused, any number of tags, sorted and once each")
