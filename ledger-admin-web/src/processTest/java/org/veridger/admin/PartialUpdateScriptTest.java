@@ -390,7 +390,7 @@ class PartialUpdateScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d2-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1707")
     @Test
     @DisplayName("a part asked for after the session ended, which is answered with the sign-in page, is not shown: the end of the "
             + "session is told, and the parts, the address and what is typed stay")
@@ -421,7 +421,7 @@ class PartialUpdateScriptTest {
         assertThat(result.get("waiting").asBoolean()).isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d2-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1708")
     @Test
     @DisplayName("a write refused because it needs a re-authentication is told in its dialog, which stays open with what was sent; "
             + "the parts beside it and what is typed in them stay, and the form can be sent again")
