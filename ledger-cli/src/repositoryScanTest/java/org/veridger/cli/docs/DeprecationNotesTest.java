@@ -28,7 +28,10 @@ class DeprecationNotesTest {
         for (Language language : Language.values()) {
             String heading = language == Language.EN ? "Deprecated" : "지원 중단 예정";
             String section = ReleaseNotes.section(note.part(language.partHeading()), heading);
-            if (!section.contains("`" + entry.name() + "`") || !section.contains(entry.replacement())) {
+            // a replacement that is a sentence and no name of a part is translated in the Korean part
+            String replacement = language == Language.KO && Deprecations.NO_LIMIT.equals(entry.replacement())
+                    ? "없음(상한 없음)" : entry.replacement();
+            if (!section.contains("`" + entry.name() + "`") || !section.contains(replacement)) {
                 missing.add(language);
             }
         }
