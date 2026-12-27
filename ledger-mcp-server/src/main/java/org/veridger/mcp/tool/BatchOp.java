@@ -18,7 +18,7 @@ import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestScopeAction;
+import org.veridger.domain.rule.TestLinkAction;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestTagAction;
 import org.veridger.domain.rule.VerificationVerdict;
@@ -37,7 +37,7 @@ import org.veridger.domain.rule.VerificationVerdict;
     @JsonSubTypes.Type(value = BatchOp.Correct.class, name = "correct"),
     @JsonSubTypes.Type(value = BatchOp.Milestone.class, name = "milestone"),
     @JsonSubTypes.Type(value = BatchOp.RecordVerification.class, name = "record_verification"),
-    @JsonSubTypes.Type(value = BatchOp.TestScope.class, name = "test_scope"),
+    @JsonSubTypes.Type(value = BatchOp.TestLink.class, name = "test_link"),
     @JsonSubTypes.Type(value = BatchOp.TestTag.class, name = "test_tag"),
     @JsonSubTypes.Type(value = BatchOp.TestCaseSave.class, name = "test_case_save")
 })
@@ -127,21 +127,22 @@ public sealed interface BatchOp {
         }
     }
 
-    /** A selector added to or taken from the test scope of an issue or a task. */
-    record TestScope(@JsonProperty("project_id") String projectId,
-            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "TASK"}, readByTheTool = true) String entity,
+    /** A link of a record to the test cases that check it, added, taken away or carried. */
+    record TestLink(@JsonProperty("project_id") String projectId,
+            @JsonProperty("entity") @Choice(from = HistoryEntity.class, only = {"ISSUE", "TASK", "SPEC", "ISSUE_CASE", "ADR", "RULE"},
+                    readByTheTool = true) String entity,
             @JsonProperty("id") String id,
-            @JsonProperty("action") @Choice(from = TestScopeAction.class, readByTheTool = true) String action,
+            @JsonProperty("action") @Choice(from = TestLinkAction.class, readByTheTool = true) String action,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
             @JsonProperty("mode") @Choice(from = TestSelectorMode.class, readByTheTool = true) String mode,
             @JsonProperty("kind") @Choice(from = TestPatternKind.class, readByTheTool = true) String kind,
-            @JsonProperty("pattern") String pattern, @JsonProperty("selector_no") Integer selectorNo,
-            @JsonProperty("reason") String reason) implements BatchOp {
+            @JsonProperty("pattern") String pattern, @JsonProperty("item") Integer item,
+            @JsonProperty("link_no") Integer linkNo, @JsonProperty("reason") String reason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
-            return new BatchOpInput.TestScope(projectId, entity, id, action, milestoneId, milestone, mode, kind, pattern,
-                    selectorNo, reasonOr(defaultReason));
+            return new BatchOpInput.TestLink(projectId, entity, id, action, milestoneId, milestone, mode, kind, pattern,
+                    item, linkNo, reasonOr(defaultReason));
         }
     }
 
@@ -173,14 +174,13 @@ public sealed interface BatchOp {
             @JsonProperty("state") @Choice(from = org.veridger.domain.rule.TestCaseState.class) @Nullable String state,
             @JsonProperty("milestone_ids") @Nullable List<String> milestoneIds,
             @JsonProperty("milestones") @Nullable List<String> milestones,
-            @JsonProperty("spec_ids") @Nullable List<String> specIds,
             @JsonProperty("reason") @Nullable String reason) implements BatchOp {
 
         @Override
         public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.TestCaseSave(projectId, id, expectedVersion, kind, title, summary, purpose, preconditions,
                     inputs, steps, expectedResult, postconditions, environment, priority, tags, state, milestoneIds,
-                    milestones, specIds, reasonOr(defaultReason));
+                    milestones, reasonOr(defaultReason));
         }
     }
 

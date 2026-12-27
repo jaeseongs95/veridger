@@ -237,17 +237,18 @@ public class TestCaseRepository {
                     + " AND tcm.milestone_id = :milestone");
             params.put("milestone", filter.milestoneId());
         }
-        if (filter.specId() != null) {
-            sql.append(" JOIN test_case_spec tcs ON tcs.project_id = tc.project_id AND tcs.case_id = tc.id"
-                    + " AND tcs.spec_id = :spec");
-            params.put("spec", filter.specId());
-        }
         if (filter.tagCode() != null) {
             sql.append(" JOIN test_case_tag tct ON tct.project_id = tc.project_id AND tct.case_id = tc.id"
                     + " AND tct.tag_code = :tag");
             params.put("tag", filter.tagCode());
         }
         sql.append(" WHERE tc.project_id = :project AND tc.case_no > :after");
+        if (filter.specId() != null) {
+            // a case may check several items of one specification, so a join would repeat it
+            sql.append(" AND EXISTS (SELECT 1 FROM test_link tl WHERE tl.owner_entity = 'SPEC' AND tl.owner_id = :spec"
+                    + " AND tl.project_id = tc.project_id AND tl.pattern_kind = 'CASE' AND tl.pattern = tc.id)");
+            params.put("spec", filter.specId());
+        }
         if (filter.kindCode() != null) {
             sql.append(" AND tc.kind_code = :kind");
             params.put("kind", filter.kindCode());

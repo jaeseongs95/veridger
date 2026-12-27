@@ -72,7 +72,7 @@ class TestScopes {
     private final TestStandings standings;
 
     /** The selectors of the scope as the domain rule reads them. */
-    static List<TestSelector> rules(List<TestScopeRepository.Selector> selectors) {
+    static List<TestSelector> rules(List<TestScopeRepository.Link> selectors) {
         return selectors.stream().map(s -> new TestSelector(s.mode(), s.kind(), s.pattern())).toList();
     }
 
@@ -115,7 +115,7 @@ class TestScopes {
     }
 
     /** The cases of the project that carry a tag that one of the selectors names, each with those tags. */
-    private Map<String, Set<String>> tagged(String project, Collection<List<TestScopeRepository.Selector>> selectors) {
+    private Map<String, Set<String>> tagged(String project, Collection<List<TestScopeRepository.Link>> selectors) {
         return tags.casesOfTags(project, tagsNamed(selectors.stream().flatMap(of -> rules(of).stream()).toList()));
     }
 
@@ -123,7 +123,7 @@ class TestScopes {
      * The active enabled cases of the milestone that {@code selector} matches. A scope holds what an INCLUDE matches and no
      * EXCLUDE does, so these are the only cases that adding or removing the selector can put in or take out.
      */
-    List<TestCaseRepository.ScopeCandidate> matchedBy(TestScopeRepository.Selector selector) {
+    List<TestCaseRepository.ScopeCandidate> matchedBy(TestScopeRepository.Link selector) {
         return cases.scopeCandidatesOfRule(selector.projectId(), selector.milestoneId(), selector.kind(),
                 selector.pattern());
     }
@@ -136,12 +136,12 @@ class TestScopes {
 
     /** Recomputes scope membership for every owner targeting {@code milestone}. */
     void refreshMilestone(String project, String milestone) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> all = scopes.linksOfMilestone(project,
                 milestone);
         if (!all.isEmpty()) {
             List<TestCaseRepository.ScopeCandidate> enabled = cases.scopeCandidatesOfMilestone(project, milestone);
             Map<String, Set<String>> tagged = tagged(project, all.values());
-            for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
+            for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : all.entrySet()) {
                 scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled, tagged));
             }
         }
@@ -154,10 +154,10 @@ class TestScopes {
      */
     void updateCaseInMilestone(String project, String milestone, TestCaseRepository.Case c, Set<String> tags,
             boolean enabledInMilestone) {
-        Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> all = scopes.selectorsOfMilestone(project,
+        Map<TestScopeRepository.Owner, List<TestScopeRepository.Link>> all = scopes.linksOfMilestone(project,
                 milestone);
         boolean activeAndEnabled = enabledInMilestone && c.state() == TestCaseState.ACTIVE;
-        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
+        for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Link>> e : all.entrySet()) {
             if (activeAndEnabled && matchesSingle(rules(e.getValue()), c, tags)) {
                 scopes.addMember(e.getKey(), project, milestone, c.id());
             } else {

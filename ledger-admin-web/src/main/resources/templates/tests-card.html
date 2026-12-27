@@ -38,14 +38,25 @@
     <p th:if="${tc.blocks()}" id="tests-card-needed" class="hint" th:text="#{testsCard.needed}">Completing this item needs a met test scope.</p>
     <p th:if="${!tc.gateEnabled()}" class="hint" th:text="#{testsCard.gateOff}">The test gate is off for this project.</p>
     <th:block th:if="${tc.hasScope()}">
-      <th:block th:if="${!#lists.isEmpty(tc.selectors())}">
-        <h3 th:text="#{testsCard.selectors}">Scope selectors</h3>
+      <p th:if="${tc.milestoneLeft()}" id="tests-card-left" class="hint" th:text="#{testsCard.milestoneLeft}">
+        This item left the milestone that its test links read: link its cases again in the milestone it is in now.</p>
+      <th:block th:if="${!#lists.isEmpty(tc.outside())}">
+        <h3 th:text="#{testsCard.outside}">Named cases outside the milestone</h3>
+        <ul class="link-list">
+          <li th:each="o : ${tc.outside()}">
+            <a class="code" th:href="@{/tests/{id}(id=${o})}" th:text="${o}">TC</a>
+          </li>
+        </ul>
+      </th:block>
+      <th:block th:if="${!#lists.isEmpty(tc.links())}">
+        <h3 th:text="#{testsCard.links}">Test links</h3>
         <ul class="plain-list">
-          <li th:each="s : ${tc.selectors()}">
-            <!--/*@thymesVar id="s" type="org.veridger.application.admin.TestsCards.ScopeSelectorView"*/-->
+          <li th:each="s : ${tc.links()}">
+            <!--/*@thymesVar id="s" type="org.veridger.application.admin.TestsCards.ScopeLinkView"*/-->
             <span class="badge" th:title="${s.mode()}" th:text="${@labels.testSelectorMode(s.mode())}">Include</span>
             <span class="badge" th:title="${s.kind()}" th:text="${@labels.testSelectorKind(s.kind())}">Case number</span>
             <code th:text="${s.pattern()}">pattern</code>
+            <span th:if="${s.itemText() != null}" class="hint" th:text="${s.itemText()}">The item it checks</span>
           </li>
         </ul>
       </th:block>

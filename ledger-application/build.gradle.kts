@@ -21,6 +21,9 @@ dependencies {
     // Apache HttpClient 5 (Apache-2.0, Boot BOM): the OIDC key loader connects to the very addresses it checked, through a
     // resolver of its own per request, which the HTTP client of the JDK has no place for.
     implementation("org.apache.httpcomponents.client5:httpclient5")
+    // CommonMark (BSD-2-Clause), the parser of the admin web: the items of a record that test cases check are the entries of the
+    // top-level lists of its text as the admin web shows it.
+    implementation(libs.commonmark)
 
     // The tests by size, each suite with what it needs:
     //  - src/test (small): the attachment store, the file protection, the settings, the codecs and the rules of the services on plain

@@ -6,8 +6,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
+import org.veridger.domain.value.ProjectId;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.write.TestGate;
@@ -29,8 +31,8 @@ public class TestsCards {
 
     private static final int TESTS_UNMET_PREVIEW = 5;
 
-    /** One scope selector shown on the tests card of an issue or task. */
-    public record ScopeSelectorView(int selectorNo, String mode, String kind, String pattern) {
+    /** One link of the test scope shown on the tests card of an issue or task, with the item of a task that its case checks. */
+    public record ScopeLinkView(int linkNo, String mode, String kind, String pattern, @Nullable String itemText) {
     }
 
     /** One unmet case shown in the preview list of the tests card. */
@@ -50,7 +52,7 @@ public class TestsCards {
     /** Test scope, standings tally, and completion waivers rendered in the detail page tests-card. */
     public record TestsCardView(boolean enabled, boolean supported, boolean gateEnabled, boolean hasScope,
             String projectId, @Nullable String milestoneId, @Nullable String milestoneName, int members, int met,
-            int unmet, boolean blocks, List<ScopeSelectorView> selectors,
+            int unmet, boolean blocks, List<ScopeLinkView> links, List<String> outside, boolean milestoneLeft,
             List<UnmetScopeCaseView> unmetPreview, boolean hasMoreUnmet,
             List<TestCompletionWaiverView> completionWaivers, List<DroppedTestView> dropped, List<AskedCaseView> asked) {
 
@@ -84,10 +86,10 @@ public class TestsCards {
         }
         if (entity == HistoryEntity.SPEC) {
             return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    false, List.of(), List.of(), false, List.of(), List.of(), List.of());
+                    false, List.of(), List.of(), false, List.of(), false, List.of(), List.of(), List.of());
         }
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner(entity.name(), id);
-        List<TestScopeRepository.Selector> selectors = testScopes.selectors(owner);
+        List<TestScopeRepository.Link> links = testScopes.links(owner);
         List<TestCompletionWaiverView> completionWaivers = testCompletionWaivers
                 .ofTarget(DeliverableTarget.of(entity), id).stream()
                 .map(w -> new TestCompletionWaiverView(w.historyId(), w.toState(), w.members(),
@@ -98,13 +100,15 @@ public class TestsCards {
                 .map(e -> new AskedCaseView(e.getKey().caseId(), e.getKey().title(), e.getKey().demandedBy(),
                         e.getKey().demandedAt(), e.getKey().reason(), e.getKey().historyId(), e.getValue())).toList();
         boolean owes = asked.stream().anyMatch(a -> !a.met());
-        if (selectors.isEmpty()) {
+        if (links.isEmpty()) {
             return new TestsCardView(true, true, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    attrs.testGate() || owes, List.of(), List.of(), false, completionWaivers, dropped, asked);
+                    attrs.testGate() || owes, List.of(), List.of(), false, List.of(), false, completionWaivers, dropped,
+                    asked);
         }
-        List<ScopeSelectorView> selectorViews = selectors.stream()
-                .map(s -> new ScopeSelectorView(s.selectorNo(), s.mode().name(), s.kind().name(), s.pattern())).toList();
-        String milestoneId = selectors.getFirst().milestoneId();
+        List<ScopeLinkView> linkViews = links.stream()
+                .map(l -> new ScopeLinkView(l.linkNo(), l.mode().name(), l.kind().name(), l.pattern(), l.itemText())).toList();
+        TestGate.Status status = testGate.status(entity, id, ProjectId.of(projectId));
+        String milestoneId = Objects.requireNonNull(links.getFirst().milestoneId());
         String milestoneName = milestoneRepo.findById(projectId, milestoneId)
                 .map(MilestoneRepository.Stored::name).orElse(milestoneId);
         Map<String, TestStanding> scoped = testGate.standingsOf(owner, projectId, milestoneId);
@@ -127,9 +131,9 @@ public class TestsCards {
             TestCaseRepository.Case found = cases.get(e.getKey());
             return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(), e.getValue().name());
         }).toList();
-        boolean blocks = owes || (attrs.testGate() && !tally.satisfied());
+        boolean blocks = owes || (attrs.testGate() && !status.met());
         return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,
-                tally.members(), tally.met(), tally.unmet(), blocks, selectorViews, preview, hasMore,
-                completionWaivers, dropped, asked);
+                tally.members(), tally.met(), tally.unmet(), blocks, linkViews, status.outside(), status.milestoneLeft(),
+                preview, hasMore, completionWaivers, dropped, asked);
     }
 }

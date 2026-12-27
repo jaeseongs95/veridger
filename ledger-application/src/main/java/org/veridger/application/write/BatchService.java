@@ -132,7 +132,7 @@ public class BatchService {
             case BatchOpInput.Correct _ -> BatchOpKind.CORRECT;
             case BatchOpInput.Milestone _ -> BatchOpKind.MILESTONE;
             case BatchOpInput.RecordVerification _ -> BatchOpKind.RECORD_VERIFICATION;
-            case BatchOpInput.TestScope _ -> BatchOpKind.TEST_SCOPE;
+            case BatchOpInput.TestLink _ -> BatchOpKind.TEST_LINK;
             case BatchOpInput.TestTag _ -> BatchOpKind.TEST_TAG;
             case BatchOpInput.TestCaseSave _ -> BatchOpKind.TEST_CASE_SAVE;
         };

@@ -21,9 +21,8 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.SpecId;
 
-/** Puts a test case into a milestone or takes it out, and links it to a specification that it checks or unlinks it. */
+/** Puts a test case into a milestone or takes it out. */
 @Component
 @RequiredArgsConstructor
 class TestCaseLinks {
@@ -37,21 +36,6 @@ class TestCaseLinks {
     private final TestMilestones testMilestones;
     private final CaseMilestones caseMilestones;
     private final TestTags testTags;
-    private final TestCaseSpecs testCaseSpecs;
-
-    /** Links a case to a specification of its project that it checks, or takes the link away. The caller holds both projects. */
-    LinkResult changeSpec(WriteContext ctx, ProjectId project, String caseId, SpecId spec, ProjectId specProject, boolean remove) {
-        testMilestones.requireEnabled(project.value());
-        long historyId;
-        if (remove) {
-            historyId = testCaseSpecs.unlink(ctx, project, caseId, spec, consoleEvidence(ctx));
-        } else {
-            testCaseSpecs.requireSameProject(ctx, project, specProject, spec, "b");
-            historyId = testCaseSpecs.link(ctx, project, caseId, spec, tools.now(), consoleEvidence(ctx));
-        }
-        return new LinkResult(WriteStatus.COMMITTED, HistoryEntity.TEST_CASE.token(), caseId + "@" + spec.value(), remove, historyId,
-                ctx.author().value(), ctx.login());
-    }
 
     /** Links a case to a milestone of its project, or takes it out. The caller holds the project. */
     LinkResult changeMilestone(WriteContext ctx, ProjectId project, String caseId, String milestoneId, boolean remove) {

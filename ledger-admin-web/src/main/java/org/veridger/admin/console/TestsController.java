@@ -195,9 +195,10 @@ public class TestsController {
 
     @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/specs")
     String changeCaseSpec(@PathVariable("id") String id, @RequestParam(required = false) String specId,
-            @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
-            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        String caseId = caseScreens.changeCaseSpec(owner, id, specId, remove, operationKey,
+            @RequestParam(required = false) Integer linkNo, @RequestParam(defaultValue = "false") boolean remove,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        String caseId = caseScreens.changeCaseSpec(owner, id, specId, linkNo, remove, operationKey,
                 pages.failureFrom(request, "tests-case", SPEC_INPUTS,
                         page -> testPages.refusedCaseSpec(id, page, specId, remove)));
         flash.addAttribute("id", caseId);

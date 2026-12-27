@@ -48,9 +48,13 @@ public final class TestOutputs {
             @JsonProperty("prior_id") @Nullable String priorId, @JsonProperty("state") String state,
             @JsonProperty("version") long version, @JsonProperty("test") @Nullable Test test,
             @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
-            @JsonProperty("spec_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> specIds,
+            @JsonProperty("checks") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<CheckRef> checks,
             @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt,
             @JsonProperty("updated_by") String updatedBy, @JsonProperty("updated_at") Instant updatedAt) {
+    }
+
+    /** A record that a test case checks: its kind as {@code ledger_batch op=test_link} names it, and its id. */
+    public record CheckRef(@JsonProperty("entity") String entity, @JsonProperty("id") String id) {
     }
 
     /**
@@ -117,15 +121,30 @@ public final class TestOutputs {
             @JsonProperty("standing") String standing) {
     }
 
+    /**
+     * One link of a record to the cases that check it: its number (which a removal or a carry names), mode, kind and pattern, and the
+     * item that its case checks. {@code recheck} tells that the text of the item changed since the link was made, so the case is
+     * to be checked again and the link carried ({@code item_text} is then the old text); {@code carried} tells that it was.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Selector(@JsonProperty("selector_no") int selectorNo, @JsonProperty("mode") String mode,
+    public record Link(@JsonProperty("link_no") int linkNo, @JsonProperty("mode") String mode,
             @JsonProperty("kind") String kind, @JsonProperty("pattern") String pattern,
-            @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt) {
+            @JsonProperty("item_no") @Nullable Integer itemNo, @JsonProperty("item_text") @Nullable String itemText,
+            @JsonProperty("carried") @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean carried,
+            @JsonProperty("recheck") @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean recheck,
+            @JsonProperty("linked_by") String linkedBy, @JsonProperty("linked_at") Instant linkedAt) {
     }
 
+    /** One item of a specification or a task: its number, its text, and the cases that links name as checking it. */
+    public record Item(@JsonProperty("no") int no, @JsonProperty("text") String text,
+            @JsonProperty("case_ids") List<String> caseIds) {
+    }
+
+    /** A record with its links, the milestone that judges an issue or a task, and the items of a specification or a task. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Scope(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
-            @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("selectors") List<Selector> selectors) {
+    public record Links(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
+            @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("links") List<Link> links,
+            @JsonProperty("items") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Item> items) {
     }
 
     /** A tag of the project; {@code version} is the version that a change of it needs. */
@@ -140,7 +159,7 @@ public final class TestOutputs {
             @JsonProperty("test_case") @Nullable Case testCase, @JsonProperty("run") @Nullable Run run,
             @JsonProperty("cases") @Nullable List<Case> cases, @JsonProperty("runs") @Nullable List<Run> runs,
             @JsonProperty("results") @Nullable List<Result> results, @JsonProperty("gaps") @Nullable List<Gap> gaps,
-            @JsonProperty("scope") @Nullable Scope scope,
+            @JsonProperty("links") @Nullable Links links,
             @JsonProperty("tags") @Nullable List<Tag> tags,
             @JsonProperty("coverage") @Nullable MilestoneCoverage coverage,
             @JsonProperty("truncated") boolean truncated, @JsonProperty("next_cursor") @Nullable String nextCursor) {
@@ -154,9 +173,10 @@ public final class TestOutputs {
                 v.results() == null ? null : v.results().stream().map(TestOutputs::result).toList(),
                 v.gaps() == null ? null : v.gaps().stream().map(g -> new Gap(g.caseId(), g.kind(), g.title(),
                         g.withoutTest(), g.standing())).toList(),
-                v.scope() == null ? null : new Scope(v.scope().entity(), v.scope().id(), v.scope().milestoneId(),
-                        v.scope().selectors().stream().map(s -> new Selector(s.selectorNo(), s.mode(), s.kind(),
-                                s.pattern(), s.createdBy(), s.createdAt())).toList()),
+                v.links() == null ? null : new Links(v.links().entity(), v.links().id(), v.links().milestoneId(),
+                        v.links().links().stream().map(l -> new Link(l.linkNo(), l.mode(), l.kind(), l.pattern(), l.itemNo(),
+                                l.itemText(), l.carried(), l.recheck(), l.linkedBy(), l.linkedAt())).toList(),
+                        v.links().items().stream().map(i -> new Item(i.no(), i.text(), i.caseIds())).toList()),
                 v.tags() == null ? null : v.tags().stream().map(t -> new Tag(t.code(), t.name(), t.state(), t.version()))
                         .toList(),
                 coverage(v.coverage()), v.truncated(), v.nextCursor());
@@ -189,7 +209,7 @@ public final class TestOutputs {
         return new Case(c.id(), c.kind(), c.title(), c.summary(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
                 c.expectedResult(), c.postconditions(), c.environment(), c.priority(), c.tags(), c.priorId(), c.state(),
                 c.version(), t == null ? null : new Test(t.name(), t.suite(), t.framework(), t.path(), t.disabled()),
-                c.milestoneIds(), c.specIds(), c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());
+                c.milestoneIds(), c.checks().stream().map(r -> new CheckRef(r.entity(), r.id())).toList(), c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());
     }
 
     private static Result result(TestReadService.ResultRow r) {

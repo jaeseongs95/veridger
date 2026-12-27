@@ -34,7 +34,6 @@ import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.VisibleText;
@@ -53,32 +52,28 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     private final CommonCodeRepository codes;
     private final TestMilestones milestones;
     private final TestCaseRepository cases;
-    private final TestCaseSpecs specs;
     private final TestTags testTags;
     private final CaseMilestones caseMilestones;
 
     TestCaseSaveOperation(WriteTools tools, IdAllocator ids, CommonCodeRepository codes, TestMilestones milestones,
-            TestCaseRepository cases, TestCaseSpecs specs, TestTags testTags, CaseMilestones caseMilestones) {
+            TestCaseRepository cases, TestTags testTags, CaseMilestones caseMilestones) {
         super(tools, ReceiptOperation.TEST_CASE_SAVE, TestCaseSaveResult.class);
         this.ids = ids;
         this.codes = codes;
         this.milestones = milestones;
         this.cases = cases;
-        this.specs = specs;
         this.testTags = testTags;
         this.caseMilestones = caseMilestones;
     }
 
     @Override
     protected Resolution resolve(TestCaseSaveCommand c) {
-        return Resolution.of(targets(ProjectId.of(c.projectId()), c).toArray(Target[]::new));
+        return Resolution.of(targets(ProjectId.of(c.projectId())).toArray(Target[]::new));
     }
 
-    /** What the caller must hold: the test cases of the project, and its specifications when the case is linked to some. */
-    static List<Target> targets(ProjectId project, TestCaseSaveCommand c) {
-        Target cases = new Target(project, Scope.TEST_SYNC);
-        return c.specIds() == null || c.specIds().isEmpty() ? List.of(cases)
-                : List.of(cases, new Target(project, Scope.SPEC_UPDATE));
+    /** What the caller must hold: the test cases of the project. */
+    static List<Target> targets(ProjectId project) {
+        return List.of(new Target(project, Scope.TEST_SYNC));
     }
 
     @Override
@@ -104,7 +99,6 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 .text("state", c.state())
                 .text("milestone_ids", TestSyncOperation.encodeList(c.milestoneIds()))
                 .text("milestones", TestSyncOperation.encodeList(c.milestones()))
-                .text("spec_ids", TestSyncOperation.encodeList(c.specIds()))
                 .text("reason", c.reason());
         if (id == null) {
             return new Prepared<>(payload, ctx -> create(ctx, project, c));
@@ -121,9 +115,6 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         }
         if (c.milestones() != null && !c.milestones().isEmpty()) {
             throw ValidationException.invalid("milestones", ValidationReason.EXISTS_ONLY_FOR, "create");
-        }
-        if (c.specIds() != null && !c.specIds().isEmpty()) {
-            throw ValidationException.invalid("spec_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
         }
         return new Prepared<>(payload, ctx -> edit(ctx, project, caseId, c));
     }
@@ -150,11 +141,9 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         String environment = TestCaseText.optionalMultiLine(c.environment(), "environment", TestCaseText.MAX_ENVIRONMENT);
         TestCasePriority priority = TestCaseText.optionalPriority(c.priority(), "priority");
         Set<String> tagCodes = Objects.requireNonNullElse(TestCaseText.tagCodes("tags", c.tags()), Set.of());
-        List<SpecId> specIds = TestCaseSpecs.ids(c.specIds());
 
         ctx.pinProject(rows(), project);
         Project row = rows().project(project);
-        specs.pin(ctx, project, specIds);
         openForTestWrites(ctx, project, c);
         List<TestTagRepository.Tag> tags = testTags.forCase(project.value(), tagCodes, List.of());
         List<TestMilestones.Milestone> targets = milestones.activeMilestones(project.value(), null, null,
@@ -202,9 +191,6 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                     ChangeSet.empty().with("milestone", null, m.name())).withOwner(m.id()).withProject(project.value())
                     .ofMilestone(m.id()).linking(project.value(), HistoryEntity.TEST_CASE, caseId, m.id()));
         }
-        for (SpecId spec : specIds) {
-            specs.link(ctx, project, caseId, spec, now, null);
-        }
         return new TestCaseSaveResult(WriteStatus.COMMITTED, project.value(), caseId, kind, title,
                 TestCaseState.ACTIVE.name(), 0L, linkedMilestoneIds, historyId, ctx.author().value(), ctx.login());
     }
@@ -212,7 +198,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     /** Authorizes a caller outside the console for the save and requires tests to be enabled; the project is pinned already. */
     private void openForTestWrites(WriteContext ctx, ProjectId project, TestCaseSaveCommand c) {
         if (!ctx.session().console()) {
-            authorize(ctx, targets(project, c));
+            authorize(ctx, targets(project));
         }
         milestones.requireEnabled(project.value());
     }

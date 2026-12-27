@@ -10,7 +10,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import java.util.Objects;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.value.IdOrder;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -37,6 +44,11 @@ import org.veridger.domain.value.ProjectId;
  * has no case (research, a document, an installation) is completed with {@code tests_waived_reason}, which its reviewer
  * judges. While a case is unmet only the owner at the admin console can complete the work, for a reason too.
  *
+ * <p>A link that names one case counts that case: when the case cannot be in the scope, because it is not linked to the milestone or
+ * not active or enabled there, the scope is not met ({@code outside}), so a case that the author named is never left out without a
+ * word. The milestone that judges the work is the one its links read: when the work is no longer an item of that milestone, the
+ * scope is not met either ({@code milestone_left}) until the author links it in the milestone it moved to.
+ *
  * <p>A case that a reviewer asked back when they returned the work ({@link CaseDemands}) holds the completion in every project,
  * whether its test gate is on or off: until the scope has the case again and it is met, the completion is refused with
  * {@code CASES_NOT_RETURNED}, and only the owner can go past it, for a reason.
@@ -51,20 +63,30 @@ public class TestGate {
 
     /**
      * Where a completion stands: whether the gate holds it ({@code required}), the milestone its scope targets (null when it
-     * has no scope), the counts of the scope, and the cases that a reviewer asked back and that are not met in the scope.
+     * has no scope), the counts of the scope, the cases that a reviewer asked back and that are not met in the scope, the cases
+     * that a link names but that cannot be in the scope ({@code outside}), and whether the work left the milestone that its links
+     * read ({@code milestoneLeft}).
      */
-    public record Status(boolean required, @Nullable String milestoneId, TestTally tally, List<String> askedBack) {
+    public record Status(boolean required, @Nullable String milestoneId, TestTally tally, List<String> askedBack,
+            List<String> outside, boolean milestoneLeft) {
 
-        static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY, List.of());
+        static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY, List.of(), List.of(), false);
+
+        /** Whether the scope counts as met: every case of it is, no named case is outside it, and it is of the work's milestone. */
+        public boolean met() {
+            return tally.satisfied() && outside.isEmpty() && !milestoneLeft;
+        }
 
         /** Whether a completion is refused without a waiver reason that counts. */
         public boolean blocks() {
-            return !askedBack.isEmpty() || (required && !tally.satisfied());
+            return !askedBack.isEmpty() || (required && !met());
         }
     }
 
     private final ProjectAttributeService attributes;
     private final TestScopeRepository scopes;
+    private final TestCaseRepository cases;
+    private final MilestoneRepository milestones;
     private final TestStandings standings;
     private final TestMilestonePin milestonePin;
     private final ReviewReversals reversals;
@@ -87,16 +109,30 @@ public class TestGate {
         if (!required && askedBack.isEmpty()) {
             return Status.NOT_REQUIRED;
         }
-        List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
-        if (selectors.isEmpty()) {
-            return new Status(required, null, TestTally.EMPTY, askedBack);
+        List<TestScopeRepository.Link> links = scopes.links(owner);
+        if (links.isEmpty()) {
+            return new Status(required, null, TestTally.EMPTY, askedBack, List.of(), false);
         }
-        String milestone = selectors.getFirst().milestoneId();
+        String milestone = Objects.requireNonNull(links.getFirst().milestoneId());
         if (pin) {
             milestonePin.pin(project.value(), milestone);
         }
         Map<String, TestStanding> standing = standingsOf(owner, project.value(), milestone);
-        return new Status(required, milestone, TestTally.of(standing.values()), notMet(askedBack, standing));
+        boolean left = milestones.milestonesForItem(project.value(), entity, id).stream()
+                .noneMatch(m -> Objects.equals(m.id(), milestone));
+        return new Status(required, milestone, TestTally.of(standing.values()), notMet(askedBack, standing),
+                outside(project.value(), milestone, links, standing.keySet()), left);
+    }
+
+    /**
+     * The cases that a link names to include but that are not in the scope because they cannot be: not linked to the milestone, or
+     * not active or enabled in it. A case that an EXCLUDE link takes out can be in the scope, so it is not among them.
+     */
+    private List<String> outside(String project, String milestone, List<TestScopeRepository.Link> links, Set<String> members) {
+        return links.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
+                .map(TestScopeRepository.Link::pattern).distinct().filter(id -> !members.contains(id))
+                .filter(id -> cases.scopeCandidatesOfRule(project, milestone, TestPatternKind.CASE, id).isEmpty())
+                .sorted(IdOrder.BY_NUMBER).toList();
     }
 
     /**
@@ -119,9 +155,9 @@ public class TestGate {
         if (asked.isEmpty()) {
             return Map.of();
         }
-        List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
-        Map<String, TestStanding> standing = selectors.isEmpty() ? Map.of()
-                : standingsOf(owner, project, selectors.getFirst().milestoneId());
+        List<TestScopeRepository.Link> links = scopes.links(owner);
+        Map<String, TestStanding> standing = links.isEmpty() ? Map.of()
+                : standingsOf(owner, project, Objects.requireNonNull(links.getFirst().milestoneId()));
         List<String> missing = notMet(asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList(), standing);
         Map<TestCaseDemandRepository.Demand, Boolean> out = new LinkedHashMap<>();
         asked.forEach(d -> out.put(d, !missing.contains(d.caseId())));
@@ -162,7 +198,9 @@ public class TestGate {
                     String.join(", ", status.askedBack())), Map.of("target", List.of(entity.token(), id),
                     "cases", status.askedBack()));
         }
-        if (waiverReason == null || (t.members() > 0 && !ctx.session().console())) {
+        // a waiver reason of the author counts only for work that names no case; one that does is the owner's to let go
+        boolean namesCases = t.members() > 0 || !status.outside().isEmpty() || status.milestoneLeft();
+        if (waiverReason == null || (namesCases && !ctx.session().console())) {
             String milestoneId = status.milestoneId();
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("target", List.of(entity.token(), id));
@@ -175,7 +213,11 @@ public class TestGate {
             details.put("error", List.of(String.valueOf(t.errored())));
             details.put("skip", List.of(String.valueOf(t.skipped())));
             details.put("unstable", List.of(String.valueOf(t.unstable())));
-            String summary = t.members() == 0 ? "members=0" : t.unmetSummary();
+            details.put("outside", status.outside());
+            details.put("milestone_left", List.of(String.valueOf(status.milestoneLeft())));
+            String summary = (t.members() == 0 ? "members=0" : t.unmetSummary())
+                    + (status.outside().isEmpty() ? "" : ", outside=" + status.outside().size())
+                    + (status.milestoneLeft() ? ", milestone_left" : "");
             throw new TransitionException(TransitionCode.TESTS_INCOMPLETE, List.of(entity.token(), id, summary,
                     milestoneId == null ? "-" : milestoneId), details);
         }

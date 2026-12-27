@@ -26,7 +26,6 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.error.ValidationException;
@@ -80,7 +79,6 @@ public class TestCaseMigration {
     private final CommonCodeRepository codes;
     private final TestMilestones testMilestones;
     private final TestCaseRepository cases;
-    private final TestCaseSpecs specs;
     private final TestTagRepository tags;
     private final TestScopeRepository scopeRows;
     private final CaseMilestones caseMilestones;
@@ -165,12 +163,13 @@ public class TestCaseMigration {
             Evidence evidence) {
         String projectId = project.id().value();
         List<String> oldIds = TestCaseRepository.ids(wanted.keySet());
-        Map<String, List<TestCaseSpecRepository.Link>> specsOf = specs.ofCases(projectId, oldIds);
-        specs.pin(ctx, project.id(), specsOf.values().stream().flatMap(Collection::stream)
-                .map(TestCaseSpecRepository.Link::specId).distinct().sorted().map(SpecId::of).toList());
         Map<String, List<TestCaseRepository.CaseMilestone>> linksOf = cases.milestonesByCases(projectId, oldIds);
-        List<TestScopeRepository.Selector> selectors = scopeRows.selectorsOfCases(projectId, oldIds);
-        Map<String, MilestoneRepository.Stored> open = pinOpenMilestones(projectId, linksOf.values(), selectors);
+        List<TestScopeRepository.Link> named = scopeRows.linksOfCases(projectId, oldIds);
+        // a specification that is linked to one of the cases stays in the project until its links name the new numbers
+        named.stream().filter(l -> Objects.equals(l.ownerEntity(), HistoryEntity.SPEC.name()))
+                .map(TestScopeRepository.Link::ownerId).distinct().sorted()
+                .forEach(spec -> requireSameProject(ctx, project.id(), SpecId.of(spec)));
+        Map<String, MilestoneRepository.Stored> open = pinOpenMilestones(projectId, linksOf.values(), named);
 
         Instant now = tools.now();
         List<Renumbered> renumbered = numbered(project, wanted, now);
@@ -199,14 +198,11 @@ public class TestCaseMigration {
             recordCase(operation(ctx, rowsOfHistory), r, evidence);
             WriteContext move = operation(ctx, rowsOfHistory);
             recordMove(move, r, linksOf.getOrDefault(r.before().id(), List.of()), open, evidence);
-            for (TestCaseSpecRepository.Link link : specsOf.getOrDefault(r.before().id(), List.of())) {
-                specs.unlink(move, project.id(), r.before().id(), SpecId.of(link.specId()), evidence);
-                specs.link(move, project.id(), r.after().id(), SpecId.of(link.specId()), now, evidence);
-            }
         }
         WriteContext scoped = operation(ctx, rowsOfHistory);
-        selectors.stream().filter(s -> open.containsKey(s.milestoneId()))
-                .forEach(s -> renameInScope(scoped, s, Objects.requireNonNull(newIds.get(s.pattern())), evidence));
+        // a link of a record without a test scope reads no milestone; one of a test scope is renamed while its milestone takes work
+        named.stream().filter(l -> l.milestoneId() == null || open.containsKey(l.milestoneId()))
+                .forEach(l -> renameInLink(scoped, l, Objects.requireNonNull(newIds.get(l.pattern())), evidence));
         for (String milestoneId : open.keySet()) {
             caseMilestones.refresh(projectId, milestoneId);
         }
@@ -220,10 +216,10 @@ public class TestCaseMigration {
 
     /** The milestones that accept work and link or select one of the cases, pinned in the order of their id. */
     private Map<String, MilestoneRepository.Stored> pinOpenMilestones(String project,
-            Collection<List<TestCaseRepository.CaseMilestone>> links, List<TestScopeRepository.Selector> selectors) {
+            Collection<List<TestCaseRepository.CaseMilestone>> links, List<TestScopeRepository.Link> selectors) {
         Set<String> touched = new HashSet<>();
         links.forEach(of -> of.forEach(link -> touched.add(link.milestoneId())));
-        selectors.forEach(s -> touched.add(s.milestoneId()));
+        selectors.stream().map(TestScopeRepository.Link::milestoneId).filter(Objects::nonNull).forEach(touched::add);
         return caseMilestones.holdOpen(project, touched);
     }
 
@@ -314,16 +310,25 @@ public class TestCaseMigration {
         }
     }
 
-    /** Puts the new number in the place of the old one in a selector, which is written once and so is replaced. */
-    private void renameInScope(WriteContext ctx, TestScopeRepository.Selector old, String newId, Evidence evidence) {
-        TestScopeRepository.Selector renamed = new TestScopeRepository.Selector(old.projectId(), old.ownerEntity(),
-                old.ownerId(), old.selectorNo(), old.milestoneId(), old.mode(), old.kind(), newId, old.createdBy(),
-                old.createdAt());
-        scopeRows.deleteSelector(new TestScopeRepository.Owner(old.ownerEntity(), old.ownerId()), old.selectorNo());
-        scopeRows.insertSelector(renamed);
-        tools.append(ctx, entry(old.projectId(), HistoryEntity.TEST_SCOPE, old.ownerId(), HistoryOp.EDIT, old.ownerId(),
-                ChangeSet.empty().with("selector", TestScopeOperation.describe(old), TestScopeOperation.describe(renamed)),
-                evidence).ofMilestone(old.milestoneId()));
+    /** Puts the new number in the place of the old one in a link, which is written once and so is replaced. */
+    private void renameInLink(WriteContext ctx, TestScopeRepository.Link old, String newId, Evidence evidence) {
+        TestScopeRepository.Link renamed = new TestScopeRepository.Link(old.projectId(), old.ownerEntity(),
+                old.ownerId(), old.linkNo(), old.milestoneId(), old.mode(), old.kind(), newId, old.itemKey(), old.itemText(),
+                old.carriedFrom(), old.ruleVerNo(), old.linkedBy(), old.linkedAt());
+        scopeRows.deleteLink(new TestScopeRepository.Owner(old.ownerEntity(), old.ownerId()), old.linkNo());
+        scopeRows.insertLink(renamed);
+        HistoryWriter.Entry entry = entry(old.projectId(), HistoryEntity.TEST_SCOPE, old.ownerId(), HistoryOp.EDIT,
+                old.ownerId(), ChangeSet.empty().with("link", TestLinkOperation.describe(old),
+                        TestLinkOperation.describe(renamed)), evidence);
+        tools.append(ctx, old.milestoneId() == null ? entry : entry.ofMilestone(old.milestoneId()));
+    }
+
+    /** Holds a specification, which must still be of the project of the cases. */
+    private void requireSameProject(WriteContext ctx, ProjectId project, SpecId spec) {
+        ProjectId of = ctx.pinSpec(tools.rows(), spec);
+        if (!Objects.equals(project, of)) {
+            throw ValidationException.invalid("spec", ValidationReason.TARGET_IN_OTHER_PROJECT, project.value());
+        }
     }
 
     private static HistoryWriter.Entry entry(String project, HistoryEntity entity, String id, HistoryOp op, String ownerKey,

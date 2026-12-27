@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
@@ -26,33 +27,43 @@ import org.springframework.validation.annotation.Validated;
 import org.veridger.domain.value.IdOrder;
 
 /**
- * The test scopes of the issues and tasks: the selectors that an author writes and the membership that they give among the
- * enabled test cases of the project that are linked to the milestone of their owner. A selector is written once and deleted
- * when the author takes it away; the membership of an owner is replaced whole each time it is counted again. Like every
- * repository it joins the transaction of its caller and opens none; the callers hold the row of the project.
+ * The links of test cases to the records that they check ({@code test_link}), and the members of the test scope of the issues and
+ * tasks ({@code test_scope_member}). A link names one case, or on an issue or a task it is a rule that picks cases by tag or kind
+ * among the enabled cases linked to the milestone that judges the work; the members are what the links of an issue or a task give.
+ * A link is written once and deleted when the author takes it away; the members of an owner are replaced whole each time they are
+ * counted again. Like every repository it joins the transaction of its caller and opens none; the callers hold the row of the
+ * project.
  */
 @Repository
 @Validated
 @RequiredArgsConstructor
 public class TestScopeRepository {
 
-    /** One selector of a scope. */
-    public record Selector(String projectId, String ownerEntity, String ownerId, @Positive int selectorNo, String milestoneId,
-            TestSelectorMode mode, TestPatternKind kind, String pattern, String createdBy, Instant createdAt) {
+    /**
+     * One link of a record. {@code milestoneId} is the milestone that judges an issue or a task and null for the other records;
+     * {@code itemKey} and {@code itemText} name the item of a specification or a task that the case checks, as it read when the link
+     * was made or carried; {@code carriedFrom} is the item that a carried link checked before; {@code ruleVerNo} is the version of a
+     * work rule when the link was made.
+     */
+    public record Link(String projectId, String ownerEntity, String ownerId, @Positive int linkNo, @Nullable String milestoneId,
+            TestSelectorMode mode, TestPatternKind kind, String pattern, @Nullable String itemKey, @Nullable String itemText,
+            @Nullable String carriedFrom, @Nullable Long ruleVerNo, String linkedBy, Instant linkedAt) {
+
+        /** Whether the link is a rule that picks cases, rather than the link of one case that it includes. */
+        public boolean rule() {
+            return kind != TestPatternKind.CASE || mode != TestSelectorMode.INCLUDE;
+        }
     }
 
-    /** An owner of a scope: an issue or a task, by the token of its entity in upper case. */
+    /** An owner of links: a record, by the name of its {@code HistoryEntity}. */
     public record Owner(String entity, String id) {
     }
 
-    private static final String SELECTOR_COLUMNS = "project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, "
-            + "pattern_kind, pattern, created_by, created_at";
-
+    private static final String LINK_COLUMNS = "project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, "
+            + "pattern_kind, pattern, item_key, item_text, carried_from, rule_ver_no, linked_by, linked_at";
     private static final int BATCH = 1000;
-
     private static final List<String> MEMBER_COLUMNS = List.of("owner_entity", "owner_id", "case_id", "project_id",
             "milestone_id");
-
     /** The primary key of {@code test_scope_member}, its only unique key. */
     private static final List<String> MEMBER_KEY = List.of("owner_entity", "owner_id", "case_id");
 
@@ -60,54 +71,87 @@ public class TestScopeRepository {
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
 
-    // ---- selectors
+    // ---- links
 
-    /** The selectors of an owner in the order of their number. */
-    public List<Selector> selectors(Owner owner) {
-        return jdbc.sql("SELECT " + SELECTOR_COLUMNS + " FROM test_selector WHERE owner_entity = :entity AND owner_id = :id "
-                + "ORDER BY selector_no")
-                .param("entity", owner.entity()).param("id", owner.id()).query((rs, _) -> selectorRow(rs)).list();
+    /** The links of an owner in the order of their number. */
+    public List<Link> links(Owner owner) {
+        return jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE owner_entity = :entity AND owner_id = :id "
+                + "ORDER BY link_no")
+                .param("entity", owner.entity()).param("id", owner.id()).query((rs, _) -> linkRow(rs)).list();
     }
 
-    /** The selectors of the owners in a milestone, by owner, each list in the order of the number. */
-    public Map<Owner, List<Selector>> selectorsOfMilestone(String project, String milestone) {
-        Map<Owner, List<Selector>> out = new LinkedHashMap<>();
-        jdbc.sql("SELECT " + SELECTOR_COLUMNS + " FROM test_selector WHERE project_id = :project AND milestone_id = :milestone "
-                + "ORDER BY owner_entity, owner_id, selector_no")
-                .param("project", project).param("milestone", milestone).query((rs, _) -> selectorRow(rs)).list()
-                .forEach(s -> out.computeIfAbsent(new Owner(s.ownerEntity(), s.ownerId()), _ -> new ArrayList<>()).add(s));
+    /** The links of the owners of a kind among {@code ids}, by owner, each list in the order of the number. */
+    public Map<Owner, List<Link>> linksOf(String entity, Collection<String> ids) {
+        Map<Owner, List<Link>> out = new LinkedHashMap<>();
+        InLists.read(List.copyOf(ids), chunk -> jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE owner_entity = :entity "
+                + "AND owner_id IN (:ids) ORDER BY owner_id, link_no")
+                .param("entity", entity).param("ids", chunk).query((rs, _) -> linkRow(rs)).list())
+                .forEach(l -> out.computeIfAbsent(new Owner(l.ownerEntity(), l.ownerId()), _ -> new ArrayList<>()).add(l));
         return out;
     }
 
-    /** The number the next selector of an owner takes: one more than the highest it has had and still has. */
-    public int nextSelectorNo(Owner owner) {
-        Integer max = jdbc.sql("SELECT MAX(selector_no) FROM test_selector WHERE owner_entity = :entity AND owner_id = :id")
+    /** The links of the owners in a milestone, by owner, each list in the order of the number. */
+    public Map<Owner, List<Link>> linksOfMilestone(String project, String milestone) {
+        Map<Owner, List<Link>> out = new LinkedHashMap<>();
+        jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link WHERE project_id = :project AND milestone_id = :milestone "
+                + "ORDER BY owner_entity, owner_id, link_no")
+                .param("project", project).param("milestone", milestone).query((rs, _) -> linkRow(rs)).list()
+                .forEach(l -> out.computeIfAbsent(new Owner(l.ownerEntity(), l.ownerId()), _ -> new ArrayList<>()).add(l));
+        return out;
+    }
+
+    /** The number the next link of an owner takes: one more than the highest it has had and still has. */
+    public int nextLinkNo(Owner owner) {
+        Integer max = jdbc.sql("SELECT MAX(link_no) FROM test_link WHERE owner_entity = :entity AND owner_id = :id")
                 .param("entity", owner.entity()).param("id", owner.id()).query(Integer.class).optional().orElse(0);
         return max + 1;
     }
 
-    /** The selectors of a project that name one of the cases by its number, in the order of the owner and of their number. */
-    public List<Selector> selectorsOfCases(String project, Collection<String> caseIds) {
-        return InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT " + SELECTOR_COLUMNS + " FROM test_selector "
+    /** The links of a project that name one of the cases by its number, in the order of the owner and of their number. */
+    public List<Link> linksOfCases(String project, Collection<String> caseIds) {
+        return InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT " + LINK_COLUMNS + " FROM test_link "
                 + "WHERE project_id = :project AND pattern_kind = :kind AND pattern IN (:ids) "
-                + "ORDER BY owner_entity, owner_id, selector_no")
+                + "ORDER BY owner_entity, owner_id, link_no")
                 .param("project", project).param("kind", TestPatternKind.CASE.name()).param("ids", chunk)
-                .query((rs, _) -> selectorRow(rs)).list());
+                .query((rs, _) -> linkRow(rs)).list());
     }
 
-    public void insertSelector(@Valid Selector s) {
-        jdbc.sql("INSERT INTO test_selector (" + SELECTOR_COLUMNS + ") VALUES (:project, :entity, :owner, :no, :milestone, "
-                + ":mode, :kind, :pattern, :by, :at)")
-                .param("project", s.projectId()).param("entity", s.ownerEntity()).param("owner", s.ownerId())
-                .param("no", s.selectorNo()).param("milestone", s.milestoneId()).param("mode", s.mode().name())
-                .param("kind", s.kind().name()).param("pattern", s.pattern()).param("by", s.createdBy())
-                .param("at", UtcTime.toDb(s.createdAt())).update();
+    /** The ids of the cases of a project that some link names by its number. */
+    public Set<String> linkedCases(String project) {
+        return new LinkedHashSet<>(jdbc.sql("SELECT DISTINCT pattern FROM test_link WHERE project_id = :project "
+                + "AND pattern_kind = :kind AND link_mode = :mode ORDER BY pattern")
+                .param("project", project).param("kind", TestPatternKind.CASE.name())
+                .param("mode", TestSelectorMode.INCLUDE.name()).query((rs, _) -> rs.getString(1)).list());
     }
 
-    /** Deletes one selector of an owner; whether there was one. */
-    public boolean deleteSelector(Owner owner, int selectorNo) {
-        return jdbc.sql("DELETE FROM test_selector WHERE owner_entity = :entity AND owner_id = :id AND selector_no = :no")
-                .param("entity", owner.entity()).param("id", owner.id()).param("no", selectorNo).update() == 1;
+    public void insertLink(@Valid Link l) {
+        jdbc.sql("INSERT INTO test_link (" + LINK_COLUMNS + ") VALUES (:project, :entity, :owner, :no, :milestone, :mode, :kind, "
+                + ":pattern, :itemKey, :itemText, :carriedFrom, :ruleVer, :by, :at)")
+                .param("project", l.projectId()).param("entity", l.ownerEntity()).param("owner", l.ownerId())
+                .param("no", l.linkNo()).param("milestone", l.milestoneId()).param("mode", l.mode().name())
+                .param("kind", l.kind().name()).param("pattern", l.pattern()).param("itemKey", l.itemKey())
+                .param("itemText", l.itemText()).param("carriedFrom", l.carriedFrom()).param("ruleVer", l.ruleVerNo())
+                .param("by", l.linkedBy()).param("at", UtcTime.toDb(l.linkedAt())).update();
+    }
+
+    /** Points a link at another item of its record, which it checks from now on; whether there was such a link. */
+    public boolean carry(Owner owner, int linkNo, String itemKey, String itemText, String from) {
+        return jdbc.sql("UPDATE test_link SET item_key = :key, item_text = :text, carried_from = :from "
+                + "WHERE owner_entity = :entity AND owner_id = :id AND link_no = :no")
+                .param("key", itemKey).param("text", itemText).param("from", from).param("entity", owner.entity())
+                .param("id", owner.id()).param("no", linkNo).update() == 1;
+    }
+
+    /** Deletes one link of an owner; whether there was one. */
+    public boolean deleteLink(Owner owner, int linkNo) {
+        return jdbc.sql("DELETE FROM test_link WHERE owner_entity = :entity AND owner_id = :id AND link_no = :no")
+                .param("entity", owner.entity()).param("id", owner.id()).param("no", linkNo).update() == 1;
+    }
+
+    /** Deletes every link of an owner, as when the record leaves its project; how many there were. */
+    public int deleteLinks(Owner owner) {
+        return jdbc.sql("DELETE FROM test_link WHERE owner_entity = :entity AND owner_id = :id")
+                .param("entity", owner.entity()).param("id", owner.id()).update();
     }
 
     // ---- membership
@@ -204,10 +248,11 @@ public class TestScopeRepository {
                 .param("project", project).param("milestone", milestone).param("case", caseId).update();
     }
 
-    private static Selector selectorRow(ResultSet rs) throws SQLException {
-        return new Selector(rs.getString("project_id"), rs.getString("owner_entity"), rs.getString("owner_id"),
-                rs.getInt("selector_no"), rs.getString("milestone_id"), TestSelectorMode.valueOf(rs.getString("sel_mode")),
-                TestPatternKind.valueOf(rs.getString("pattern_kind")), rs.getString("pattern"), rs.getString("created_by"),
-                Objects.requireNonNull(UtcTime.read(rs, "created_at")));
+    private static Link linkRow(ResultSet rs) throws SQLException {
+        return new Link(rs.getString("project_id"), rs.getString("owner_entity"), rs.getString("owner_id"),
+                rs.getInt("link_no"), rs.getString("milestone_id"), TestSelectorMode.valueOf(rs.getString("link_mode")),
+                TestPatternKind.valueOf(rs.getString("pattern_kind")), rs.getString("pattern"), rs.getString("item_key"),
+                rs.getString("item_text"), rs.getString("carried_from"), rs.getObject("rule_ver_no", Long.class),
+                rs.getString("linked_by"), Objects.requireNonNull(UtcTime.read(rs, "linked_at")));
     }
 }

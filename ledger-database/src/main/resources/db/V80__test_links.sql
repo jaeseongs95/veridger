@@ -1,0 +1,52 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+
+-- V80: one way to link a test case to what it checks. A link belongs to a record that a case checks: an issue, a task, a
+-- specification, an observed case of an issue, a decision record, a work rule or a purpose. A link names one case (CASE), and on an
+-- issue or a task it may also be a rule that picks cases of the milestone that judges the work by tag (TAG) or by kind (KIND),
+-- each to include or to exclude. A link of a specification or a task may name the item of the record that the case checks: the
+-- digest of the text of one entry of the top-level list in the acceptance criteria or the success condition, with the text as it
+-- was when the link was made.
+--
+-- Until now the selectors of the test scope of issues and tasks (test_selector) and the links of cases to specifications
+-- (test_case_spec) were two ways. Their rows move here unchanged, and the two tables go. The members of the test scope of an issue
+-- or a task (test_scope_member) stay as they are: the same links pick the same cases.
+-- MigrationDataCheckRepository locks test_selector and test_case_spec before the first statement of this file, so no row written in
+-- between is lost.
+
+CREATE TABLE test_link (
+  project_id   VARCHAR(64)   NOT NULL,
+  owner_entity VARCHAR(20)   NOT NULL,
+  owner_id     VARCHAR(200)  NOT NULL,
+  link_no      INTEGER       NOT NULL,
+  milestone_id VARCHAR(200),
+  link_mode    VARCHAR(10)   NOT NULL,
+  pattern_kind VARCHAR(10)   NOT NULL,
+  pattern      VARCHAR(1000) NOT NULL,
+  item_key     VARCHAR(64),
+  item_text    VARCHAR(4000),
+  carried_from VARCHAR(64),
+  rule_ver_no  BIGINT,
+  linked_by    VARCHAR(200)  NOT NULL,
+  linked_at    TIMESTAMP     NOT NULL,
+  CONSTRAINT pk_test_link PRIMARY KEY (owner_entity, owner_id, link_no),
+  CONSTRAINT fk_tlink_project FOREIGN KEY (project_id) REFERENCES project (id),
+  CONSTRAINT fk_tlink_milestone FOREIGN KEY (milestone_id) REFERENCES milestone (id)
+);
+CREATE INDEX ix_tlink_milestone ON test_link (milestone_id, owner_entity, owner_id);
+CREATE INDEX ix_tlink_pattern ON test_link (project_id, pattern_kind, pattern);
+
+INSERT INTO test_link (project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, pattern_kind, pattern, linked_by,
+    linked_at)
+SELECT project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, pattern_kind, pattern, created_by, created_at
+FROM test_selector;
+
+INSERT INTO test_link (project_id, owner_entity, owner_id, link_no, milestone_id, link_mode, pattern_kind, pattern, linked_by,
+    linked_at)
+SELECT s.project_id, 'SPEC', s.spec_id,
+       ROW_NUMBER() OVER (PARTITION BY s.spec_id ORDER BY s.linked_at, c.kind_code, c.kind_seq),
+       NULL, 'INCLUDE', 'CASE', s.case_id, s.linked_by, s.linked_at
+FROM test_case_spec s
+JOIN test_case c ON c.project_id = s.project_id AND c.id = s.case_id;
+
+DROP TABLE test_case_spec;
+DROP TABLE test_selector;

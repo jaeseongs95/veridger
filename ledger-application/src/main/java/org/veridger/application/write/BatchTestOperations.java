@@ -12,14 +12,14 @@ import org.veridger.domain.rule.Channel;
 @RequiredArgsConstructor
 class BatchTestOperations {
 
-    private final TestScopeOperation testScope;
+    private final TestLinkOperation testLink;
     private final TestTagOperation testTag;
     private final TestCaseSaveOperation testCaseSave;
 
-    WriteResult testScope(@Nullable String actor, String boundKey, BatchOpInput.TestScope t, String id, @Nullable BatchBuffer batch) {
-        return testScope.run(actor, boundKey, Channel.AUTHOR,
-                new TestScopeCommand(id, t.projectId(), t.entity(), t.id(), t.action(), t.milestoneId(),
-                        t.milestone(), t.mode(), t.kind(), t.pattern(), t.selectorNo(), t.reason()), batch);
+    WriteResult testLink(@Nullable String actor, String boundKey, BatchOpInput.TestLink t, String id, @Nullable BatchBuffer batch) {
+        return testLink.run(actor, boundKey, Channel.AUTHOR,
+                new TestLinkCommand(id, t.projectId(), t.entity(), t.id(), t.action(), t.milestoneId(),
+                        t.milestone(), t.mode(), t.kind(), t.pattern(), t.item(), t.linkNo(), t.reason()), batch);
     }
 
     WriteResult testTag(@Nullable String actor, String boundKey, BatchOpInput.TestTag t, String id, @Nullable BatchBuffer batch) {
@@ -33,6 +33,6 @@ class BatchTestOperations {
                 new TestCaseSaveCommand(id, tc.projectId(), tc.id(), tc.expectedVersion(), tc.kind(), tc.title(), tc.summary(),
                         tc.purpose(), tc.preconditions(), tc.inputs(), tc.steps(), tc.expectedResult(),
                         tc.postconditions(), tc.environment(), tc.priority(), tc.tags(), tc.state(),
-                        tc.milestoneIds(), tc.milestones(), tc.specIds(), tc.reason()), batch);
+                        tc.milestoneIds(), tc.milestones(), tc.reason()), batch);
     }
 }

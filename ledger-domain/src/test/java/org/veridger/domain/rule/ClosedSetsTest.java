@@ -77,7 +77,6 @@ class ClosedSetsTest {
         assertThat(LinkKind.ofToken("issue_task")).isEqualTo(LinkKind.ISSUE_TASK);
         assertThat(LinkKind.ofToken("issue_spec")).isEqualTo(LinkKind.ISSUE_SPEC);
         assertThat(LinkKind.ofToken("spec_task")).isEqualTo(LinkKind.SPEC_TASK);
-        assertThat(LinkKind.ofToken("test_case_spec")).isEqualTo(LinkKind.TEST_CASE_SPEC);
         assertThat(LinkKind.ofToken("related")).isEqualTo(LinkKind.RELATION);
     }
 

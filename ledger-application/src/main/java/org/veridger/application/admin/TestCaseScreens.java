@@ -151,12 +151,12 @@ public class TestCaseScreens {
         return canonical;
     }
 
-    /** Links or unlinks a single case and a specification that it checks from the detail page. */
+    /** Links a single case to a specification that it checks from the detail page, or takes one link of it away. */
     public String changeCaseSpec(OwnerIdentity owner, @Nullable String caseId, @Nullable String specId,
-            boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
+            @Nullable Integer linkNo, boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(caseId);
         failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
-        consoleTests.changeCaseSpec(owner, canonical, specId, remove, FormOperationKey.required(operationKey));
+        consoleTests.changeCaseSpec(owner, canonical, specId, linkNo, remove, FormOperationKey.required(operationKey));
         return canonical;
     }
 
@@ -236,7 +236,7 @@ public class TestCaseScreens {
         Map<String, String> unlinkKeys = new LinkedHashMap<>();
         rawMilestones.forEach(m -> unlinkKeys.put(m.milestoneId(), FormOperationKey.fresh()));
         Map<String, String> specUnlinkKeys = new LinkedHashMap<>();
-        specViews.forEach(s -> specUnlinkKeys.put(s.id(), FormOperationKey.fresh()));
+        specViews.forEach(s -> specUnlinkKeys.put(s.id() + "#" + s.linkNo(), FormOperationKey.fresh()));
 
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("testCase", caseView);
@@ -274,7 +274,7 @@ public class TestCaseScreens {
         String key = FormOperationKey.required(form.operationKey());
         return consoleTests.createCase(owner, new CreateCaseCommand(form.project(), form.kind(), form.title(), form.summary(),
                 form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
-                form.postconditions(), form.environment(), form.priority(), form.tags(), form.milestoneIds(), null,
+                form.postconditions(), form.environment(), form.priority(), form.tags(), form.milestoneIds(),
                 key)).id();
     }
 

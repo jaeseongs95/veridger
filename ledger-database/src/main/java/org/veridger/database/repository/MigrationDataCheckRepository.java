@@ -30,6 +30,9 @@ import org.veridger.domain.value.TestCaseText;
  *     first and the history last, in the order in which a write reaches them.
  * <li>{@code V64__test_tags.sql} turns the tags of each case and of the scope selectors into records of the project, whose names
  *     hold {@value TestCaseText#MAX_TAG_NAME} characters. The checks count the cases and the selectors with a longer tag.
+ * <li>{@code V80__test_links.sql} moves the selectors of the test scopes and the links of cases to specifications into one table
+ *     of links and drops the two tables. It can refuse no row, so it has no check, but both tables are locked: a selector or a link
+ *     written in between would be lost.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
@@ -87,7 +90,8 @@ public class MigrationDataCheckRepository {
             "V62__history_milestones.sql", List.of(SqlBuilder.LockTable.MILESTONE,
                     SqlBuilder.LockTable.MILESTONE_CRITERION, SqlBuilder.LockTable.MILESTONE_ITEM,
                     SqlBuilder.LockTable.TEST_CASE_MILESTONE, SqlBuilder.LockTable.HISTORY),
-            "V64__test_tags.sql", List.of(SqlBuilder.LockTable.TEST_CASE, SqlBuilder.LockTable.TEST_SELECTOR));
+            "V64__test_tags.sql", List.of(SqlBuilder.LockTable.TEST_CASE, SqlBuilder.LockTable.TEST_SELECTOR),
+            "V80__test_links.sql", List.of(SqlBuilder.LockTable.TEST_SELECTOR, SqlBuilder.LockTable.TEST_CASE_SPEC));
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
             "V59__test_case_alias_project_keys.sql", List.of(

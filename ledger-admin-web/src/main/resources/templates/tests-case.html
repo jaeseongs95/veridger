@@ -84,11 +84,13 @@
             <div>
               <a th:href="@{/specs/detail(id=${s.id()})}" th:text="${s.id() + ' - ' + s.title()}">PRJ-S-0001 - Title</a>
               <span class="badge" th:data-state="${s.status()}" th:text="${@labels.specStatus(s.status())}">Draft</span>
+              <p th:if="${s.itemText() != null}" class="hint" th:text="${s.itemText()}">The item of the criteria it checks</p>
             </div>
             <form method="post" th:action="@{/tests/{id}/specs(id=${testCase.id()})}">
               <input type="hidden" name="specId" th:value="${s.id()}">
+              <input type="hidden" name="linkNo" th:value="${s.linkNo()}">
               <input type="hidden" name="remove" value="true">
-              <input type="hidden" name="operationKey" th:value="${specUnlinkOperationKeys[s.id()]}">
+              <input type="hidden" name="operationKey" th:value="${specUnlinkOperationKeys[s.id() + '#' + s.linkNo()]}">
               <button type="submit" class="secondary btn-sm" th:attr="aria-label=#{milestones.unlinkNamed(${s.id()})}"
                       th:text="#{milestones.unlink}">Unlink</button>
             </form>

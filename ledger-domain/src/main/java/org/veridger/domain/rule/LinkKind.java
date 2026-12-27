@@ -20,7 +20,6 @@ public enum LinkKind implements Token {
     SPEC_TASK("spec_task"),
     ISSUE_RULE("issue_rule"),
     TEST_CASE_MILESTONE("test_case_milestone"),
-    TEST_CASE_SPEC("test_case_spec"),
     RELATION("relation");
 
     @Getter

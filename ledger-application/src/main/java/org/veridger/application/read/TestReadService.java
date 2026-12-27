@@ -79,16 +79,20 @@ public class TestReadService {
     }
 
     /**
-     * One project-owned test case with its full specification for QA, the test that checks it (none when no sync linked one), and
-     * the milestones and specifications it is linked to.
+     * One project-owned test case with its full specification for QA, the test that checks it (none when no sync linked one), the
+     * milestones it is linked to, and the records that are linked to it as checked by it ({@code checks}).
      */
     public record CaseRow(String id, String kind, String title, @Nullable String summary, String purpose,
             @Nullable String preconditions,
             @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
             @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
             List<String> tags, @Nullable String priorId, String state, long version, @Nullable TestRow test,
-            List<String> milestoneIds, List<String> specIds, String createdBy, Instant createdAt, String updatedBy,
+            List<String> milestoneIds, List<CheckRef> checks, String createdBy, Instant createdAt, String updatedBy,
             Instant updatedAt) {
+    }
+
+    /** A record that a test case checks: its kind as the name of {@code op=test_link} takes it, and its id. */
+    public record CheckRef(String entity, String id) {
     }
 
     /** One test run in short. */
@@ -117,13 +121,24 @@ public class TestReadService {
             String standing) {
     }
 
-    /** One selector of a test scope. */
-    public record SelectorRow(int selectorNo, String mode, String kind, String pattern, String createdBy,
-            Instant createdAt) {
+    /**
+     * One link of a record to the cases that check it. {@code itemNo} and {@code itemText} are the item that the case checks, as the
+     * text of the record reads now; {@code recheck} tells that the item it names is no longer in the text, and {@code itemText} is
+     * then the text as it read when the link was made; {@code carried} tells that the link was carried from another item.
+     */
+    public record LinkRow(int linkNo, String mode, String kind, String pattern, @Nullable Integer itemNo,
+            @Nullable String itemText, boolean carried, boolean recheck, String linkedBy, Instant linkedAt) {
     }
 
-    /** The owner of a test scope: an issue or a task, the milestone it targets, and its selectors. */
-    public record ScopeRow(String entity, String id, @Nullable String milestoneId, List<SelectorRow> selectors) {
+    /** One item of a specification or a task, with the cases that links name as checking it. */
+    public record ItemRow(int no, String text, List<String> caseIds) {
+    }
+
+    /**
+     * A record with its links to the cases that check it: an issue, a task, a specification, an observed case of an issue, a decision
+     * record or a work rule; for an issue or a task the milestone that judges it, and for a specification or a task its items.
+     */
+    public record LinksRow(String entity, String id, @Nullable String milestoneId, List<LinkRow> links, List<ItemRow> items) {
     }
 
     /** One tag of the project; {@code version} is the version to pass to a change of it. */
@@ -134,15 +149,15 @@ public class TestReadService {
     public record View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
             @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
             @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
-            boolean truncated, @Nullable String nextCursor, @Nullable ScopeRow scope,
+            boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links,
             @Nullable List<TagRow> tags, @Nullable MilestoneCoverage coverage) {
 
         /** A view without the code coverage of a milestone, which only the list of its runs has. */
         public View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
                 @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
                 @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
-                boolean truncated, @Nullable String nextCursor, @Nullable ScopeRow scope, @Nullable List<TagRow> tags) {
-            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, scope,
+                boolean truncated, @Nullable String nextCursor, @Nullable LinksRow links, @Nullable List<TagRow> tags) {
+            this(view, projectId, milestoneId, tally, testCase, run, cases, runs, results, gaps, truncated, nextCursor, links,
                     tags, null);
         }
     }
@@ -160,7 +175,7 @@ public class TestReadService {
     private final TestMilestones milestones;
     private final TestCaseRepository caseRepo;
     private final CaseRows caseRows;
-    private final ScopeReads scopeReads;
+    private final LinkReads linkReads;
     private final TestTagRepository tags;
     private final TestRunRepository runs;
     private final TestStandings standings;
@@ -187,7 +202,7 @@ public class TestReadService {
             case RUNS -> runList(project, q, limit);
             case RUN -> run(project, id, unmetOnly, limit, q.cursor());
             case GAPS -> gaps(project, q, limit);
-            case SCOPE -> scope(project, id, limit, q.cursor());
+            case LINKS -> links(project, id, limit, q.cursor());
             case TAGS -> tagList(project, limit, q.cursor());
         };
     }
@@ -283,25 +298,25 @@ public class TestReadService {
                 page.items(), page.truncated(), page.nextCursor(), null, null);
     }
 
-    private View scope(String project, @Nullable String id, int limit, @Nullable String cursor) {
+    private View links(String project, @Nullable String id, int limit, @Nullable String cursor) {
         if (id == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
-        ScopeReads.Scope scope = scopeReads.of(project, id);
-        ScopeRow row = scope.row();
+        LinkReads.Links links = linkReads.of(project, id);
+        LinksRow row = links.row();
         String milestoneId = row.milestoneId();
         if (milestoneId == null) {
-            return new View("scope", project, null, TestTally.EMPTY, null, null, null, null, null, List.of(),
+            return new View("links", project, null, TestTally.EMPTY, null, null, null, null, null, List.of(),
                     false, null, row, null);
         }
-        Filter filter = Filter.of(project, milestoneId, "scope", row.id(), false);
+        Filter filter = Filter.of(project, milestoneId, "links", row.id(), false);
         String after = cursors.decode(cursor, PageCursor.Kind.TESTS, filter).map(Cursors.Position::id).orElse("");
-        Map<String, TestStanding> inScope = scope.standings();
+        Map<String, TestStanding> inScope = links.standings();
         List<Map.Entry<String, TestStanding>> rows = inScope.entrySet().stream()
                 .filter(e -> IdOrder.BY_NUMBER.compare(e.getKey(), after) > 0)
                 .sorted(Map.Entry.comparingByKey(IdOrder.BY_NUMBER)).limit(limit + 1L).toList();
         Page<GapRow> page = page(rows, limit, filter, caseRows.gapRows(project, rows), Map.Entry::getKey);
-        return new View("scope", project, milestoneId,
+        return new View("links", project, milestoneId,
                 TestTally.of(inScope.values()), null, null, null, null, null,
                 page.items(), page.truncated(), page.nextCursor(), row, null);
     }

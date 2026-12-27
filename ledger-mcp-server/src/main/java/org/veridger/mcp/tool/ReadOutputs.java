@@ -177,12 +177,20 @@ public final class ReadOutputs {
     }
 
     /**
-     * A test case that checks a specification. {@code standings} has one entry for each milestone in which the case is active and
-     * enabled; {@code without_test} tells that no test of a synced suite carries its number.
+     * A link of a test case that checks a specification ({@code link_no}, the number that {@code ledger_batch op=test_link} takes).
+     * {@code item_no} and {@code item_text} are the item of the acceptance criteria that the case checks, absent for a case that
+     * checks the whole specification; {@code recheck} tells that the text of that item changed since the link was made, so the case
+     * is to be checked again and the link carried ({@code item_text} is then the old text). {@code standings} has one entry for
+     * each milestone in which the case is active and enabled; {@code without_test} tells that no test of a synced suite carries its
+     * number.
      */
-    public record SpecCase(@JsonProperty("case_id") String caseId, @JsonProperty("kind") String kind,
-            @JsonProperty("title") String title, @JsonProperty("state") String state,
-            @JsonProperty("without_test") boolean withoutTest, @JsonProperty("standings") List<CaseStanding> standings) {
+    public record SpecCase(@JsonProperty("link_no") int linkNo, @JsonProperty("case_id") String caseId,
+            @JsonProperty("kind") String kind, @JsonProperty("title") String title, @JsonProperty("state") String state,
+            @JsonProperty("without_test") boolean withoutTest,
+            @JsonProperty("item_no") @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer itemNo,
+            @JsonProperty("item_text") @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String itemText,
+            @JsonProperty("recheck") @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean recheck,
+            @JsonProperty("standings") List<CaseStanding> standings) {
     }
 
     /** Where a test case stands in one milestone: MET, or why it does not count yet. */
@@ -454,8 +462,8 @@ public final class ReadOutputs {
                 s.createdAt(), s.updatedAt(), s.createdBy(), s.completedBy(), lastChange(s.lastChange()),
                 deliverables(s.deliverables()), s.childSpecs(), s.tasks(), s.issues(),
                 changes(s.recentChanges()), milestoneRefs(s.milestones()),
-                s.testCases().stream().map(c -> new SpecCase(c.caseId(), c.kind(), c.title(), c.state(), c.withoutTest(),
-                        c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
+                s.testCases().stream().map(c -> new SpecCase(c.linkNo(), c.caseId(), c.kind(), c.title(), c.state(),
+                        c.withoutTest(), c.itemNo(), c.itemText(), c.recheck(), c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
                                 .toList())).toList(), verification, reviewNotice);
     }
 

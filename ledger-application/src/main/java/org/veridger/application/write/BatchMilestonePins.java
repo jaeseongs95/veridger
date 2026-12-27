@@ -94,7 +94,7 @@ class BatchMilestonePins {
 
     /** Whether {@code op} is a test scope that takes its milestone from the milestones its issue or task is linked to. */
     private static boolean readsItemMilestones(BatchOpInput op) {
-        return op instanceof BatchOpInput.TestScope s && given(s.milestoneId()).isEmpty() && given(s.milestone()).isEmpty();
+        return op instanceof BatchOpInput.TestLink s && given(s.milestoneId()).isEmpty() && given(s.milestone()).isEmpty();
     }
 
     /**
@@ -137,7 +137,7 @@ class BatchMilestonePins {
                     }
                 }
             });
-            case BatchOpInput.TestScope s -> BatchLockPlanner.projectId(s.projectId()).ifPresent(p -> {
+            case BatchOpInput.TestLink s -> BatchLockPlanner.projectId(s.projectId()).ifPresent(p -> {
                 if (readsItemMilestones(s)) {
                     addScopeMilestone(s.entity(), s.id(), keys);
                     addItemMilestones(p, s.entity(), s.id(), keys);
@@ -209,7 +209,9 @@ class BatchMilestonePins {
         if (entity.isEmpty() || id.isEmpty()) {
             return;
         }
-        testScopes.selectors(new TestScopeRepository.Owner(entity.orElseThrow().name(), id.orElseThrow())).stream()
-                .findFirst().ifPresent(s -> keys.add(new MilestonePinKey(s.projectId(), s.milestoneId())));
+        // only the links of an issue or a task read a milestone
+        testScopes.links(new TestScopeRepository.Owner(entity.orElseThrow().name(), id.orElseThrow())).stream()
+                .findFirst().filter(l -> l.milestoneId() != null)
+                .ifPresent(l -> keys.add(new MilestonePinKey(l.projectId(), Objects.requireNonNull(l.milestoneId()))));
     }
 }

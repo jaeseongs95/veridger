@@ -136,6 +136,7 @@ public class SqlBuilder {
         TEST_CASE_ALIAS("test_case_alias", "LOCK TABLE test_case_alias IN EXCLUSIVE MODE"),
         TEST_SELECTOR("test_selector", "LOCK TABLE test_selector IN EXCLUSIVE MODE"),
         TEST_SCOPE_MEMBER("test_scope_member", "LOCK TABLE test_scope_member IN EXCLUSIVE MODE"),
+        TEST_CASE_SPEC("test_case_spec", "LOCK TABLE test_case_spec IN EXCLUSIVE MODE"),
         MILESTONE("milestone", "LOCK TABLE milestone IN EXCLUSIVE MODE"),
         MILESTONE_CRITERION("milestone_criterion", "LOCK TABLE milestone_criterion IN EXCLUSIVE MODE"),
         MILESTONE_ITEM("milestone_item", "LOCK TABLE milestone_item IN EXCLUSIVE MODE"),

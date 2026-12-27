@@ -18,7 +18,10 @@ import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.LinkedTestRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCaseSpecRepository;
+import java.util.HashMap;
+import java.util.Objects;
+import org.veridger.domain.model.Spec;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.domain.rule.TestTagState;
@@ -43,8 +46,11 @@ public class TestCaseViews {
             boolean disabled) {
     }
 
-    /** One specification that a case checks. */
-    public record CaseSpecView(String id, String title, String status) {
+    /**
+     * One link of a specification to a case that checks it: the specification, the number of the link, and the item of its
+     * acceptance criteria that the case checks as the link names it (null for the whole specification).
+     */
+    public record CaseSpecView(String id, String title, String status, int linkNo, @Nullable String itemText) {
     }
 
     /** One catalog case row (used in both list and detail views); {@code test} is null when no test is linked to it. */
@@ -63,7 +69,6 @@ public class TestCaseViews {
 
     private final LinkedTestRepository linkedTests;
     private final TestTagRepository testTags;
-    private final TestCaseSpecRepository specLinks;
     private final SpecRepository specs;
     private final TestScopeRepository scopes;
 
@@ -99,13 +104,17 @@ public class TestCaseViews {
                 c.version(), msViews, c.createdBy(), c.createdAt(), c.updatedBy(), c.updatedAt());
     }
 
-    /** The specifications that a case checks, in the order of their ids. */
+    /** The links of specifications to a case, in the order of the ids of the specifications and of the links. */
     List<CaseSpecView> specs(String project, String caseId) {
-        List<SpecId> ids = specLinks.specsOfCases(project, List.of(caseId)).getOrDefault(caseId, List.of()).stream()
-                .map(link -> SpecId.of(link.specId())).toList();
-        return InLists.read(ids, specs::findByIdIn).stream()
-                .map(s -> new CaseSpecView(s.id().value(), s.title(), s.status().name()))
-                .sorted(Comparator.comparing(CaseSpecView::id, IdOrder.BY_NUMBER)).toList();
+        List<TestScopeRepository.Link> links = scopes.linksOfCases(project, List.of(caseId)).stream()
+                .filter(l -> Objects.equals(l.ownerEntity(), HistoryEntity.SPEC.name())).toList();
+        Map<String, Spec> found = new HashMap<>();
+        InLists.read(links.stream().map(l -> SpecId.of(l.ownerId())).distinct().toList(), specs::findByIdIn)
+                .forEach(s -> found.put(s.id().value(), s));
+        return links.stream().filter(l -> found.containsKey(l.ownerId())).map(l -> {
+            Spec s = found.get(l.ownerId());
+            return new CaseSpecView(s.id().value(), s.title(), s.status().name(), l.linkNo(), l.itemText());
+        }).sorted(Comparator.comparing(CaseSpecView::id, IdOrder.BY_NUMBER).thenComparingInt(CaseSpecView::linkNo)).toList();
     }
 
     /**

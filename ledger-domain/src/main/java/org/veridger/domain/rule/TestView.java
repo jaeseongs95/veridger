@@ -8,7 +8,8 @@ import org.veridger.domain.value.Token;
 
 /**
  * What a read of the test cases of a project shows: the project catalog, one test case detail, the runs of a milestone,
- * one run with its results, the unmet gaps of a milestone, the scope of an issue/task, or the tags of the project.
+ * one run with its results, the unmet gaps of a milestone, the links of a record to the cases that check it, or the tags of the
+ * project.
  */
 @RequiredArgsConstructor
 public enum TestView implements Token {
@@ -17,8 +18,11 @@ public enum TestView implements Token {
     RUNS("runs"),
     RUN("run"),
     GAPS("gaps"),
-    /** The selectors of the test scope of an issue or a task ({@code id}) and where the cases of the scope stand. */
-    SCOPE("scope"),
+    /**
+     * The links of a record ({@code id}) to the test cases that check it, its items, and for an issue or a task where the cases of
+     * its test scope stand.
+     */
+    LINKS("links"),
     /** The tags that the test cases of the project can carry, those in use and the retired ones. */
     TAGS("tags");
 
