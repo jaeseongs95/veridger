@@ -142,6 +142,7 @@ class VerificationScriptTest {
                 awm.q("#status-reason").value = "the owner decided this at the console";
                 awm.q("#status-submit").click();
                 r.posts = awm.posts;
+                awm.q("#card-verification-open").click();
                 r.card = awm.shown("#verification-card");
                 r.status = awm.q("#verification-status").textContent.trim();
                 awm.done(r);

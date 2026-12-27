@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<body>
+<!--/*
+  The cards beside a record (verification, state, tests, details, milestones) as buttons of the page header that open them in
+  dialogs. A detail page has them in this fixed order, each only when it renders that card:
+
+  In .page-header-actions, before the other buttons:
+    <th:block th:if="${verification != null}">
+      <th:block th:replace="~{record-cards :: verificationButton(${verification})}"></th:block>
+    </th:block>
+    <th:block th:replace="~{record-cards :: stateButton(${statusChoices})}"></th:block>
+    <th:block th:if="${testsCard != null}"><th:block th:replace="~{record-cards :: testsButton(${testsCard})}"></th:block></th:block>
+    <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
+    <th:block th:replace="~{record-cards :: milestonesButton(${linkedMilestones.size()})}"></th:block>
+
+  After the main column, inside <div class="record-detail" data-parts>:
+    <div class="record-cards" data-parts>
+      one <dialog class="modal-dialog card-dialog" id="card-...">, with cardHeader and a .modal-body that holds the card,
+      for verification, tests, details and milestones, and status-panel :: cards(statusChoices) for the state.
+    </div>
+
+  A dialog opens with the page (data-open-on-load="true") when the form that was refused is in its card. A button inside a
+  card that opens a further dialog has data-keep-parent="true", or the card with that dialog would close. Without the script the
+  buttons are hidden and the cards follow the main content (components.css).
+*/-->
+<button th:fragment="verificationButton(state)" type="button" id="card-verification-open" class="secondary btn-sm card-button"
+        aria-haspopup="dialog" data-modal-open="card-verification">
+  <!--/*@thymesVar id="state" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+  <span th:text="#{verificationCard.title}">Verification</span>
+  <span class="badge" th:data-state="${state.status() == 'PASSED'} ? 'PASS' : (${state.status() == 'NONE'} ? 'PENDING' : 'FAIL')"
+        th:text="${@labels.verificationCardStatus(state.status())}">Verified: passed</span>
+</button>
+
+<!--/* a record with a state to move to opens the sheet of the change at once; another one its card, which says why not */-->
+<button th:fragment="stateButton(choices)" type="button" id="status-open-sheet" class="secondary btn-sm card-button"
+        aria-haspopup="dialog" th:attr="data-modal-open=${#lists.isEmpty(choices.targets())} ? 'card-state' : 'modal-status-change'">
+  <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+  <span th:text="#{common.state}">State</span>
+  <span class="badge" th:data-state="${choices.state()}" th:text="${@labels.historyState(choices.entity(), choices.state())}">Open</span>
+</button>
+
+<button th:fragment="testsButton(tc)" type="button" id="card-tests-open" class="secondary btn-sm card-button"
+        aria-haspopup="dialog" data-modal-open="card-tests">
+  <!--/*@thymesVar id="tc" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
+  <span th:text="#{testsCard.title}">Tests</span>
+  <span th:if="${tc.supported() and !tc.hasScope()}" class="badge" th:text="#{cards.tests.none}">None</span>
+  <span th:if="${tc.supported() and tc.hasScope()}"
+        th:class="${tc.members() > 0 and tc.unmet() == 0} ? 'badge badge-PASS' : (${tc.members() == 0} ? 'badge badge-PENDING' : 'badge badge-FAIL')"
+        th:text="${tc.members() == 0} ? #{testsCard.status.empty} : (${tc.unmet() == 0} ? #{testsCard.status.met} : #{testsCard.status.unmet(${tc.unmet()}, ${tc.members()})})">Met</span>
+</button>
+
+<button th:fragment="detailsButton" type="button" id="card-details-open" class="secondary btn-sm card-button"
+        aria-haspopup="dialog" data-modal-open="card-details">
+  <span th:text="#{item.metadata}">Details</span>
+</button>
+
+<button th:fragment="milestonesButton(count)" type="button" id="card-milestones-open" class="secondary btn-sm card-button"
+        aria-haspopup="dialog" data-modal-open="card-milestones">
+  <!--/*@thymesVar id="count" type="java.lang.Integer"*/-->
+  <span th:text="#{milestones.related}">Milestones</span>
+  <span class="badge" th:text="${count}">0</span>
+</button>
+
+<!--/* the title and the close button of the dialog of a card; titleId is what the dialog is labelled by */-->
+<div th:fragment="cardHeader(titleId, title)" class="modal-header">
+  <!--/*@thymesVar id="titleId" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="title" type="java.lang.String"*/-->
+  <div class="modal-title-group">
+    <h2 th:id="${titleId}" th:text="${title}">Card</h2>
+  </div>
+  <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <path d="M18 6 6 18M6 6l12 12"></path>
+    </svg>
+  </button>
+</div>
+</body>
+</html>

@@ -1899,10 +1899,36 @@ class ResponsiveViewportMatrixScriptTest {
             } else {
                 browser.setViewport(vp.width(), vp.height(), vp.mobile());
             }
-            JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
-            for (JsonNode problem : problems) {
-                failures.add(path + " @ " + vp.name() + ": " + problem.asString());
+            // a page whose parts are tabs or dialogs is checked once with each of them shown
+            for (String view : viewsOf(browser)) {
+                showView(browser, view);
+                JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
+                for (JsonNode problem : problems) {
+                    failures.add(path + " " + view + " @ " + vp.name() + ": " + problem.asString());
+                }
             }
+        }
+    }
+
+    /**
+     * The buttons that show the parts of the page (its tabs and the dialogs of its cards); one empty name for a page without them,
+     * which is checked as it is.
+     */
+    private static List<String> viewsOf(DevToolsBrowser browser) {
+        List<String> views = new ArrayList<>();
+        browser.evaluate("[...document.querySelectorAll('.section-tabs [role=tab], .card-button')].map((button) => button.id)")
+                .forEach(id -> views.add(id.asString()));
+        return views.isEmpty() ? List.of("") : views;
+    }
+
+    private static void showView(DevToolsBrowser browser, String view) {
+        if (!view.isEmpty()) {
+            browser.evaluate("""
+                    (() => {
+                      document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+                      document.getElementById(%s).click();
+                    })()""".formatted(quoted(view)));
+            browser.settle();
         }
     }
 
@@ -2170,8 +2196,11 @@ class ResponsiveViewportMatrixScriptTest {
                 for (String size : List.of("100%", "200%")) {
                     browser.evaluate("document.documentElement.style.fontSize = " + quoted(size));
                     browser.settle();
-                    for (JsonNode problem : browser.evaluate(script)) {
-                        failures.add(path + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
+                    for (String view : viewsOf(browser)) {
+                        showView(browser, view);
+                        for (JsonNode problem : browser.evaluate(script)) {
+                            failures.add(path + " " + view + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
+                        }
                     }
                 }
             }

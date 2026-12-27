@@ -61,6 +61,20 @@ export function removeToast(item) {
   hideToastPopoverIfEmpty(toastRegion());
 }
 
+function decodeFragment(fragment) {
+  try {
+    return decodeURIComponent(fragment);
+  } catch (err) {
+    if (err instanceof URIError) { return fragment; }
+    throw err;
+  }
+}
+
+/** The element that the fragment {@code hash} of an address ("#name", or "") names, or null. */
+export function elementOfHash(hash) {
+  return hash.length > 1 ? document.getElementById(decodeFragment(hash.slice(1))) : null;
+}
+
 /** Locks the scroll of the page while the sidebar drawer or a modal dialog is open. */
 export function syncScrollLock() {
   const sidebar = document.getElementById("sidebar");

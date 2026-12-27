@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.test.web.servlet.MockMvc;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.admin.support.AdminServerTest;
+import org.veridger.admin.support.AdminTestSettings;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.DevToolsBrowser.Key;
+import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.admin.support.TestBrowser;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.MilestoneService;
+import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
+import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.testing.TestOwners;
+import tools.jackson.databind.JsonNode;
+
+/** The cards of a detail page, opened as dialogs from its header, in a real browser used with the keyboard. */
+@VeridgerKind("INT")
+@AdminServerTest
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@RequiredArgsConstructor
+class DetailDialogsScriptTest {
+
+    @LocalServerPort
+    private int port;
+    private final MockMvc mvc;
+    private final Seeds seeds;
+    private final ProjectAttributeService attributes;
+    private final GrantService grants;
+    private final MilestoneService milestones;
+    private final BatchService batch;
+
+    /** The browser of the tests. */
+    @RegisterExtension
+    private final TestBrowser chrome = TestBrowser.ofPages(1280, 800);
+
+    private Seeded testsProject() {
+        Seeded project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null),
+                new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
+        return project;
+    }
+
+    private String address(String path) {
+        return "http://127.0.0.1:" + port + path;
+    }
+
+    private void signIn(DevToolsBrowser browser) {
+        browser.open(address("/login"));
+        browser.submit("""
+                (() => {
+                  const field = document.getElementById("token");
+                  field.value = "%s";
+                  field.form.requestSubmit();
+                })()""".formatted(AdminTestSettings.TOKEN));
+    }
+
+    /** Which dialogs are open, and where the focus is. */
+    private static JsonNode state(DevToolsBrowser browser) {
+        return browser.evaluate("""
+                (() => {
+                  const open = [...document.querySelectorAll("dialog[open]")];
+                  const active = document.activeElement;
+                  return {
+                    open: open.map((dialog) => dialog.id),
+                    focus: active.id,
+                    inside: open.some((dialog) => dialog.contains(active)),
+                    over: document.documentElement.scrollWidth - document.documentElement.clientWidth
+                  };
+                })()""");
+    }
+
+    private static void focus(DevToolsBrowser browser, String id) {
+        browser.evaluate("document.getElementById('%s').focus()".formatted(id));
+    }
+
+    /** Runs the script that sends a form and waits for the page that answers it. */
+    private static void send(DevToolsBrowser browser, String script) {
+        browser.evaluate("""
+                (() => { window.nextPage = new Promise((done) =>
+                  document.addEventListener("veridger:page", () => done(true), { once: true })); })()""");
+        browser.evaluate(script);
+        assertThat(browser.evaluate("""
+                Promise.race([window.nextPage, new Promise((done) => setTimeout(() => done(false), 20000))])""").asBoolean())
+                .as("the page that answers the form").isTrue();
+        browser.settle();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-7")
+    @Test
+    @DisplayName("the header of a task page has a button for each card in one order; a button opens its card in a dialog that "
+            + "takes the focus and keeps the page behind it out of reach, and Escape and the close button give the focus back")
+    void theButtonsOpenTheCards() throws Exception {
+        String task = seeds.task(testsProject(), "Task with cards");
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
+            signIn(browser);
+            browser.open(address("/tasks/detail?id=" + task));
+
+            assertThat(texts(browser.evaluate(
+                    "[...document.querySelectorAll('.page-header-actions [data-modal-open]')].map((button) => button.id)")))
+                    .containsExactly("card-verification-open", "status-open-sheet", "card-tests-open", "card-details-open",
+                            "card-milestones-open");
+            assertThat(browser.evaluate("document.getElementById('status-open-sheet').innerText").asString())
+                    .contains("State", "Planned");
+            assertThat(browser.evaluate("document.querySelectorAll('.detail-aside').length").asInt()).isZero();
+            assertThat(browser.evaluate("document.querySelector('.card-dialog .card').checkVisibility()").asBoolean())
+                    .as("a card is shown only in its open dialog").isFalse();
+
+            for (String card : List.of("verification", "tests", "details", "milestones")) {
+                focus(browser, "card-" + card + "-open");
+                browser.press(Key.ENTER);
+                JsonNode opened = state(browser);
+                assertThat(texts(opened.get("open"))).containsExactly("card-" + card);
+                assertThat(opened.get("inside").asBoolean()).as("the focus in the dialog of " + card).isTrue();
+                focus(browser, "card-details-open");
+                assertThat(state(browser).get("inside").asBoolean()).as("the page behind " + card + " takes no focus").isTrue();
+                browser.press(Key.ESCAPE);
+                JsonNode closed = state(browser);
+                assertThat(texts(closed.get("open"))).isEmpty();
+                assertThat(closed.get("focus").asString()).isEqualTo("card-" + card + "-open");
+            }
+            focus(browser, "card-details-open");
+            browser.press(Key.ENTER);
+            browser.evaluate("document.querySelector('#card-details .modal-close').click()");
+            browser.settle();
+            assertThat(state(browser).get("focus").asString()).isEqualTo("card-details-open");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-8")
+    @Test
+    @DisplayName("a milestone linked from its dialog draws the page in place: the dialog is gone, the button counts the link, "
+            + "the heading has the focus, and the page is at its top, not at the anchor inside the closed dialog")
+    void aSavedFormOfACardDrawsThePageAnew() throws Exception {
+        Seeded project = testsProject();
+        milestones.add(project.project(), "1.0.0", null);
+        String task = seeds.task(project, "Task to link");
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
+            signIn(browser);
+            browser.open(address("/tasks/detail?id=" + task));
+            focus(browser, "card-milestones-open");
+            browser.press(Key.ENTER);
+
+            send(browser, """
+                    (() => {
+                      const form = document.querySelector("#card-milestones .version-link-form");
+                      form.closest("details").open = true;
+                      form.elements.name.value = "1.0.0";
+                      form.querySelector("button[type=submit]").click();
+                    })()""");
+
+            JsonNode after = state(browser);
+            assertThat(texts(after.get("open"))).isEmpty();
+            assertThat(browser.evaluate("document.activeElement.tagName").asString()).isEqualTo("H1");
+            assertThat(browser.evaluate("document.querySelector('#card-milestones-open .badge').textContent").asString())
+                    .isEqualTo("1");
+            assertThat(browser.evaluate("window.scrollY").asInt()).isZero();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-9")
+    @Test
+    @DisplayName("a completion that the test gate refuses opens the sheet again with its alert; its link opens the tests card "
+            + "above the sheet, which stays, and Escape returns to the link")
+    void aRefusalLeadsToTheTestsCard() throws Exception {
+        Seeded project = testsProject();
+        grants.grant(new GrantService.GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_scope"), null,
+                null), TestOwners.OWNER);
+        milestones.add(project.project(), "1.0.0", null);
+        String milestone = milestones.list(project.project(), true).getFirst().id();
+        String gateCase = seeds.testCase(project, "UI", "Gate check", "1.0.0");
+        String task = seeds.task(project, "Task blocked by the test gate");
+        milestones.changeItemLink(project.project(), milestone, HistoryEntity.TASK, task, true);
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(new BatchOpInput.TestLink(project.project(), "task", task,
+                "add", null, null, "INCLUDE", "CASE", gateCase, null, null, Seeds.REASON)));
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
+            signIn(browser);
+            browser.open(address("/tasks/detail?id=" + task));
+            focus(browser, "status-open-sheet");
+            browser.press(Key.ENTER);
+
+            send(browser, """
+                    (() => {
+                      document.getElementById("status-to").value = "COMPLETED";
+                      document.getElementById("status-reason").value = "the owner decided this at the console";
+                      document.getElementById("status-submit").click();
+                    })()""");
+
+            assertThat(texts(state(browser).get("open"))).containsExactly("modal-status-change");
+            assertThat(browser.evaluate("Boolean(document.querySelector('#modal-status-change [data-refusal]'))").asBoolean())
+                    .isTrue();
+            browser.evaluate("document.querySelector('#status-tests-refused a[data-modal-open]').focus()");
+            browser.press(Key.ENTER);
+            assertThat(texts(state(browser).get("open"))).containsExactlyInAnyOrder("card-tests", "modal-status-change");
+            assertThat(state(browser).get("inside").asBoolean()).isTrue();
+            browser.press(Key.ESCAPE);
+            assertThat(texts(state(browser).get("open"))).containsExactly("modal-status-change");
+            assertThat(browser.evaluate("document.activeElement.dataset.modalOpen").asString()).isEqualTo("card-tests");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-10")
+    @Test
+    @DisplayName("what is typed into a dialog that a card opens is that dialog's: the card below it closes without a question")
+    void anInnerDialogKeepsItsEditsToItself() throws Exception {
+        String task = seeds.task(testsProject(), "Task with a dialog in a card");
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
+            signIn(browser);
+            browser.open(address("/tasks/detail?id=" + task));
+            // a dialog inside a card, as the one that takes back the request of a reviewer, then a partial update that binds it
+            browser.evaluate("""
+                    (() => {
+                      document.querySelector("#card-details .modal-body").insertAdjacentHTML("beforeend",
+                        '<button type="button" id="probe-open" data-modal-open="probe" data-keep-parent="true">Probe</button>'
+                        + '<dialog id="probe" class="modal-dialog"><div class="modal-body"><form><input id="probe-text">'
+                        + '</form></div></dialog>');
+                      document.dispatchEvent(new Event("veridger:before-page"));
+                      document.dispatchEvent(new Event("veridger:page"));
+                    })()""");
+            focus(browser, "card-details-open");
+            browser.press(Key.ENTER);
+            focus(browser, "probe-open");
+            browser.press(Key.ENTER);
+            focus(browser, "probe-text");
+            browser.type("typed");
+            browser.evaluate("document.getElementById('probe').close()");
+            browser.settle();
+
+            browser.press(Key.ESCAPE);
+
+            assertThat(texts(state(browser).get("open"))).isEmpty();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-11")
+    @ParameterizedTest
+    @ValueSource(ints = {390, 640})
+    @DisplayName("the buttons of the header wrap and the dialog of a card stays inside the window, on a phone and at a zoom of "
+            + "200%")
+    void theHeaderNeverWidensThePage(int width) throws Exception {
+        String task = seeds.task(testsProject(), "Task on a narrow screen");
+        try (DevToolsBrowser browser = chrome.get().page(width, 800)) {
+            signIn(browser);
+            browser.open(address("/tasks/detail?id=" + task));
+            assertThat(state(browser).get("over").asInt()).isLessThanOrEqualTo(0);
+            focus(browser, "card-details-open");
+            browser.press(Key.ENTER);
+            assertThat(browser.evaluate("""
+                    (() => {
+                      const box = document.getElementById("card-details").getBoundingClientRect();
+                      return box.left >= 0 && box.right <= window.innerWidth;
+                    })()""").asBoolean()).isTrue();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-12")
+    @Test
+    @DisplayName("without the script the cards follow the main content in the order of the buttons, and the style sheet shows "
+            + "them there and leaves the buttons out")
+    void withoutTheScriptTheCardsFollowTheContent() throws Exception {
+        Seeded project = testsProject();
+        Browser owner = Browser.signedIn(mvc);
+        for (String page : List.of("/tasks/detail?id=" + seeds.task(project, "Plain task"),
+                "/specs/detail?id=" + seeds.spec(project, "Plain spec"))) {
+            String html = owner.perform(owner.get(page).header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString();
+
+            int at = html.indexOf("data-tabs=");
+            assertThat(at).isPositive();
+            for (String card : List.of("card-verification", "card-state", "card-tests", "card-details", "card-milestones")) {
+                int next = html.indexOf("<dialog id=\"" + card + "\"", at);
+                assertThat(next).as("%s of %s after what comes before it", card, page).isGreaterThan(at);
+                at = next;
+            }
+            assertThat(html).doesNotContain("detail-aside");
+        }
+        assertThat(componentStyles()).containsPattern("@media \\(scripting: none\\) \\{\\s*\\.card-button,")
+                .containsPattern("main dialog\\.modal-dialog\\.card-dialog \\{\\s*display: block;");
+    }
+
+    private static String componentStyles() throws IOException {
+        return new ClassPathResource("static/css/components.css").getContentAsString(StandardCharsets.UTF_8)
+                .replace("\r\n", "\n");
+    }
+
+    private static List<String> texts(JsonNode array) {
+        List<String> values = new ArrayList<>();
+        array.forEach(node -> values.add(node.asString()));
+        return values;
+    }
+}

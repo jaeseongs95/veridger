@@ -146,7 +146,7 @@
           <span class="muted"><span th:text="${@sessionNames.label(a.askedBy(), a.askedAt())}">by</span> · <th:block th:replace="~{fragments :: time(${a.askedAt()})}"></th:block></span>
           <div class="prewrap" th:text="${a.reason()}">reason</div>
           <button type="button" class="button secondary btn-sm" aria-haspopup="dialog"
-                  th:attr="data-modal-open=${dialog}, aria-controls=${dialog}, aria-label=#{testsCard.asked.withdraw.of(${a.caseId()})}"
+                  th:attr="data-modal-open=${dialog}, data-keep-parent='true', aria-controls=${dialog}, aria-label=#{testsCard.asked.withdraw.of(${a.caseId()})}"
                   th:text="#{testsCard.asked.withdraw}">Take back the request</button>
           <dialog th:id="${dialog}" class="modal-dialog modal-dialog-sm" th:attr="data-open-on-load=${sent}, aria-labelledby=|${dialog}-title|">
             <div class="modal-header">

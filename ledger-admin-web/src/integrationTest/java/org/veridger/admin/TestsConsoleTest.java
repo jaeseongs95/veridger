@@ -486,6 +486,10 @@ class TestsConsoleTest {
                     .containsPattern("aria-invalid=\"true\"[^>]*>too short</textarea>")
                     // in the dialog that was sent only, not in the milestone panel as well
                     .containsOnlyOnce("data-refusal");
+            if (!issue) {
+                // the dialog stands in the card of the tests, which opens with it
+                assertThat(refused).containsPattern("<dialog id=\"card-tests\"[^>]*data-open-on-load=\"true\"");
+            }
 
             owner.perform(owner.form(action, withdraw(returned, gone, REASON), owner.csrfOf(page)))
                     .andExpect(status().is3xxRedirection());

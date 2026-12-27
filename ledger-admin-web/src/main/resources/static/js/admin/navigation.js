@@ -5,7 +5,7 @@
 // the focus of a full page load. When the same page comes again (a filter, the next rows, a saved change), only the parts of it
 // that changed are replaced (parts.js). Anything else (another origin, a file upload, a download) is left to the browser.
 
-import { addressOf, appBase, parseJsonObject, showToast, removeToast } from "./dom.js";
+import { addressOf, appBase, elementOfHash, parseJsonObject, showToast, removeToast } from "./dom.js";
 import { showPage } from "./parts.js";
 import { startWaiting } from "./progress.js";
 import { returnTo, spotOf } from "./spot.js";
@@ -189,15 +189,6 @@ export function startNavigation() {
     outcome.focus.focus({ preventScroll: true });
   }
 
-  function decodeFragment(fragment) {
-    try {
-      return decodeURIComponent(fragment);
-    } catch (err) {
-      if (err instanceof URIError) { return fragment; }
-      throw err;
-    }
-  }
-
   // After a part of the page was replaced on a request from inside it (a filter, the next rows, a sorted list), the owner stays
   // where they were: the control they used keeps the focus, and the window its position, unless that has left the first new part
   // above it; then the part is shown from its start and takes the focus.
@@ -229,9 +220,10 @@ export function startNavigation() {
       return true;
     }
     if (!returnTo(spot)) { focusHeading(); }
-    const anchor = url.hash && document.getElementById(decodeFragment(url.hash.slice(1)));
+    const anchor = elementOfHash(url.hash);
     if (position) { window.scrollTo(...position); }
-    else if (anchor) { anchor.scrollIntoView(); }
+    // a fragment in a closed dialog (the card of a record) has no place on the page to scroll to
+    else if (anchor?.getClientRects().length) { anchor.scrollIntoView(); }
     else if (!main.querySelector("dialog[open]")) { window.scrollTo(0, 0); }
     return false;
   }
@@ -298,6 +290,8 @@ export function startNavigation() {
         }
       }
       displayed = destination;
+      // what depends on the address of the page shown (the chosen tab) reads it now
+      document.dispatchEvent(new Event("veridger:address"));
       if (added && !body && now && entry === undefined && !destination.hash) {
         stayInPlace(now, position, added);
         return;
