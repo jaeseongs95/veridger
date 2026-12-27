@@ -30,9 +30,9 @@
       </th:block>
       <span th:unless="${current != null and current.inEffect()}" th:text="#{reviewGuidelines.currentNone}">No guidelines are set.</span>
     </p>
-    <p class="hint">
+    <p class="hint" th:with="source=${@ui.sourceUrl()}">
       <span th:text="#{reviewGuidelines.example}">An example is docs/independent-review.md in the source code.</span>
-      <a th:href="${@ui.sourceUrl()}" rel="noopener noreferrer" th:text="#{reviewGuidelines.source}">Source code</a>
+      <a th:href="${source}" rel="noopener noreferrer" th:text="#{reviewGuidelines.source}">Source code</a>
     </p>
 
     <div id="review-guidelines-file-field" class="form-field" hidden data-guidelines-file="review-guidelines-text">
@@ -40,7 +40,7 @@
       <input id="review-guidelines-file" type="file" accept=".md,.markdown,.txt,text/markdown,text/plain"
              aria-describedby="review-guidelines-file-help review-guidelines-file-error">
       <p id="review-guidelines-file-help" class="hint" th:text="#{reviewGuidelines.file.help}">A UTF-8 file replaces the text.</p>
-      <p id="review-guidelines-file-error" class="field-error" role="alert" hidden data-file-error
+      <p id="review-guidelines-file-error" class="field-error" hidden data-file-error
          th:attr="data-not-utf8=#{reviewGuidelines.file.notUtf8},data-too-long=#{reviewGuidelines.file.tooLong(${maxLength})}"></p>
     </div>
 

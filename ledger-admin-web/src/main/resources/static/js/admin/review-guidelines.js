@@ -19,15 +19,22 @@ export function connectGuidelinesFile(field, signal) {
     try {
       read = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
     } catch (notUtf8) {
-      console.debug("the chosen file is not UTF-8", notUtf8);
+      // a fatal decoder refuses bytes that are not UTF-8 with a TypeError: the box keeps its text and says why
+      if (notUtf8 instanceof TypeError) { read = null; } else { throw notUtf8; }
     }
     input.value = "";
-    if (read === null) { tell(error, error.dataset.notUtf8); return; }
-    if (text.maxLength >= 0 && read.length > text.maxLength) { tell(error, error.dataset.tooLong); return; }
+    if (read === null) { refuse(input, error, error.dataset.notUtf8); return; }
+    if (text.maxLength >= 0 && read.length > text.maxLength) { refuse(input, error, error.dataset.tooLong); return; }
     text.value = read;
     text.dispatchEvent(new Event("input", { bubbles: true }));
     text.focus();
   }, { signal });
+}
+
+/** Shows why the file was not taken and puts the focus back on the field, which the sentence describes. */
+function refuse(input, error, message) {
+  tell(error, message);
+  input.focus();
 }
 
 function tell(error, message) {

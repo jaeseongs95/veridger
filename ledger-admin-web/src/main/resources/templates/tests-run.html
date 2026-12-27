@@ -68,9 +68,9 @@
           <th:block th:if="${coverage != null}">
             <dt th:text="#{coverage.title}">Code coverage</dt>
             <dd>
-              <div th:text="#{coverage.lines(${coverage.lines().percent()}, ${coverage.lines().covered()}, ${coverage.lines().total()})}">Lines 80.0% (8 of 10)</div>
+              <div th:text="#{coverage.lines(${coverage.lines().percent().toPlainString()}, ${coverage.lines().covered()}, ${coverage.lines().total()})}">Lines 80.0% (8 of 10)</div>
               <div th:if="${coverage.branches().total() > 0}"
-                   th:text="#{coverage.branches(${coverage.branches().percent()}, ${coverage.branches().covered()}, ${coverage.branches().total()})}">Branches 50.0% (1 of 2)</div>
+                   th:text="#{coverage.branches(${coverage.branches().percent().toPlainString()}, ${coverage.branches().covered()}, ${coverage.branches().total()})}">Branches 50.0% (1 of 2)</div>
             </dd>
             <dt th:text="#{coverage.commit}">Commit measured</dt>
             <dd><code th:text="${coverage.commit()}">sha</code></dd>

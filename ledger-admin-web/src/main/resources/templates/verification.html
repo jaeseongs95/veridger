@@ -144,8 +144,8 @@
                   <a class="code" th:href="@{/tests/{id}(id=${r.caseId()})}" th:text="${r.caseId()}">TC</a>
                   <span th:class="${r.outcome() == 'PASS'} ? 'badge badge-PASS' : 'badge badge-FAIL'" th:text="${r.outcome()}">PASS</span>
                   <a th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="|#${r.runNo()}|">#1</a>
-                  <span th:if="${r.commit() != null}" class="mono" th:text="${#strings.abbreviate(r.commit(), 12)}">abc</span>
-                  <time th:if="${r.publishedAt() != null}" th:replace="~{fragments :: time(${r.publishedAt()})}">t</time>
+                  <span th:if="${r.commit() != null}" class="cell-id" th:text="${#strings.abbreviate(r.commit(), 12)}">abc</span>
+                  <th:block th:if="${r.publishedAt() != null}"><time th:replace="~{fragments :: time(${r.publishedAt()})}">t</time></th:block>
                 </li>
               </ul>
             </details>

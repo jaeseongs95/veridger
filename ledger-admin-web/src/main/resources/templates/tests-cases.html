@@ -37,6 +37,7 @@
       <a class="button btn-sm" th:href="@{/tests/new(project=${choice.selected()})}" th:text="#{tests.cases.add}">Add test case</a>
     </div>
   </div>
+  <nav th:replace="~{fragments :: testsTabs('tests')}"></nav>
 
   <form method="get" th:action="@{/tests}" class="filters list-filters">
     <div class="filter-grid">

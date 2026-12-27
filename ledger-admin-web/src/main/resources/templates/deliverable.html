@@ -56,8 +56,8 @@
     <ul class="link-list">
       <li th:each="r : ${deliverableDetail.evidenceRuns()}">
         <a th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="|#${r.runNo()}|">#1</a>
-        <span th:if="${r.commit() != null}" class="mono" th:text="${#strings.abbreviate(r.commit(), 12)}">abc</span>
-        <time th:if="${r.publishedAt() != null}" th:replace="~{fragments :: time(${r.publishedAt()})}">t</time>
+        <span th:if="${r.commit() != null}" class="cell-id" th:text="${#strings.abbreviate(r.commit(), 12)}">abc</span>
+        <th:block th:if="${r.publishedAt() != null}"><time th:replace="~{fragments :: time(${r.publishedAt()})}">t</time></th:block>
         <span th:each="c : ${r.results()}">
           <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a>
           <span th:class="${c.outcome() == 'PASS'} ? 'badge badge-PASS' : 'badge badge-FAIL'" th:text="${c.outcome()}">PASS</span>

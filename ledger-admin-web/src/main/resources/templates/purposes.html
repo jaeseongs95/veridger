@@ -16,6 +16,7 @@
       <p class="hint" th:text="#{purposes.intro}">What the product must let its users do.</p>
     </div>
   </div>
+  <nav th:replace="~{fragments :: testsTabs('purposes')}"></nav>
 
   <form method="get" th:action="@{/purposes}" class="filters list-filters">
     <div class="filter-grid">
@@ -47,33 +48,42 @@
     </div>
     <p class="hint" th:text="#{purposes.checks.help}">Only end-to-end cases count.</p>
     <p th:if="${checks.isEmpty()}" class="hint" th:text="#{purposes.checks.none}">No confirmed purpose.</p>
-    <div th:unless="${checks.isEmpty()}" class="table-wrap">
-      <table id="purpose-checks">
-        <caption class="visually-hidden" th:text="#{purposes.checks(${milestone})}">Where the purposes stand</caption>
-        <thead>
-        <tr>
-          <th scope="col" th:text="#{purposes.col.purpose}">Purpose</th>
-          <th scope="col" th:text="#{purposes.col.standing}">Standing</th>
-          <th scope="col" th:text="#{purposes.col.cases}">End-to-end cases</th>
+    <div th:unless="${checks.isEmpty()}" class="table-wrap" role="region" tabindex="0" aria-labelledby="purpose-checks-heading">
+      <table id="purpose-checks" class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{purposes.checks(${milestone})}">Where the purposes stand</caption>
+        <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" th:text="#{purposes.col.purpose}">Purpose</th>
+          <th scope="col" role="columnheader" th:text="#{purposes.col.standing}">Standing</th>
+          <th scope="col" role="columnheader" th:text="#{purposes.col.cases}">End-to-end cases</th>
         </tr>
         </thead>
-        <tbody>
-        <tr th:each="c : ${checks}">
-          <td><span class="mono" th:text="${c.purpose().id()}">P-0001</span> <span th:text="${c.purpose().text()}">text</span></td>
-          <td th:text="#{'purposes.standing.' + ${c.standing().name()}}">Checked</td>
-          <td>
+        <tbody role="rowgroup">
+        <tr role="row" th:each="c : ${checks}">
+          <td role="cell">
+            <span class="cell-label" th:text="#{purposes.col.purpose}">Purpose</span>
+            <div><span class="cell-id" th:text="${c.purpose().id()}">P-0001</span> <span th:text="${c.purpose().text()}">text</span></div>
+          </td>
+          <td role="cell">
+            <span class="cell-label" th:text="#{purposes.col.standing}">Standing</span>
+            <span th:text="#{'purposes.standing.' + ${c.standing().name()}}">Checked</span>
+          </td>
+          <td role="cell">
+            <span class="cell-label" th:text="#{purposes.col.cases}">End-to-end cases</span>
+            <div>
             <ul class="link-list">
               <li th:each="e : ${c.endToEnd()}">
-                <a class="mono" th:href="@{/tests/{id}(id=${e.caseId()})}" th:text="${e.caseId()}">TC</a>
+                <a class="cell-id" th:href="@{/tests/{id}(id=${e.caseId()})}" th:text="${e.caseId()}">TC</a>
                 <span th:text="${e.bypass()} ? #{purposes.flow.bypass} : #{purposes.flow.main}">Flow that must work</span>
                 <span th:text="${e.standing() == null} ? #{purposes.case.outside} : ${e.standing().token()}">MET</span>
-                <span th:if="${e.commit() != null}" class="mono" th:text="${#strings.abbreviate(e.commit(), 12)}">abc</span>
-                <time th:if="${e.at() != null}" th:replace="~{fragments :: time(${e.at()})}">t</time>
+                <span th:if="${e.commit() != null}" class="cell-id" th:text="${#strings.abbreviate(e.commit(), 12)}">abc</span>
+                <th:block th:if="${e.at() != null}"><time th:replace="~{fragments :: time(${e.at()})}">t</time></th:block>
                 <span th:if="${e.otherCommit()}" class="badge badge-neutral" th:text="#{purposes.case.otherCommit}">Other commit</span>
               </li>
             </ul>
             <p th:unless="${c.reference().isEmpty()}" class="hint"
                th:text="#{purposes.reference(${#lists.size(c.reference())})}">2 other cases for reference</p>
+            </div>
           </td>
         </tr>
         </tbody>
@@ -86,39 +96,56 @@
       <h2 id="purposes-heading" th:text="#{purposes.list}">Purposes of the project</h2>
     </div>
     <p th:if="${purposes.isEmpty()}" class="hint" th:text="#{purposes.none}">No purpose yet.</p>
-    <div th:unless="${purposes.isEmpty()}" class="table-wrap">
-      <table id="purposes">
-        <caption class="visually-hidden" th:text="#{purposes.list}">Purposes of the project</caption>
-        <thead>
-        <tr>
-          <th scope="col" th:text="#{purposes.col.purpose}">Purpose</th>
-          <th scope="col" th:text="#{purposes.col.state}">State</th>
-          <th scope="col" th:text="#{purposes.col.proposal}">Waiting proposal</th>
-          <th scope="col" th:text="#{purposes.col.actions}">Decision</th>
+    <div th:unless="${purposes.isEmpty()}" class="table-wrap" role="region" tabindex="0" aria-labelledby="purposes-heading">
+      <table id="purposes" class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{purposes.list}">Purposes of the project</caption>
+        <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" th:text="#{purposes.col.purpose}">Purpose</th>
+          <th scope="col" role="columnheader" th:text="#{purposes.col.state}">State</th>
+          <th scope="col" role="columnheader" th:text="#{purposes.col.proposal}">Waiting proposal</th>
+          <th scope="col" role="columnheader" th:text="#{purposes.col.actions}">Decision</th>
         </tr>
         </thead>
-        <tbody>
-        <tr th:each="p : ${purposes}">
-          <td><span class="mono" th:text="${p.id()}">P-0001</span> <span th:text="${p.text()}">text</span></td>
-          <td th:text="#{'purposes.state.' + ${p.state().name()}}">Confirmed</td>
-          <td>
+        <tbody role="rowgroup">
+        <tr role="row" th:each="p : ${purposes}">
+          <td role="cell">
+            <span class="cell-label" th:text="#{purposes.col.purpose}">Purpose</span>
+            <div><span class="cell-id" th:text="${p.id()}">P-0001</span> <span th:text="${p.text()}">text</span></div>
+          </td>
+          <td role="cell">
+            <span class="cell-label" th:text="#{purposes.col.state}">State</span>
+            <span th:text="#{'purposes.state.' + ${p.state().name()}}">Confirmed</span>
+          </td>
+          <td role="cell">
+            <span class="cell-label" th:text="#{purposes.col.proposal}">Waiting proposal</span>
+            <div>
             <span th:if="${p.proposedText() != null and p.proposedText().isEmpty()}" th:text="#{purposes.proposal.retire}">Retire it</span>
             <span th:if="${p.proposedText() != null and !p.proposedText().isEmpty()}" th:text="${p.proposedText()}">new text</span>
             <span th:if="${p.proposedText() != null}" class="hint" th:text="#{purposes.proposal.by(${p.proposedBy()})}">by</span>
+            </div>
           </td>
-          <td>
-            <form th:unless="${p.state().name() == 'RETIRED'}" method="post" th:action="@{/purposes/decide}" class="form-actions">
+          <td role="cell">
+            <span class="cell-label" th:text="#{purposes.col.actions}">Decision</span>
+            <form th:if="${p.state().name() == 'PROPOSED' or p.proposedText() != null}" method="post"
+                  th:action="@{/purposes/decide}" class="form-actions">
               <input type="hidden" name="project" th:value="${p.projectId()}">
               <input type="hidden" name="id" th:value="${p.id()}">
               <input type="hidden" name="version" th:value="${p.version()}">
               <input type="hidden" name="milestone" th:value="${milestone}">
               <input type="hidden" name="operationKey" th:value="${operationKey + '-' + p.id()}">
-              <th:block th:if="${p.state().name() == 'PROPOSED' or p.proposedText() != null}">
-                <button type="submit" name="action" value="confirm" th:text="#{purposes.action.confirm}">Confirm</button>
-                <button type="submit" name="action" value="refuse" class="secondary" th:text="#{purposes.action.refuse}">Refuse</button>
-              </th:block>
-              <button th:if="${p.state().name() == 'CONFIRMED' and p.proposedText() == null}" type="submit" name="action"
-                      value="retire" class="secondary danger" th:text="#{purposes.action.retire}">Retire</button>
+              <button type="submit" name="action" value="confirm" th:text="#{purposes.action.confirm}">Confirm</button>
+              <button type="submit" name="action" value="refuse" class="secondary" th:text="#{purposes.action.refuse}">Refuse</button>
+            </form>
+            <form th:if="${p.state().name() == 'CONFIRMED' and p.proposedText() == null}" method="post"
+                  th:action="@{/purposes/decide}" class="form-actions"
+                  th:attr="data-confirm-title=#{purposes.retireConfirm(${p.id()})},data-confirm-body=#{purposes.retireConfirm.body},data-confirm-submit=#{purposes.action.retire}">
+              <input type="hidden" name="project" th:value="${p.projectId()}">
+              <input type="hidden" name="id" th:value="${p.id()}">
+              <input type="hidden" name="version" th:value="${p.version()}">
+              <input type="hidden" name="milestone" th:value="${milestone}">
+              <input type="hidden" name="operationKey" th:value="${operationKey + '-' + p.id()}">
+              <button type="submit" name="action" value="retire" class="secondary danger" th:text="#{purposes.action.retire}">Retire</button>
             </form>
           </td>
         </tr>

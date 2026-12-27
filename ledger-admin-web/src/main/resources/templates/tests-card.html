@@ -18,8 +18,9 @@
   </th:block>
   <th:block th:if="${!#lists.isEmpty(tc.items())}">
     <h3 id="tests-card-items" th:text="#{testsCard.items}">Items and the cases that check them</h3>
-    <div class="table-wrap">
-      <table aria-labelledby="tests-card-items">
+    <div class="table-wrap" role="region" tabindex="0" aria-labelledby="tests-card-items">
+      <table>
+        <caption class="sr-only" th:text="#{testsCard.items}">Items and the cases that check them</caption>
         <thead>
         <tr>
           <th scope="col" th:text="#{testsCard.items.no}">No.</th>

@@ -9,16 +9,17 @@
 <!--/*@thymesVar id="coverage" type="org.veridger.application.tests.RecordChecks.Coverage"*/-->
 <!--/*@thymesVar id="standings" type="java.util.List<org.veridger.application.tests.RecordChecks.Standing>"*/-->
 <!--/*@thymesVar id="rows" type="java.util.List<org.veridger.application.tests.RecordChecks.Row>"*/-->
-<head th:replace="~{fragments :: head(#{coverage.title})}"><title>Ledger admin</title></head>
+<head th:replace="~{fragments :: head(#{recordCoverage.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('coverage')}"></th:block>
 <main id="main" class="record-page">
   <div class="page-header">
     <div class="page-header-text">
-      <h1 th:text="#{coverage.title}">Record coverage</h1>
+      <h1 th:text="#{recordCoverage.title}">Record coverage</h1>
       <p class="hint" th:text="#{coverage.intro}">How far the records are checked by their test cases.</p>
     </div>
   </div>
+  <nav th:replace="~{fragments :: testsTabs('coverage')}"></nav>
 
   <form method="get" th:action="@{/coverage}" class="filters list-filters">
     <div class="filter-grid">
@@ -48,31 +49,40 @@
     <div class="card-header">
       <h2 id="coverage-counts-heading" th:text="#{coverage.counts}">By kind</h2>
     </div>
-    <div class="table-wrap">
-      <table id="coverage-counts">
-        <caption class="visually-hidden" th:text="#{coverage.counts}">By kind</caption>
-        <thead>
-        <tr>
-          <th scope="col" th:text="#{coverage.col.kind}">Kind</th>
-          <th scope="col" th:each="s : ${standings}" th:text="#{'coverage.standing.' + ${s.name()}}">Confirmed</th>
-          <th scope="col" th:text="#{coverage.col.leftOut}">Left out</th>
+    <div class="table-wrap" role="region" tabindex="0" aria-labelledby="coverage-counts-heading">
+      <table id="coverage-counts" class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{coverage.counts}">By kind</caption>
+        <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" th:text="#{coverage.col.kind}">Kind</th>
+          <th scope="col" role="columnheader" th:each="s : ${standings}" th:text="#{'coverage.standing.' + ${s.name()}}">Confirmed</th>
+          <th scope="col" role="columnheader" th:text="#{coverage.col.leftOut}">Left out</th>
         </tr>
         </thead>
-        <tbody>
-        <tr th:each="k : ${coverage.kinds()}">
-          <th scope="row"><a th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${k.kind().token()})}"
-                             th:text="#{'entity.' + ${k.kind().token()}}">Issue</a></th>
-          <td th:each="s : ${standings}">
+        <tbody role="rowgroup">
+        <tr role="row" th:each="k : ${coverage.kinds()}">
+          <th scope="row" role="rowheader">
+            <span class="cell-label" th:text="#{coverage.col.kind}">Kind</span>
+            <a class="link-target"
+               th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${k.kind().token()})}"
+               th:text="#{'entity.' + ${k.kind().token()}}">Issue</a>
+          </th>
+          <td role="cell" th:each="s : ${standings}">
+            <span class="cell-label" th:text="#{'coverage.standing.' + ${s.name()}}">Confirmed</span>
             <a th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${k.kind().token()},standing=${s.name()})}"
                th:text="${k.counts().get(s)}">0</a>
           </td>
-          <td th:text="${k.leftOut()}">0</td>
+          <td role="cell">
+            <span class="cell-label" th:text="#{coverage.col.leftOut}">Left out</span>
+            <span th:text="${k.leftOut()}">0</span>
+          </td>
         </tr>
         </tbody>
       </table>
     </div>
     <p th:if="${milestone != null}">
-      <a th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind='issue',withoutRegression=true)}"
+      <a class="link-target"
+         th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind='issue',withoutRegression=true)}"
          th:text="#{coverage.withoutRegression}">Issues without a regression case</a>
     </p>
   </section>
@@ -82,28 +92,40 @@
       <h2 id="coverage-rows-heading" th:text="#{coverage.rows(${#lists.size(rows)})}">Records</h2>
     </div>
     <p th:if="${rows.isEmpty()}" class="hint" th:text="#{coverage.rows.none}">No record.</p>
-    <div th:unless="${rows.isEmpty()}" class="table-wrap">
-      <table id="coverage-rows">
-        <caption class="visually-hidden" th:text="#{coverage.rows(${#lists.size(rows)})}">Records</caption>
-        <thead>
-        <tr>
-          <th scope="col" th:text="#{coverage.col.record}">Record</th>
-          <th scope="col" th:text="#{coverage.col.standing}">Standing</th>
-          <th scope="col" th:text="#{coverage.col.cases}">Cases</th>
-          <th scope="col" th:text="#{coverage.col.why}">Why</th>
+    <div th:unless="${rows.isEmpty()}" class="table-wrap" role="region" tabindex="0" aria-labelledby="coverage-rows-heading">
+      <table id="coverage-rows" class="adaptive-table" role="table">
+        <caption class="sr-only" th:text="#{coverage.rows(${#lists.size(rows)})}">Records</caption>
+        <thead role="rowgroup">
+        <tr role="row">
+          <th scope="col" role="columnheader" th:text="#{coverage.col.record}">Record</th>
+          <th scope="col" role="columnheader" th:text="#{coverage.col.standing}">Standing</th>
+          <th scope="col" role="columnheader" th:text="#{coverage.col.cases}">Cases</th>
+          <th scope="col" role="columnheader" th:text="#{coverage.col.why}">Why</th>
         </tr>
         </thead>
-        <tbody>
-        <tr th:each="r : ${rows}">
-          <td><span class="mono" th:text="${r.id()}">ID</span> <span th:text="${r.title()}">title</span></td>
-          <td th:text="#{'coverage.standing.' + ${r.standing().name()}}">Confirmed</td>
-          <td th:text="${r.casesLeftOut() > 0} ? #{coverage.cases.leftOut(${r.cases()}, ${r.casesLeftOut()})} : ${r.cases()}">2</td>
-          <td>
+        <tbody role="rowgroup">
+        <tr role="row" th:each="r : ${rows}">
+          <td role="cell">
+            <span class="cell-label" th:text="#{coverage.col.record}">Record</span>
+            <div><span class="cell-id" th:text="${r.id()}">ID</span> <span th:text="${r.title()}">title</span></div>
+          </td>
+          <td role="cell">
+            <span class="cell-label" th:text="#{coverage.col.standing}">Standing</span>
+            <span th:text="#{'coverage.standing.' + ${r.standing().name()}}">Confirmed</span>
+          </td>
+          <td role="cell">
+            <span class="cell-label" th:text="#{coverage.col.cases}">Cases</span>
+            <span th:text="${r.casesLeftOut() > 0} ? #{coverage.cases.leftOut(${r.cases()}, ${r.casesLeftOut()})} : ${r.cases()}">2</span>
+          </td>
+          <td role="cell">
+            <span class="cell-label" th:text="#{coverage.col.why}">Why</span>
+            <div>
             <span th:if="${r.itemsWithoutCase() > 0}" th:text="#{coverage.why.items(${r.itemsWithoutCase()})}">1 item without a case</span>
             <span th:if="${r.recheck() > 0}" th:text="#{coverage.why.recheck(${r.recheck()})}">1 link to check again</span>
             <span th:if="${r.droppedItems() > 0}" th:text="#{coverage.why.dropped(${r.droppedItems()})}">1 item dropped</span>
             <span th:if="${r.regression() != null and !r.regression()}" th:text="#{coverage.why.noRegression}">No regression case</span>
             <span th:if="${r.waiverReason() != null}" th:text="#{coverage.why.waived(${r.waiverReason()})}">Waived: reason</span>
+            </div>
           </td>
         </tr>
         </tbody>

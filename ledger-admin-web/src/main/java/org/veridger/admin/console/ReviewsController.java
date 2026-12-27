@@ -3,11 +3,14 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.beans.PropertyEditorSupport;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.ModelAndView;
@@ -44,6 +47,20 @@ public class ReviewsController {
     private final ListPages listPages;
     private final Pages pages;
 
+    /**
+     * A reviewer reads the guidelines exactly as the owner wrote them, so their text is not trimmed as the texts of the other forms
+     * are: an indented first line and the line break at the end stay.
+     */
+    @InitBinder("sentGuidelines")
+    void keepTextAsWritten(WebDataBinder binder) {
+        binder.registerCustomEditor(String.class, new PropertyEditorSupport() {
+            @Override
+            public void setAsText(String text) {
+                setValue(text);
+            }
+        });
+    }
+
     @GetMapping("/reviews")
     ModelAndView list(@ModelAttribute("filter") ReviewFilter filter) {
         return pages.page("reviews", listPages.reviews(filter, screens.reviews(filter.request())));
@@ -56,7 +73,8 @@ public class ReviewsController {
 
     /** Saves the guidelines; a refusal shows the page again with the text that was sent. */
     @PostMapping("/reviews/guidelines")
-    String save(@ModelAttribute GuidelinesInput input, OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
+    String save(@ModelAttribute("sentGuidelines") GuidelinesInput input, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
         screens.save(input.form(), owner, pages.failure(request, "review-guidelines", INPUTS));
         return FlashKeys.redirect(flash, "reviewGuidelines.saved", "/reviews/guidelines");
     }

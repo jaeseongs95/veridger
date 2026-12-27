@@ -144,7 +144,7 @@
            aria-labelledby="milestone-record-coverage-title">
     <div class="card-header">
       <h2 id="milestone-record-coverage-title" th:text="#{milestones.recordCoverage}">Record coverage</h2>
-      <a th:href="@{/coverage(project=${project},milestone=${milestone.name()})}" th:text="#{coverage.title}">Record coverage</a>
+      <a class="button secondary btn-sm" th:href="@{/coverage(project=${project},milestone=${milestone.name()})}" th:text="#{recordCoverage.title}">Record coverage</a>
     </div>
     <ul class="link-list">
       <li th:each="k : ${recordCoverage.kinds()}">
@@ -160,12 +160,12 @@
   <section th:unless="${purposeChecks.isEmpty()}" id="milestone-purposes" class="card" aria-labelledby="milestone-purposes-title">
     <div class="card-header">
       <h2 id="milestone-purposes-title" th:text="#{milestones.purposes}">Purposes</h2>
-      <a th:href="@{/purposes(project=${project},milestone=${milestone.name()})}" th:text="#{milestones.purposes.open}">All purposes</a>
+      <a class="button secondary btn-sm" th:href="@{/purposes(project=${project},milestone=${milestone.name()})}" th:text="#{milestones.purposes.open}">All purposes</a>
     </div>
     <ul class="link-list">
       <li th:each="c : ${purposeChecks}">
         <span th:text="#{'purposes.standing.' + ${c.standing().name()}}">No test</span>
-        <span class="mono" th:text="${c.purpose().id()}">P-0001</span>
+        <span class="cell-id" th:text="${c.purpose().id()}">P-0001</span>
         <span th:text="${c.purpose().text()}">text</span>
       </li>
     </ul>
