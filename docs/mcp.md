@@ -300,6 +300,7 @@ Project permission is checked against the current state, target state, and write
 | A reviewer with only `verify` assigns an owner or changes an ordinary author state | `SESSION_NOT_GRANTED` with the record's update permission |
 | A write names, by its ID, a record of a project in which the session has no live permission at all | `NOT_FOUND`, exactly as for an ID that does not exist |
 | A write names a project in which the session has no live permission, whether or not the project exists | `SESSION_NOT_GRANTED` |
+| A create gives a specification or task an id that a record of another project has, and the session may not read that project | `ID_PREFIX_MISMATCH`, as for an id of another project's numbered form |
 | `ledger_transition` receives `VERIFIED` as its target | `VALIDATION_FAILED` |
 | An author operation attempts to leave a verification state | `VERIFY_NEEDS_REVIEWER_LOGIN` |
 | A participant attempts to approve or return their own work | `SAME_SESSION` |

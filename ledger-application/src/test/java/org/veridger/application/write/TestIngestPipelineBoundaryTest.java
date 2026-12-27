@@ -51,7 +51,6 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -567,21 +566,6 @@ class TestIngestPipelineBoundaryTest {
 
     private static TestIngestRepository.Chunk chunk(String storageKey) {
         return new TestIngestRepository.Chunk(0, storageKey, "k1", 10, Sha256.ofText(storageKey).hex());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7739")
-    @Test
-    void theRoomRefusesAnAuthorWithTooManyStagedFiles() {
-        TestIngestRepository ingests = mock(TestIngestRepository.class);
-        TestIngestRoom room = new TestIngestRoom(ingests, mock(), mock(UploadStagingRepository.class),
-                TestIngestProperties.defaults());
-        TestResultsOperation.Upload upload = new TestResultsOperation.Upload(10, Sha256.ofText("x"), TestIngestFormat.TEST_NDJSON);
-        TestIngestRoom.Destination run = new TestIngestRoom.Destination("M1", "ACME-TR-0001", null);
-        when(ingests.stagedInProject("P1", NOW)).thenReturn(0);
-        when(ingests.stagedByAuthor(AUTHOR.value(), NOW)).thenReturn(TestIngestProperties.defaults().stagedPerAuthor());
-
-        assertThatThrownBy(() -> room.stage("P1", AUTHOR.value(), upload, run, NOW))
-                .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_author"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7740")

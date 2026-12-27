@@ -87,7 +87,10 @@
   keep `<CODE>-D-0001`). A specification without an id gets `<CODE>-S-0001`, and a task without an id gets `<CODE>-T-0001`. An id that
   a caller chooses for a specification or task is 1 to 120 characters without whitespace, in any case and with any
   characters (`:`, `/`, `#`, `.`, `_`, `-` and so on); an id that equals an existing one when the case is ignored is refused
-  (`DUPLICATE_KEY`), and an id is always compared exactly. An issue id that a caller chooses, and a spec or task id in the numbered form
+  (`DUPLICATE_KEY`), and an id is always compared exactly. When the record that has the id is in another project that the session
+  may not read, the refusal is instead that of an id of another project's numbered form (`ID_PREFIX_MISMATCH`), which names no
+  record. When another request takes the id while a create runs, the create is refused with `CONCURRENT_MODIFICATION`; send it
+  again. An issue id that a caller chooses, and a spec or task id in the numbered form
   `<CODE>-S-0001` or `<CODE>-T-0001`, must have a number that is not above the next number of the project: a free number below it is
   accepted, and a number above it is refused with `ID_NUMBER_AHEAD` (`ID_COUNTER_CHANGED` tells you to send the request again if
   another request took the number meanwhile). Numbered ids use at least 4 digits with no leading extra zeros: `<CODE>-I-00002` and
