@@ -485,7 +485,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(service.inspect().canApply()).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-k2-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8386")
     @Test
     @DisplayName("Each server jar is downloaded with the size limit that the host updater installs by")
     void theJarsAreDownloadedUpToTheServerJarLimit(@TempDir Path dir) {

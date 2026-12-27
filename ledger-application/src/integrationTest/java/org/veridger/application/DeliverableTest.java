@@ -177,7 +177,7 @@ class DeliverableTest {
                 ValidationCode.CODE_INVALID);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-k2-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10464")
     @Test
     @DisplayName("a blank kind is refused under its own name, and a kind longer than a code by the form of a code")
     void theKindIsCheckedAsACode(Scenario s) {

@@ -34,7 +34,7 @@ class InputLimitsTest {
     private final Seeds seeds;
     private final WorkRuleSetService sets;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-k2-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10463")
     @Test
     @DisplayName("the label, claim name, rule set name, source quote and milestone name inputs take what the server takes")
     void theInputsHaveTheLimitsOfTheServer() throws Exception {
