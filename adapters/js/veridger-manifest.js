@@ -842,7 +842,8 @@ function attachSuppressed(primaryError, secondaryError) {
 
 /** An error with the failure behind it as its `cause`. */
 function errorCausedBy(cause, message) {
-  return new Error(message, { cause });
+  // defined as the constructor's options define it: own, writable and not enumerable
+  return Object.defineProperty(new Error(message), 'cause', { value: cause, writable: true, configurable: true });
 }
 
 const UNNAMED_TEST = '(unnamed test)';

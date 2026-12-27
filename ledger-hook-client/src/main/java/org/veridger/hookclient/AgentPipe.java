@@ -15,7 +15,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -64,7 +63,6 @@ final class AgentPipe {
     private final PrintStream err;
     private final CallMemory memory;
     /** Its queue needs no bound of its own: every message in it holds a share of the memory. */
-    @Getter(AccessLevel.PACKAGE)
     private final ThreadPoolExecutor calls;
 
     /** What the agent has begun its session with, to begin it again. */
@@ -83,6 +81,11 @@ final class AgentPipe {
         this.calls = new ThreadPoolExecutor(callThreads, callThreads, IDLE_THREAD_SECONDS, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(), Thread.ofPlatform().daemon().factory());
         calls.allowCoreThreadTimeOut(true);
+    }
+
+    /** How many threads carry calls now. */
+    int threadsOfTheCalls() {
+        return calls.getPoolSize();
     }
 
     /** Carries the messages until the agent closes the input, and answers the exit code of the process. */

@@ -30,8 +30,8 @@ class RecordCoverageOutputsTest {
         RecordChecks.Coverage coverage = new RecordChecks.Coverage("p", "m",
                 List.of(new RecordChecks.OfKind(HistoryEntity.TASK, List.of(row), Map.of(), List.of())));
 
-        TestOutputs.RecordKind kind = TestOutputs.of(new TestReadService.View("coverage", "p", "m", null, null, null, null, null,
-                null, null, false, null, null, null, null, null, coverage)).recordCoverage().getFirst();
+        TestOutputs.RecordKind kind = Objects.requireNonNull(TestOutputs.of(new TestReadService.View("coverage", "p", "m", null,
+                null, null, null, null, null, null, false, null, null, null, null, null, coverage)).recordCoverage()).getFirst();
 
         assertThat(kind.returnedResults()).isEqualTo(2);
         assertThat(kind.records()).singleElement().extracting(TestOutputs.RecordRow::returnedResults).isEqualTo(2);

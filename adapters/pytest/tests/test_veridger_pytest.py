@@ -2282,7 +2282,7 @@ def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-NEW-d11-1")
 def test_static_discovery_takes_case_for_the_module_of_unittest_only_where_it_is_that_module(tmp_path: Path) -> None:
-    own = ("class Own:\n    def skip(self, reason):\n        return lambda test: test\n\n\n")
+    own = "class Own:\n    def skip(self, reason):\n        return lambda test: test\n\n\n"
     local = _write(tmp_path, "test_local.py", f"{UNIT_MODULE}{own}case = Own()\n\n\n@case.skip('r')\ndef test_one():\n    pass\n")
     shadowed = _write(tmp_path, "test_shadowed.py",
                       f"from unittest import case\n{UNIT_MODULE}{own}@case.skip('r')\ndef test_module():\n    pass\n\n\n"
