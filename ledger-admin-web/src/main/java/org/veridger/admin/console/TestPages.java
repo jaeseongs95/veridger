@@ -107,7 +107,7 @@ public class TestPages {
 
     private final Links links;
 
-    /** Maps a test state/outcome/standing/priority token onto an existing badge modifier class. */
+    /** Maps a test state/outcome/standing/source token onto an existing badge modifier class. */
     public String badgeClass(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "badge badge-neutral";

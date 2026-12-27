@@ -481,7 +481,9 @@ class TestsConsoleTest {
             String refused = owner.perform(owner.form(action, withdraw(returned, gone, "too short"), owner.csrfOf(page)))
                     .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
             assertThat(refused).containsPattern("<dialog id=\"modal-case-withdraw-0\"[^>]*data-open-on-load=\"true\"")
-                    .containsPattern("aria-invalid=\"true\"[^>]*>too short</textarea>");
+                    .containsPattern("aria-invalid=\"true\"[^>]*>too short</textarea>")
+                    // in the dialog that was sent only, not in the milestone panel as well
+                    .containsOnlyOnce("data-refusal");
 
             owner.perform(owner.form(action, withdraw(returned, gone, REASON), owner.csrfOf(page)))
                     .andExpect(status().is3xxRedirection());
@@ -491,7 +493,7 @@ class TestsConsoleTest {
             // the request is gone: a second page that still showed it is told so
             String late = owner.perform(owner.form(action, withdraw(returned, gone, REASON), owner.csrfOf(page)))
                     .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
-            assertThat(late).contains("data-refusal");
+            assertThat(late).containsOnlyOnce("data-refusal");
         }
     }
 

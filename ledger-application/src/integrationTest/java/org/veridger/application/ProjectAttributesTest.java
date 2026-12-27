@@ -157,8 +157,10 @@ class ProjectAttributesTest {
                 null, null, null, null, 50, null, defined.version()), TestOwners.OWNER), "val_type",
                 ValidationReason.EXISTS_ONLY_FOR, "unused attribute");
         // a system attribute keeps its format
+        long testCasesVersion = attributes.definitions().stream()
+                .filter(def -> ProjectAttrDef.TEST_CASES.equals(def.name())).findFirst().orElseThrow().version();
         var refused = Expect.failure(() -> attributes.define(new DefinitionCommand(ProjectAttrDef.TEST_CASES, "테스트",
-                "Tests", "TEXT", null, null, null, null, null, null, null, 20, null, 0L), TestOwners.OWNER),
+                "Tests", "TEXT", null, null, null, null, null, null, null, 20, null, testCasesVersion), TestOwners.OWNER),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.SYSTEM_ATTRIBUTE);
 

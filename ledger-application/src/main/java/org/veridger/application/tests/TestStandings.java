@@ -157,6 +157,11 @@ public class TestStandings {
      * The first {@code limit} shown cases, still without their runs. A candidate that passed only on a retry may stand otherwise
      * than {@code view} shows, so a page can give fewer cases than it holds: each further page is twice as large, up to
      * {@value #MAX_CANDIDATE_PAGE} rows, so many such cases cost few queries.
+     *
+     * <p>The standing is not judged in the statement that reads the candidates. It takes the window of the latest results of a
+     * case, which goes on into the results of its earlier numbers (a chain of aliases that may lead back to itself) and which
+     * {@link TestRunRepository#flakyInWindow} reads in one of three ways, chosen by how many results a case turns out to have.
+     * One statement cannot choose so: it would read the whole history of every candidate to give one page.
      */
     private List<MilestoneCase> shownCases(String project, String milestoneId, MilestoneCaseView view,
             @Nullable String contains, String start, int limit, boolean includeCi) {
