@@ -36,6 +36,9 @@ class AdminSessionRepositoryTest {
     void setUp(LedgerTestContext context) {
         ctx = context;
         repo = ctx.bean(AdminSessionRepository.class);
+        // revocations by method and the list of live families span every session, so those of the other tests have to go
+        ctx.jdbc().sql("DELETE FROM admin_session_token").update();
+        ctx.jdbc().sql("DELETE FROM admin_session_family").update();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0444")

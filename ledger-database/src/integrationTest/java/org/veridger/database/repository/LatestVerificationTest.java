@@ -79,8 +79,9 @@ class LatestVerificationTest {
         ctx = context;
         verifications = ctx.bean(VerificationRepository.class);
         queries = ctx.bean(VerificationQueryRepository.class);
-        // a filter may span every project, so the records of the other tests have to go
+        // a filter may span every project, so the records and the waived completions of the other tests have to go
         JdbcClient jdbc = ctx.jdbc();
+        jdbc.sql("DELETE FROM verification_waiver").update();
         for (String part : List.of("retraction", "target", "item", "evidence")) {
             jdbc.sql("DELETE FROM verification_" + part + " WHERE verification_id IN (SELECT id FROM verification)").update();
         }

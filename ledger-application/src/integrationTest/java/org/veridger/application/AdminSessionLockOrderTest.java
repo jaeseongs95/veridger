@@ -396,6 +396,9 @@ class AdminSessionLockOrderTest {
         AdminSessionRepository repository = ctx.bean(AdminSessionRepository.class);
         TestClock clock = ctx.bean(TestClock.class);
         Instant now = clock.instant();
+        // the pruning counts span every family, so the ended sessions of the other tests have to go
+        ctx.tx(() -> ctx.jdbc().sql("DELETE FROM admin_session_token").update()
+                + ctx.jdbc().sql("DELETE FROM admin_session_family").update());
         AdminSessionService.IssuedSession issued = sessions.createSession(OWNER, "owner", PASSKEY, CLIENT);
         String tokenHash = org.veridger.domain.value.Sha256.ofText(issued.rawToken()).hex();
         Instant futureCutoff = issued.expiresAt().plus(Duration.ofDays(2));

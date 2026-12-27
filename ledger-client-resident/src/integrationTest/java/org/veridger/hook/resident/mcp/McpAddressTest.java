@@ -106,8 +106,10 @@ class McpAddressTest {
         assertThat(call.body()).asString(StandardCharsets.UTF_8).isEqualTo(CALL);
         assertThat(call.headers()).containsEntry("Authorization", "Bearer " + TOKEN).containsEntry(FakeServer.SESSION_HEADER, "session-1")
                 .containsEntry("Content-Type", "application/json").containsEntry("Accept", "application/json, text/event-stream")
-                .containsEntry("Accept-Encoding", "gzip").containsEntry("Host", server.address("/").getAuthority())
-                .doesNotContainKey("Cookie");
+                .containsEntry("Accept-Encoding", "gzip").doesNotContainKey("Cookie");
+        // the server is asked for itself, not for the address the agent used; over a connection that an earlier test has
+        // already brought to HTTP/2 that is the :authority, and there is no Host header
+        assertThat(call.authority()).isEqualTo(server.address("/").getAuthority());
         assertThat(answer.statusCode()).isEqualTo(202);
         assertThat(answer.body()).isEqualTo(packed);
         assertThat(answer.headers().firstValue("Content-Type")).contains("application/json");

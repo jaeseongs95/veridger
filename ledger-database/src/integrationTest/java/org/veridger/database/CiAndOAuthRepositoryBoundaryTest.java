@@ -93,6 +93,9 @@ class CiAndOAuthRepositoryBoundaryTest {
     @Test
     @DisplayName("OidcTrustRepository, OidcJtiRepository, CiExchangeTokenRepository, and CiTokenRepository enforce optimistic locking, replay, and batch pruning")
     void ciRepositoriesLifecycleAndBoundaries() {
+        // the pruning counts span every trust policy, so the expired rows of the other tests have to go
+        ctx.jdbc().sql("DELETE FROM test_oidc_jti").update();
+        ctx.jdbc().sql("DELETE FROM test_ci_exchange").update();
         ProjectId pid = createProject("OIDC");
         String issuer = "https://idp-" + UUID.randomUUID() + ".example";
         String policyId = "tp_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);

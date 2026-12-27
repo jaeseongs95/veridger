@@ -279,7 +279,8 @@ class AdminUiDesktopMobileAndFixesScriptTest {
             JsonNode projCheck = browser.evaluate("""
                     (() => {
                       const hasAttrBtn = Boolean(document.querySelector('a[href="/project-attributes"]'));
-                      const btn = document.querySelector("[data-open-project-links]");
+                      // the list holds the projects of other tests too, and one with test management has a link more
+                      const btn = document.querySelector('[data-open-project-links][data-project-id="%s"]');
                       btn.click();
                       const dlg = document.getElementById("modal-project-links");
                       const links = dlg ? [...dlg.querySelectorAll("#modal-project-links-grid a")] : [];
@@ -290,7 +291,7 @@ class AdminUiDesktopMobileAndFixesScriptTest {
                         linkCount: links.length,
                         modalInViewport: Boolean(dr && dr.top >= 0 && dr.bottom <= window.innerHeight && dr.left >= 0 && dr.right <= window.innerWidth)
                       };
-                    })()""");
+                    })()""".formatted(project.project()));
             assertThat(projCheck.get("hasAttrBtn").asBoolean()).isFalse();
             assertThat(projCheck.get("modalOpen").asBoolean()).isTrue();
             assertThat(projCheck.get("linkCount").asInt()).isEqualTo(9);

@@ -28,8 +28,11 @@ final class FakeServer implements AutoCloseable {
     /** The header with the id of an MCP session. */
     static final String SESSION_HEADER = "Mcp-Session-Id";
 
-    /** One request as it came; the names of the headers have any case. */
-    record Received(String method, String path, String protocol, Map<String, String> headers, byte[] body) {}
+    /**
+     * One request as it came; the names of the headers have any case. {@code authority} is the host and port it was sent to: the
+     * {@code Host} header of HTTP/1.1, the {@code :authority} of HTTP/2, which comes without that header.
+     */
+    record Received(String method, String path, String protocol, String authority, Map<String, String> headers, byte[] body) {}
 
     /** What the server does with a request, whose body has been read. */
     @FunctionalInterface
@@ -73,8 +76,8 @@ final class FakeServer implements AutoCloseable {
         protected void service(HttpServletRequest request, HttpServletResponse response) throws IOException {
             Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
             Collections.list(request.getHeaderNames()).forEach(name -> headers.put(name, request.getHeader(name)));
-            received.add(new Received(request.getMethod(), request.getRequestURI(), request.getProtocol(), headers,
-                    request.getInputStream().readAllBytes()));
+            received.add(new Received(request.getMethod(), request.getRequestURI(), request.getProtocol(),
+                    request.getServerName() + ":" + request.getServerPort(), headers, request.getInputStream().readAllBytes()));
             answer.to(request, response);
         }
     }

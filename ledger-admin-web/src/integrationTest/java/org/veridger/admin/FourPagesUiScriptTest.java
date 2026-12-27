@@ -209,7 +209,8 @@ class FourPagesUiScriptTest {
                     const verifyButtons = grid ? [...grid.querySelectorAll("form[action$='/projects/verification'] .project-toggle-btn")] : [];
                     const maxToggleHeight = Math.max(...statusButtons.concat(verifyButtons).map((b) => Math.round(b.getBoundingClientRect().height)));
                     const editBtn = grid ? grid.querySelector(".project-actions > button[data-modal-open='modal-project-edit']") : null;
-                    const quickBtn = grid ? grid.querySelector(".project-actions > button[data-open-project-links]") : null;
+                    // the list holds the projects of other tests too, and one with test management has a link more
+                    const quickBtn = grid ? grid.querySelector(".project-actions > button[data-project-id='%s'][data-open-project-links]") : null;
                     const quickLinks = grid ? [...grid.querySelectorAll(".cell-actions .project-links-list a")].map((a) => a.getAttribute("href")) : [];
                     const editCloseSvg = Boolean(document.querySelector("#modal-project-edit .modal-close svg"));
                     const qStyle = getComputedStyle(quickBtn);
@@ -234,7 +235,7 @@ class FourPagesUiScriptTest {
                       modalLinksCount,
                       editCloseSvg
                     });
-                    """);
+                    """.formatted(required.project()));
             assertThat(res.get("gridMounted").asBoolean()).as("width %d Tabulator mounted", size[0]).isTrue();
             assertThat(res.get("overflow").asInt()).as("width %d", size[0]).isLessThanOrEqualTo(0);
             assertThat(res.get("headerCount").asInt()).isEqualTo(6);
