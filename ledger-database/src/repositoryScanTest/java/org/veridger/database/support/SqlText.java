@@ -17,7 +17,11 @@ public record SqlText(String name, String raw) {
 
     private static final Pattern LINE_COMMENT = Pattern.compile("--[^\\n]*");
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
-    private static final Pattern LITERAL = Pattern.compile("'(?:[^']|'')*'");
+    /**
+     * A literal, in which a quote is written twice: the quoted runs that follow each other with nothing in between. The engine
+     * repeats once for each run, not for each character, so a long literal does not exhaust the stack.
+     */
+    private static final Pattern LITERAL = Pattern.compile("(?:'[^']*+')++");
 
     /**
      * The groups of bans of the catalogue. {@code UNUSED_STANDARD_SYNTAX} is in the SQL standard: it is banned because the project
@@ -59,7 +63,8 @@ public record SqlText(String name, String raw) {
         ROLE(Group.DDL_OBJECT, "\\bCREATE\\s+ROLE\\b"),
         IDENTITY(Group.DDL_OBJECT, "\\b(IDENTITY|GENERATED|SERIAL|BIGSERIAL|AUTO_INCREMENT)\\b"),
         DO_BLOCK(Group.DDL_OBJECT, "\\bDO\\s+\\$"),
-        SET_STATEMENT(Group.SESSION_STATEMENT, "(?m)^\\s*SET\\b"),
+        /* SET as the first word of a statement: the SET clause of an UPDATE may start a line, but no statement */
+        SET_STATEMENT(Group.SESSION_STATEMENT, "(?:\\A|;)\\s*+SET\\b"),
         ALTER_SESSION(Group.SESSION_STATEMENT, "\\bALTER\\s+SESSION\\b"),
         PRAGMA(Group.SESSION_STATEMENT, "\\bPRAGMA\\b"),
         COMMENT_ON(Group.SESSION_STATEMENT, "\\bCOMMENT\\s+ON\\b"),

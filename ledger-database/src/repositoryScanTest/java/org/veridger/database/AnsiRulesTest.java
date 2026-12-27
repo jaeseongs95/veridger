@@ -486,6 +486,7 @@ class AnsiRulesTest {
                 new Corpus(Banned.IDENTITY, "CREATE TABLE t (id BIGINT GENERATED ALWAYS AS IDENTITY)"),
                 new Corpus(Banned.DO_BLOCK, "DO $$ BEGIN END $$"),
                 new Corpus(Banned.SET_STATEMENT, "SET search_path = x"),
+                new Corpus(Banned.SET_STATEMENT, "SELECT 1 FROM t; SET search_path = x"),
                 new Corpus(Banned.ALTER_SESSION, "ALTER SESSION SET x = 1"),
                 new Corpus(Banned.PRAGMA, "PRAGMA foreign_keys = ON"),
                 new Corpus(Banned.COMMENT_ON, "COMMENT ON TABLE t IS 'x'"),
@@ -564,6 +565,7 @@ class AnsiRulesTest {
         return Stream.of("SELECT limit_value, stop_value FROM desktop WHERE topic = 'top'",
                 "SELECT id FROM defect WHERE created_at < :c ORDER BY id",
                 "UPDATE project SET next_defect_no = next_defect_no + 1 WHERE code = :c",
+                "UPDATE project\nSET next_defect_no = 1\nWHERE code = :c",
                 "SELECT note FROM merge_log WHERE returning_flag = 'RETURNING'");
     }
 
