@@ -17,7 +17,7 @@
 | `ledger.admin.token`, `ledger.admin.agent-token`, `spring.security.oauth2.client.registration.<id>.client-secret`(OpenID Connect) | 관리 웹 | `admin` |
 | `ledger.mcp.token` | MCP 서버, `ledger-cli mcp-check` | `mcp` |
 
-첨부의 키 파일은 비밀 디렉터리에 두지 않고 `<settings folder>/attachment-keys`에 둡니다. 어떤 설정 트리 아래에도 없는 위치입니다(Spring Boot는 트리 아래의 모든 파일을 그 프로세스의 속성으로 만듭니다).
+첨부의 키 파일은 비밀 디렉터리에도, 설정 폴더나 데이터 폴더에도 두지 않고 전용 폴더에 둡니다. Linux는 `/var/lib/<name>.attachment-keys`, Windows는 `C:\ProgramData\<name>\attachment-keys`이며 어떤 설정 트리 아래에도 없는 위치입니다(Spring Boot는 트리 아래의 모든 파일을 그 프로세스의 속성으로 만듭니다). 18.1.1까지는 `<settings folder>/attachment-keys`였고, [업데이트가 한 번 옮깁니다](operations.ko.md#1820에서-키-폴더가-옮겨집니다).
 
 | 키 | 사용처 | 의미 |
 |---|---|---|
@@ -73,7 +73,7 @@
 | `ledger.admin.oauth.mcp-resource-url` | 관리 웹 | 토큰을 발급하는 대상인 `/mcp`의 주소로, `ledger.mcp.oauth.public-url`과 같은 주소이며 기본 `http://127.0.0.1:8765/mcp`입니다. `https`를 쓰며 평문 `http`는 루프백 호스트에만 허용하고, 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없습니다. 다른 리소스를 요청하면 거부합니다 |
 | `ledger.attachments.directory` | 서버, CLI | 첨부 파일을 두는 위치입니다(설치 프로그램이 `<data folder>/attachments`로 정합니다). 정하지 않으면 첨부 도구는 등록되지 않습니다 |
 | `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
-| `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory`, `allowed-directories`의 모든 폴더, 업로드를 보낸 적이 있는 모든 폴더의 밖이어야 합니다(그 가운데 하나의 안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
+| `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory`, `allowed-directories`의 모든 폴더, 업로드를 보낸 적이 있는 모든 폴더의 밖이어야 합니다(그 가운데 하나의 안이면 시작이 실패합니다). 설치 프로그램이 설정 폴더와 데이터 폴더 밖인 Linux `/var/lib/<name>.attachment-keys`, Windows `<home>/attachment-keys`로 정합니다 |
 | `ledger.attachments.active-key-id` | 서버, CLI | 새 업로드를 쓰는 키입니다. `setup`이 `local.yaml`에 적습니다. 키 파일이 없으면 서버가 시작하지 않습니다 |
 | `ledger.service.account` | 서버, CLI | Windows에서 비공개 파일(비밀, 첨부 키, OAuth 서명 키)을 읽을 수 있게 할 계정입니다. `LOCAL_SERVICE`(기본), `NETWORK_SERVICE`, `LOCAL_SYSTEM` 가운데 하나입니다. 설치기가 `--service-account`에 따라 `application.yaml`에 적으므로 직접 정하지 않습니다 |
 | `ledger.attachments.max-file-bytes` | 서버, CLI | 파일 하나의 최대 크기, 기본 64MB |
@@ -268,7 +268,7 @@ cp ledger-server-tool/build/libs/ledger-server-tool.jar ledger-cli/build/libs/le
 ### Linux 서버
 
 root로 실행합니다. 사용자 `veridger`가 없으면 만들고, `prepare-host`(Java)가 `/opt/<name>`(root, 0755), `/etc/<name>`(서비스 사용자, 0750), 그 아래
-`drivers` 폴더(root, 0755)와 `secrets` 폴더 및 그 아래의 `common`, `admin`, `mcp` 폴더, 키 폴더 `attachment-keys`(서비스 사용자, 0700)를 만들고, jar와 드라이버를 복사하고, 유닛을 `/etc/systemd/system`에 렌더하며, 유닛은 이어서 활성화합니다.
+`drivers` 폴더(root, 0755)와 `secrets` 폴더 및 그 아래의 `common`, `admin`, `mcp` 폴더, 키 폴더 `/var/lib/<name>.attachment-keys`(서비스 사용자, 0700)를 만들고, jar와 드라이버를 복사하고, 유닛을 `/etc/systemd/system`에 렌더하며, 유닛은 이어서 활성화합니다.
 비밀은 서비스 사용자가 저장합니다. 설치 프로그램이 렌더하지 않은 파일을 렌더한 파일이 대체하면 그 파일은 `<file>.backup`으로 보관합니다.
 
 ```sh
@@ -377,7 +377,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 모든 것은 `C:\ProgramData\<name>`에 놓입니다. 두 서비스는 LocalService(`--service-account=<account>`를 주면 이 절의 LocalService 자리에 그 계정이 들어갑니다)로 실행하고, 실패하면 다시 시작하며(WinSW 설정), 로그는 `logs` 폴더에 씁니다.
 `prepare-host`는 폴더를 SYSTEM과 Administrators 외 모든 계정에게 닫고 같은 단계에서 LocalService에 필요한 접근을 줍니다(Java가 ACL로 하며 `icacls`는 쓰지 않습니다).
-jar는 읽고 실행하고, 설정, 로그, 데이터는 바꿀 수 있습니다. 비밀은 설치한 사용자의 것입니다. 비밀 폴더, 그 아래의 용도별 폴더, 키 폴더 `attachment-keys`, 그 안에 만드는 비밀은 설치한 사용자(전체)와
+jar는 읽고 실행하고, 설정, 로그, 데이터는 바꿀 수 있습니다. 비밀은 설치한 사용자의 것입니다. 비밀 폴더, 그 아래의 용도별 폴더, 홈의 키 폴더 `attachment-keys`, 그 안에 만드는 비밀은 설치한 사용자(전체)와
 LocalService(읽기만)의 ACL로 만들어지고 다른 누구에게도 접근이 없으므로, 서비스는 읽을 수 있고 에이전트가 실행되는 계정은 읽을 수 없습니다.
 LocalService에 넘기는 것은 없으므로(설치한 사용자가 소유자로 남고, 소유권을 가져오는 권한도 쓰지 않습니다) `ledger-server-tool`의 소유자 명령은 설치한 사용자에게 계속 동작하고, 설치기를 다시
 실행해도 모든 것이 그대로입니다. 같은 사용자로 다시 실행합니다(개인판은 사용자가 한 사람입니다). 소유자 작업은 관리 웹에서도 합니다(관리 웹 절 참고: 패스키 또는

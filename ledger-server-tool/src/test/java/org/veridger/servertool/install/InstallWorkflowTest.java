@@ -729,6 +729,66 @@ class InstallWorkflowTest {
         return target;
     }
 
+    /** A Linux installation below a root that keeps its attachment keys in the settings folder, as before 18.2.0. */
+    private InstallPlan planOverFormerKeys() throws IOException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        Path jars = createStagedJars(tempDir.resolve("jars"), InstallPlatform.Kind.LINUX);
+        Path driver = createFile(tempDir.resolve("postgresql.jar"), "drv");
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "veridger", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
+                jars, null, driver, "org.postgresql.Driver", "ledger_owner", "ledger_app",
+                "jdbc:postgresql://127.0.0.1:5432/veridger", null, 8765, 8865, null, null,
+                null, "jaeseongs95/veridger", null, null, null, root,
+                false, true));
+        Files.createDirectories(plan.etc().resolve("attachment-keys"));
+        createFile(plan.etc().resolve("attachment-keys").resolve("key-1"), "key-bytes");
+        return plan;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-13")
+    @Test
+    @DisplayName("an upgrade moves the attachment keys out of the settings folder before prepare-host, while the services are stopped")
+    void anUpgradeMovesTheAttachmentKeys() throws IOException {
+        InstallPlan plan = planOverFormerKeys();
+        Path moved = plan.root().resolve("var/lib/veridger.attachment-keys/key-1");
+        List<String> events = new ArrayList<>();
+        RecordingSteps steps = new RecordingSteps(events) {
+            @Override
+            public void prepareHost(InstallPlan ignored) throws IOException {
+                assertThat(moved).hasContent("key-bytes");
+                super.prepareHost(ignored);
+            }
+        };
+
+        new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events), steps, output,
+                InstallBackup::capture, _ -> "17.0.2").execute(plan);
+
+        assertThat(events).containsSubsequence("stopServices", "prepareHost");
+        assertThat(moved).hasContent("key-bytes");
+        assertThat(plan.etc().resolve("attachment-keys")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-14")
+    @Test
+    @DisplayName("an upgrade that fails after the move puts the attachment keys back into the settings folder")
+    void aFailedUpgradeMovesTheAttachmentKeysBack() throws IOException {
+        InstallPlan plan = planOverFormerKeys();
+        List<String> events = new ArrayList<>();
+        RecordingSteps steps = new RecordingSteps(events) {
+            @Override
+            public String driverRegister(InstallPlan ignored) throws IOException {
+                throw new IOException("driver refused");
+            }
+        };
+        InstallWorkflow workflow = new InstallWorkflow(new RecordingPlatform(InstallPlatform.Kind.LINUX, Set.of(), events),
+                steps, output, InstallBackup::capture, _ -> "17.0.2");
+
+        assertThatInstallFails(workflow, plan).hasRootCauseMessage("driver refused");
+
+        assertThat(plan.etc().resolve("attachment-keys/key-1")).hasContent("key-bytes");
+        assertThat(plan.root().resolve("var/lib/veridger.attachment-keys")).doesNotExist();
+    }
+
     @RequiredArgsConstructor
     private static class RecordingPlatform implements InstallPlatform {
 

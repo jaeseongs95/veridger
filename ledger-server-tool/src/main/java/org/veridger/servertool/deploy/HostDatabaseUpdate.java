@@ -79,7 +79,7 @@ public final class HostDatabaseUpdate {
     private static final String ATTACHMENT_ACTIVE_KEY = "ledger.attachments.active-key-id";
     private static final int ATTACHMENT_KEY_BYTES = 32;
     private static final int ATTACHMENT_KEY_ID_BYTES = 8;
-    private static final int MAX_SETTINGS_BYTES = 1024 * 1024;
+    static final int MAX_SETTINGS_BYTES = 1024 * 1024;
     /** The most the credentials file of the owner account may hold: one password and a line end. */
     private static final int MAX_SECRET_BYTES = 64 * 1024;
     private static final SecureRandom KEY_RANDOM = new SecureRandom();
@@ -465,9 +465,14 @@ public final class HostDatabaseUpdate {
     }
 
     private static Properties readSettingsProperties(Path settings, List<String> keys) throws IOException {
+        return readSettingsProperties(settings, List.of("application.yaml", LOCAL_YAML), keys);
+    }
+
+    /** The values of {@code keys} in the files {@code names} of the settings folder, a later file over an earlier one. */
+    static Properties readSettingsProperties(Path settings, List<String> names, List<String> keys) throws IOException {
         var loader = new YamlPropertySourceLoader();
         var properties = new Properties();
-        for (String name : List.of("application.yaml", LOCAL_YAML)) {
+        for (String name : names) {
             Path file = settings.resolve(name);
             if (!isRegularSettingsFile(file)) {
                 continue;
