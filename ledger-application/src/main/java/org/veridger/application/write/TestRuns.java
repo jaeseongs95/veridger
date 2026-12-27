@@ -38,7 +38,7 @@ class TestRuns {
 
     /** What the milestone counts. */
     TestTally tally(String project, String milestone) {
-        return TestTally.of(standings.of(project, milestone).values());
+        return standings.tally(project, milestone);
     }
 
     /** Opens a run with the next number of the project. */

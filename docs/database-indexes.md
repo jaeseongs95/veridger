@@ -56,9 +56,9 @@ repository that reads several states at once is named without a method. A schema
 | `task` | `ix_task_project_updated` | Tasks of a project by last change | `TaskQueryRepository.page` | `project_id` | `updated_at`, `id` (range, order) |
 | `task` | `ix_task_stat_id` | Tasks of all projects in a state that need attention | `AttentionQueryRepository` | `state` | `id` (range, order) |
 | `test_case` | `ix_test_case_prior` | The case that had an id before 17.0 | `TestCaseRepository.findByPriorId`, `HistoryQueryRepository.equivalentTestCaseIds` | `prior_id` | - |
-| `test_case` | `ix_test_case_proj_state` | Active cases of a project | `TestCaseRepository.activeCasesOfProject`, `TestCaseRepository.scopeCandidatesOfMilestone` | `project_id`, `state` | `case_no` (order) |
+| `test_case` | `ix_test_case_proj_state` | Active cases of a project | `TestCaseRepository.activeCasesOfProject` | `project_id`, `state` | `case_no` (order) |
 | `test_case_alias` | `ix_tca_new` | Earlier numbers of a case | `TestCaseRepository.aliasesByCase` | `project_id`, `new_case_id` | - |
-| `test_case_milestone` | `ix_tcm_milestone` | Cases of a milestone | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.milestoneCasePage`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (range, order) |
+| `test_case_milestone` | `ix_tcm_milestone` | Cases of a milestone | `TestCaseRepository.milestoneLinks`, `TestCaseRepository.milestoneCasePage`, `TestCaseRepository.scopeCandidatesOfMilestone`, `TestRunRepository.stateCounts`, `TestRunRepository.flakyInWindow` | `project_id`, `milestone_id` | `case_id` (range, order) |
 | `test_case_tag` | `ix_tctg_tag` | Cases that carry a tag | `TestTagRepository.casesOfTags`, `TestCaseRepository.scopeCandidatesOfRule` | `project_id`, `tag_code` | `case_id` (order) |
 | `test_case_test` | `ix_tct_suite` | Tests of a suite | `LinkedTestRepository.ofSuite`, `LinkedTestRepository.replaceSuite` | `project_id`, `suite` | `case_id` (order) |
 | `test_ci_exchange` | `ix_test_ci_exchange_exp` | Expired CI tokens to clean up | `CiExchangeTokenRepository.pruneExpired` | - | `expires_at` (range, order) |

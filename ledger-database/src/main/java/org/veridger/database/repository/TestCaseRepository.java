@@ -14,13 +14,11 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -141,20 +139,14 @@ public class TestCaseRepository {
 
     private static final int BATCH = 1000;
 
-    /** The enabled links of a milestone, as the first part of the statement that reads the scope candidates. */
-    private static final String CANDIDATE_LINKS = "SELECT m.case_id AS id, 1 AS linked, '' AS kind_code "
-            + "FROM test_case_milestone m WHERE m.project_id = :project AND m.milestone_id = :milestone AND m.disabled_flag = 0";
-
-    /** The active cases of the project with what the rules of a test scope see of them, as the second part. */
-    private static final String CANDIDATE_CASES = " UNION ALL SELECT c.id, 0, c.kind_code FROM test_case c "
-            + "WHERE c.project_id = :project AND c.state = :activeState";
-
     /**
-     * The active ones of some cases, as the second part when their ids are known. The id is the primary key, so the project is not
-     * named: with it the planner may read every case of a project whose rows the statistics do not know yet, once per list of ids.
+     * The active cases that an enabled link puts into a milestone, with what the rules of a test scope see of them: the links of
+     * the milestone are read and then only their cases, each by its id. The project of the case is not named: the id is the primary
+     * key, and with the project the planner may read every case of a project whose rows the statistics do not know yet.
      */
-    private static final String CANDIDATES_BY_ID = " UNION ALL SELECT c.id, 0, c.kind_code FROM test_case c "
-            + "WHERE c.id IN (:ids) AND c.state = :activeState";
+    private static final String SCOPE_CANDIDATES = "SELECT c.id, c.kind_code FROM test_case_milestone m "
+            + "JOIN test_case c ON c.id = m.case_id "
+            + "WHERE m.project_id = :project AND m.milestone_id = :milestone AND m.disabled_flag = 0 AND c.state = :activeState";
 
     private static final List<String> ALIAS_COLUMNS = List.of("project_id", "old_case_id", "new_case_id", "recorded_by",
             "recorded_at");
@@ -444,12 +436,11 @@ public class TestCaseRepository {
     /**
      * The cases of {@link #enabledCasesOfMilestone}, in the order of their ids, with only what the rules of a test scope see of them.
      *
-     * <p>The links and the cases are read side by side and matched here, not joined: a sync reads them in the transaction that has
-     * just inserted them, and a join that is planned without statistics of the new rows compares every link with every case. They
-     * are read by one statement, so both are of one moment, whatever another transaction commits in between.
+     * <p>One statement reads both, so the links and the cases are of one moment, whatever another transaction commits in between.
+     * It reads the cases of the links and no other case of the project.
      */
     public List<ScopeCandidate> scopeCandidatesOfMilestone(String project, String milestoneId) {
-        return candidates(jdbc.sql(CANDIDATE_LINKS + CANDIDATE_CASES), project, milestoneId);
+        return candidates(jdbc.sql(SCOPE_CANDIDATES), project, milestoneId);
     }
 
     /**
@@ -461,7 +452,7 @@ public class TestCaseRepository {
             String pattern) {
         return switch (kind) {
             case CASE -> candidatesAmong(project, milestoneId, List.of(pattern));
-            case KIND -> candidates(jdbc.sql(CANDIDATE_LINKS + CANDIDATE_CASES + " AND c.kind_code = :pattern")
+            case KIND -> candidates(jdbc.sql(SCOPE_CANDIDATES + " AND c.kind_code = :pattern")
                     .param("pattern", pattern), project, milestoneId);
             case TAG -> InLists.chunks(jdbc.sql("SELECT case_id FROM test_case_tag WHERE project_id = :project "
                     + "AND tag_code = :pattern ORDER BY case_id").param("project", project).param("pattern", pattern)
@@ -471,22 +462,14 @@ public class TestCaseRepository {
     }
 
     private List<ScopeCandidate> candidatesAmong(String project, String milestoneId, List<String> ids) {
-        return candidates(jdbc.sql(CANDIDATE_LINKS + " AND m.case_id IN (:ids)" + CANDIDATES_BY_ID).param("ids", ids),
+        return candidates(jdbc.sql(SCOPE_CANDIDATES + " AND m.case_id IN (:ids) AND c.id IN (:ids)").param("ids", ids),
                 project, milestoneId);
     }
 
     private static List<ScopeCandidate> candidates(JdbcClient.StatementSpec sql, String project, String milestoneId) {
-        Set<String> linked = new HashSet<>();
-        List<ScopeCandidate> active = new ArrayList<>();
-        sql.param("project", project).param("milestone", milestoneId).param("activeState", TestCaseState.ACTIVE.token())
-                .query(rs -> {
-                    if (rs.getInt(2) == 1) {
-                        linked.add(rs.getString(1));
-                    } else {
-                        active.add(new ScopeCandidate(rs.getString(1), rs.getString(3)));
-                    }
-                });
-        return active.stream().filter(c -> linked.contains(c.id())).sorted(Comparator.comparing(ScopeCandidate::id)).toList();
+        return sql.param("project", project).param("milestone", milestoneId).param("activeState", TestCaseState.ACTIVE.token())
+                .query((rs, _) -> new ScopeCandidate(rs.getString(1), rs.getString(2))).list().stream()
+                .sorted(Comparator.comparing(ScopeCandidate::id)).toList();
     }
 
     /** Milestones linked to one case, ordered by {@code milestone_id}. */

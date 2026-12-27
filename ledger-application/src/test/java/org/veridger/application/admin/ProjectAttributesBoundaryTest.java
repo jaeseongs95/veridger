@@ -395,6 +395,15 @@ class ProjectAttributesBoundaryTest {
         when(runs.countedStates("P1", "M1", false)).thenReturn(mutableStates);
         Map<String, TestStanding> afterSince = standings.of("P1", "M1", NOW);
         assertThat(afterSince).containsEntry(c1.id(), TestStanding.NOT_RUN).containsEntry(c2.id(), TestStanding.MET);
+        // the count takes the groups of the database and reads the window only for the passes on retry
+        when(runs.stateCounts("P1", "M1", false)).thenReturn(List.of(
+                new TestRunRepository.StateCount(TestOutcome.PASS, false, null, 4),
+                new TestRunRepository.StateCount(null, false, null, 2),
+                new TestRunRepository.StateCount(TestOutcome.PASS, true, "C1", 1),
+                new TestRunRepository.StateCount(TestOutcome.PASS, true, "C2", 1)));
+        when(runs.flakyInWindow("P1", "M1", List.of("C1", "C2"), TestStanding.UNSTABLE_WINDOW, false))
+                .thenReturn(Map.of("C1", TestStanding.UNSTABLE_LIMIT, "C2", 1));
+        assertThat(standings.tally("P1", "M1")).isEqualTo(new TestTally(8, 5, 2, 0, 0, 0, 1));
 
         // 3. The cases of a page with their standing; a page that holds every shown case has no next one.
         when(cases.milestoneCasePage("P1", "M1", MilestoneCaseView.UNMET, null, "", 3, false)).thenReturn(List.of(

@@ -283,7 +283,7 @@ public class TestReadService {
         List<TestCaseRepository.Case> slice = rows.size() > limit ? rows.subList(0, limit) : rows;
         CaseRows.CaseLinks links = caseRows.links(project, slice);
         Page<CaseRow> page = page(rows, limit, filter, c -> CaseRows.caseRow(c, links), c -> Long.toString(c.caseNo()));
-        TestTally tally = milestoneId == null ? null : TestTally.of(standings.of(project, milestoneId).values());
+        TestTally tally = milestoneId == null ? null : standings.tally(project, milestoneId);
         return new View("catalog", project, milestoneId, tally, null, null, page.items(), null, null, null,
                 page.truncated(), page.nextCursor(), null, null);
     }

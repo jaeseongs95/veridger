@@ -63,6 +63,7 @@ import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTagState;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.VisibleText;
 
@@ -184,7 +185,7 @@ class TestReadServiceBoundaryTest {
                 TestCasePriority.P2, "ACME-S-0001", null, true, "pkg"), 0L, 11)).thenReturn(List.of(c1));
         when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of(
                 "ACME-TC-UNIT-0001", List.of(new TestCaseRepository.CaseMilestone("M1", false, 0L, "a", NOW))));
-        when(h.standings.of("P1", "M1")).thenReturn(Map.of("ACME-TC-UNIT-0001", TestStanding.MET));
+        when(h.standings.tally("P1", "M1")).thenReturn(TestTally.of(List.of(TestStanding.MET)));
         // Lowercase kind is refused because TEST_CASE_KIND is uppercase-only.
         assertThatThrownBy(() -> h.service.read(catalog("unit", "P2", null, null)))
                 .isInstanceOfSatisfying(ValidationException.class,
