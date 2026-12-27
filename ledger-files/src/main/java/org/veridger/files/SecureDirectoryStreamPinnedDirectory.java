@@ -254,6 +254,10 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         if (Objects.equals(sourceName, targetName)) {
             return;
         }
+        // without its key the moved file could not be told from another one afterwards, so it stays where it is
+        if (moved == null) {
+            throw new FileSystemException(path.resolve(sourceName).toString(), null, "the file system gives files no key");
+        }
         requireReplaceable(target, existing);
         stream.move(source, stream, target);
         requireSameFile(target, moved);

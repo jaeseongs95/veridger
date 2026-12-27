@@ -152,7 +152,7 @@ public final class PathGuards {
             if (isReservedName(segment)) {
                 throw new InvalidPathException(raw, "device name");
             }
-            if (segment.indexOf(':') >= 0 && !(i == 0 && DRIVE.matcher(segment.strip()).matches())) {
+            if (segment.indexOf(':') >= 0 && !(i == 0 && DRIVE.matcher(segment).matches())) {
                 throw new InvalidPathException(raw, "alternate data stream");
             }
         }
