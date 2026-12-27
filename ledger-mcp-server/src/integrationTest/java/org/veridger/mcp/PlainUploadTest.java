@@ -112,7 +112,7 @@ class PlainUploadTest {
         assertThat(http.put(later, small).statusCode()).isEqualTo(403);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-f5-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10462")
     @Test
     @DisplayName("a file of several chunks with another content of the same size leaves nothing stored, so the right file is taken next; a wrong part that a broken request left is discarded when the right file arrives, and the next request stores it")
     void aWrongFileDoesNotBlockTheUpload(McpSession session, Scenario scenario, TransferHttp http) throws Exception {

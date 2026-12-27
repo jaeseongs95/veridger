@@ -233,7 +233,7 @@ class ConsoleTestServiceTest {
         assertThat(runRepo.summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(3);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h1-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10458")
     @Test
     @DisplayName("linking a case to a specification and taking it away at the console record who the owner signed in as")
     void specificationLinksOfTheConsoleRecordTheOwner(Scenario s) {

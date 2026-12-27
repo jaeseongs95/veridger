@@ -105,7 +105,7 @@ class WorkRuleApplyTest {
         assertThat(titles(s, s.projectId())).containsExactly("Waiting");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h1-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10460")
     @Test
     @DisplayName("a change or the retirement of a rule that takes effect at once leaves the draft that waits for the same rule")
     void aDraftOfTheSameRuleWaitsOn(Scenario s) {

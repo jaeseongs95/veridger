@@ -206,7 +206,7 @@ class AttachmentKeyRelocationTest {
         assertThat(Files.readString(settings)).isEqualTo(before);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-f5-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8383")
     @Test
     @DisplayName("a host update that runs again after it stopped between the move and the settings names the new folder, and undo puts both back")
     void repointsAfterAnInterruptedRun() throws IOException {

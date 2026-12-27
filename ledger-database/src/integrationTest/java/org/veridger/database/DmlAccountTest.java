@@ -139,7 +139,7 @@ class DmlAccountTest {
     }
 
     /** PostgreSQL checks the right of an UPDATE also when no row matches, so this changes nothing and needs no seed. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h3-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10461")
     @DisplayName("the application account may move the scope drops and the requests to have a case back to a new case number")
     @ParameterizedTest
     @ValueSource(strings = {"UPDATE test_scope_drop SET case_id = case_id WHERE 1 = 0",

@@ -207,7 +207,7 @@ class CoveragePagesTest {
         assertThat(checked).containsSubsequence("data-purpose-reference", "href=\"/tests/" + unit + "\"", "</details>");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h2-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10455")
     @Test
     @DisplayName("after a decision the purposes page comes back to a milestone whose name holds a plus")
     void aDecisionKeepsThePlusOfAMilestoneName() throws Exception {
@@ -229,7 +229,7 @@ class CoveragePagesTest {
         assertThat(back).isEqualTo("/purposes?project=" + project.project() + "&milestone=1.0.0%2Brc");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h2-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10456")
     @Test
     @DisplayName("a milestone that the chosen project does not have is said on the coverage and purposes pages, which show no "
             + "count for it; their project choice reloads the milestone choices")

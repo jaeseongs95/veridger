@@ -27,7 +27,7 @@ import org.veridger.domain.rule.TestJobState;
 @VeridgerKind("UNIT")
 class TestJobsRunningTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-h1-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8378")
     @Test
     @DisplayName("a call that is being carried out is noted as running each time the calls that were left are looked for, "
             + "and no longer once it is over")

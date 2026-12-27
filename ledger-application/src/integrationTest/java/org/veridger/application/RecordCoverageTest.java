@@ -274,7 +274,7 @@ class RecordCoverageTest {
         assertThat(s.spec(spec).status().name()).isEqualTo("COMPLETED");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h1-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10459")
     @Test
     @DisplayName("the page of a specification offers the waiver reason when only an item asked back or the coverage gate holds "
             + "its completion, and a completion past the items alone keeps the reason as a waiver")

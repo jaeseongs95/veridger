@@ -168,7 +168,7 @@ class RequestSizeFilterUnitTest {
                 e -> assertThat(e.code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-h2-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8377")
     @Test
     @DisplayName("the form of the review guidelines takes the longest text of the page URL encoded; other routes keep their limit")
     void theLongestGuidelinesFit() throws Exception {

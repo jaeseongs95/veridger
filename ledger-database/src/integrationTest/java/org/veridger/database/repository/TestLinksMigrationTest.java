@@ -249,7 +249,7 @@ class TestLinksMigrationTest {
                 + "0, 0, 1, 90, 'ACTIVE', 0, 'user:owner')").param("name", name).update();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEW-h3-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0444")
     @Test
     @DisplayName("a ledger of 18.1.x that holds attributes of the names that V78 and V80 add is refused before its first file, "
             + "naming them")

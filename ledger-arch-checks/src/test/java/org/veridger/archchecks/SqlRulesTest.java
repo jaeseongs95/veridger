@@ -386,7 +386,7 @@ class SqlRulesTest {
         return missing;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-h3-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8379")
     @Test
     @DisplayName("every INSERT, UPDATE and DELETE of the main code is on a table of which dml-grants.sql grants that right")
     void everyWriteOfTheMainCodeIsGranted() throws IOException {

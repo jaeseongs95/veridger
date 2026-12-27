@@ -24,7 +24,7 @@ class LcovSourcesTest {
     @TempDir
     Path tmp;
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-g4-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8380")
     @Test
     @DisplayName("a source file that reports name relative and absolute, with and without \".\" and \"..\" steps, is one file, "
             + "found on this computer or not")

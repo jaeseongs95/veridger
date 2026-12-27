@@ -753,7 +753,7 @@ class BoundedTransportSessionRecoveryTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-f5-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8381")
     @Test
     @DisplayName("A session that DELETE ended is not recovered and stays 404 for as long as its token family is live")
     void deletedSessionIsNotRecovered() throws Exception {
@@ -786,7 +786,7 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(familyChecks).hasValue(checksAfterForgetting);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-f5-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8382")
     @Test
     @DisplayName("A session ID is recovered only by the token family it was issued to, not by a later family of the same client")
     void sessionIdIsRecoveredOnlyByItsTokenFamily() throws Exception {

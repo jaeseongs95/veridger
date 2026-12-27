@@ -113,7 +113,7 @@ class CoverageReportsTest {
         assertThat(packages.total(COMMIT)).isEqualTo(coverage(4, 2, 4, 4));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-g4-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8385")
     @Test
     @DisplayName("a report that begins with a byte order mark is read by its own format: lcov as well as the XML of JaCoCo and coverage.py")
     void aByteOrderMarkDoesNotDecideTheFormat() throws IOException {

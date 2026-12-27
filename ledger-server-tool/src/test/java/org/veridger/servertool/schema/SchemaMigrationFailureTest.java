@@ -140,7 +140,7 @@ class SchemaMigrationFailureTest {
         assertThat(failed.getCause()).isSameAs(refused);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-h3-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8384")
     @Test
     @DisplayName("attribute names that a schema file of this release is to add end migrate as ATTRIBUTE_NAMES_TAKEN, which names them")
     void takenAttributeNamesAreNamed() {

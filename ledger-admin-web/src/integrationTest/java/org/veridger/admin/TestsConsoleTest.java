@@ -371,7 +371,7 @@ class TestsConsoleTest {
         assertThat(filteredRuns).contains(failedId).doesNotContain(pubRun.runId());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-h1-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10457")
     @Test
     @DisplayName("the owner completes a specification that the coverage gate holds with the waiver reason of its status panel")
     void theOwnerCompletesAnUncheckedSpecificationWithAReason() throws Exception {
