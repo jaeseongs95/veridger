@@ -41,16 +41,8 @@ class MainEnvironmentTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1422")
     @Test
     @DisplayName("Main process exits with code 2 and writes availability error to stderr when resident jar is absent beside client location")
-    void mainSubprocessExitsTwoWhenResidentJarMissing() throws IOException, InterruptedException, URISyntaxException {
-        ClientEnvironment env = Main.environment();
-        Process child = new ProcessBuilder(
-                env.java().toString(),
-                "-XX:+UseSerialGC",
-                "-Xmx64m",
-                "-cp", System.getProperty("java.class.path"),
-                Main.class.getName(),
-                "stop")
-                .start();
+    void mainSubprocessExitsTwoWhenResidentJarMissing(@TempDir Path dir) throws IOException, InterruptedException {
+        Process child = ChildJvm.of(dir, Main.class, List.of("-XX:+UseSerialGC", "-Xmx64m"), "stop").start();
         try {
             child.getOutputStream().close();
             byte[] stdout = child.getInputStream().readAllBytes();
