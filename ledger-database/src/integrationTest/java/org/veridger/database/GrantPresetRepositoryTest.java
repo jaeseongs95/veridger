@@ -31,7 +31,8 @@ class GrantPresetRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9472")
     @Test
-    @DisplayName("grant presets are written, read, changed and deleted: a name that differs only in its case is refused as taken, a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
+    @DisplayName("grant presets are written, read, changed and deleted: a name that differs only in its case is refused as taken, "
+            + "a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
     void presetsAreWrittenReadChangedAndDeleted() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
             JdbcClient jdbc = TestSql.client(schema.dataSource());
