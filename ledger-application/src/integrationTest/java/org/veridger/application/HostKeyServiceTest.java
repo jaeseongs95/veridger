@@ -34,7 +34,7 @@ import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * SVC-HK-01 to SVC-HK-11: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
+ * SVC-HK-01 to SVC-HK-13: the owner's registration, revocation and listing of host keys ({@link HostKeyService}): the label,
  * the idempotent registration, the two uniqueness rules, the audit trail, and what the owner pastes.
  */
 @VeridgerKind("INT")
@@ -277,5 +277,34 @@ class HostKeyServiceTest {
                 .isEqualTo(new PresentedRegistration(label, fingerprint(pair), true, "test.ledger"));
         assertThat(keys.registerPresented(new PresentedCommand(label, text(pair), typed), CLI))
                 .isEqualTo(new PresentedRegistration(label, fingerprint(pair), false, null));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-1")
+    @ParameterizedTest
+    @ValueSource(ints = {'\t', 0x0B, '\f', 0x1C, 0x1F})
+    @DisplayName("SVC-HK-12 a control character before or after the fingerprint is refused and named, never trimmed away; nothing "
+            + "is registered")
+    void refusesControlCharactersAroundTheFingerprint(int control, LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
+        KeyPair pair = pair();
+        String label = label();
+        String edge = Character.toString(control);
+        for (String typed : List.of(edge + fingerprint(pair), fingerprint(pair) + edge, " " + fingerprint(pair) + edge + "\r\n")) {
+            Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, text(pair), typed), CLI), "fingerprint",
+                    ValidationReason.CONTAINS_CONTROL_CHAR, "U+%04X".formatted(control));
+        }
+        assertThat(keys.liveKeys()).extracting(HostKey::label).doesNotContain(label);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-2")
+    @Test
+    @DisplayName("SVC-HK-13 spaces and line breaks (CR, LF) that a paste leaves around the fingerprint do not matter")
+    void acceptsSpacesAndLineBreaksAroundTheFingerprint(LedgerAppContext ctx) {
+        HostKeyService keys = ctx.bean(HostKeyService.class);
+        KeyPair pair = pair();
+        String label = label();
+        String typed = "\r\n  " + fingerprint(pair) + " \r\n\n";
+        assertThat(keys.registerPresented(new PresentedCommand(label, text(pair), typed), CLI))
+                .isEqualTo(new PresentedRegistration(label, fingerprint(pair), true, null));
     }
 }
