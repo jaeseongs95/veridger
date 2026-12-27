@@ -104,7 +104,7 @@ class ReviewPagesTest {
         return reviewWork.page(work, project, 0L, 100_000).rows().stream().map(Item::id).filter(ids::contains).toList();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d1-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10449")
     @Test
     @DisplayName("the lists and counts of the review work hold the items of every project when none is chosen, and only those of "
             + "the chosen project when one is")

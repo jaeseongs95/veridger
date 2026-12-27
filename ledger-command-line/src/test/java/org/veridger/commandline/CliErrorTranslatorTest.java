@@ -151,7 +151,7 @@ class CliErrorTranslatorTest {
         assertThat(report.action()).startsWith("Usage: java -jar ledger-cli.jar").contains("tests-migrate");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d1-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8374")
     @Test
     @DisplayName("a refusal of a command shows the words that the product put into it in the language of the reader, and keeps "
             + "a path as it is")

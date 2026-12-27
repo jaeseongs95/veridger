@@ -72,7 +72,7 @@ class ErrorSubjectsTest {
                 ErrorSubjects.reasonArguments(reason, List.of(args))), locale);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d1-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8372")
     @Test
     @DisplayName("every word that the product puts into an argument is read back as that word in English and has a Korean text of "
             + "its own, with the values that stand in it")
@@ -92,7 +92,7 @@ class ErrorSubjectsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d1-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8373")
     @Test
     @DisplayName("a Korean refusal shows the words of the product in Korean, and keeps identifiers and the values of a user as "
             + "they are")
