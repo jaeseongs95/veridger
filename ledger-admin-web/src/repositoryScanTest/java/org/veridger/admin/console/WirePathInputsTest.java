@@ -115,7 +115,7 @@ class WirePathInputsTest {
                         List.of(admin + "WorkRuleScreens", rules + "WorkRuleDraftService", rules + "WorkRulePublishService",
                                 rules + "WorkRuleSetService", rule + "WorkRuleText", rule + "WorkRulePhase",
                                 rule + "WorkRuleSetCode"),
-                        Set.of("confirm", "content", "expectedName", "sort_order", "target_rule_id")));
+                        Set.of("collect", "confirm", "content", "expectedName", "sort_order", "target_rule_id")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7084")

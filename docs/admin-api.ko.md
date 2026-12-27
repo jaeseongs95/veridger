@@ -312,7 +312,7 @@ curl --header @header.txt --header "Accept: application/json" "http://localhost:
 | `POST /api/rule-sets` | `rule-set add` | `setCode`, `name` | `201` 세트 |
 | `PUT /api/rule-sets/{setCode}/name` | `rule-set rename` | `name`, `expectedName` | `200` 세트 |
 | `POST /api/rule-sets/{setCode}/retire` | `rule-set retire` | 없음 | `200` 세트 |
-| `PUT /api/rule-sets/{setCode}/all-projects` (**재인증 필요**) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
+| `PUT /api/rule-sets/{setCode}/all-projects` (게시된 규칙이 있는 세트는 **재인증 필요**) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
 | `POST /api/projects/{projectId}/rule-sets` | `rule-set link` | `setCode`, `sortOrder`(선택) | `201` `affectedProject` |
 | `DELETE /api/projects/{projectId}/rule-sets/{setCode}` | `rule-set unlink` | 없음 | `200` `affectedProject` |
 | `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, 프로젝트별 규칙 수와 크기 |

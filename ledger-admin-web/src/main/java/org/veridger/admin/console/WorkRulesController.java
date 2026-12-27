@@ -21,6 +21,7 @@ import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
 import org.veridger.application.admin.WorkRuleScreens.RenameSetForm;
 import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
+import org.veridger.application.admin.WorkRuleScreens.SavedRule;
 import org.veridger.application.admin.WorkRuleScreens.SetOrderForm;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
@@ -42,7 +43,7 @@ public class WorkRulesController {
     /** The inputs of the forms by the wire path of the failure; a page holds several forms, so their reasons have names of their own. */
     static final Map<String, String> DRAFT_INPUTS = Map.of("title", "title", "level", "level", "role", "role", "kind_code",
             "kindCode", "phases", "phases", "body", "body", "adr_ref", "adrRef", "overrides_rule_id", "overridesRuleId",
-            "source_quote", "sourceQuote");
+            "source_quote", "sourceQuote", "reason", "ruleReason");
     static final Map<String, String> PUBLISH_INPUTS = Map.of("reason", "publishReason");
     static final Map<String, String> DECISION_INPUTS = Map.of("reason", "decisionReason");
     static final Map<String, String> ALL_PROJECTS_INPUTS = Map.of("reason", "toggleReason");
@@ -67,8 +68,8 @@ public class WorkRulesController {
     @PostMapping("/projects/{id}/rules/drafts")
     String saveProjectDraft(@PathVariable("id") String id, @ModelAttribute DraftForm form, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
-        rules.saveProjectDraft(id, form, actor, pages.failure(request, PROJECT_VIEW, DRAFT_INPUTS));
-        return FlashKeys.redirect(flash, "rules.flash.draftSaved", "/projects/{id}/rules?tab=rules");
+        SavedRule saved = rules.saveProjectDraft(id, form, actor, pages.failure(request, PROJECT_VIEW, DRAFT_INPUTS));
+        return FlashKeys.redirect(flash, FlashKeys.ruleSaved(saved), "/projects/{id}/rules?tab=rules");
     }
 
     @PostMapping("/projects/{id}/rules/drafts/delete")
@@ -103,9 +104,9 @@ public class WorkRulesController {
             @RequestParam("expectedVersion") long expectedVersion,
             @RequestParam("expectedDraftRev") long expectedDraftRev,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.decideProjectProposal(id, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor,
-                pages.failure(request, PROJECT_VIEW, DECISION_INPUTS));
-        return FlashKeys.redirect(flash, "rules.flash.proposalDecided", "/projects/{id}/rules?tab=proposals");
+        PublishResult published = rules.decideProjectProposal(id, proposalId, decision, reason, expectedVersion,
+                expectedDraftRev, actor, pages.failure(request, PROJECT_VIEW, DECISION_INPUTS));
+        return FlashKeys.redirect(flash, FlashKeys.ruleProposalDecided(published), "/projects/{id}/rules?tab=proposals");
     }
 
     /** The form that links a shared set to a project, as it was sent. */
@@ -187,10 +188,12 @@ public class WorkRulesController {
     }
 
     @PostMapping("/rule-sets/{code}/drafts")
-    String saveSharedDraft(@PathVariable("code") String code, @ModelAttribute DraftForm form, OwnerIdentity actor,
+    String saveSharedDraft(@PathVariable("code") String code, @ModelAttribute DraftForm form,
+            @RequestParam(name = "reauthToken", required = false) String reauthToken, OwnerIdentity actor,
             HttpServletRequest request, RedirectAttributes flash) {
-        rules.saveSharedDraft(code, form, actor, request, pages.failure(request, SET_DETAIL_VIEW, DRAFT_INPUTS));
-        return FlashKeys.redirect(flash, "rules.flash.draftSaved", "/rule-sets/{code}?tab=rules");
+        SavedRule saved = rules.saveSharedDraft(code, form, reauthToken, actor, request,
+                pages.failure(request, SET_DETAIL_VIEW, DRAFT_INPUTS));
+        return FlashKeys.redirect(flash, FlashKeys.ruleSaved(saved), "/rule-sets/{code}?tab=rules");
     }
 
     @PostMapping("/rule-sets/{code}/drafts/delete")
@@ -225,9 +228,10 @@ public class WorkRulesController {
             @RequestParam(name = "reason", required = false) String reason,
             @RequestParam("expectedVersion") long expectedVersion,
             @RequestParam("expectedDraftRev") long expectedDraftRev,
+            @RequestParam(name = "reauthToken", required = false) String reauthToken,
             OwnerIdentity actor, HttpServletRequest request, RedirectAttributes flash) {
-        rules.decideSharedProposal(code, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, request,
-                pages.failure(request, SET_DETAIL_VIEW, DECISION_INPUTS));
-        return FlashKeys.redirect(flash, "rules.flash.proposalDecided", "/rule-sets/{code}?tab=proposals");
+        PublishResult published = rules.decideSharedProposal(code, proposalId, decision, reason, expectedVersion,
+                expectedDraftRev, reauthToken, actor, request, pages.failure(request, SET_DETAIL_VIEW, DECISION_INPUTS));
+        return FlashKeys.redirect(flash, FlashKeys.ruleProposalDecided(published), "/rule-sets/{code}?tab=proposals");
     }
 }

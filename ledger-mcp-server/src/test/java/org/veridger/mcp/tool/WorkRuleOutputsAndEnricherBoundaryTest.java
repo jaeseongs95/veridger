@@ -146,7 +146,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 null, 0L);
         return new WorkRuleModels.RuleDraftsView("p1", "S", 1L,
                 List.of(fullDraft, retiringDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
-                0, List.of(retireProp), true);
+                0, List.of(retireProp), List.of(retireProp), true);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6769")

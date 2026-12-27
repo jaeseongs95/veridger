@@ -215,7 +215,7 @@
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftRev=${draftRev}, refusedDecision=${refusedDecision}, draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/projects/' + ${project.id()} + '/rules/proposals', draftRev=${draftRev}, refusedDecision=${refusedDecision}, draftsHref=@{/projects/{id}/rules(id=${project.id()},tab='rules')}, preview=${preview}, publishedRules=${publishedRules}, ruleSet=${projectSet}, reauthMethod=${reauthMethod}, reauthFresh=${reauthFresh}, reauthReturnTo=${reauthReturnTo})}"></th:block>
   </th:block>
 
   <!-- TAB 5: Acknowledgements -->

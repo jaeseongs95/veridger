@@ -239,6 +239,10 @@ public enum ValidationReason {
     WORK_RULE_NOT_APPLICABLE("reason.WORK_RULE_NOT_APPLICABLE"),
     /** {0} = set code: the rule set is not applicable to the project. */
     WORK_RULE_SET_NOT_APPLICABLE("reason.WORK_RULE_SET_NOT_APPLICABLE"),
+    /** {0} = set code, {1} = the codes of the sets that apply: the shared set is not linked and not a set of all projects. */
+    WORK_RULE_SET_NOT_LINKED("reason.WORK_RULE_SET_NOT_LINKED"),
+    /** {0} = set code, {1} = the codes of the sets that apply: the set is retired. */
+    WORK_RULE_SET_RETIRED("reason.WORK_RULE_SET_RETIRED"),
     /** {0} = rule id: the target rule does not belong to the target set. */
     WORK_RULE_WRONG_SET("reason.WORK_RULE_WRONG_SET"),
     /** {0} = rule id: overrides must target a published rule in a different set without forming a cycle. */

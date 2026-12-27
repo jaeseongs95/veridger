@@ -104,7 +104,7 @@
         <form method="post" th:action="@{/rule-sets/{code}/all-projects(code=${ruleSet.setCode()})}" class="form-wide">
           <input type="hidden" name="allProjects" th:value="${!ruleSet.allProjects()}">
           <input type="hidden" name="version" th:value="${ruleSet.version()}">
-          <th:block th:replace="~{rule-fragments :: reauthPanel('toggle', ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
+          <th:block th:if="${ruleSet.latestRevNo() != null}" th:insert="~{rule-fragments :: reauthPanel('toggle', ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
           <div class="form-field">
             <label for="toggle-reason" th:text="#{history.reason}">Reason</label>
             <textarea id="toggle-reason" name="reason" required minlength="10" maxlength="1000" rows="2"
@@ -185,7 +185,7 @@
 
   <!-- TAB 4: Proposals -->
   <th:block th:if="${activeTab == 'proposals'}">
-    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/rule-sets/' + ${ruleSet.setCode()} + '/proposals', draftRev=${draftRev}, refusedDecision=${refusedDecision}, draftsHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')})}"></th:block>
+    <th:block th:replace="~{rule-fragments :: proposalsPanel(pendingProposals=${pendingProposals}, decidedProposals=${decidedProposals}, decideBaseUrl='/rule-sets/' + ${ruleSet.setCode()} + '/proposals', draftRev=${draftRev}, refusedDecision=${refusedDecision}, draftsHref=@{/rule-sets/{code}(code=${ruleSet.setCode()},tab='rules')}, preview=${preview}, publishedRules=${publishedRules}, ruleSet=${ruleSet}, reauthMethod=${reauthMethod}, reauthFresh=${reauthFresh}, reauthReturnTo=${reauthReturnTo})}"></th:block>
   </th:block>
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>

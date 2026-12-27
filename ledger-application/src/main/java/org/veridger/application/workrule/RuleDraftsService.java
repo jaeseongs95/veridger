@@ -3,6 +3,7 @@
 package org.veridger.application.workrule;
 
 import java.util.List;
+import java.util.Objects;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,7 +28,8 @@ import org.veridger.domain.workrule.WorkRuleProposalState;
 
 /**
  * Signed read service for {@code ledger_rule_drafts}. Requires caller proof ({@code _hostAttestation} or OAuth) and
- * a live {@link Scope#RULE_PUBLISH} grant on {@code project_id}, takes no {@code operationKey}, writes no receipt or
+ * a live {@link Scope#RULE_PUBLISH} grant on {@code project_id}, or {@link Scope#RULE_PROPOSE} for the proposals of the session
+ * itself, takes no {@code operationKey}, writes no receipt or
  * history, is exempt from ACK gating, reads {@code draft_rev} BEFORE {@code work_rule_draft}, and tags the response
  * {@code untrusted_content = true}.
  */
@@ -45,7 +47,9 @@ public class RuleDraftsService {
     public RuleDraftsView drafts(String actor, String rawProjectId) {
         AuthorId author = gate.verifyAuthor(actor, "");
         ProjectId projectId = ProjectId.of(rawProjectId);
-        gate.requireLive(author, new Target(projectId, Scope.RULE_PUBLISH));
+        if (!gate.isLive(author, new Target(projectId, Scope.RULE_PROPOSE))) {
+            gate.requireLive(author, new Target(projectId, Scope.RULE_PUBLISH));
+        }
         if (!projects.existsById(projectId)) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId.value()));
         }
@@ -53,6 +57,11 @@ public class RuleDraftsService {
         SetRow projectSet = read.findProjectSet(projectId.value())
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                         List.of("work_rule_set", projectId.value())));
+        List<ProposalView> own = readService.proposalsOfProject(projectId.value(), null).stream()
+                .filter(proposal -> Objects.equals(proposal.proposedBy(), author.value())).toList();
+        if (!gate.isLive(author, new Target(projectId, Scope.RULE_PUBLISH))) {
+            return new RuleDraftsView(projectId.value(), projectSet.setCode(), null, null, null, null, null, null, own, true);
+        }
         List<DraftRow> draftRows = read.draftsOfSet(projectSet.setCode());
         PublishPlan plan = planner.planPublish(projectSet, draftRows, false);
         int projectBytes = plan.compositions().stream()
@@ -63,6 +72,6 @@ public class RuleDraftsService {
         List<ProposalView> pending = readService.proposalsOfSet(projectSet.setCode(), WorkRuleProposalState.PENDING);
 
         return new RuleDraftsView(projectId.value(), projectSet.setCode(), projectSet.draftRev(), items, plan.diff(),
-                plan.activeRules().size(), projectBytes, pending, true);
+                plan.activeRules().size(), projectBytes, pending, own, true);
     }
 }

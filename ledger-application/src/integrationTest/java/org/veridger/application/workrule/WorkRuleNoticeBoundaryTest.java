@@ -296,7 +296,7 @@ class WorkRuleNoticeBoundaryTest {
         assertThat(new RuleViolationView("R-1", "S", "T", null).issueIds()).isEmpty();
         assertThat(new RuleViolationView("R-1", "S", "T", List.of("I-1")).issueIds()).containsExactly("I-1");
 
-        RuleDraftsView draftsView = new RuleDraftsView("p1", "S", 0L, null, diff, 0, 0, null, true);
+        RuleDraftsView draftsView = new RuleDraftsView("p1", "S", 0L, null, diff, 0, 0, null, null, true);
         assertThat(draftsView.items()).isEmpty();
         assertThat(draftsView.pendingProposals()).isEmpty();
 

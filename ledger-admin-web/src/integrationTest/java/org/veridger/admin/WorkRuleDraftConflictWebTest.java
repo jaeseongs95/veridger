@@ -95,7 +95,7 @@ class WorkRuleDraftConflictWebTest {
     }
 
     private static MultiValueMap<String, String> changeForm(RuleSet set) {
-        return Form.of("action", "CHANGE", "operationKey", UUID.randomUUID().toString(), "ruleId", set.ruleId(),
+        return Form.of("collect", "true", "action", "CHANGE", "operationKey", UUID.randomUUID().toString(), "ruleId", set.ruleId(),
                 "title", "From the old page", "level", "MUST", "phases", "GENERAL", "role", "ALL", "kindCode", "PROCESS",
                 "sortOrder", "10", "body", "The body of the rule.");
     }
@@ -210,7 +210,9 @@ class WorkRuleDraftConflictWebTest {
                     owner.csrfOf(proposals))).andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
 
             String sender = decision.toLowerCase(Locale.ROOT) + "-reason-" + proposal;
-            assertThat(refused).containsPattern("<input id=\"" + sender + "\"[^>]* value=\"Short\"").containsOnlyOnce("value=\"Short\"");
+            boolean approval = "ACCEPT".equals(decision);
+            assertThat(refused).containsPattern(approval ? "<textarea id=\"" + sender + "\"[^>]*>Short</textarea>"
+                    : "<input id=\"" + sender + "\"[^>]* value=\"Short\"").containsOnlyOnce(approval ? ">Short<" : "value=\"Short\"");
             // the alert points at the marked input, and what is wrong stands at the input of the form that was sent alone
             assertThat(refused).contains("Check the marked fields below.").containsOnlyOnce("class=\"field-error\"")
                     .contains("id=\"" + decision.toLowerCase(Locale.ROOT) + "-reason-error-" + proposal

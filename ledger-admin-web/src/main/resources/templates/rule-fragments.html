@@ -46,6 +46,34 @@
   </th:block>
 </div>
 
+<!-- The end of a form that saves a rule: why, the re-authentication when every project gets the rule, and the two ways to save -->
+<th:block th:fragment="saveRule(prefix, reason, applyText, collectText)">
+  <!--/*@thymesVar id="prefix" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="reason" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="applyText" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="collectText" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="ruleSet" type="org.veridger.application.workrule.WorkRuleModels.RuleSetView"*/-->
+  <!--/*@thymesVar id="reauthMethod" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="reauthFresh" type="java.lang.Boolean"*/-->
+  <!--/*@thymesVar id="reauthReturnTo" type="java.lang.String"*/-->
+  <div class="form-field form-field-full">
+    <label for="rule-reason" th:for="${prefix + '-reason'}" th:text="#{rules.draft.reason}">Reason (optional)</label>
+    <input id="rule-reason" th:id="${prefix + '-reason'}" name="reason" type="text" minlength="10" maxlength="1000" th:value="${reason}"
+           th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('ruleReason')} ? 'true'"
+           th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('ruleReason')} ? ${prefix + '-reason-error'}">
+    <p th:replace="~{fragments :: inputError('ruleReason', ${prefix + '-reason-error'})}">Not valid.</p>
+  </div>
+  <th:block th:if="${ruleSet != null and ruleSet.allProjects()}">
+    <th:block th:replace="~{rule-fragments :: reauthPanel(${prefix}, ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
+  </th:block>
+  <div class="form-actions">
+    <button type="submit" class="btn-sm" th:text="${applyText}">Save and apply</button>
+    <!--/* the re-authentication is not asked for here, so an empty token must not hold the form back */-->
+    <button type="submit" name="collect" value="true" class="secondary btn-sm"
+            th:formnovalidate="${ruleSet != null and ruleSet.allProjects()}" th:text="${collectText}">Gather in the drafts</button>
+  </div>
+</th:block>
+
 <!-- Reusable filter form for the Rules tab -->
 <form th:fragment="ruleFilterForm" method="get"
       th:action="${actionUrl}" class="filters list-filters rule-filters">
@@ -213,9 +241,7 @@
           <p th:replace="~{fragments :: inputError('sourceQuote', 'new-rule-quote-error')}">Not valid.</p>
         </div>
       </div>
-      <div class="form-actions">
-        <button type="submit" th:text="#{rules.draft.save}">Save draft</button>
-      </div>
+      <th:block th:replace="~{rule-fragments :: saveRule('new-rule', ${draft?.reason()}, #{rules.draft.apply}, #{rules.draft.save})}"></th:block>
     </form>
   </details>
 </section>
@@ -522,6 +548,12 @@
   <!--/*@thymesVar id="decideBaseUrl" type="java.lang.String"*/-->
   <!--/*@thymesVar id="draftRev" type="java.lang.Long"*/-->
   <!--/*@thymesVar id="draftsHref" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
+  <!--/*@thymesVar id="publishedRules" type="java.util.Map<java.lang.String,org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
+  <!--/*@thymesVar id="ruleSet" type="org.veridger.application.workrule.WorkRuleModels.RuleSetView"*/-->
+  <!--/*@thymesVar id="reauthMethod" type="java.lang.String"*/-->
+  <!--/*@thymesVar id="reauthFresh" type="java.lang.Boolean"*/-->
+  <!--/*@thymesVar id="reauthReturnTo" type="java.lang.String"*/-->
   <!--/*@thymesVar id="refusedDecision" type="org.veridger.application.admin.WorkRuleScreens.RefusedDecision"*/-->
   <!--/* the way to the draft in question: the alert above the page has told the refusal and what to do */-->
   <p th:if="${formErrorCode == 'DRAFT_EXISTS'}" class="alert alert-danger">
@@ -530,8 +562,14 @@
   <h2 th:text="#{rules.proposals.pendingTitle}">Pending proposals</h2>
   <p th:if="${pendingProposals.isEmpty()}" class="hint" th:text="#{rules.proposals.pendingEmpty}">There are no pending proposals.</p>
 
+  <p th:unless="${pendingProposals.isEmpty()}" id="proposals-affected">
+    <strong th:text="#{rules.proposals.affected(${preview.affectedProjects().size()})}">Projects that follow this set</strong>
+    <span th:each="ap,at : ${preview.affectedProjects()}"><span th:title="${ap.projectId()}"
+          th:text="${projectNames.getOrDefault(ap.projectId(), ap.projectId())}">p1</span><th:block th:unless="${at.last}">, </th:block></span>
+  </p>
+
   <div th:unless="${pendingProposals.isEmpty()}" class="deliverable-list">
-    <article th:each="p : ${pendingProposals}" class="deliverable-card">
+    <article th:each="p : ${pendingProposals}" class="deliverable-card" th:with="now=${p.targetRuleId() != null ? publishedRules[p.targetRuleId()] : null}">
       <div class="deliverable-card-head">
         <div class="deliverable-card-badges">
           <code th:text="${p.proposalId()}">P-1</code>
@@ -539,6 +577,10 @@
           <span class="badge" th:text="${@labels.ruleAction(p.action().name())}">ADD</span>
           <span th:if="${p.ownerOnlyOverride()}" class="badge badge-FAIL" th:text="#{rules.proposal.ownerDecision}">Owner decision</span>
           <span th:if="${p.stale()}" class="badge badge-WARNING" th:text="#{rules.proposal.stale}">Stale proposal</span>
+          <span th:if="${p.level() != null}" class="badge" th:text="${@labels.ruleLevel(p.level().name())}">MUST</span>
+          <span th:if="${p.role() != null}" class="badge" th:text="${@labels.ruleRole(p.role().name())}">ALL</span>
+          <span th:if="${p.kindCode() != null}" class="badge" th:text="${@labels.codeName('WORK_RULE_KIND', p.kindCode())}">PROCESS</span>
+          <span th:each="ph : ${p.phases()}" class="badge" th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
         </div>
         <div class="deliverable-card-meta">
           <span th:text="${@sessionNames.label(p.proposedBy(), p.proposedAt())}">agent</span>
@@ -557,36 +599,57 @@
       </p>
       <div th:if="${p.body() != null and p.title() != null}" class="md-prose" th:utext="${markdown.renderBelow(p.body(), 3)}">Body</div>
       <div th:if="${p.body() != null and p.title() == null}" class="md-prose" th:utext="${markdown.renderBelow(p.body(), 2)}">Body</div>
+      <!--/*@thymesVar id="now" type="org.veridger.application.workrule.WorkRuleModels.RuleItemView"*/-->
+      <details th:if="${now != null}" class="disclosure" th:open="${p.action().name() == 'RETIRE'}">
+        <summary th:text="#{rules.proposal.now}">The rule as it is now</summary>
+        <div class="deliverable-card-badges">
+          <span class="badge" th:text="|v${now.verNo()}|">v1</span>
+          <span class="badge" th:text="${@labels.ruleLevel(now.level().name())}">MUST</span>
+          <span class="badge" th:text="${@labels.ruleRole(now.role().name())}">ALL</span>
+          <span class="badge" th:text="${@labels.codeName('WORK_RULE_KIND', now.kindCode())}">PROCESS</span>
+          <span th:each="ph : ${now.phases()}" class="badge" th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
+        </div>
+        <p><strong th:text="${now.title()}">Title</strong></p>
+        <div class="md-prose" th:utext="${markdown.renderBelow(now.body(), 3)}">Body</div>
+      </details>
       <p class="hint">
         <strong th:text="#{history.reason}">Reason</strong>:
         <span class="prewrap" th:text="${p.reason()}">Reason</span>
       </p>
       <div class="form-grid">
         <form method="post" th:action="@{${decideBaseUrl + '/' + p.proposalId() + '/decide'}}" class="form-wide">
-          <input type="hidden" name="decision" value="ACCEPT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
           <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
           <div class="form-field"
-               th:with="fieldErrors=${@ui.errorsOf(refusedDecision?.noteOf(p.proposalId(), 'ACCEPT') != null, fieldErrors)}">
+               th:with="fieldErrors=${@ui.errorsOf(refusedDecision?.approvalNoteOf(p.proposalId()) != null, fieldErrors)}">
             <label for="accept-reason" th:for="${'accept-reason-' + p.proposalId()}" th:text="#{rules.proposal.acceptReason}">Acceptance reason (optional, 10–1000 chars)</label>
-            <input id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" type="text" minlength="10" maxlength="1000"
-                   th:value="${refusedDecision?.noteOf(p.proposalId(), 'ACCEPT')}"
+            <textarea id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" rows="2" minlength="10" maxlength="1000"
+                   th:text="${refusedDecision?.approvalNoteOf(p.proposalId()) ?: p.reason()}"
                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? 'true'"
-                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? ${'accept-reason-error-' + p.proposalId()}">
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? ${'accept-reason-error-' + p.proposalId()}"></textarea>
             <p th:replace="~{fragments :: inputError('decisionReason', ${'accept-reason-error-' + p.proposalId()})}">Not valid.</p>
           </div>
-          <button type="submit" class="btn-sm" th:attr="aria-label=|#{rules.proposal.accept}: ${p.proposalId()}|"
-                  th:text="#{rules.proposal.accept}">Accept into draft</button>
+          <th:block th:if="${ruleSet != null and ruleSet.allProjects()}">
+            <th:block th:replace="~{rule-fragments :: reauthPanel(${'accept-' + p.proposalId()}, ${reauthMethod}, ${reauthFresh}, ${reauthReturnTo})}"></th:block>
+          </th:block>
+          <div class="form-actions">
+            <button type="submit" name="decision" value="APPLY" class="btn-sm" th:attr="aria-label=|#{rules.proposal.apply}: ${p.proposalId()}|"
+                    th:text="#{rules.proposal.apply}">Approve and apply</button>
+            <button type="submit" name="decision" value="ACCEPT" class="secondary btn-sm"
+                    th:formnovalidate="${ruleSet != null and ruleSet.allProjects()}"
+                    th:attr="aria-label=|#{rules.proposal.accept}: ${p.proposalId()}|"
+                    th:text="#{rules.proposal.accept}">Accept into draft</button>
+          </div>
         </form>
         <form method="post" th:action="@{${decideBaseUrl + '/' + p.proposalId() + '/decide'}}" class="form-wide">
           <input type="hidden" name="decision" value="REJECT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
           <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
           <div class="form-field"
-               th:with="fieldErrors=${@ui.errorsOf(refusedDecision?.noteOf(p.proposalId(), 'REJECT') != null, fieldErrors)}">
+               th:with="fieldErrors=${@ui.errorsOf(refusedDecision?.rejectionNoteOf(p.proposalId()) != null, fieldErrors)}">
             <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required, 10–1000 chars)</label>
             <input id="reject-reason" th:id="${'reject-reason-' + p.proposalId()}" name="reason" type="text" required minlength="10" maxlength="1000"
-                   th:value="${refusedDecision?.noteOf(p.proposalId(), 'REJECT')}"
+                   th:value="${refusedDecision?.rejectionNoteOf(p.proposalId())}"
                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? 'true'"
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? ${'reject-reason-error-' + p.proposalId()}">
             <p th:replace="~{fragments :: inputError('decisionReason', ${'reject-reason-error-' + p.proposalId()})}">Not valid.</p>
@@ -731,17 +794,25 @@
           <p th:replace="~{fragments :: inputError('overridesRuleId', ${'edit-ovr-error-' + r.ruleId()})}">Not valid.</p>
         </div>
       </div>
-      <button type="submit" class="btn-sm" th:text="#{rules.draft.stageEdit}">Stage edit draft</button>
+      <th:block th:replace="~{rule-fragments :: saveRule(${'edit-' + r.ruleId()}, ${editRefused ? changeDraft.reason() : null}, #{rules.draft.apply}, #{rules.draft.stageEdit})}"></th:block>
     </form>
   </details>
-  <form method="post" th:action="${draftAction}">
-    <input type="hidden" name="action" value="RETIRE">
-    <input type="hidden" name="operationKey" th:value="${retireKey}">
-    <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
-    <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
-    <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.stageRetire}: ${r.ruleId()}|"
-            th:text="#{rules.draft.stageRetire}">Stage retire</button>
-  </form>
+  <!--/*@thymesVar id="retireDraft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
+  <details class="disclosure" th:with="retireRefused=${retireDraft != null and retireDraft.ruleId() == r.ruleId()},
+                    fieldErrors=${@ui.errorsOf(retireRefused, fieldErrors)}"
+           th:open="${retireRefused}">
+    <summary class="button secondary btn-sm" th:attr="aria-label=|#{rules.draft.retire}: ${r.ruleId()}|" th:text="#{rules.draft.retire}">Retire</summary>
+    <div th:if="${retireRefused and formErrorDetail != null}" data-form-result>
+      <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
+    </div>
+    <form method="post" th:action="${draftAction}" class="form-wide">
+      <input type="hidden" name="action" value="RETIRE">
+      <input type="hidden" name="operationKey" th:value="${retireKey}">
+      <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
+      <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
+      <th:block th:replace="~{rule-fragments :: saveRule(${'retire-' + r.ruleId()}, ${retireRefused ? retireDraft.reason() : null}, #{rules.draft.applyRetire}, #{rules.draft.stageRetire})}"></th:block>
+    </form>
+  </details>
 </div>
 
 </body>

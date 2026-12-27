@@ -751,6 +751,10 @@ class WorkRuleDraftAndSetBoundaryTest {
         WorkRuleReadService read = s.bean(WorkRuleReadService.class);
         String code = "OUT" + s.code();
         sets.addSharedSet(code, "Outdated page", TestOwners.OWNER);
+        // only a set with published rules asks for the proof
+        s.stageDraft(code, new DraftInput(null, WorkRuleDraftAction.ADD, "MUST", List.of("GENERAL"), "ALL", "PROCESS", null, null,
+                null, 10, "In effect", "The body of the rule"));
+        s.bean(WorkRulePublishService.class).publishAsOwner(code, PUBLISH_REASON, null, TestOwners.OWNER);
         long opened = read.findSet(code).version();
         sets.setAllProjects(code, true, "switched on by somebody else", TestOwners.OWNER);
         sets.setAllProjects(code, false, "and switched off again", TestOwners.OWNER);

@@ -239,6 +239,11 @@ public class WriteGate {
         }
     }
 
+    /** Whether {@code author} holds the grant now; nothing is refused or locked. */
+    public boolean isLive(AuthorId author, Target target) {
+        return !lacks(author, target);
+    }
+
     private boolean lacks(AuthorId author, Target target) {
         return !grants.hasLive(author, target.project(), target.scope(), clock.instant());
     }
