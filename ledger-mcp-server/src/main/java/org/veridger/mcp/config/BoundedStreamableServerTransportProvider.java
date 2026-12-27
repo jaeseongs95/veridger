@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.Mac;
@@ -661,11 +660,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 }
             }
             if (existingRecovery != null) {
-                try {
-                    existingRecovery.join();
-                } catch (CompletionException ignored) {
-                    return null;
-                }
+                existingRecovery.join();
                 return acquireSession(sessionId, principal.sessionKey(), trackRequest, method);
             }
             if (evicted != null) {

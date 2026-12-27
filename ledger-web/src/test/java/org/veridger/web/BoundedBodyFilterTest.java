@@ -370,7 +370,7 @@ class BoundedBodyFilterTest {
     void aRaisedLimitOutOfRangeIsAFault(long raised) {
         Limited filter = new Limited(8, raised, resolver);
 
-        assertThatThrownBy(() -> filter.doFilter(unknownLength("application/json", new byte[1]), new MockHttpServletResponse(),
+        assertThatThrownBy(() -> filter.doFilter(unknownLength("application/json", new byte[9]), new MockHttpServletResponse(),
                 chain)).isInstanceOf(IllegalStateException.class);
         assertThat(passed.get()).isNull();
     }

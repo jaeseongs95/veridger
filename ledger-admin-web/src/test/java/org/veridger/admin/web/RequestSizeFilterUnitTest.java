@@ -152,6 +152,19 @@ class RequestSizeFilterUnitTest {
 
         assertThat(seen.get()).isNotNull();
         assertThat(resolved.get()).isNull();
+
+        // the limit of the route is asked for a length above the configured one
+        MockHttpServletRequest declared = new MockHttpServletRequest("POST", "/api/rule-sets/TEAM/imports") {
+            @Override
+            public long getContentLengthLong() {
+                return RequestBodyLimit.MAX_BYTES + 1;
+            }
+        };
+        filter(RequestBodyLimit.MAX_BYTES, resolved).doFilter(declared, new MockHttpServletResponse(), (_, _) -> {
+            throw new AssertionError("should not pass");
+        });
+        assertThat(resolved.get()).isInstanceOfSatisfying(AdminException.class,
+                e -> assertThat(e.code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7490")

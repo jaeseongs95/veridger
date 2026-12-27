@@ -330,9 +330,12 @@ class TestCaseMigrationTest {
     }
 
     private static List<String> statementsOfRenumbering(Scenario s, String name, int count) {
-        RenumberRequest[] requests = IntStream.range(0, count)
-                .mapToObj(i -> new RenumberRequest(earlierCase(s, name + "::" + i, MILESTONE), "INT"))
-                .toArray(RenumberRequest[]::new);
+        String specId = s.newSpec(name).id();
+        RenumberRequest[] requests = IntStream.range(0, count).mapToObj(i -> {
+            String caseId = earlierCase(s, name + "::" + i, MILESTONE);
+            specLink(s, specId, caseId);
+            return new RenumberRequest(caseId, "INT");
+        }).toArray(RenumberRequest[]::new);
         s.ctx().spy().clear();
         renumber(s, requests);
         return s.ctx().spy().statements();
@@ -340,7 +343,7 @@ class TestCaseMigrationTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9907")
     @Test
-    @DisplayName("the statements of a renumbering do not follow the number of its cases: the numbers of the cases and of the history are taken once")
+    @DisplayName("the statements of a renumbering do not follow the number of its cases or of their links: the numbers of the cases and of the history are taken once")
     void statementsDoNotFollowTheCases(Scenario s) {
         TestRuns.enable(s, MILESTONE);
 

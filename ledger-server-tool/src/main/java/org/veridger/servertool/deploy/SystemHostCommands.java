@@ -23,6 +23,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
@@ -89,23 +90,30 @@ public final class SystemHostCommands implements HostCommands {
      */
     static boolean awaitExit(Process running, Duration timeout, boolean closeStdin, Waiter waiter)
             throws IOException, InterruptedException {
-        try {
+        // a resource, so the tree is ended after anything that is thrown, an Error too, and a failure of the ending is suppressed
+        try (TreeEnd end = new TreeEnd(running)) {
             if (closeStdin) {
                 running.getOutputStream().close();
             }
-            if (waiter.await(running, timeout)) {
-                return true;
-            }
-        } catch (IOException | InterruptedException | RuntimeException failure) {
-            try {
-                endProcessTree(running);
-            } catch (RuntimeException endFailure) {
-                failure.addSuppressed(endFailure);
-            }
-            throw failure;
+            boolean exited = waiter.await(running, timeout);
+            end.exited = exited;
+            return exited;
         }
-        endProcessTree(running);
-        return false;
+    }
+
+    /** Ends the process tree of {@code running} when it is closed, unless the child ended by itself. */
+    @RequiredArgsConstructor
+    private static final class TreeEnd implements AutoCloseable {
+
+        private final Process running;
+        private boolean exited;
+
+        @Override
+        public void close() {
+            if (!exited) {
+                endProcessTree(running);
+            }
+        }
     }
 
     private static CommandResult runCaptured(ProcessBuilder builder, Duration timeout, long maxOutputBytes,
@@ -114,6 +122,7 @@ public final class SystemHostCommands implements HostCommands {
         DrainTask stdout = startDrainer("host-cmd-stdout", running.getInputStream(), maxOutputBytes);
         DrainTask stderr = startDrainer("host-cmd-stderr", running.getErrorStream(), maxOutputBytes);
         boolean finished;
+        // after an Error the drainers end by themselves: awaitExit ended the tree, which closed the pipes
         try {
             finished = awaitExit(running, timeout, closeStdin, waiter);
         } catch (IOException | InterruptedException | RuntimeException failure) {

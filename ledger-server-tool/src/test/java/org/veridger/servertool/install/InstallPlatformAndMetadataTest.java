@@ -42,8 +42,11 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.DefaultApplicationArguments;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -73,6 +76,7 @@ import org.veridger.testing.DirectoryLinks;
 import org.w3c.dom.Document;
 
 @VeridgerKind("UNIT")
+@ExtendWith(OutputCaptureExtension.class)
 class InstallPlatformAndMetadataTest {
 
     @TempDir
@@ -692,6 +696,45 @@ class InstallPlatformAndMetadataTest {
         assertThat(plan.lib().resolve(DeployLayout.SERVER_TOOL_JAR)).doesNotExist();
         assertThat(plan.installedServerCommands()).isEqualTo(plan.installedCliJar());
         assertThat(plan.stagedServerCommands()).isEqualTo(plan.stagedCliJar());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-4")
+    @Test
+    @DisplayName("a folder or a link where the database password is stored is refused, and no command runs")
+    void onlyARegularFileIsAStoredPassword() throws IOException {
+        InstallPlan plan = windowsPlan();
+        Files.createDirectories(plan.jdbcPasswordSecretFile());
+        List<CommandSpec> calls = new ArrayList<>();
+        HostCommands commands = spec -> {
+            calls.add(spec);
+            return ok("");
+        };
+        SystemInstallStepRunner runner = stepRunner(commands, windowsPlatform(commands));
+
+        assertThatThrownBy(() -> runner.secretSetJdbcPassword(plan)).isInstanceOf(IOException.class)
+                .hasMessageStartingWith("the stored secret is not a regular file: ");
+
+        Files.delete(plan.jdbcPasswordSecretFile());
+        DirectoryLinks.createDirectoryLink(plan.jdbcPasswordSecretFile(), Files.createDirectory(tempDir.resolve("other")));
+        assertThatThrownBy(() -> runner.secretSetJdbcPassword(plan)).isInstanceOf(IOException.class);
+        assertThat(calls).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-5")
+    @Test
+    @DisplayName("a step that fails or times out while the updater registration is removed is logged, and the next one still runs")
+    void aFailedRemovalOfTheUpdaterIsLogged(CapturedOutput logged) throws IOException, InterruptedException {
+        List<CommandSpec> calls = new ArrayList<>();
+        SystemInstallPlatform linux = linuxPlatform(spec -> {
+            calls.add(spec);
+            return calls.size() == 1 ? failed(1) : new CommandResult(-1, "", "", true);
+        });
+
+        linux.removeUpdaterRegistration(linuxPlan());
+
+        assertThat(calls).hasSize(2);
+        assertThat(logged.getAll()).contains("systemctl disable --now acme-updater.path failed (exit 1)")
+                .contains("systemctl daemon-reload timed out");
     }
 
     private InstallPlan windowsPlan() throws IOException {

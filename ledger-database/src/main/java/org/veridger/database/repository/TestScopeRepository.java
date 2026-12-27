@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -138,6 +139,36 @@ public class TestScopeRepository {
                 .param("kind", l.kind().name()).param("pattern", l.pattern()).param("itemKey", l.itemKey())
                 .param("itemText", l.itemText()).param("carriedFrom", l.carriedFrom()).param("ruleVer", l.ruleVerNo())
                 .param("by", l.linkedBy()).param("at", UtcTime.toDb(l.linkedAt())).update();
+    }
+
+    /**
+     * Writes each of these links in the place of the one that has its owner and number, {@value #BATCH} links per batch.
+     */
+    public void replaceLinks(List<@Valid Link> links) {
+        batchJdbc.batchUpdate("DELETE FROM test_link WHERE project_id = ? AND owner_entity = ? AND owner_id = ? AND link_no = ?",
+                links, BATCH, (ps, l) -> {
+                    ps.setString(1, l.projectId());
+                    ps.setString(2, l.ownerEntity());
+                    ps.setString(3, l.ownerId());
+                    ps.setInt(4, l.linkNo());
+                });
+        batchJdbc.batchUpdate("INSERT INTO test_link (" + LINK_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                links, BATCH, (ps, l) -> {
+                    ps.setString(1, l.projectId());
+                    ps.setString(2, l.ownerEntity());
+                    ps.setString(3, l.ownerId());
+                    ps.setInt(4, l.linkNo());
+                    ps.setString(5, l.milestoneId());
+                    ps.setString(6, l.mode().name());
+                    ps.setString(7, l.kind().name());
+                    ps.setString(8, l.pattern());
+                    ps.setString(9, l.itemKey());
+                    ps.setString(10, l.itemText());
+                    ps.setString(11, l.carriedFrom());
+                    ps.setObject(12, l.ruleVerNo(), Types.BIGINT);
+                    ps.setString(13, l.linkedBy());
+                    ps.setObject(14, UtcTime.toDb(l.linkedAt()));
+                });
     }
 
     /**

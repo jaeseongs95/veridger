@@ -76,6 +76,10 @@ public final class UpdateMigrationCatalog {
         }
     }
 
+    /**
+     * Opened by path, as {@code java.util.zip} offers no more: the JARs are the installed ones and the ones about to be installed
+     * and run, so whoever can swap them during the read can as well change what runs.
+     */
     private static Catalog catalog(Path jar) throws IOException {
         try (ZipFile archive = new ZipFile(jar.toFile())) {
             var libraries = archive.stream().filter(entry -> DATABASE_JAR.matcher(entry.getName()).matches()).toList();

@@ -227,6 +227,9 @@ class OAuthTokenEndpointEdgeTest {
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
         assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT, null, "mcp:admin", client,
                 POLICY))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE));
+        assertThat(service.exchange(codeRequest(code, OAuthFlows.VERIFIER, REDIRECT, "\t", null, client, POLICY)))
+                .as("a control character is not an omitted resource")
+                .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
         TokenOutcome.Issued issued = (TokenOutcome.Issued) service.exchange(codeRequest(code, OAuthFlows.VERIFIER,
                 REDIRECT, " ", null, client, POLICY));
         assertThat(issued.refreshToken()).isNotNull();

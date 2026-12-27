@@ -588,7 +588,8 @@ public class OAuthTokenService {
         if (canonicalServer.isEmpty() || !Objects.equals(canonicalServer.orElseThrow(), boundResource)) {
             return Optional.empty();
         }
-        if (!VisibleText.hasVisibleGlyph(requestedResource)) {
+        // only a blank value without a control character counts as omitted: a tab alone names no resource
+        if (VisibleText.token(requestedResource).isEmpty()) {
             return Optional.of(boundResource);
         }
         Optional<String> canonicalRequested = OAuthUriPolicy.canonicalHttpUri(requestedResource);

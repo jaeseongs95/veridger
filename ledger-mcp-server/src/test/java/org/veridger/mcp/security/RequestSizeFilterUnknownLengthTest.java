@@ -5,6 +5,7 @@ package org.veridger.mcp.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.FilterChain;
@@ -12,6 +13,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -144,6 +146,25 @@ class RequestSizeFilterUnknownLengthTest {
         assertThat(statusOf(open, oneMiB)).isEqualTo(200);
         assertThat(statusOf(open, oneMiB + 1)).isEqualTo(413);
         assertThat(statusOf(mcp, oneMiB + 1)).isEqualTo(200);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-1")
+    @Test
+    @DisplayName("a request without a body, or with a body within the configured limit, does not look up the manifest limit")
+    void theManifestLimitIsReadOnlyForABodyOverTheConfiguredLimit() throws Exception {
+        LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
+                DataSize.ofMegabytes(1), Duration.ofSeconds(5));
+        AttachmentUploadPolicy policy = mock(AttachmentUploadPolicy.class);
+        RequestSizeFilter filter = new RequestSizeFilter(props, (_, _, _, _) -> null, providerOf(policy));
+        AtomicInteger passed = new AtomicInteger();
+
+        for (int bytes : new int[] {0, 1024 * 1024}) {
+            filter.doFilter(unknownLengthRequest(new byte[bytes]), new MockHttpServletResponse(),
+                    (_, _) -> passed.incrementAndGet());
+        }
+
+        assertThat(passed.get()).isEqualTo(2);
+        verifyNoInteractions(policy);
     }
 
     /** The status of a request with that many bytes and no declared length: 200 when the filter hands it on. */

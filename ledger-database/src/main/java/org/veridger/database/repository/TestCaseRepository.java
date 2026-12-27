@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.stream.IntStream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -344,13 +344,45 @@ public class TestCaseRepository {
     }
 
     /**
-     * As {@link #updateCase} for many cases, sent together: each has the version that follows the one it was read at. Returns the
-     * cases that its project does not have at that version.
+     * As {@link #updateCase} for many cases, sent {@value #BATCH} per batch: each has the version that follows the one it was read
+     * at. Returns the cases that its project does not have at that version.
      */
     public List<Case> updateCases(List<@Valid Case> updated) {
-        int[] rows = namedBatch.batchUpdate(UPDATE_CASE, updated.stream()
-                .map(c -> updateValues(c, c.version() - 1L)).toArray(MapSqlParameterSource[]::new));
-        return IntStream.range(0, rows.length).filter(i -> rows[i] != 1).mapToObj(updated::get).toList();
+        List<Case> missed = new ArrayList<>();
+        for (int from = 0; from < updated.size(); from += BATCH) {
+            List<Case> batch = updated.subList(from, Math.min(from + BATCH, updated.size()));
+            int[] rows = namedBatch.batchUpdate(UPDATE_CASE, batch.stream()
+                    .map(c -> updateValues(c, c.version() - 1L)).toArray(MapSqlParameterSource[]::new));
+            List<Case> uncounted = new ArrayList<>();
+            for (int i = 0; i < rows.length; i++) {
+                if (rows[i] == Statement.SUCCESS_NO_INFO) {
+                    uncounted.add(batch.get(i));
+                } else if (rows[i] != 1) {
+                    missed.add(batch.get(i));
+                }
+            }
+            missed.addAll(notStored(uncounted));
+        }
+        return missed;
+    }
+
+    /**
+     * For updates that ran without a count, which JDBC allows a driver ({@code Statement.SUCCESS_NO_INFO}): the cases whose row
+     * is not the one that was written, so the update matched none.
+     */
+    private List<Case> notStored(List<Case> written) {
+        if (written.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Case> stored = cases(ids(written));
+        return written.stream().filter(c -> !isStored(c, stored.get(c.id()))).toList();
+    }
+
+    private static boolean isStored(Case written, @Nullable Case stored) {
+        return stored != null && stored.version() == written.version() && stored.state() == written.state()
+                && Objects.equals(stored.testRefKey(), written.testRefKey())
+                && Objects.equals(stored.updatedBy(), written.updatedBy())
+                && Objects.equals(UtcTime.toDb(stored.updatedAt()), UtcTime.toDb(written.updatedAt()));
     }
 
     private static MapSqlParameterSource updateValues(Case updated, long expectedVersion) {
