@@ -113,10 +113,10 @@
         <p th:if="${#lists.isEmpty(tc.unmetPreview())}" class="hint" th:text="#{testsCard.cases.none}">None.</p>
         <ul th:unless="${#lists.isEmpty(tc.unmetPreview())}" class="link-list" aria-labelledby="tests-card-unmet-heading">
           <li th:each="u : ${tc.unmetPreview()}">
-            <th:block th:replace="~{tests-card :: unmetCase(${u})}"></th:block>
+            <th:block th:replace="~{tests-card :: unmetCase(u=${u})}"></th:block>
           </li>
           <li th:each="u : ${tc.unmetRest()}">
-            <th:block th:replace="~{tests-card :: unmetCase(${u})}"></th:block>
+            <th:block th:replace="~{tests-card :: unmetCase(u=${u})}"></th:block>
           </li>
         </ul>
       </div>
@@ -209,7 +209,7 @@
   </th:block>
 </section>
 <th:block th:if="${false}">
-  <th:block th:fragment="unmetCase(u)">
+  <th:block th:fragment="unmetCase">
     <!--/*@thymesVar id="u" type="org.veridger.application.admin.TestsCards.UnmetScopeCaseView"*/-->
     <a class="code" th:href="@{/tests/{id}(id=${u.caseId()})}" th:text="${u.caseId()}">TC</a>
     <span th:class="${@testPages.badgeClass(u.standing())}" th:text="${@labels.testStanding(u.standing())}">FAIL</span>

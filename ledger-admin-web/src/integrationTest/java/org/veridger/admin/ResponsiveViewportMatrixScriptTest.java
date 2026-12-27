@@ -2910,7 +2910,7 @@ class ResponsiveViewportMatrixScriptTest {
                         "junit", "src/test/java/org/example/console/ResponsiveLayoutTest.java", false),
                 new TestInput("org.example.console.AdaptiveTableTest#everyColumnStaysVisible", "UI", List.of(tableCaseId),
                         "junit", "src/test/java/org/example/console/AdaptiveTableTest.java", false));
-        seeds.saveAll(List.of(testCaseId, tableCaseId).stream().<BatchOpInput>map(linkedCase -> new BatchOpInput.TestLink(
+        seeds.saveAll(Stream.of(testCaseId, tableCaseId).<BatchOpInput>map(linkedCase -> new BatchOpInput.TestLink(
                 project.project(), "spec", specId, "add", null, null, null, "CASE", linkedCase, null, null, Seeds.REASON)).toList());
         // a proposed purpose, which its page lists with the decisions of the owner
         seeds.saveAll(List.of(new BatchOpInput.Purpose(project.project(), "propose", null,

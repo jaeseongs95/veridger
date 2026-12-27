@@ -6,6 +6,9 @@
 <!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
 <!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
 <!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+<!--/*@thymesVar id="withdrawForm" type="org.veridger.application.admin.DetailScreens.WithdrawForm"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestoneFormFailed" type="java.lang.Boolean"*/-->
 <head th:replace="~{fragments :: head(${spec.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('specs')}"></th:block>
@@ -26,9 +29,9 @@
     </div>
     <div class="page-header-actions">
       <th:block th:if="${verification != null}">
-        <th:block th:replace="~{record-cards :: verificationButton(${verification})}"></th:block>
+        <th:block th:replace="~{record-cards :: verificationButton(state=${verification})}"></th:block>
       </th:block>
-      <th:block th:replace="~{record-cards :: stateButton(${statusChoices})}"></th:block>
+      <th:block th:replace="~{record-cards :: stateButton(choices=${statusChoices})}"></th:block>
       <th:block th:if="${testsCard != null}">
         <th:block th:replace="~{record-cards :: testsButton(${testsCard})}"></th:block>
       </th:block>
@@ -149,7 +152,7 @@
           <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
         </div>
       </dialog>
-      <th:block th:replace="~{status-panel :: cards(${statusChoices})}"></th:block>
+      <th:block th:replace="~{status-panel :: cards(choices=${statusChoices})}"></th:block>
       <dialog th:if="${testsCard != null}" id="card-tests" class="modal-dialog card-dialog modal-dialog-wide" aria-labelledby="card-tests-title"
               th:attr="data-open-on-load=${withdrawForm != null and formErrorDetail != null}">
         <div th:replace="~{record-cards :: cardHeader('card-tests-title', #{testsCard.title})}"></div>

@@ -77,6 +77,24 @@ class CoveragePagesTest {
                 "acceptance_criteria", "Works")), Seeds.REASON, null, 0L, MILESTONE, null);
     }
 
+    /**
+     * Follows every count of {@code page} that {@code link} finds (address, kind, number), checks that its list holds that many
+     * matches of {@code entry}, and returns the counts summed by kind.
+     */
+    private static Map<String, Integer> countsLeadingToLists(Browser browser, String page, Pattern link, Pattern entry)
+            throws Exception {
+        Map<String, Integer> counts = new LinkedHashMap<>();
+        Matcher m = link.matcher(page);
+        while (m.find()) {
+            int n = Integer.parseInt(m.group(3));
+            String list = browser.perform(browser.get(m.group(1).replace("&amp;", "&"))).andExpect(status().isOk()).andReturn()
+                    .getResponse().getContentAsString();
+            assertThat(count(entry, list)).as(m.group(1)).isEqualTo(n);
+            counts.merge(m.group(2), n, Integer::sum);
+        }
+        return counts;
+    }
+
     private static int count(Pattern pattern, String page) {
         Matcher m = pattern.matcher(page);
         int n = 0;
@@ -103,15 +121,7 @@ class CoveragePagesTest {
 
         String page = browser.perform(browser.get("/coverage?project=" + project.project() + "&milestone=" + MILESTONE))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        Matcher m = COUNT.matcher(page);
-        while (m.find()) {
-            int n = Integer.parseInt(m.group(3));
-            String list = browser.perform(browser.get(m.group(1).replace("&amp;", "&"))).andExpect(status().isOk()).andReturn()
-                    .getResponse().getContentAsString();
-            assertThat(count(ROW, list)).as(m.group(1)).isEqualTo(n);
-            counts.merge(m.group(2), n, Integer::sum);
-        }
+        Map<String, Integer> counts = countsLeadingToLists(browser, page, COUNT, ROW);
         assertThat(counts).containsEntry("NO_CASE", 2).containsEntry("NOT_RUN", 1).containsEntry("CONFIRMED", 0);
     }
 
@@ -135,15 +145,7 @@ class CoveragePagesTest {
 
         String page = browser.perform(browser.get("/coverage?project=" + project.project() + "&milestone=" + MILESTONE))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        Map<String, Integer> totals = new LinkedHashMap<>();
-        Matcher m = LIST.matcher(page);
-        while (m.find()) {
-            int n = Integer.parseInt(m.group(3));
-            String list = browser.perform(browser.get(m.group(1).replace("&amp;", "&"))).andExpect(status().isOk()).andReturn()
-                    .getResponse().getContentAsString();
-            assertThat(count(ENTRY, list)).as(m.group(1)).isEqualTo(n);
-            totals.merge(m.group(2), n, Integer::sum);
-        }
+        Map<String, Integer> totals = countsLeadingToLists(browser, page, LIST, ENTRY);
         assertThat(totals).containsEntry("CASES", 1).containsEntry("CASES_LEFT_OUT", 1).containsEntry("ITEMS_WITHOUT_CASE", 2)
                 .containsEntry("LEFT_OUT", 0).containsEntry("RETURNED_RESULTS", 0);
     }

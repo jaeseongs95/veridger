@@ -673,11 +673,7 @@ class MilestoneWorkspaceTest {
     @Test
     @DisplayName("the runs tab of a milestone lists the test runs of that milestone only, and a run leads back to the tab it was opened from")
     void theRunsOfAMilestoneAreOnItsPage() throws Exception {
-        var project = seeds.project();
-        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
-                TestOwners.OWNER);
-        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_upload"), null, null),
-                TestOwners.OWNER);
+        var project = projectThatUploadsTests();
         String here = milestoneNamed(project, "runs-here");
         milestoneNamed(project, "runs-elsewhere");
         String own = run(project, "runs-here");
@@ -701,11 +697,7 @@ class MilestoneWorkspaceTest {
     @Test
     @DisplayName("the runs of a milestone show its code coverage, whether the minimum of the project is met and how it differs from the milestone before; the page of the run has the numbers and the commit, and a milestone without numbers never reads as met")
     void theRunsShowTheCodeCoverage() throws Exception {
-        var project = seeds.project();
-        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
-                TestOwners.OWNER);
-        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_upload"), null, null),
-                TestOwners.OWNER);
+        var project = projectThatUploadsTests();
         String before = milestoneNamed(project, "covered-1");
         String now = milestoneNamed(project, "covered-2");
         String none = milestoneNamed(project, "covered-3");
@@ -728,6 +720,16 @@ class MilestoneWorkspaceTest {
         assertThat(html(browser, tab + now)).contains("Below the minimum", "Lines at least 80%");
         assertThat(html(browser, tab + none)).contains("Not reported", "No run has reported a coverage.").doesNotContain("Minimum met");
         assertThat(html(browser, "/tests/runs/" + run)).contains("Lines 79.9% (799 of 1,000)", commit);
+    }
+
+    /** A new project that uses test cases and whose author may sync and upload results. */
+    private Seeds.Seeded projectThatUploadsTests() {
+        var project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_upload"), null, null),
+                TestOwners.OWNER);
+        return project;
     }
 
     private String run(Seeds.Seeded project, String milestone) {
