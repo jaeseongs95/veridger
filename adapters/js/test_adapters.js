@@ -927,6 +927,8 @@ test('the migration script takes the paths that discovery takes, writes its answ
     [{ out: `--out=${out} ` }, /white space/], [{ out: '--out=' }, /must not be blank/], [{ root: `--root=${link}` }, /symlink or junction/],
     [{ root: `--root=${file}` }, /not a directory/], [{ files: `--files0-from=${listOf('stepped.txt', steppedOut)}` }, /step back out/],
     [{ files: `--files0-from=${listOf('linked.txt', path.join(link, 'a.test.js'))}` }, /symlink or junction/],
+    [{ files: `--files0-from=${listOf('left.txt', path.join('..', path.basename(outside), 'kept.json'))}` }, /leaves the project root/],
+    [{ more: `--sdk=${outside}` }, /--sdk path is not a file/], [{ more: `--sdk=${path.join(root, 'absent.js')}` }, /ENOENT/],
     [{ more: `--sdk=${path.join(link, 'veridger-sdk.js')}` }, /symlink or junction/], [{ more: 'badarg' }, /unknown argument: "badarg"/],
     [{ more: given.root }, /given twice/], [{ root: '--sdk=sdk.js' }, /--root=<path> is required/]
   ]) {
@@ -2665,6 +2667,7 @@ test('--files0-from reads NUL-ended paths exactly as written', veridgerCase('PG_
     assert.strictEqual(readNdjson(out)[0].tool, 'veridger-jest-discover');
   }
   assert.throws(() => scan('--unknown=1', srcDir), /unknown option/);
+  assert.throws(() => scan(`--root=${root}`, srcDir), /an option given twice/);
   // after `--` everything is a file
   assert.strictEqual(scan('--', path.join(srcDir, 'plain.test.js')), 1);
   assert.throws(() => scan('--', '--unknown=1'), (err) => err.code === 'ENOENT');

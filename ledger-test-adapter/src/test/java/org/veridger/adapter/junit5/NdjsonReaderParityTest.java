@@ -90,11 +90,21 @@ class NdjsonReaderParityTest {
                 file("one number on two tests", true, false, ManifestFiles.HEADER
                         + TEST + "\"name\":\"a\",\"case_ids\":[\"SHOP-TC-UNIT-0001\"]}\n"
                         + TEST + "\"name\":\"b\",\"case_ids\":[\"SHOP-TC-UNIT-0001\"]}\n"),
+                file("more numbers on all tests than a file may link", true, false, ManifestFiles.HEADER + tooManyNumbers()),
                 file("a vertical tab between tokens", true, false,
                         ManifestFiles.HEADER + TEST.replace(",\"kind\"", ",\u000B\"kind\"") + "\"name\":\"a\"}\n"),
                 file("two objects split by a lone CR", true, false,
                         ManifestFiles.HEADER + TEST + "\"name\":\"a\"}\r" + TEST + "\"name\":\"b\"}\n"),
                 malformedUtf8());
+    }
+
+    /** Tests that each link as many numbers as a test may, with one number more in all than a file may link. */
+    private static String tooManyNumbers() {
+        int tests = ManifestFormat.MAX_TESTS / ManifestFormat.MAX_CASE_IDS;
+        return IntStream.rangeClosed(0, tests).mapToObj(test -> TEST + "\"name\":\"%d\",\"case_ids\":[%s]}\n".formatted(test,
+                IntStream.rangeClosed(1, test == tests ? 1 : ManifestFormat.MAX_CASE_IDS)
+                        .mapToObj(n -> "\"SHOP-TC-UNIT-%04d\"".formatted(test * ManifestFormat.MAX_CASE_IDS + n))
+                        .collect(Collectors.joining(",")))).collect(Collectors.joining());
     }
 
     static Stream<Sample> headers() {

@@ -6,6 +6,7 @@
 // test belong now. It changes nothing. A place counts UTF-16 units from the start of the text, without a byte order mark; in the
 // text of an edit, $KIND and $CASE stand for the kind and the number.
 
+const fs = require('node:fs');
 const path = require('node:path');
 const manifest = require('./veridger-manifest.js');
 const {
@@ -315,6 +316,9 @@ function readOptions(argv) {
 function givenFile(rawPath, label) {
   const file = manifest.validateSafePath(rawPath, label);
   manifest.rejectLinksAlongPath(file);
+  if (!fs.statSync(file).isFile()) {
+    throw new Error(`${label} is not a file: ${JSON.stringify(rawPath)}`);
+  }
   return file;
 }
 
@@ -322,7 +326,13 @@ function run(argv) {
   const options = readOptions(argv);
   const projectRoot = manifest.validateProjectRoot(options.get('root'));
   const sdkFile = options.has('sdk') ? givenFile(options.get('sdk'), '--sdk path') : null;
-  const files = readNulSeparatedList(options.get('files0-from')).map((file) => givenFile(file, 'source file path'));
+  const files = readNulSeparatedList(options.get('files0-from')).map((given) => {
+    const file = givenFile(given, 'source file path');
+    if (!path.isAbsolute(given) && !manifest.isInsideFolder(projectRoot, file)) {
+      throw new Error(`the source file path leaves the project root: ${given}`);
+    }
+    return file;
+  });
   const sources = files.map((file) => readFile(file, projectRoot, sdkFile));
   manifest.writeTextAtomically(options.get('out'), JSON.stringify(sources));
 }

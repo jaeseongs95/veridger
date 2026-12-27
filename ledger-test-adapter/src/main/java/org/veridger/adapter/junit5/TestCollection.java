@@ -99,8 +99,8 @@ public final class TestCollection {
                         + test.name());
             }
         }
-        if (testOfCase.size() > ManifestFormat.MAX_TESTS) {
-            throw new IllegalStateException("the tests have more than " + ManifestFormat.MAX_TESTS + " test case numbers in all");
+        if (testOfCase.size() > maxTests) {
+            throw new IllegalStateException("the tests have more than " + maxTests + " test case numbers in all");
         }
     }
 
