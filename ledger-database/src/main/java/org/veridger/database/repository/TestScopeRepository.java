@@ -185,6 +185,14 @@ public class TestScopeRepository {
                 .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
 
+    /** The issues and tasks whose test scope holds the case now, whatever milestone judges them. */
+    public Set<Owner> holdersOfCase(String project, String caseId) {
+        return new LinkedHashSet<>(jdbc.sql("SELECT owner_entity, owner_id FROM test_scope_member "
+                + "WHERE project_id = :project AND case_id = :case")
+                .param("project", project).param("case", caseId)
+                .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list());
+    }
+
     /** Those of the cases that are in the scopes of the owners in a milestone, by owner. */
     public Map<Owner, List<String>> membersOfMilestone(String milestone, Collection<String> caseIds) {
         Map<Owner, List<String>> out = new LinkedHashMap<>();
