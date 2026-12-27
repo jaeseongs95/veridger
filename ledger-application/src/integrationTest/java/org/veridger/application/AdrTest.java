@@ -583,9 +583,9 @@ class AdrTest {
 
         HistoryService history = s.bean(HistoryService.class);
         assertThat(history.history(new HistoryQuery(null, null, null, "adr", null, s.projectId(), null, null, null,
-                null, null, 50, null)).items()).extracting(HistoryService.HistoryView::entityId).contains(adr.id());
+                null, null, 50, null, null, null)).items()).extracting(HistoryService.HistoryView::entityId).contains(adr.id());
         assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null,
-                null, null, 50, null, "M-ADR")).items()).extracting(HistoryService.HistoryView::entityId)
+                null, null, 50, null, "M-ADR", null)).items()).extracting(HistoryService.HistoryView::entityId)
                 .contains(adr.id()).doesNotContain(issue);
     }
 

@@ -109,7 +109,7 @@ class ReadListTest {
             case TASKS -> s.bean(ListService.class).tasks(new TasksQuery(project, narrowed ? "PLANNED" : null, null,
                     null, maxRows, cursor));
             case HISTORY -> s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, narrowed
-                    ? "issue" : null, null, project, null, null, null, null, null, maxRows, cursor)).page();
+                    ? "issue" : null, null, project, null, null, null, null, null, maxRows, cursor, null, null)).page();
             case SEARCH -> s.bean(SearchService.class).search(new SearchQuery(project, null, List.of("row"), null,
                     narrowed ? List.of("MERGED") : null, null, null, maxRows, cursor));
             case ATTENTION -> s.bean(AttentionService.class).attention(new AttentionQuery(project, narrowed

@@ -140,7 +140,7 @@ public class ListScreens {
         boolean unknownMilestone = !milestoneFilter.listed() && !VisibleText.token(request.project()).isEmpty();
         HistoryService.HistoryPage listed = unknownMilestone ? null : history.history(new HistoryQuery(null, null, null,
                 request.entity(), request.entityId(), request.project(), request.op(), request.authorId(), null, null,
-                null, request.limit(), request.cursor()), dates, true, request.milestone());
+                null, request.limit(), request.cursor(), null, null), dates, true, request.milestone());
         Page<HistoryView> page = listed == null ? emptyPage() : listed.page();
         Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("defaultPeriod", listed != null && listed.period().defaulted());

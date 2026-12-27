@@ -237,7 +237,7 @@ class MilestoneUnificationTest {
 
         // HistoryService & SearchService milestone filters
         assertThat(s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
-                s.projectId(), null, null, null, null, null, 100, null, "REL-1")).items())
+                s.projectId(), null, null, null, null, null, 100, null, "REL-1", null)).items())
                 .extracting(HistoryView::entityId).contains(openIssue.id()).doesNotContain(elsewhere.id());
         assertThat(s.bean(SearchService.class).search(new SearchQuery(s.projectId(), List.of("issue"),
                 null, null, List.of(), null, null, 50, null, "REL-1")).items())

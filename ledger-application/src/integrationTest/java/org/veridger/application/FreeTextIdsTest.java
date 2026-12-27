@@ -150,9 +150,9 @@ class FreeTextIdsTest {
         HistoryService history = s.bean(HistoryService.class);
 
         var exact = history.history(new HistoryQuery(null, null, null, "task", task, null, null, null, null, null,
-                false, 50, null));
+                false, 50, null, null, null));
         var other = history.history(new HistoryQuery(null, null, null, "task", task.toLowerCase(Locale.ROOT), null, null,
-                null, null, null, false, 50, null));
+                null, null, null, false, 50, null, null, null));
 
         assertThat(exact.items()).hasSize(1);
         assertThat(exact.items().getFirst().entityId()).isEqualTo(task);

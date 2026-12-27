@@ -83,7 +83,7 @@ class HiddenHistoryIdsTest {
         HistoryPage page(String reader, @Nullable String entity, @Nullable String entityId, int rows,
                 @Nullable Boolean includeBefore) {
             return s.bean(McpQueryReadService.class).history(reader, new HistoryQuery(null, null, null, entity, entityId,
-                    s.projectId(), null, null, null, null, includeBefore, rows, null));
+                    s.projectId(), null, null, null, null, includeBefore, rows, null, null, null));
         }
     }
 
@@ -205,7 +205,8 @@ class HiddenHistoryIdsTest {
         String issue = s.newIssue("near").id();
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", issue, task, Scenario.REASON,
                 null));
-        HistoryQuery all = new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null, null, true, 200, null);
+        HistoryQuery all = new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null, null, true, 200, null,
+                null, null);
 
         List<HistoryView> owner = s.bean(HistoryService.class).history(all).items();
 
