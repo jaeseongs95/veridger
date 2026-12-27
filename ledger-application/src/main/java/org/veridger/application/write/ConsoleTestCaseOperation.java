@@ -52,7 +52,7 @@ public class ConsoleTestCaseOperation {
 
     /** Input for creating a test case from {@code /tests/new}. */
     public record CreateCaseCommand(@Nullable String projectId, @Nullable String kind, @Nullable String title,
-            @Nullable String purpose,
+            @Nullable String summary, @Nullable String purpose,
             @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable List<@Nullable String> milestoneIds,
@@ -61,7 +61,7 @@ public class ConsoleTestCaseOperation {
 
     /** Input for editing a test case from {@code /tests/{id}}. */
     public record EditCaseCommand(@Nullable String projectId, String id, @Nullable Long expectedVersion,
-            @Nullable String title, @Nullable String purpose,
+            @Nullable String title, @Nullable String summary, @Nullable String purpose,
             @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable String state, @Nullable String reason,
@@ -89,7 +89,7 @@ public class ConsoleTestCaseOperation {
         List<String> msIds = given(cmd.milestoneIds());
         List<String> specIds = given(cmd.specIds());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), null, null,
-                cmd.kind(), cmd.title(), cmd.purpose(), cmd.preconditions(), cmd.inputs(), cmd.steps(),
+                cmd.kind(), cmd.title(), cmd.summary(), cmd.purpose(), cmd.preconditions(), cmd.inputs(), cmd.steps(),
                 cmd.expectedResult(), cmd.postconditions(), cmd.environment(), cmd.priority(),
                 tags.isEmpty() ? null : tags, null,
                 msIds.isEmpty() ? null : msIds, null, specIds.isEmpty() ? null : specIds, REASON_CREATE));
@@ -112,7 +112,7 @@ public class ConsoleTestCaseOperation {
         String reason = Objects.requireNonNullElse(VisibleText.text("reason", cmd.reason(), true, true), REASON_EDIT);
         List<String> tags = given(cmd.tags());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), cmd.id(),
-                cmd.expectedVersion(), null, cmd.title(), cmd.purpose(),
+                cmd.expectedVersion(), null, cmd.title(), Objects.requireNonNullElse(cmd.summary(), ""), cmd.purpose(),
                 Objects.requireNonNullElse(cmd.preconditions(), ""), Objects.requireNonNullElse(cmd.inputs(), ""),
                 Objects.requireNonNullElse(cmd.steps(), ""), Objects.requireNonNullElse(cmd.expectedResult(), ""),
                 Objects.requireNonNullElse(cmd.postconditions(), ""), Objects.requireNonNullElse(cmd.environment(), ""),

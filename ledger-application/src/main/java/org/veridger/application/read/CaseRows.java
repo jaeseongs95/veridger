@@ -59,7 +59,7 @@ class CaseRows {
         List<String> specIds = links.specs().getOrDefault(c.id(), List.of()).stream()
                 .map(TestCaseSpecRepository.Link::specId).toList();
         LinkedTestRepository.LinkedTest test = links.tests().get(c.id());
-        return new CaseRow(c.id(), c.kindCode(), c.title(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
+        return new CaseRow(c.id(), c.kindCode(), c.title(), c.summary(), c.purpose(), c.preconditions(), c.inputs(), c.steps(),
                 c.expectedResult(), c.postconditions(), c.environment(),
                 c.priority() == null ? null : c.priority().token(), tags, c.priorId(), c.state().token(), c.version(),
                 test == null ? null : new TestRow(test.testName(), test.suite(), test.framework(), test.sourcePath(),

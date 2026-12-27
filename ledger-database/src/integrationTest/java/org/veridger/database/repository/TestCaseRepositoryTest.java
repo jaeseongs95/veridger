@@ -67,7 +67,7 @@ class TestCaseRepositoryTest {
     private Case testCase(int n, @Nullable String framework, TestCaseState state, @Nullable String priorId) {
         String ref = "pkg.Suite.case" + n + "()";
         String hash = Sha256.ofText(code + ref).hex();
-        return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, "purpose " + n,
+        return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, null, "purpose " + n,
                 null, null, null, null, null, null, TestCasePriority.P2, ref, hash, hash, framework, "src/Suite.java", priorId, state, 0,
                 Seed.ALICE.value(), T0, Seed.ALICE.value(), T0);
     }
@@ -125,7 +125,7 @@ class TestCaseRepositoryTest {
     @DisplayName("a case is changed only at the version it was read at, and its version then moves on")
     void aCaseIsChangedUnderItsVersion() {
         Case stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null)).getFirst();
-        Case changed = new Case(stored.id(), project, "UNIT", 1, 1, "renamed", "a new purpose", "pre", "inputs", "steps", "expected",
+        Case changed = new Case(stored.id(), project, "UNIT", 1, 1, "renamed", null, "a new purpose", "pre", "inputs", "steps", "expected",
                 "post", "environment", TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, null, TestCaseState.RETIRED, 0,
                 Seed.ALICE.value(), T0, Seed.BOB.value(), T0.plusSeconds(60));
 
@@ -144,7 +144,7 @@ class TestCaseRepositoryTest {
     void aCaseIsChangedInItsProjectOnly() {
         Case stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null)).getFirst();
         String other = new Seed(ctx).project().id().value();
-        Case foreign = new Case(stored.id(), other, "UNIT", 1, 1, "renamed", "a new purpose", null, null, null, null, null, null,
+        Case foreign = new Case(stored.id(), other, "UNIT", 1, 1, "renamed", null, "a new purpose", null, null, null, null, null, null,
                 TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, null, TestCaseState.RETIRED, 0,
                 Seed.ALICE.value(), T0, Seed.BOB.value(), T0.plusSeconds(60));
 
@@ -157,7 +157,7 @@ class TestCaseRepositoryTest {
     @DisplayName("a case is stored with its inputs, postconditions and environment")
     void aCaseIsStoredWhole() {
         String id = code + "-TC-UNIT-0001";
-        Case stored = insert(new Case(id, project, "UNIT", 1, 1, "a title", "a purpose", "pre", "inputs", "steps", "expected", "post",
+        Case stored = insert(new Case(id, project, "UNIT", 1, 1, "a title", null, "a purpose", "pre", "inputs", "steps", "expected", "post",
                 "environment", TestCasePriority.P1, null, null, "manual:" + id, null, null, null, TestCaseState.ACTIVE, 0,
                 Seed.ALICE.value(), T0, Seed.ALICE.value(), T0)).getFirst();
 

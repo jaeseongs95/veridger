@@ -230,7 +230,7 @@ class WriteConstraintsTest {
 
     private static TestCaseRepository.Case testCase(String kind, long seq, long no, String title, String purpose,
             @Nullable String refHash, String refKey, long version) {
-        return new TestCaseRepository.Case("P-TC-FUN-0001", "p", kind, seq, no, title, purpose, null, null, null, null, null, null,
+        return new TestCaseRepository.Case("P-TC-FUN-0001", "p", kind, seq, no, title, null, purpose, null, null, null, null, null, null,
                 null, null, refHash, refKey, null, null, null, TestCaseState.ACTIVE, version, "user:owner", T, "user:owner", T);
     }
 

@@ -632,6 +632,8 @@ class ToolDescriptionsTest {
         for (ResourceBundle bundle : List.of(EN, KO)) {
             assertThat(bundle.getString("param.tc_title"))
                     .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_TITLE));
+            assertThat(bundle.getString("param.tc_summary"))
+                    .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_SUMMARY));
             assertThat(bundle.getString("param.tc_purpose"))
                     .contains(Integer.toString(org.veridger.domain.value.TestCaseText.MAX_PURPOSE));
             assertThat(bundle.getString("param.tc_preconditions"))

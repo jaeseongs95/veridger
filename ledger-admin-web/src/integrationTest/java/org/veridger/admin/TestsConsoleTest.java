@@ -713,6 +713,31 @@ class TestsConsoleTest {
         assertThat(rowOf(korean, inAll)).contains(">4.0.0</a>", ">외 5건</span>");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10339")
+    @Test
+    @DisplayName("the list shows the summary of a test case, and the start of its title once the edit form clears the summary")
+    void theListShowsTheSummaryOfACase() throws Exception {
+        Seeded project = testsProject(false);
+        String longTitle = "The export keeps its columns ".repeat(8).strip();
+        Browser owner = Browser.signedIn(mvc);
+        String list = "/tests?project=" + project.project();
+        String url = Objects.requireNonNull(owner.perform(owner.form("/tests", Form.of("project", project.project(),
+                "kind", "UNIT", "title", longTitle, "summary", "Columns of the export", "purpose", "Why",
+                "operationKey", UUID.randomUUID().toString()), owner.csrfOf("/tests/new?project=" + project.project())))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl());
+        String id = url.substring("/tests/".length());
+
+        assertThat(rowOf(page(owner, list), id)).contains(">Columns of the export</a>", "title=\"" + longTitle + "\"")
+                .doesNotContain(">The export keeps");
+        assertThat(page(owner, url)).contains("<dd>Columns of the export</dd>",
+                "name=\"summary\" type=\"text\" maxlength=\"100\" value=\"Columns of the export\"");
+
+        owner.perform(owner.form(url + "/edit", Form.of("projectId", project.project(), "expectedVersion", "0",
+                "title", longTitle, "summary", "", "purpose", "Why", "state", "ACTIVE",
+                "operationKey", UUID.randomUUID().toString()), owner.csrfOf(url))).andExpect(status().is3xxRedirection());
+        assertThat(rowOf(page(owner, list), id)).contains(">The export keeps").doesNotContain("Columns of the export");
+    }
+
     /** The English page at {@code uri}. */
     private static String page(Browser browser, String uri) throws Exception {
         return browser.perform(browser.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, "en")).andExpect(status().isOk())

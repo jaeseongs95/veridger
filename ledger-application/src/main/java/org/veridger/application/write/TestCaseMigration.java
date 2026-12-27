@@ -249,7 +249,7 @@ public class TestCaseMigration {
             long caseNo, Instant now) {
         String id = TestCaseId.of(project.code(), kind, kindSeq).value();
         String owner = AuthorId.OWNER.value();
-        return new TestCaseRepository.Case(id, old.projectId(), kind, kindSeq, caseNo, old.title(), old.purpose(),
+        return new TestCaseRepository.Case(id, old.projectId(), kind, kindSeq, caseNo, old.title(), old.summary(), old.purpose(),
                 old.preconditions(), old.inputs(), old.steps(), old.expectedResult(),
                 old.postconditions(), old.environment(), old.priority(), old.testRef(), old.testRefHash(),
                 old.testRef() == null ? TestCaseText.manualRefKey(id) : old.testRefKey(), old.framework(),
@@ -259,7 +259,7 @@ public class TestCaseMigration {
     /** The old case retired and without its test name. */
     private static TestCaseRepository.Case retired(TestCaseRepository.Case old, Instant now) {
         return new TestCaseRepository.Case(old.id(), old.projectId(), old.kindCode(), old.kindSeq(), old.caseNo(),
-                old.title(), old.purpose(), old.preconditions(), old.inputs(), old.steps(), old.expectedResult(),
+                old.title(), old.summary(), old.purpose(), old.preconditions(), old.inputs(), old.steps(), old.expectedResult(),
                 old.postconditions(), old.environment(), old.priority(), null, null, TestCaseText.manualRefKey(old.id()),
                 null, null, old.priorId(), TestCaseState.RETIRED, old.version() + 1L, old.createdBy(),
                 old.createdAt(), AuthorId.OWNER.value(), now);

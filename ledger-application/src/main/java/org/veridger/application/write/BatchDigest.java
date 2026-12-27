@@ -74,7 +74,7 @@ final class BatchDigest {
                     .text("project_id", tc.projectId()).text("id", TestCaseSaveCommand.digestId(tc.id()))
                     .text("expected_version", TestCaseSaveCommand.digestVersion(tc.id(), tc.expectedVersion()))
                     .text("kind", tc.kind())
-                    .text("title", tc.title()).text("purpose", tc.purpose()).text("preconditions", tc.preconditions())
+                    .text("title", tc.title()).text("summary", tc.summary()).text("purpose", tc.purpose()).text("preconditions", tc.preconditions())
                     .text("inputs", tc.inputs()).text("steps", tc.steps()).text("expected_result", tc.expectedResult())
                     .text("postconditions", tc.postconditions()).text("environment", tc.environment())
                     .text("priority", tc.priority()).with("tags", ids(tc.tags())).text("state", tc.state())

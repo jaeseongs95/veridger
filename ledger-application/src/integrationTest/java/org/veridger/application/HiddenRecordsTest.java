@@ -238,7 +238,7 @@ class HiddenRecordsTest {
                         null, MILESTONE, null, "CASE", "X-TC-UNIT-0001", null, Scenario.REASON)),
                 of("edit a test case", kase, w -> id -> batched(caseOf(w.own(), id))),
                 of("make a test case for a specification", spec, w -> id -> new BatchOpInput.TestCaseSave(w.own(), null, null,
-                        "UNIT", "Total", "Checks the total", null, null, null, null, null, null, null, null, null, null, null,
+                        "UNIT", "Total", null, "Checks the total", null, null, null, null, null, null, null, null, null, null, null,
                         List.of(id), Scenario.REASON)),
                 of("put an issue into an own milestone", issue, w -> id -> new BatchOpInput.Milestone(w.own(), "Mine",
                         Scenario.REASON, true, null, new BatchOpInput.MilestoneItems(List.of(id), null, null), null)));
@@ -433,7 +433,7 @@ class HiddenRecordsTest {
                     new RecordVerificationCommand(key, o.projectId(), o.targets(), o.methodSummary(), o.items(), o.result(),
                             o.reason(), null, null, null));
             case BatchOpInput.TestCaseSave o -> s.bean(TestSyncService.class).saveCase(actor, new TestCaseSaveCommand(key,
-                    o.projectId(), o.id(), o.expectedVersion(), o.kind(), o.title(), o.purpose(), null, null, null, null, null,
+                    o.projectId(), o.id(), o.expectedVersion(), o.kind(), o.title(), null, o.purpose(), null, null, null, null, null,
                     null, null, null, null, null, null, o.specIds(), o.reason()));
             // these are written in a batch only
             case BatchOpInput.Milestone _, BatchOpInput.TestScope _, BatchOpInput.TestTag _ ->
@@ -473,12 +473,12 @@ class HiddenRecordsTest {
     }
 
     private static TestCaseSaveCommand caseOf(String project, @Nullable String id) {
-        return new TestCaseSaveCommand(Scenario.uuid(), project, id, id == null ? null : 0L, id == null ? "UNIT" : null, "Total",
+        return new TestCaseSaveCommand(Scenario.uuid(), project, id, id == null ? null : 0L, id == null ? "UNIT" : null, "Total", null,
                 "Checks the total", null, null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON);
     }
 
     private static BatchOpInput batched(TestCaseSaveCommand c) {
-        return new BatchOpInput.TestCaseSave(Objects.requireNonNull(c.projectId()), c.id(), c.expectedVersion(), c.kind(), c.title(),
+        return new BatchOpInput.TestCaseSave(Objects.requireNonNull(c.projectId()), c.id(), c.expectedVersion(), c.kind(), c.title(), null,
                 c.purpose(), null, null, null, null, null, null, null, null, null, null, null, null, c.reason());
     }
 

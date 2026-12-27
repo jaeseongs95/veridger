@@ -83,6 +83,15 @@
              th:text="${fieldErrors.get('title')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
+          <label for="case-summary" th:text="#{tests.cases.summary}">Summary</label>
+          <input id="case-summary" name="summary" type="text" maxlength="100" th:value="${caseForm.summary()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('summary')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('summary')} ? 'case-summary-hint case-summary-error' : 'case-summary-hint'">
+          <p id="case-summary-hint" class="hint" th:text="#{tests.cases.summaryHelp}">Optional. A few words for the list.</p>
+          <p th:if="${fieldErrors != null and fieldErrors.containsKey('summary')}" id="case-summary-error" class="field-error"
+             th:text="${fieldErrors.get('summary')}">Not valid.</p>
+        </div>
+        <div class="form-field form-field-full">
           <label for="case-purpose" th:text="#{tests.cases.purpose}">Purpose</label>
           <textarea id="case-purpose" name="purpose" required maxlength="2000" rows="3" th:text="${caseForm.purpose()}"
                     th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('purpose')} ? 'true'"

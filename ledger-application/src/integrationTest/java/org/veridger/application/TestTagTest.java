@@ -64,13 +64,13 @@ class TestTagTest {
 
     private static TestCaseSaveResult newCase(Scenario s, List<String> tags) {
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                null, null, "UNIT", "a case", "a purpose", null, null, null, null, null, null, null, tags, null, null,
+                null, null, "UNIT", "a case", null, "a purpose", null, null, null, null, null, null, null, tags, null, null,
                 List.of(MILESTONE), null, Scenario.REASON));
     }
 
     private static TestCaseSaveResult retag(Scenario s, TestCaseSaveResult saved, List<String> tags) {
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                saved.id(), saved.version(), null, null, null, null, null, null, null, null, null, null, tags, null, null, null,
+                saved.id(), saved.version(), null, null, null, null, null, null, null, null, null, null, null, tags, null, null, null,
                 null, Scenario.REASON));
     }
 

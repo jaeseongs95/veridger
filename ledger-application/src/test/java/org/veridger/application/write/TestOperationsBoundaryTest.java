@@ -460,7 +460,7 @@ class TestOperationsBoundaryTest {
         TestCaseSaveResult createdRes = new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0001",
                 "MANUAL", "T1", "ACTIVE", 0L, List.of(), 1L, "owner", "owner");
         when(saveOp.runAsConsole(any())).thenReturn(createdRes);
-        assertThat(consoleCases.create(ownerId, new CreateCaseCommand("P1", "MANUAL", "T1", "Purpose", null, null, null,
+        assertThat(consoleCases.create(ownerId, new CreateCaseCommand("P1", "MANUAL", "T1", null, "Purpose", null, null, null,
                 null, null, null, null, Arrays.asList(" ", null), List.of(), List.of(), "op-create-1")).id())
                 .isEqualTo("ACME-TC-MANUAL-0001");
         assertValidation(() -> consoleCases.carryOverCases(ownerId, "P1", "M1", "M1", "op-carry-1"),

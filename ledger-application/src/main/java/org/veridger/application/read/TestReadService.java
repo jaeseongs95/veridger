@@ -79,7 +79,8 @@ public class TestReadService {
      * One project-owned test case with its full specification for QA, the test that checks it (none when no sync linked one), and
      * the milestones and specifications it is linked to.
      */
-    public record CaseRow(String id, String kind, String title, String purpose, @Nullable String preconditions,
+    public record CaseRow(String id, String kind, String title, @Nullable String summary, String purpose,
+            @Nullable String preconditions,
             @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
             @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
             List<String> tags, @Nullable String priorId, String state, long version, @Nullable TestRow test,

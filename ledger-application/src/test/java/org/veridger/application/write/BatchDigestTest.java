@@ -17,7 +17,7 @@ import org.veridger.domain.value.Sha256;
 class BatchDigestTest {
 
     private static Sha256 savingACase(@Nullable String id, @Nullable Long expectedVersion) {
-        return BatchDigest.of(List.of(new BatchOpInput.TestCaseSave("p1", id, expectedVersion, "UNIT", "Title", "Purpose",
+        return BatchDigest.of(List.of(new BatchOpInput.TestCaseSave("p1", id, expectedVersion, "UNIT", "Title", null, "Purpose",
                 null, null, null, null, null, null, null, null, null, null, null, null, "a reason to save")));
     }
 

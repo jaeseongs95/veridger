@@ -49,18 +49,19 @@ public class TestCaseScreens {
 
     /** Submitted form values for {@code POST /tests}. */
     public record NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
-            @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String summary, @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, List<String> tags, List<String> milestoneIds, @Nullable String operationKey) {
 
         public NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
-                @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+                @Nullable String summary, @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
                 @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
                 @Nullable String priority, @Nullable List<String> tags,
                 @Nullable List<String> milestoneIds, @Nullable String operationKey) {
             this.project = project;
             this.kind = kind;
             this.title = title;
+            this.summary = summary;
             this.purpose = purpose;
             this.preconditions = preconditions;
             this.inputs = inputs;
@@ -76,14 +77,14 @@ public class TestCaseScreens {
 
         /** The same form with another operation key: the one its page shows again after a refusal. */
         NewCaseForm withOperationKey(@Nullable String key) {
-            return new NewCaseForm(project, kind, title, purpose, preconditions, inputs, steps, expectedResult,
+            return new NewCaseForm(project, kind, title, summary, purpose, preconditions, inputs, steps, expectedResult,
                     postconditions, environment, priority, tags, milestoneIds, key);
         }
     }
 
     /** Submitted form values for {@code POST /tests/{id}/edit}. */
     public record EditCaseForm(@Nullable String projectId, @Nullable String id, @Nullable Long expectedVersion,
-            @Nullable String title, @Nullable String purpose, @Nullable String preconditions,
+            @Nullable String title, @Nullable String summary, @Nullable String purpose, @Nullable String preconditions,
             @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
             @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
             @Nullable List<String> tags, @Nullable String state, @Nullable String reason, @Nullable String operationKey) {
@@ -135,7 +136,7 @@ public class TestCaseScreens {
         failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, form));
         String key = FormOperationKey.required(form.operationKey());
         return consoleTests.editCase(owner, new EditCaseCommand(form.projectId(), canonical, form.expectedVersion(),
-                form.title(), form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
+                form.title(), form.summary(), form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
                 form.postconditions(), form.environment(), form.priority(), form.tags(), form.state(), form.reason(),
                 key)).id();
     }
@@ -221,12 +222,12 @@ public class TestCaseScreens {
 
         // a refused form keeps the version it sent: with the current one, sending it again would undo the edit of somebody else
         EditCaseForm editForm = failedEdit != null
-                ? new EditCaseForm(project, found.id(), failedEdit.expectedVersion(), failedEdit.title(),
+                ? new EditCaseForm(project, found.id(), failedEdit.expectedVersion(), failedEdit.title(), failedEdit.summary(),
                         failedEdit.purpose(), failedEdit.preconditions(), failedEdit.inputs(), failedEdit.steps(),
                         failedEdit.expectedResult(), failedEdit.postconditions(), failedEdit.environment(),
                         failedEdit.priority(), failedEdit.tags(), failedEdit.state(), failedEdit.reason(),
                         FormOperationKey.forForm(failedEdit.operationKey()))
-                : new EditCaseForm(project, found.id(), found.version(), found.title(), found.purpose(),
+                : new EditCaseForm(project, found.id(), found.version(), found.title(), found.summary(), found.purpose(),
                         found.preconditions(), found.inputs(), found.steps(), found.expectedResult(),
                         found.postconditions(), found.environment(),
                         found.priority() == null ? "" : found.priority().token(),
@@ -271,7 +272,7 @@ public class TestCaseScreens {
         failure.show(() -> newCaseFormModel(form.project(),
                 form.withOperationKey(FormOperationKey.forForm(form.operationKey()))));
         String key = FormOperationKey.required(form.operationKey());
-        return consoleTests.createCase(owner, new CreateCaseCommand(form.project(), form.kind(), form.title(),
+        return consoleTests.createCase(owner, new CreateCaseCommand(form.project(), form.kind(), form.title(), form.summary(),
                 form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
                 form.postconditions(), form.environment(), form.priority(), form.tags(), form.milestoneIds(), null,
                 key)).id();
@@ -292,7 +293,7 @@ public class TestCaseScreens {
         model.put("caseKinds", kinds);
         model.put("priorities", List.of(TestCasePriority.values()));
         model.put("caseForm", submitted != null ? submitted
-                : new NewCaseForm(choice.selected(), "MANUAL", "", "", "", "", "", "", "", "", "", List.of(), List.of(),
+                : new NewCaseForm(choice.selected(), "MANUAL", "", "", "", "", "", "", "", "", "", "", List.of(), List.of(),
                         FormOperationKey.fresh()));
         model.put("tagChoices", enabled && choice.selected() != null
                 ? caseViews.tagChoices(choice.selected(), List.of(), submitted == null ? null : submitted.tags()) : List.of());

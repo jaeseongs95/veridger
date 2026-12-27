@@ -169,6 +169,8 @@
       <section class="card" aria-labelledby="case-spec-heading">
         <h2 id="case-spec-heading" th:text="#{tests.cases.spec}">Test case specification</h2>
         <dl class="facts">
+          <dt th:if="${testCase.summary() != null}" th:text="#{tests.cases.summary}">Summary</dt>
+          <dd th:if="${testCase.summary() != null}" th:text="${testCase.summary()}">Summary</dd>
           <dt th:text="#{tests.cases.purpose}">Purpose</dt>
           <dd><div class="md-prose" th:utext="${markdown.render(testCase.purpose())}">Purpose</div></dd>
           <dt th:if="${testCase.preconditions() != null}" th:text="#{tests.cases.preconditions}">Preconditions</dt>
@@ -295,6 +297,15 @@
                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'edit-tc-title-error'">
             <p th:if="${fieldErrors != null and fieldErrors.containsKey('title')}" id="edit-tc-title-error" class="field-error"
                th:text="${fieldErrors.get('title')}">Not valid.</p>
+          </div>
+          <div class="form-field form-field-full">
+            <label for="edit-tc-summary" th:text="#{tests.cases.summary}">Summary</label>
+            <input id="edit-tc-summary" name="summary" type="text" maxlength="100" th:value="${editForm.summary()}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('summary')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('summary')} ? 'edit-tc-summary-hint edit-tc-summary-error' : 'edit-tc-summary-hint'">
+            <p id="edit-tc-summary-hint" class="hint" th:text="#{tests.cases.summaryHelp}">Optional. A few words for the list.</p>
+            <p th:if="${fieldErrors != null and fieldErrors.containsKey('summary')}" id="edit-tc-summary-error" class="field-error"
+               th:text="${fieldErrors.get('summary')}">Not valid.</p>
           </div>
           <div class="form-field form-field-full">
             <label for="edit-tc-purpose" th:text="#{tests.cases.purpose}">Purpose</label>

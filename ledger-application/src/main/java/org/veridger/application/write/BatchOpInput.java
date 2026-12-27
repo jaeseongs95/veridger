@@ -140,8 +140,8 @@ public sealed interface BatchOpInput {
 
     /** A single test case created or updated inside a batch ({@link TestCaseSaveCommand}). */
     record TestCaseSave(@NotNull(message = REQUIRED) String projectId, @Nullable String id,
-            @Nullable Long expectedVersion, @Nullable String kind, @Nullable String title, @Nullable String purpose,
-            @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable Long expectedVersion, @Nullable String kind, @Nullable String title,
+            @Nullable String summary, @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<@Nullable String> tags, @Nullable String state,
             @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones,

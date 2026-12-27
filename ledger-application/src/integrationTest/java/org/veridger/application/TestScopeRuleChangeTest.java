@@ -61,7 +61,7 @@ class TestScopeRuleChangeTest {
 
     private static Kase newCase(Scenario s, String kind, List<String> tags, boolean linked) {
         String id = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(),
-                s.projectId(), null, null, kind, "case", "purpose", null, null, null, null, null, null, null, tags, null, null,
+                s.projectId(), null, null, kind, "case", null, "purpose", null, null, null, null, null, null, null, tags, null, null,
                 linked ? List.of(MILESTONE) : List.of(), null, Scenario.REASON)).id();
         return new Kase(id, kind, Set.copyOf(tags), linked);
     }

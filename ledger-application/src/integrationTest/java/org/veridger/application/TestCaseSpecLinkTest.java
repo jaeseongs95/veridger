@@ -70,7 +70,7 @@ class TestCaseSpecLinkTest {
     }
 
     private static TestCaseSaveCommand newCaseOf(Scenario s, String... specIds) {
-        return new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null, "UNIT", "Of a specification", "Check it",
+        return new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null, "UNIT", "Of a specification", null, "Check it",
                 null, null, null, null, null, null, null, null, null, null, null, List.of(specIds), Scenario.REASON);
     }
 
@@ -142,7 +142,7 @@ class TestCaseSpecLinkTest {
         assertThat(specsOf(s, saved.id())).containsExactlyInAnyOrder(first, second);
 
         BatchResult batch = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "INT", "Batched", "Check in a batch", null, null,
+                new BatchOpInput.TestCaseSave(s.projectId(), null, null, "INT", "Batched", null, "Check in a batch", null, null,
                         null, null, null, null, null, null, null, null, null, List.of(first), Scenario.REASON),
                 new BatchOpInput.Link("test_case_spec", saved.id(), first, Scenario.REASON, true)));
         String batched = ((TestCaseSaveResult) batch.results().getFirst()).id();
@@ -193,7 +193,7 @@ class TestCaseSpecLinkTest {
             console.changeCaseSpec(TestOwners.OWNER, caseId, specId, false, Scenario.uuid());
         }
         s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null,
+                retired, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null,
                 null, Scenario.REASON));
         TestRuns.publish(s, MILESTONE, "PASS", "a::met");
         TestRuns.publish(s, MILESTONE, "FAIL", "a::failed");

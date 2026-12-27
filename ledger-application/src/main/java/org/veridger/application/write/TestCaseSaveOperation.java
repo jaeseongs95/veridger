@@ -91,6 +91,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 .text("expected_version", TestCaseSaveCommand.digestVersion(id, c.expectedVersion()))
                 .text("kind", c.kind())
                 .text("title", c.title())
+                .text("summary", c.summary())
                 .text("purpose", c.purpose())
                 .text("preconditions", c.preconditions())
                 .text("inputs", c.inputs())
@@ -136,6 +137,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         }
         String kind = requireActiveKind(c.kind());
         String title = TestCaseText.requiredTitle(c.title(), "title");
+        String summary = TestCaseText.optionalSingleLine(c.summary(), "summary", TestCaseText.MAX_SUMMARY);
         String purpose = TestCaseText.requiredPurpose(c.purpose(), "purpose");
         String preconditions = TestCaseText.optionalMultiLine(c.preconditions(), "preconditions",
                 TestCaseText.MAX_PRECONDITIONS);
@@ -170,7 +172,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         long caseNo = ids.nextTestCaseNos(row.code(), 1);
         String caseId = TestCaseId.of(row.code(), kind, kindSeq).value();
         TestCaseRepository.Case created = new TestCaseRepository.Case(caseId, project.value(), kind, kindSeq, caseNo,
-                title, purpose, preconditions, inputs, steps, expectedResult, postconditions, environment, priority,
+                title, summary, purpose, preconditions, inputs, steps, expectedResult, postconditions, environment, priority,
                 null, null, TestCaseText.manualRefKey(caseId), null, null, null,
                 TestCaseState.ACTIVE, 0L, ctx.author().value(), now, ctx.author().value(), now);
         cases.insertCases(List.of(created));
@@ -187,6 +189,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         ChangeSet changes = ChangeSet.empty()
                 .with("kind", null, kind)
                 .with("title", null, title)
+                .withIfChanged("summary", null, summary)
                 .with("purpose", null, purpose)
                 .withIfChanged("preconditions", null, preconditions)
                 .withIfChanged("inputs", null, inputs)
@@ -237,6 +240,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         }
 
         String title = c.title() == null ? existing.title() : TestCaseText.requiredTitle(c.title(), "title");
+        String summary = c.summary() == null ? existing.summary()
+                : TestCaseText.optionalSingleLine(c.summary(), "summary", TestCaseText.MAX_SUMMARY);
         String purpose = c.purpose() == null ? existing.purpose() : TestCaseText.requiredPurpose(c.purpose(), "purpose");
         String preconditions = edited(existing.preconditions(), c.preconditions(), "preconditions",
                 TestCaseText.MAX_PRECONDITIONS);
@@ -260,7 +265,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         Instant now = now();
         TestCaseRepository.Case updated = new TestCaseRepository.Case(existing.id(), existing.projectId(),
-                existing.kindCode(), existing.kindSeq(), existing.caseNo(), title, purpose, preconditions, inputs, steps,
+                existing.kindCode(), existing.kindSeq(), existing.caseNo(), title, summary, purpose, preconditions, inputs, steps,
                 expectedResult, postconditions, environment, priority, existing.testRef(), existing.testRefHash(),
                 existing.testRefKey(), existing.framework(), existing.sourcePath(),
                 existing.priorId(), state, existing.version() + 1L, existing.createdBy(), existing.createdAt(),
@@ -268,6 +273,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         ChangeSet changes = ChangeSet.empty()
                 .withIfChanged("title", existing.title(), title)
+                .withIfChanged("summary", existing.summary(), summary)
                 .withIfChanged("purpose", existing.purpose(), purpose)
                 .withIfChanged("preconditions", existing.preconditions(), preconditions)
                 .withIfChanged("inputs", existing.inputs(), inputs)

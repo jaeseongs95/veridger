@@ -28,6 +28,8 @@ import org.veridger.domain.rule.TestCasePriority;
 public final class TestCaseText {
 
     public static final int MAX_TITLE = 300;
+    /** The width of the column {@code test_case.summary}: a line of a list. */
+    public static final int MAX_SUMMARY = 100;
     public static final int MAX_PURPOSE = 2000;
     public static final int MAX_PRECONDITIONS = 2000;
     /** The width of the column {@code test_case.inputs}. */
@@ -82,7 +84,7 @@ public final class TestCaseText {
         return checkMultiLine(raw, field, max, false);
     }
 
-    /** Validates an optional single-line text field ({@code framework}, {@code source_path}). */
+    /** Validates an optional single-line text field ({@code summary}, {@code framework}, {@code source_path}). */
     public static @Nullable String optionalSingleLine(@Nullable String raw, String field, int max) {
         return checkSingleLine(raw, field, max, false);
     }

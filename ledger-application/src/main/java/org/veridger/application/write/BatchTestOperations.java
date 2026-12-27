@@ -30,7 +30,7 @@ class BatchTestOperations {
 
     WriteResult testCaseSave(@Nullable String actor, String boundKey, BatchOpInput.TestCaseSave tc, String id, @Nullable BatchBuffer batch) {
         return testCaseSave.run(actor, boundKey, Channel.AUTHOR,
-                new TestCaseSaveCommand(id, tc.projectId(), tc.id(), tc.expectedVersion(), tc.kind(), tc.title(),
+                new TestCaseSaveCommand(id, tc.projectId(), tc.id(), tc.expectedVersion(), tc.kind(), tc.title(), tc.summary(),
                         tc.purpose(), tc.preconditions(), tc.inputs(), tc.steps(), tc.expectedResult(),
                         tc.postconditions(), tc.environment(), tc.priority(), tc.tags(), tc.state(),
                         tc.milestoneIds(), tc.milestones(), tc.specIds(), tc.reason()), batch);

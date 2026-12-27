@@ -88,7 +88,7 @@ public final class TestRuns {
     public static List<String> newCases(Scenario s, List<String> titles) {
         titles.stream().filter(title -> title.contains("::")).map(TestRuns::tagName).distinct().forEach(name -> tag(s, name));
         List<BatchOpInput> cases = titles.stream().map(title -> (BatchOpInput) new BatchOpInput.TestCaseSave(s.projectId(), null,
-                null, "UNIT", title, "Verify " + title, null, null, null, null, null, null, null,
+                null, "UNIT", title, null, "Verify " + title, null, null, null, null, null, null, null,
                 title.contains("::") ? List.of(tagCode(tagName(title))) : List.of(), null, null, List.of(), null,
                 Scenario.REASON)).toList();
         List<String> ids = new ArrayList<>(titles.size());
@@ -113,7 +113,7 @@ public final class TestRuns {
     public static TestCaseSaveResult newCase(Scenario s, String title, String... milestones) {
         List<String> tags = title.contains("::") ? List.of(tag(s, tagName(title))) : List.of();
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(),
-                s.projectId(), null, null, "UNIT", title, "Verify " + title, null, null, null, null, null, null, null, tags,
+                s.projectId(), null, null, "UNIT", title, null, "Verify " + title, null, null, null, null, null, null, null, tags,
                 null, null, List.of(milestones), null, Scenario.REASON));
     }
 
@@ -123,7 +123,7 @@ public final class TestRuns {
         attributeOf(s, other, "test_cases", "Y");
         s.grant(Scenario.AUTHOR, other, "test_sync");
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), other, null,
-                null, "UNIT", "Foreign", "Of another project", null, null, null, null, null, null, null, null, null, null,
+                null, "UNIT", "Foreign", null, "Of another project", null, null, null, null, null, null, null, null, null, null,
                 null, null, Scenario.REASON)).id();
     }
 

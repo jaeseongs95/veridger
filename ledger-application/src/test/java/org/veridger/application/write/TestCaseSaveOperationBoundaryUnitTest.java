@@ -131,7 +131,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
     /** A new case of the kind UNIT that checks {@code specIds}. */
     private static TestCaseSaveCommand create(@Nullable String inputs, @Nullable String postconditions,
             @Nullable String environment, @Nullable List<@Nullable String> specIds) {
-        return new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", "P", null, inputs, null, null, postconditions,
+        return new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", null, "P", null, inputs, null, null, postconditions,
                 environment, null, null, null, null, null, specIds, "r");
     }
 
@@ -139,7 +139,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private static TestCaseSaveCommand edit(@Nullable String inputs, @Nullable String state,
             @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones,
             @Nullable List<@Nullable String> specIds) {
-        return new TestCaseSaveCommand("op", "p1", CASE, 1L, null, null, null, null, inputs, null, null, null, null, null,
+        return new TestCaseSaveCommand("op", "p1", CASE, 1L, null, null, null, null, null, inputs, null, null, null, null, null,
                 null, state, milestoneIds, milestones, specIds, "r");
     }
 
@@ -218,7 +218,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
         refused(edit(null, null, List.of(), List.of("1.0"), null), "milestones", ValidationReason.EXISTS_ONLY_FOR,
                 "create");
         refused(edit(null, null, null, null, List.of(S1.value())), "spec_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
-        refused(new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", "P", null, null, null, null, null, null, null,
+        refused(new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", null, "P", null, null, null, null, null, null, null,
                 null, "RETIRED", null, null, null, "r"), "state", ValidationReason.EXISTS_ONLY_FOR, "edit");
     }
 
@@ -244,7 +244,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
     private static TestCaseRepository.Case withInputs(String inputs) {
         TestCaseRepository.Case row = TestCases.active(CASE, "p1");
         return new TestCaseRepository.Case(row.id(), row.projectId(), row.kindCode(), row.kindSeq(), row.caseNo(),
-                row.title(), row.purpose(), null, inputs, null, null, "nothing is left", null, row.priority(), null, null,
+                row.title(), null, row.purpose(), null, inputs, null, null, "nothing is left", null, row.priority(), null, null,
                 row.testRefKey(), null, null, null, row.state(), 1L, row.createdBy(), row.createdAt(),
                 row.updatedBy(), row.updatedAt());
     }
@@ -305,7 +305,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
     /** A new case that gives a version, a state or an id where none belongs. */
     private static TestCaseSaveCommand createWith(@Nullable String id, @Nullable Long version, String kind,
             @Nullable String state) {
-        return new TestCaseSaveCommand("op", "p1", id, version, kind, "T", "P", null, null, null, null, null, null, null,
+        return new TestCaseSaveCommand("op", "p1", id, version, kind, "T", null, "P", null, null, null, null, null, null, null,
                 null, state, null, null, null, "r");
     }
 

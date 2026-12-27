@@ -149,7 +149,7 @@ class DatabaseAuditRegressionTest {
     /** Inserts a test case and links it to the milestone, whose summary it answers. */
     private TestRunRepository.Summary insertCase(String id, int no, String title, String purpose, String ref) {
         String refHash = Sha256.ofText(ref).hex();
-        cases.insertCases(List.of(new TestCaseRepository.Case(id, pid, "UNIT", no, no, title,
+        cases.insertCases(List.of(new TestCaseRepository.Case(id, pid, "UNIT", no, no, title, null,
                 purpose, null, null, null, null, null, null, null, ref, refHash, refHash,
                 "junit5", null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0,
                 Seed.ALICE.value(), T0)));

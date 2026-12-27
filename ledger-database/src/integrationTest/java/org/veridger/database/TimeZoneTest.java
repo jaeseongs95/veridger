@@ -377,10 +377,10 @@ class TimeZoneTest {
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         ctx.txVoid(() -> {
             cases.insertCases(List.of(
-                    new TestCaseRepository.Case(caseId, p, "UNIT", 1, 1, "Case 1", "Verify case 1", null, null, null,
+                    new TestCaseRepository.Case(caseId, p, "UNIT", 1, 1, "Case 1", null, "Verify case 1", null, null, null,
                             null, null, null, null, "k", "b".repeat(64), "b".repeat(64), null, null, null, TestCaseState.ACTIVE, 0,
                             Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(53)),
-                    new TestCaseRepository.Case(caseId2, p, "UNIT", 2, 2, "Case 2", "Verify case 2", null, null, null,
+                    new TestCaseRepository.Case(caseId2, p, "UNIT", 2, 2, "Case 2", null, "Verify case 2", null, null, null,
                             null, null, null, null, "k2", "a".repeat(64), "a".repeat(64), null, null, null, TestCaseState.ACTIVE, 0,
                             Seed.ALICE.value(), I.plusSeconds(32), Seed.ALICE.value(), I.plusSeconds(53))));
             cases.linkCases(List.of(new TestCaseRepository.MilestoneLink(p, caseId, milestone, false, 0,

@@ -114,11 +114,11 @@ class FormBindingTest {
                                 "dv", "sw", 7, "s", 2L)),
                 new Sent("project=p&kind=k&title=t&purpose=pu&preconditions=pc&inputs=in&steps=st&expectedResult=er"
                         + "&postconditions=po&environment=en&priority=pr&tags=T1&tags=T2&milestoneIds=m1&milestoneIds=m2&operationKey=ok",
-                        new TestsController.NewCaseInput("p", "k", "t", "pu", "pc", "in", "st", "er", "po", "en", "pr",
+                        new TestsController.NewCaseInput("p", "k", "t", null, "pu", "pc", "in", "st", "er", "po", "en", "pr",
                                 List.of("T1", "T2"), List.of("m1", "m2"), "ok")),
                 new Sent("projectId=p&expectedVersion=2&title=t&purpose=pu&preconditions=pc&inputs=in&steps=st&expectedResult=er"
                         + "&postconditions=po&environment=en&priority=pr&tags=T1&tags=T2&state=s&reason=re&operationKey=ok",
-                        new TestsController.EditCaseInput("p", 2L, "t", "pu", "pc", "in", "st", "er", "po", "en", "pr",
+                        new TestsController.EditCaseInput("p", 2L, "t", null, "pu", "pc", "in", "st", "er", "po", "en", "pr",
                                 List.of("T1", "T2"), "s", "re", "ok")),
                 new Sent("project=p&code=c&name=n&state=s&expectedVersion=2&operationKey=ok&returnTo=r",
                         new TestsController.TagInput("p", "c", "n", "s", 2L, "ok", "r")),

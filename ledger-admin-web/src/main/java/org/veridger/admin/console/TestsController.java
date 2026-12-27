@@ -87,24 +87,24 @@ public class TestsController {
 
     /** Form binding for {@code POST /tests}. */
     public record NewCaseInput(@Nullable String project, @Nullable String kind, @Nullable String title,
-            @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String summary, @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<String> tags, @Nullable List<String> milestoneIds,
             @Nullable String operationKey) {
         NewCaseForm toForm() {
-            return new NewCaseForm(project, kind, title, purpose, preconditions, inputs, steps, expectedResult,
+            return new NewCaseForm(project, kind, title, summary, purpose, preconditions, inputs, steps, expectedResult,
                     postconditions, environment, priority, tags, milestoneIds, operationKey);
         }
     }
 
     /** Form binding for {@code POST /tests/{id}/edit}. */
     public record EditCaseInput(@Nullable String projectId, @Nullable Long expectedVersion, @Nullable String title,
-            @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String summary, @Nullable String purpose, @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable List<String> tags, @Nullable String state, @Nullable String reason,
             @Nullable String operationKey) {
         EditCaseForm toForm(String id) {
-            return new EditCaseForm(projectId, id, expectedVersion, title, purpose, preconditions, inputs, steps,
+            return new EditCaseForm(projectId, id, expectedVersion, title, summary, purpose, preconditions, inputs, steps,
                     expectedResult, postconditions, environment, priority, tags, state, reason, operationKey);
         }
     }
@@ -113,6 +113,7 @@ public class TestsController {
             Map.entry("project_id", "project"),
             Map.entry("kind", "kind"),
             Map.entry("title", "title"),
+            Map.entry("summary", "summary"),
             Map.entry("purpose", "purpose"),
             Map.entry("preconditions", "preconditions"),
             Map.entry("inputs", "inputs"),

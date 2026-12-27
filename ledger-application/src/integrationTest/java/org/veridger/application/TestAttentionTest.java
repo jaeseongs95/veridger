@@ -235,7 +235,7 @@ class TestAttentionTest {
         // a change of the text of a case is of every milestone it is linked to
         syncSvc.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseA,
                 s.ctx().jdbc().sql("SELECT version FROM test_case WHERE project_id = ? AND id = ?")
-                        .params(s.projectId(), caseA).query(Long.class).single(), null, "Shared case A, renamed", null,
+                        .params(s.projectId(), caseA).query(Long.class).single(), null, "Shared case A, renamed", null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON));
 
         List<HistoryService.HistoryView> m1Rows = history.history(new HistoryQuery(null, null, null, null, null,

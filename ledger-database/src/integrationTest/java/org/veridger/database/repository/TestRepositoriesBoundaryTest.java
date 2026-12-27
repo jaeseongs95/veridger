@@ -75,16 +75,16 @@ class TestRepositoriesBoundaryTest {
             String h2 = Sha256.ofText("pkg.A.t2()").hex();
             String h3 = Sha256.ofText("pkg.A.t3()").hex();
             cases.insertCases(List.of(
-                    new TestCaseRepository.Case(c1, pid, "UNIT", 1, 1, "T1", "Verify T1", null, null, null,
+                    new TestCaseRepository.Case(c1, pid, "UNIT", 1, 1, "T1", null, "Verify T1", null, null, null,
                             null, null, null, TestCasePriority.P1, "pkg.A.t1()", h1, h1, "junit5", "src/A.java", null,
                             TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
-                    new TestCaseRepository.Case(c2, pid, "UNIT", 2, 2, "T2", "Verify T2", null, null, null,
+                    new TestCaseRepository.Case(c2, pid, "UNIT", 2, 2, "T2", null, "Verify T2", null, null, null,
                             null, null, null, TestCasePriority.P2, "pkg.A.t2()", h2, h2, "junit5", "src/A.java", null,
                             TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
-                    new TestCaseRepository.Case(c3, pid, "SEC", 1, 3, "T3", "Verify T3", null, null, null,
+                    new TestCaseRepository.Case(c3, pid, "SEC", 1, 3, "T3", null, "Verify T3", null, null, null,
                             null, null, null, TestCasePriority.P1, "pkg.A.t3()", h3, h3, "pytest", "src/A.py", null,
                             TestCaseState.RETIRED, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0),
-                    new TestCaseRepository.Case(c4, pid, "MANUAL", 1, 4, "T4", "Manual check T4", "pre", null, "step",
+                    new TestCaseRepository.Case(c4, pid, "MANUAL", 1, 4, "T4", null, "Manual check T4", "pre", null, "step",
                             "expected", null, null, TestCasePriority.P3, null, null, "manual:" + c4, null, null, null,
                             TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0)));
             TestRunRepository.Summary s0 = runs.ensureSummary(pid, msId);
@@ -236,7 +236,7 @@ class TestRepositoriesBoundaryTest {
             String cid = String.format("%s-TC-UNIT-%04d", code, i);
             String ref = "scale::c" + i;
             String hash = Sha256.ofText(ref).hex();
-            batchCases.add(new TestCaseRepository.Case(cid, pid, "UNIT", i, i, "Case " + i, "Purpose " + i,
+            batchCases.add(new TestCaseRepository.Case(cid, pid, "UNIT", i, i, "Case " + i, null, "Purpose " + i,
                     null, null, null, null, null, null, null, ref, hash, hash, "junit", null, null,
                     TestCaseState.ACTIVE, 0L, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
             batchLinks.add(new TestCaseRepository.MilestoneLink(pid, cid, msId, i == total, 0L, Seed.ALICE.value(), T0));

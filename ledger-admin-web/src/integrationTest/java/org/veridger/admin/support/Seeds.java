@@ -238,7 +238,7 @@ public class Seeds {
 
     /** The test case that {@link #testCase} saves, for {@link #saveAll}. */
     public static BatchOpInput newTestCase(Seeded seeded, String kind, String title, String milestone) {
-        return new BatchOpInput.TestCaseSave(seeded.project(), null, null, kind, title, "Verify: " + title, null, null, null,
+        return new BatchOpInput.TestCaseSave(seeded.project(), null, null, kind, title, null, "Verify: " + title, null, null, null,
                 null, null, null, "P2", null, null, null, List.of(milestone), null, REASON);
     }
 
@@ -277,7 +277,7 @@ public class Seeds {
     /** A test case of the milestone of this name (the author holds {@code test_sync} on the project); returns its number. */
     public String testCase(Seeded seeded, String kind, String title, String milestone) {
         return tests.saveCase(AUTHOR, new TestCaseSaveCommand(UUID.randomUUID().toString(), seeded.project(), null, null, kind,
-                title, "Verify: " + title, null, null, null, null, null, null, "P2", null, null, null,
+                title, null, "Verify: " + title, null, null, null, null, null, null, "P2", null, null, null,
                 List.of(milestone), null, REASON)).id();
     }
 

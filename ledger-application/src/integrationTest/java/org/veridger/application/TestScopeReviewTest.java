@@ -310,7 +310,7 @@ class TestScopeReviewTest {
 
     private static void retag(Scenario s, String caseId, long version, String tag) {
         s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseId,
-                version, null, null, null, null, null, null, null, null, null, null, List.of(TestRuns.tag(s, tag)), null, null,
+                version, null, null, null, null, null, null, null, null, null, null, null, List.of(TestRuns.tag(s, tag)), null, null,
                 null, null, Scenario.REASON));
     }
 

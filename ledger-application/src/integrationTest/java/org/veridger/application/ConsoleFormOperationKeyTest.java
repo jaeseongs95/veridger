@@ -281,18 +281,18 @@ class ConsoleFormOperationKeyTest {
     }
 
     private static NewCaseForm newCase(Scenario s, String key) {
-        return new NewCaseForm(s.projectId(), "MANUAL", "Console key case", "Verify the key of the form", "", "", "",
+        return new NewCaseForm(s.projectId(), "MANUAL", "Console key case", null, "Verify the key of the form", "", "", "",
                 "", "", "", "", List.of(), List.of(), key);
     }
 
     private static TestCaseSaveResult storedCase(Scenario s) {
         return s.bean(ConsoleTestService.class).createCase(TestOwners.OWNER, new CreateCaseCommand(s.projectId(),
-                "MANUAL", "Console key case", "Verify the key of the form", null, null, null, null, null, null, null,
+                "MANUAL", "Console key case", null, "Verify the key of the form", null, null, null, null, null, null, null,
                 null, List.of(), null, Scenario.uuid()));
     }
 
     private static EditCaseForm editCase(Scenario s, TestCaseSaveResult stored, String key) {
-        return new EditCaseForm(s.projectId(), stored.id(), stored.version(), "Edited title", "Edited purpose", null,
+        return new EditCaseForm(s.projectId(), stored.id(), stored.version(), "Edited title", null, "Edited purpose", null,
                 null, null, null, null, null, null, null, "ACTIVE", OWNER_REASON, key);
     }
 

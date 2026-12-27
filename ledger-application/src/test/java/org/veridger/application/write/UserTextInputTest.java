@@ -153,7 +153,7 @@ class UserTextInputTest {
         ConsoleTestCaseOperation console = new ConsoleTestCaseOperation(rows, saves, mock(LinkOperation.class),
                 mock(TestMilestones.class), mock(TestCaseRepository.class), mock(CaseMilestones.class), history, CLOCK);
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
-        console.create(owner, new CreateCaseCommand("P1", "FUN", "T", "Purpose", null, null, "\u001Fstep", null, null, null, null,
+        console.create(owner, new CreateCaseCommand("P1", "FUN", "T", null, "Purpose", null, null, "\u001Fstep", null, null, null, null,
                 Arrays.asList(FILLER, null, " UI ", "\u001FAPI"), null, null, "op-1"));
         console.edit(owner, edit(FILLER));
 
@@ -167,7 +167,7 @@ class UserTextInputTest {
     }
 
     private static EditCaseCommand edit(String reason) {
-        return new EditCaseCommand("P1", "P1-TC-FUN-0001", 1L, "T", "Purpose", null, null, null, null, null, null, null, null, null,
+        return new EditCaseCommand("P1", "P1-TC-FUN-0001", 1L, "T", null, "Purpose", null, null, null, null, null, null, null, null, null,
                 reason, "op-2");
     }
 }

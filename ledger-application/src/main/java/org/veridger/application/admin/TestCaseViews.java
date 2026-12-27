@@ -48,7 +48,8 @@ public class TestCaseViews {
     }
 
     /** One catalog case row (used in both list and detail views); {@code test} is null when no test is linked to it. */
-    public record CaseItemView(String id, String projectId, String kindCode, long caseNo, String title, String purpose,
+    public record CaseItemView(String id, String projectId, String kindCode, long caseNo, String title,
+            @Nullable String summary, String purpose,
             @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
             @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
             @Nullable String priority, @Nullable CaseTestView test, List<String> tags, @Nullable String priorId,
@@ -89,7 +90,7 @@ public class TestCaseViews {
                 .map(m -> new CaseMilestoneView(m.milestoneId(),
                         milestoneNames.getOrDefault(m.milestoneId(), m.milestoneId()), m.disabled(), m.linkedSeq()))
                 .toList();
-        return new CaseItemView(c.id(), c.projectId(), c.kindCode(), c.caseNo(), c.title(), c.purpose(),
+        return new CaseItemView(c.id(), c.projectId(), c.kindCode(), c.caseNo(), c.title(), c.summary(), c.purpose(),
                 c.preconditions(), c.inputs(), c.steps(), c.expectedResult(), c.postconditions(), c.environment(),
                 c.priority() == null ? null : c.priority().token(),
                 test == null ? null : new CaseTestView(test.testName(), test.suite(), test.framework(),

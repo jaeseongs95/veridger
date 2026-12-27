@@ -218,7 +218,7 @@ class TestScreensBoundaryTest {
         when(h.cases.findByPriorId("ACME-TC-000099")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> h.caseScreens.caseDetail("ACME-TC-000099", 10, null))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
-        EditCaseForm missingPriorEdit = new EditCaseForm("P1", "ACME-TC-000099", 1L, "t", "p", null, null, null,
+        EditCaseForm missingPriorEdit = new EditCaseForm("P1", "ACME-TC-000099", 1L, "t", null, "p", null, null, null,
                 null, null, null, null, null, "active", "r", "op-miss-1");
         assertThatThrownBy(() -> h.caseScreens.editCase(OWNER, missingPriorEdit, unusedFailure::set))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
@@ -265,7 +265,7 @@ class TestScreensBoundaryTest {
                 .thenReturn(new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0003", "MANUAL", "Title",
                         "ACTIVE", 1L, List.of("M1"), 10L, "owner", "owner"));
         AtomicReference<@Nullable Supplier<PageModel>> failureRef = new AtomicReference<>();
-        NewCaseForm form = new NewCaseForm("P1", "MANUAL", "Title", "Purpose", null, "Inputs", null, null, "Postconditions",
+        NewCaseForm form = new NewCaseForm("P1", "MANUAL", "Title", null, "Purpose", null, "Inputs", null, null, "Postconditions",
                 "Environment", "P2", List.of("SMOKE"), List.of("M1"), "op-create-1");
         assertThat(h.caseScreens.createCase(OWNER, form, failureRef::set)).isEqualTo("ACME-TC-MANUAL-0003");
         org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand> createCaptor =
@@ -283,7 +283,7 @@ class TestScreensBoundaryTest {
                 .thenReturn(new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-UNIT-0002", "UNIT", "Updated",
                         "ACTIVE", 2L, List.of(), 11L, "owner", "owner"));
         when(h.runs.caseResultsPage("P1", "ACME-TC-UNIT-0002", Long.MAX_VALUE, 51)).thenReturn(List.of());
-        EditCaseForm editForm = new EditCaseForm("P1", "ACME-TC-UNIT-0002", 1L, "Updated", "New purpose", null, "Inputs",
+        EditCaseForm editForm = new EditCaseForm("P1", "ACME-TC-UNIT-0002", 1L, "Updated", null, "New purpose", null, "Inputs",
                 null, null, "Postconditions", "Environment", "P1", List.of("SMOKE"), "active", "clarify", "op-edit-1");
         assertThat(h.caseScreens.editCase(OWNER, editForm, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
         org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand> editCaptor =
@@ -306,7 +306,7 @@ class TestScreensBoundaryTest {
         verify(h.consoleTests).changeCaseSpec(OWNER, "ACME-TC-UNIT-0002", "ACME-S-0001", true, "op-spec-1");
 
         // Migrated pre-v17 prior_id resolves to the canonical v17 id for edits and milestone links.
-        EditCaseForm priorEdit = new EditCaseForm("P1", "ACME-TC-000002", 1L, "Updated", "New purpose", null, null,
+        EditCaseForm priorEdit = new EditCaseForm("P1", "ACME-TC-000002", 1L, "Updated", null, "New purpose", null, null,
                 null, null, null, null, "P1", List.of("SMOKE"), "active", "clarify", "op-edit-prior");
         assertThat(h.caseScreens.editCase(OWNER, priorEdit, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
         assertThat(h.caseScreens.changeCaseMilestone(OWNER, "ACME-TC-000002", "M1", false, "op-link-prior",

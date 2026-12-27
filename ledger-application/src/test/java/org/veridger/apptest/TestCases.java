@@ -27,7 +27,7 @@ public final class TestCases {
     /** The case {@code id} of {@code project} at version 0, of the kind and with the number that its id names. */
     public static Case of(String id, String project, TestCaseState state) {
         long number = Long.parseLong(id.substring(id.lastIndexOf('-') + 1));
-        return new Case(id, project, Objects.requireNonNull(TestCaseId.of(id).kindCode()), number, number, "Title " + id,
+        return new Case(id, project, Objects.requireNonNull(TestCaseId.of(id).kindCode()), number, number, "Title " + id, null,
                 "Purpose " + id, null, null, null, null, null, null, TestCasePriority.P2, null, null, "case:" + id, null, null, null,
                 state, 0L, AUTHOR, AT, AUTHOR, AT);
     }
