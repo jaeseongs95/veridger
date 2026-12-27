@@ -71,9 +71,10 @@ public record HostHookCommand(String command, List<String> arguments) {
     }
 
     /**
-     * A line for {@code cmd.exe}, which expands {@code %NAME%} inside quotes too and has no way to write a percent sign that stays.
+     * A line for {@code cmd.exe}, which expands {@code %NAME%} inside quotes too, and {@code !NAME!} on a host that has delayed
+     * expansion on, and has no way to write a percent or exclamation sign that stays in both.
      *
-     * @throws HookInstallException when a path has a percent sign or a quote
+     * @throws HookInstallException when a path has a percent sign, an exclamation mark or a quote
      */
     static HostHookCommand cmdLine(String javaExecutable, String jarPath, Client client) {
         return line("", cmdWord(javaExecutable, client), cmdWord(jarPath, client), client, "");
@@ -98,9 +99,9 @@ public record HostHookCommand(String command, List<String> arguments) {
     }
 
     private static String cmdWord(String path, Client client) {
-        if (path.indexOf('%') >= 0 || path.indexOf('"') >= 0) {
+        if (path.indexOf('%') >= 0 || path.indexOf('!') >= 0 || path.indexOf('"') >= 0) {
             throw new HookInstallException(client.argument() + " runs its hook in cmd.exe, which cannot take the path " + path
-                    + ": choose a folder without a percent sign or a quote (--data-dir, --java)");
+                    + ": choose a folder without a percent sign, an exclamation mark or a quote (--data-dir, --java)");
         }
         return "\"" + forwardSlashes(path) + "\"";
     }
