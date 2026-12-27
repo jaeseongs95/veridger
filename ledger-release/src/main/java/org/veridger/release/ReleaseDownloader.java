@@ -40,6 +40,12 @@ public final class ReleaseDownloader implements AutoCloseable {
     public static final Set<String> DEFAULT_ALLOWED_HOSTS = Set.of(
             "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com");
 
+    /**
+     * The largest server JAR of a release that is taken: the admin console downloads one, and the host updater installs one, up to
+     * this size. The server installers of {@code deploy/} name the same number.
+     */
+    public static final long MAX_SERVER_JAR_BYTES = 256L * 1024L * 1024L;
+
     /** Default maximum number of redirect hops followed per download. */
     public static final int DEFAULT_MAX_REDIRECTS = 5;
 

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.veridger.release.ReleaseDownloader;
 import org.veridger.release.RepositorySlug;
 
 /**
@@ -62,7 +63,7 @@ public record HostUpdateApplyOptions(
     /** Maximum accepted size for authoritative {@code SHA256SUMS.sig}. */
     public static final long MAX_SIGNATURE_BYTES = 16_384L;
     /** Maximum accepted size for each staged server JAR. */
-    public static final long MAX_JAR_BYTES = 256L * 1024L * 1024L;
+    public static final long MAX_JAR_BYTES = ReleaseDownloader.MAX_SERVER_JAR_BYTES;
     /** Maximum accepted size for the host updater script of a release. */
     public static final long MAX_SCRIPT_BYTES = 1024L * 1024L;
 

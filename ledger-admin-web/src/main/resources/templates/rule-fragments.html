@@ -234,7 +234,7 @@
         </div>
         <div class="form-field form-field-full">
           <label for="new-rule-quote" th:text="#{rules.field.sourceQuote}">Source quote (optional)</label>
-          <input id="new-rule-quote" name="sourceQuote" type="text" maxlength="1000"
+          <input id="new-rule-quote" name="sourceQuote" type="text" th:maxlength="${@inputLimits.ruleSourceQuote()}"
                  th:value="${draft != null ? draft.sourceQuote() : ''}"
                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sourceQuote')} ? 'true'"
                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sourceQuote')} ? 'new-rule-quote-error'">

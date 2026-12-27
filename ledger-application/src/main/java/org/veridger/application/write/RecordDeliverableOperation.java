@@ -98,7 +98,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     @Override
     protected Resolution resolve(RecordDeliverableCommand c) {
         DeliverableTarget target = Tokens.parse("target_entity", c.targetEntity(), DeliverableTarget.values());
-        CodeValue kind = CodeValue.of(TextRule.CODE_NAME.required(c.kind()));
+        CodeValue kind = kindOf(c.kind());
         String reference = TextRule.DELIVERABLE_REF.required(c.deliverableRef());
         String location = TextRule.LOCATION.optional(c.location());
         boolean exists = findDeliverable(target, c.targetId(), kind, reference, location).isPresent();
@@ -137,6 +137,18 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         return completes ? List.of(deliverable, target.historyEntity().updateScope()) : List.of(deliverable);
     }
 
+    /**
+     * The kind as a code: at most the 32 characters of a code and of its column, not the length of a code's name. Whether it is a code
+     * of {@code DELIVERABLE_KIND} is asked when the deliverable is new ({@link #readKnown}).
+     */
+    private static CodeValue kindOf(@Nullable String raw) {
+        String text = VisibleText.text("kind", raw, false, true);
+        if (text == null) {
+            throw ValidationException.invalid("kind", ValidationReason.REQUIRED);
+        }
+        return CodeValue.of(text);
+    }
+
     @Override
     protected Prepared<RecordDeliverableResult> prepare(RecordDeliverableCommand c) {
         DeliverableTarget target = Tokens.parse("target_entity", c.targetEntity(), DeliverableTarget.values());
@@ -145,7 +157,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             case SPEC -> SpecId.of(c.targetId()).value();
             case TASK -> TaskId.of(c.targetId()).value();
         };
-        CodeValue kind = CodeValue.of(TextRule.CODE_NAME.required(c.kind()));
+        CodeValue kind = kindOf(c.kind());
         String deliverableRef = TextRule.DELIVERABLE_REF.required(c.deliverableRef());
         String location = TextRule.LOCATION.optional(c.location());
         String summary = TextRule.DELIVERABLE_SUMMARY.required(c.summary());
