@@ -578,7 +578,7 @@ class VerificationRuleTest {
                         ValidationReason.MUST_HOLD_ITEMS),
                 Arguments.of("51 targets", "PASS", manyTargets, List.of(item("a", "PASS")), "targets",
                         ValidationReason.MUST_HOLD_ITEMS),
-                Arguments.of("an unknown kind", "PASS", List.of(new TargetInput("criterion", "X-C-1")),
+                Arguments.of("an unknown kind", "PASS", List.of(new TargetInput("milestone", "X-M-1")),
                         List.of(item("a", "PASS")), "targets[0].entity", ValidationReason.UNKNOWN_VALUE),
                 Arguments.of("an unknown outcome", "PASS", null, List.of(item("a", "MAYBE")), "items[0].outcome",
                         ValidationReason.UNKNOWN_VALUE),

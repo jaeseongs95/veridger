@@ -20,8 +20,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.AttentionQueryRepository;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionQueryRepository;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -41,8 +39,6 @@ import org.veridger.database.repository.TaskQueryRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
@@ -54,7 +50,6 @@ import org.veridger.domain.model.SpecTaskLink;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -94,21 +89,14 @@ class ReadQueryRepositoryTest {
                 project == null ? null : project.id().value())));
     }
 
-    /** One issue, spec, task and criterion of a new project. */
-    private record OneOfEach(Project project, Issue issue, Spec spec, Task task, Criterion criterion) {
+    /** One issue, spec and task of a new project. */
+    private record OneOfEach(Project project, Issue issue, Spec spec, Task task) {
     }
 
     private OneOfEach oneOfEach() {
         Project project = seed.project();
         return new OneOfEach(project, seed.issue(project, 1, "i", T0), seed.spec(project, 1, "s", T0),
-                seed.task(project, 1, "t"), seed.criterion(project, project.code().value() + "-C-1", "r", "c"));
-    }
-
-    /** Links {@code criterion} to an issue, a spec and a task, each link in a transaction of its own. */
-    private void linkCriterion(LinkRepository links, Criterion criterion, Issue issue, Spec spec, Task task) {
-        ctx.tx(() -> links.add(CriterionLink.toIssue(criterion.id(), issue.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toSpec(criterion.id(), spec.id(), Seed.ALICE)));
-        ctx.tx(() -> links.add(CriterionLink.toTask(criterion.id(), task.id(), Seed.ALICE)));
+                seed.task(project, 1, "t"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0329")
@@ -118,12 +106,11 @@ class ReadQueryRepositoryTest {
         Issue issue = one.issue();
         EntityLookupRepository lookup = ctx.bean(EntityLookupRepository.class);
         List<String> ids = List.of(issue.id().value(), one.spec().id().value(), one.task().id().value(),
-                one.criterion().id().value(), "NOPE-I-0001", issue.id().value().toLowerCase());
+                "NOPE-I-0001", issue.id().value().toLowerCase());
         assertThat(lookup.issues(ids)).extracting(EntityLookupRepository.Found::id)
                 .containsExactly(issue.id().value());
         assertThat(lookup.specs(ids)).extracting(EntityLookupRepository.Found::state).containsExactly("PLANNED");
         assertThat(lookup.tasks(ids)).extracting(EntityLookupRepository.Found::state).containsExactly("PLANNED");
-        assertThat(lookup.criteria(ids)).extracting(EntityLookupRepository.Found::version).containsExactly(1L);
         assertThat(lookup.issues(ids).getFirst().projectId()).isEqualTo(one.project().id().value());
     }
 
@@ -210,27 +197,6 @@ class ReadQueryRepositoryTest {
                 MaxRows.DEFAULT, null).rows()).hasSize(7);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-0341")
-    @Test
-    void criterionListPagesByIdDescendingWithFilters() {
-        Project project = seed.project();
-        String prefix = project.code().value() + "-C-";
-        for (int i = 1; i <= 5; i++) {
-            seed.criterion(project, prefix + i, i % 2 == 0 ? "r2" : "r1", "c" + i);
-        }
-        CriterionQueryRepository queries = ctx.bean(CriterionQueryRepository.class);
-        var first = queries.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2), null);
-        assertThat(first.rows()).extracting(c -> c.id().value()).containsExactly(prefix + 5, prefix + 4);
-        assertThat(first.truncated()).isTrue();
-        var next = queries.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2),
-                first.rows().getLast().id());
-        assertThat(next.rows()).extracting(c -> c.id().value()).containsExactly(prefix + 3, prefix + 2);
-        assertThat(queries.page(project.id(),
-                new CriterionQueryRepository.Filter(CriterionState.UNKNOWN, "ms:" + project.id().value() + ":r2"),
-                MaxRows.DEFAULT, null).rows()).extracting(c -> c.id().value()).containsExactly(prefix + 4,
-                prefix + 2);
-    }
-
     private SearchQueryRepository.Filter search(Project project, List<String> keywords, KeywordMatch match,
             Set<SearchQueryRepository.Kind> kinds) {
         return new SearchQueryRepository.Filter(project.id(), kinds, keywords, match, Set.of(), null, null);
@@ -246,17 +212,11 @@ class ReadQueryRepositoryTest {
         seed.issue(project, 2, "100%_done", T0.plusSeconds(1));
         seed.spec(project, 1, "login spec", T0.plusSeconds(2));
         seed.task(project, 1, "login task");
-        seed.criterion(project, project.code().value() + "-C-1", "r", "c1");
         SearchQueryRepository repository = ctx.bean(SearchQueryRepository.class);
         var login = repository.page(search(project, List.of("LOGIN"), KeywordMatch.ANY, EVERY_KIND),
                 MaxRows.DEFAULT, null);
         assertThat(login.rows()).extracting(SearchQueryRepository.Hit::kind).containsExactlyInAnyOrder(
                 SearchQueryRepository.Kind.TASK, SearchQueryRepository.Kind.SPEC, SearchQueryRepository.Kind.ISSUE);
-        var criterionHits = repository.page(search(project, List.of("CRITERION te"), KeywordMatch.ANY, EVERY_KIND),
-                MaxRows.DEFAULT, null);
-        assertThat(criterionHits.rows()).extracting(SearchQueryRepository.Hit::kind)
-                .containsExactly(SearchQueryRepository.Kind.CRITERION);
-        assertThat(criterionHits.rows().getFirst().createdAt()).isNull();
         assertThat(repository.page(search(project, List.of("100%"), KeywordMatch.ANY, EVERY_KIND), MaxRows.DEFAULT,
                 null).rows()).hasSize(1);
         assertThat(repository.page(search(project, List.of("%"), KeywordMatch.ANY, EVERY_KIND), MaxRows.DEFAULT,
@@ -319,49 +279,50 @@ class ReadQueryRepositoryTest {
         Project other = seed.project();
         Issue issue = seed.issue(project, 1, "i", T0);
         Issue elsewhere = seed.issue(other, 1, "e", T0);
-        var criterion = seed.criterion(project, project.code().value() + "-C-1", "r", "c");
         IdAllocator ids = ctx.bean(IdAllocator.class);
         ctx.tx(() -> ctx.bean(DeliverableRepository.class).insert(Deliverable.record(ids.next(Counter.DELIVERABLE),
                 DeliverableTarget.ISSUE, issue.id().value(), CodeValue.of("CODE_PATCH"), "b".repeat(40), null,
                 "deliv", null, null, null, null, Seed.ALICE, T0)));
-        ctx.tx(() -> ctx.bean(LinkRepository.class).add(CriterionLink.toIssue(criterion.id(), issue.id(),
-                Seed.ALICE)));
         HistoryEntry h1 = history(HistoryEntity.ISSUE, issue.id().value(), null, HistoryOp.CREATE, "claude:alice", T0, project);
         HistoryEntry h2 = history(HistoryEntity.DELIVERABLE, issue.id().value() + "@" + "b".repeat(40), null,
                 HistoryOp.CREATE, "claude:alice", T0.plusSeconds(10), project);
-        HistoryEntry h3 = history(HistoryEntity.CRITERION_LINK, criterion.id().value() + "|" + issue.id().value(),
-                criterion.id().value(), HistoryOp.LINK, "codex:bob", T0.plusSeconds(20), project);
+        HistoryEntry h3 = history(HistoryEntity.CRITERION_LINK, "C-1|" + issue.id().value(),
+                "C-1", HistoryOp.LINK, "codex:bob", T0.plusSeconds(20), project);
         HistoryEntry h4 = history(HistoryEntity.ISSUE, elsewhere.id().value(), null, HistoryOp.CREATE, "claude:alice",
                 T0.plusSeconds(30), other);
         HistoryEntry h5 = history(HistoryEntity.ISSUE, issue.id().value(), null, HistoryOp.EDIT, "codex:bob",
                 T0.plusSeconds(40), project);
         HistoryQueryRepository queries = ctx.bean(HistoryQueryRepository.class);
         HistoryQueryRepository.Filter none = HistoryQueryRepository.Filter.NONE;
-        assertThat(queries.page(withProject(none, project), 0, MaxRows.DEFAULT).rows())
+        assertThat(idsOf(queries.positions(withProject(none, project), MaxRows.DEFAULT, DateQuery.NONE, null)))
                 .containsExactly(h1.id(), h2.id(), h3.id(), h5.id());
-        assertThat(queries.page(withProject(none, other), 0, MaxRows.DEFAULT).rows()).containsExactly(h4.id());
+        assertThat(idsOf(queries.positions(withProject(none, other), MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h4.id());
         var byIds = new HistoryQueryRepository.Filter(
                 List.of(Objects.requireNonNull(h5.id(), "h5.id"), Objects.requireNonNull(h1.id(), "h1.id")), null,
                 null, null, null, null, null, null, null, null);
-        assertThat(queries.page(byIds, 0, MaxRows.DEFAULT).rows()).containsExactly(h1.id(), h5.id());
+        assertThat(idsOf(queries.positions(byIds, MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h1.id(), h5.id());
         var range = new HistoryQueryRepository.Filter(List.of(), h2.id(), h4.id(), null, null, null, null, null, null,
                 null);
-        assertThat(queries.page(range, 0, MaxRows.DEFAULT).rows()).containsExactly(h2.id(), h3.id(), h4.id());
+        assertThat(idsOf(queries.positions(range, MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h2.id(), h3.id(), h4.id());
         // from the first row of this test on: other test classes write rows of the same author and time into the shared database
         var edits = new HistoryQueryRepository.Filter(List.of(), h1.id(), null, null, null, null, HistoryOp.EDIT,
                 "codex:bob", null, null);
-        assertThat(queries.page(edits, 0, MaxRows.DEFAULT).rows()).containsExactly(h5.id());
+        assertThat(idsOf(queries.positions(edits, MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h5.id());
         var timed = new HistoryQueryRepository.Filter(List.of(), h1.id(), null, null, null, null, null, null,
                 T0.plusSeconds(10), T0.plusSeconds(30));
-        assertThat(queries.page(timed, 0, MaxRows.DEFAULT).rows()).containsExactly(h2.id(), h3.id(), h4.id());
+        assertThat(idsOf(queries.positions(timed, MaxRows.DEFAULT, DateQuery.NONE, null))).containsExactly(h2.id(), h3.id(), h4.id());
         var entity = new HistoryQueryRepository.Filter(List.of(), null, null, HistoryEntity.ISSUE,
                 issue.id().value(), null, null, null, null, null);
-        var first = queries.page(entity, 0, new MaxRows(1));
-        assertThat(first.rows()).containsExactly(h1.id());
+        var first = queries.positions(entity, new MaxRows(1), DateQuery.NONE, null);
+        assertThat(idsOf(first)).containsExactly(h1.id());
         assertThat(first.truncated()).isTrue();
-        assertThat(queries.page(entity, h1.id(), new MaxRows(1)).rows()).containsExactly(h5.id());
+        assertThat(idsOf(queries.positions(entity, new MaxRows(1), DateQuery.NONE, first.rows().getLast()))).containsExactly(h5.id());
         assertThat(queries.newestOfEntity(HistoryEntity.ISSUE, issue.id().value(), true, 1))
                 .containsExactly(h5.id());
+    }
+
+    private static List<Long> idsOf(KeysetPage<HistoryQueryRepository.Position> page) {
+        return page.rows().stream().map(HistoryQueryRepository.Position::id).toList();
     }
 
     private static HistoryQueryRepository.Filter withProject(HistoryQueryRepository.Filter base, Project project) {
@@ -378,13 +339,11 @@ class ReadQueryRepositoryTest {
         seed.issue(project, 3, "c", Instant.parse("2026-11-06T00:00:00Z"));
         seed.spec(project, 1, "s", Instant.parse("2026-11-05T15:00:00Z"));
         seed.task(project, 1, "t");
-        seed.criterion(project, project.code().value() + "-C-1", "r", "c");
         StatsQueryRepository stats = ctx.bean(StatsQueryRepository.class);
         assertThat(stats.issueBreakdown(project.id()).byStatus()).containsExactly(Map.entry("OPEN", 3L));
         assertThat(stats.issueBreakdown(project.id()).bySeverity()).containsExactly(Map.entry("P2", 3L));
         assertThat(stats.specsByStatus(project.id())).containsExactly(Map.entry("PLANNED", 1L));
         assertThat(stats.tasksByState(project.id())).containsExactly(Map.entry("PLANNED", 1L));
-        assertThat(stats.criteriaByState(project.id())).containsExactly(Map.entry("UNKNOWN", 1L));
         assertThat(stats.issuesCreatedPerDay(project.id())).containsExactly(
                 Map.entry(LocalDate.of(2026, 11, 5), 2L), Map.entry(LocalDate.of(2026, 11, 6), 1L));
         assertThat(stats.specsCreatedPerDay(project.id())).containsExactly(
@@ -419,23 +378,18 @@ class ReadQueryRepositoryTest {
         Issue issue = one.issue();
         Spec spec = one.spec();
         Task task = one.task();
-        Criterion criterion = one.criterion();
         LinkRepository links = ctx.bean(LinkRepository.class);
         ctx.tx(() -> links.add(new IssueTaskLink(issue.id(), task.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueSpecLink(issue.id(), spec.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new SpecTaskLink(spec.id(), task.id(), Seed.ALICE)));
-        linkCriterion(links, criterion, issue, spec, task);
         assertThat(links.issuesOfTask(task.id())).containsExactly(issue.id().value());
         assertThat(links.specsOfIssue(issue.id())).containsExactly(spec.id().value());
         assertThat(links.tasksOfSpec(spec.id())).containsExactly(task.id().value());
-        assertThat(links.criteriaOfIssue(issue.id())).containsExactly(criterion.id().value());
-        assertThat(links.criteriaOfSpec(spec.id())).containsExactly(criterion.id().value());
-        assertThat(links.criteriaOfTask(task.id())).containsExactly(criterion.id().value());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0338")
     @Test
-    void issueTaskIdFilterCriterionRollupsLinkCountsAndAttentionDetails() {
+    void issueTaskIdFilterAndAttentionDetails() {
         Project project = seed.project();
         Issue i1 = seed.issue(project, 1, "linked issue one", T0);
         Issue i2 = seed.issue(project, 2, "linked issue two", T0.plusSeconds(1));
@@ -443,18 +397,10 @@ class ReadQueryRepositoryTest {
         Spec spec = seed.spec(project, 1, "hydrated spec", T0.plusSeconds(3));
         Task t1 = seed.task(project, 1, "task one");
         Task t2 = seed.task(project, 2, "task two");
-        var c1 = seed.criterion(project, project.code().value() + "-C-1", "v4.3.0", "G1");
-        var c2 = seed.criterion(project, project.code().value() + "-C-2", "v4.3.0", "G2");
-        var c3 = seed.criterion(project, project.code().value() + "-C-3", "v4.4.0", "G1");
-        CriterionRepository criterionRepo = ctx.bean(CriterionRepository.class);
-        LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> criterionRepo.save(c1.transitioned(CriterionState.MET))));
-        LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> criterionRepo.save(c2.transitioned(CriterionState.PLANNED))));
-        LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> criterionRepo.save(c3.transitioned(CriterionState.PLANNED))));
         LinkRepository links = ctx.bean(LinkRepository.class);
         ctx.tx(() -> links.add(new IssueTaskLink(i1.id(), t1.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueTaskLink(i2.id(), t1.id(), Seed.ALICE)));
         ctx.tx(() -> links.add(new IssueTaskLink(i3.id(), t2.id(), Seed.ALICE)));
-        linkCriterion(links, c1, i1, spec, t1);
 
         IssueQueryRepository issueQueries = ctx.bean(IssueQueryRepository.class);
         var byTask1 = issueQueries.page(project.id(),
@@ -467,19 +413,7 @@ class ReadQueryRepositoryTest {
                 MaxRows.DEFAULT, IssueQueryRepository.Order.NEWEST_FIRST, null);
         assertThat(byTask2.rows()).extracting(r -> r.id().value()).containsExactly(i3.id().value());
 
-        CriterionQueryRepository criterionQueries = ctx.bean(CriterionQueryRepository.class);
-        var rollups = criterionQueries.milestoneRollups(project.id());
         // the most recent milestone (by sort order) first
-        assertThat(rollups).extracting(CriterionQueryRepository.MilestoneRollup::milestone)
-                .containsExactly("v4.4.0", "v4.3.0");
-        assertThat(rollups.getFirst()).isEqualTo(new CriterionQueryRepository.MilestoneRollup(c3.milestoneId(),
-                "v4.4.0", 1L, 0L, 0L, 0L, 1L, 0L, 0L));
-        assertThat(rollups.get(1)).isEqualTo(new CriterionQueryRepository.MilestoneRollup(c1.milestoneId(),
-                "v4.3.0", 2L, 1L, 0L, 0L, 1L, 0L, 0L));
-
-        var counts = criterionQueries.linkCounts(List.of(c1.id().value(), c2.id().value()));
-        assertThat(counts.get(c1.id().value())).isEqualTo(new CriterionQueryRepository.LinkCounts(1L, 1L, 1L));
-        assertThat(counts).doesNotContainKey(c2.id().value());
 
         EntityLookupRepository lookup = ctx.bean(EntityLookupRepository.class);
         var details = lookup.attentionDetails(List.of(i1.id().value()), List.of(spec.id().value()),

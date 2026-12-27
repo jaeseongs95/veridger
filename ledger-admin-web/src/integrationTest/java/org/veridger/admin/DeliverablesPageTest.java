@@ -106,7 +106,7 @@ class DeliverablesPageTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7615")
     @Test
-    @DisplayName("DLM-09: the menu has Deliverables between Release gates and History in the work group, current on the list and on "
+    @DisplayName("DLM-09: the menu has Deliverables before History in the work group, current on the list and on "
             + "the page of one deliverable, with the breadcrumb of its name, in English and in Korean")
     void dlm09_menu() throws Exception {
         Recorded r = record();
@@ -116,7 +116,7 @@ class DeliverablesPageTest {
         String korean = page(browser, "/deliverables", "ko");
         String detail = page(browser, "/deliverables/" + r.specRow());
 
-        assertThat(list).containsSubsequence("href=\"/criteria\"", "href=\"/deliverables\" aria-current=\"page\"",
+        assertThat(list).containsSubsequence("href=\"/deliverables\" aria-current=\"page\"",
                 "<span>Deliverables</span>", "href=\"/history\"");
         assertThat(list).contains("<span aria-current=\"page\">Deliverables</span>", "<h1>Deliverables</h1>");
         assertThat(korean).contains("<span>산출물</span>", "<h1>산출물</h1>",
@@ -202,7 +202,7 @@ class DeliverablesPageTest {
                 .contains("<span class=\"badge\">VALIDATION_FAILED</span>",
                         "role=\"alert\">kind: unknown value no_such_kind</p>")
                 .doesNotContain("No rows.", "data-deliverable-id");
-        browser.perform(browser.get("/deliverables?target=criterion")).andExpect(status().isBadRequest());
+        browser.perform(browser.get("/deliverables?target=verification")).andExpect(status().isBadRequest());
         browser.perform(browser.get("/deliverables?targetId=" + "x".repeat(121))).andExpect(status().isBadRequest());
         browser.perform(browser.get("/deliverables?milestone=1.0")).andExpect(status().isBadRequest());
     }

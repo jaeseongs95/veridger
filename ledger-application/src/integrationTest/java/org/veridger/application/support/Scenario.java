@@ -41,7 +41,6 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.HistoryRepository;
@@ -54,7 +53,6 @@ import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.VerificationRepository;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.LedgerSession;
@@ -64,7 +62,6 @@ import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -194,10 +191,6 @@ public final class Scenario {
         return code + "-T-" + "0".repeat(Math.max(0, 4 - Integer.toString(number).length())) + number;
     }
 
-    public String criterionId(String suffix) {
-        return code + "-C-" + suffix;
-    }
-
     public static String uuid() {
         return UUID.randomUUID().toString();
     }
@@ -212,7 +205,6 @@ public final class Scenario {
             case ISSUE -> newIssue("issue");
             case SPEC -> newSpec("spec");
             case TASK -> newTask("task");
-            case CRITERION -> newCriterion("1", "milestone", "criterion");
             default -> throw new IllegalArgumentException(kind.name());
         };
     }
@@ -245,19 +237,18 @@ public final class Scenario {
                 false)));
     }
 
-    /** Writes {@code text} as the title of a record, or as the text of a criterion, which has no title. */
+    /** Writes {@code text} as the title of a record. */
     public SaveResult reword(String actor, HistoryEntity kind, String id, long version, String text) {
         return bean(SaveService.class).save(actor, edit(kind.token(), id, version,
-                Map.of(kind == HistoryEntity.CRITERION ? "criterion_text" : "title", text)));
+                Map.of("title", text)));
     }
 
     /** What {@link #reword} writes, as the record has it now. */
-    public @Nullable String wordingOf(HistoryEntity kind, String id) {
+    public String wordingOf(HistoryEntity kind, String id) {
         return switch (kind) {
             case ISSUE -> issue(id).title();
             case SPEC -> spec(id).title();
             case TASK -> task(id).title();
-            case CRITERION -> criterion(id).criterionText();
             default -> throw new IllegalArgumentException(kind.name());
         };
     }
@@ -268,7 +259,6 @@ public final class Scenario {
             case ISSUE -> issue(id).status().name();
             case SPEC -> spec(id).status().name();
             case TASK -> task(id).state().name();
-            case CRITERION -> criterion(id).state().name();
             default -> throw new IllegalArgumentException(kind.name());
         };
     }
@@ -328,17 +318,6 @@ public final class Scenario {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", projectId);
         fields.put("title", title);
-        return fields;
-    }
-
-    public Map<String, String> criterionFields(@Nullable String milestone, String criterionCode) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", projectId);
-        if (milestone != null) {
-            fields.put("milestone", milestone);
-        }
-        fields.put("code", criterionCode);
-        fields.put("criterion_text", "criterion " + criterionCode);
         return fields;
     }
 
@@ -439,12 +418,6 @@ public final class Scenario {
         }
     }
 
-    public SaveResult newCriterion(String suffix, String milestone, String criterionCode) {
-        ensureMilestone(milestone);
-        return bean(SaveService.class).save(AUTHOR,
-                create("criterion", criterionId(suffix), criterionFields(milestone, criterionCode)));
-    }
-
     public RecordDeliverableResult deliver(String actor, String issueId, String deliverableRef) {
         return bean(RecordDeliverableService.class).recordDeliverable(actor,
                 this.withEvidence(actor, deliverableCommand("issue", issueId, deliverableRef)));
@@ -500,17 +473,6 @@ public final class Scenario {
 
     public Task task(String id) {
         return bean(TaskRepository.class).findById(TaskId.of(id)).orElseThrow();
-    }
-
-    public Criterion criterion(String id) {
-        return bean(CriterionRepository.class).findById(CriterionId.of(id)).orElseThrow();
-    }
-
-    /** The current name of the milestone of the criterion (the criterion keeps the milestone id only). */
-    public String criterionMilestone(String id) {
-        Criterion criterion = criterion(id);
-        return bean(org.veridger.database.repository.MilestoneRepository.class)
-                .findById(criterion.projectId().value(), criterion.milestoneId()).orElseThrow().name();
     }
 
     public List<HistoryEntry> history(HistoryEntity entity, String entityId) {
@@ -571,12 +533,6 @@ public final class Scenario {
     public long requestReceiptCountForKey(String operationKey) {
         return ctx.jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?")
                 .param(operationKey).query(Long.class).single();
-    }
-
-    /** The audit rows whose detail names this scenario's project. */
-    public long ownerAuditCount() {
-        return ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE detail LIKE ?")
-                .param("project=" + projectId + " %").query(Long.class).single();
     }
 
     public long ownerAuditCountForSubject(String subject) {

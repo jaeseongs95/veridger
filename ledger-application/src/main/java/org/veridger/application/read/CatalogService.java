@@ -126,8 +126,7 @@ public class CatalogService {
      */
     public record MilestoneView(String milestoneId, String name, long sortOrder, @Nullable String description,
             String status, long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks,
-            long totalTasks, long criteriaTotal, long criteriaMet, long criteriaNotMet,
-            long criteriaAwaitingVerification, long closedUnverified, long version) {}
+            long totalTasks, long closedUnverified, long version) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
     public record ProjectListing(ProjectView project, @Nullable List<MilestoneView> milestones) {
@@ -184,9 +183,7 @@ public class CatalogService {
                                 .map(r -> new MilestoneView(r.id(), r.name(), r.sortOrder(), r.description(),
                                         r.status().name(),
                                         r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
-                                        r.openTasks(), r.totalTasks(), r.criteriaTotal(), r.criteriaMet(),
-                                        r.criteriaNotMet(), r.criteriaAwaitingVerification(),
-                                        r.closedUnverified(), r.version()))
+                                        r.openTasks(), r.totalTasks(), r.closedUnverified(), r.version()))
                                 .toList()));
     }
 

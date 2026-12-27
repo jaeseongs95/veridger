@@ -12,11 +12,6 @@
 | `admin_session_token` | `ix_admin_sess_tok_fam` | 한 로그인의 토큰 | `AdminSessionRepository.findUnrotatedTokens`, `AdminSessionRepository.pruneExpiredAndRevoked` | `family_id` | - |
 | `adr` | `ix_adr_superseded` | 한 결정이 대체한 결정들 | `AdrRepository.supersededBy` | `superseded_by` | - |
 | `adr_link` | `ix_adr_link_adr` | 한 결정의 연결 | `AdrRepository.links` | `adr_id` | - |
-| `criterion_link` | `ix_criterion_link_crit` | 한 기준의 연결 | `LinkRepository.linksOf`, `LinkRepository.linksOfCriteria`, `CriterionQueryRepository.linkCounts` | `criterion_id` | - |
-| `criterion_link` | `ix_criterion_link_issue` | 한 이슈의 기준 | `LinkRepository.criteriaOfIssue` | `issue_id` | `criterion_id` (순서) |
-| `criterion_link` | `ix_criterion_link_spec` | 한 명세의 기준 | `LinkRepository.criteriaOfSpec` | `spec_id` | `criterion_id` (순서) |
-| `criterion_link` | `ix_criterion_link_task` | 한 작업의 기준 | `LinkRepository.criteriaOfTask` | `task_id` | `criterion_id` (순서) |
-| `criterion_version_link` | `ix_cvl_criterion` | 한 기준의 예전 마일스톤 이름 | `CriterionVersionArchiveRepository.archivedOf` | `criterion_id` | `version_name` (순서) |
 | `deliverable` | `ix_deliverable_target` | 한 항목의 산출물 | `DeliverableRepository.findByTargetEntityAndTargetIdOrderById`, `DeliverableQueryRepository.of`, `AttentionQueryRepository` | `target_entity`, `target_id` | `id` (순서) |
 | `history` | `ix_history_attachment` | 첨부를 가리키는 이력 | `HistoryQueryRepository.attachmentInProjects`, `AttachmentRepository.unreferencedIds` | `attachment_id` | - |
 | `history` | `ix_history_entity_id` | 한 항목의 이력 | `HistoryRepository.findByEntityAndEntityIdOrderById`, `HistoryQueryRepository.idsOfEntity`, `HistoryQueryRepository.latestTransition` | `entity_id` | - |
@@ -36,9 +31,6 @@
 | `issue_spec` | `ix_issue_spec_spec` | 한 명세의 이슈 | `LinkRepository.issuesOfSpec` | `spec_id` | `issue_id` (순서) |
 | `issue_task` | `ix_issue_task_task` | 한 작업의 이슈 | `LinkRepository.issuesOfTask`, `IssueQueryRepository.page` | `task_id` | `issue_id` (순서) |
 | `ledger_session` | `ux_ledger_session_author_no` | 한 작성자의 세션, 최신 번호부터 | `LedgerSessionRepository.lockLatest`, `LedgerSessionRepository.findByAuthors` | `author_id` | `session_no` (순서) |
-| `milestone_criterion` | `ix_crit_proj_msid_id` | 한 마일스톤의 기준 | `MilestoneRepository.itemPage`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (범위, 순서) |
-| `milestone_criterion` | `ix_crit_proj_stat_id` | 주의가 필요한 상태의 프로젝트 기준 | `AttentionQueryRepository`, `StatsQueryRepository.criteriaByState` | `project_id`, `state` | `id` (범위, 순서) |
-| `milestone_criterion` | `ix_criterion_page` | ID 순서의 프로젝트 기준 | `CriterionQueryRepository.page` | `project_id` | `id` (범위, 순서) |
 | `milestone_item` | `ix_ms_item_by_item` | 한 항목의 마일스톤 | `MilestoneRepository.namesForItems`, `HistoryMilestoneRepository.linkedNow` | `project_id`, `item_kind`, `item_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_client` | 클라이언트에 남은 코드가 있는지 | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_code` | 클라이언트가 교환하는 코드 | `OAuthAuthCodeRepository.findByCodeHash` | `code_hash` | - |
@@ -48,7 +40,7 @@
 | `oauth_refresh_token` | `ix_oauth_rtok_family` | 한 로그인의 갱신 토큰 | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | 한 클라이언트의 로그인 | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | 클라이언트의 살아 있는 로그인과 정리할 종료된 로그인 | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
-| `owner_audit` | `ix_owner_audit_subject` | 한 대상의 감사 기록 | `OwnerAuditRepository.findBySubjectOrderById`, `CriterionVersionArchiveRepository.audited` | `subject` | `id` (순서) |
+| `owner_audit` | `ix_owner_audit_subject` | 한 대상의 감사 기록 | `OwnerAuditRepository.findBySubjectOrderById` | `subject` | `id` (순서) |
 | `session_grant` | `ix_session_grant_author` | 한 세션의 권한 | `GrantStateRepository.findLive`, `GrantStateRepository.liveReadProjectIds`, `LedgerSessionRepository.listedPage` | `author_id`, `project_id`, `grant_scope` | - |
 | `session_grant` | `ix_session_grant_live` | 프로젝트 또는 전체 세션의 살아 있는 권한 | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (거름) |
 | `session_key` | `ix_session_key_author` | 한 세션이 가졌던 키 | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (순서) |

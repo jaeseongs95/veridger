@@ -37,7 +37,7 @@ class TableReadProbesTest {
             assertThat(TableReadProbes.of(table)).as(table).isEqualTo("SELECT COUNT(*) FROM " + table + " WHERE 1 = 0");
         }
 
-        for (String unknown : List.of("no_such_table", "Milestone Criterion", "")) {
+        for (String unknown : List.of("no_such_table", "Milestone Item", "")) {
             assertThatThrownBy(() -> TableReadProbes.of(unknown)).as(unknown).isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("no read probe");
             assertThatThrownBy(() -> new SchemaHistoryRepository(mock(JdbcClient.class), mock(DataSource.class))

@@ -43,7 +43,7 @@ import org.veridger.domain.value.VisibleText;
 
 /**
  * Screen application service for one milestone ({@code /milestones/workspace}): how far it is, and its issues, tasks,
- * specifications, release criteria, test cases and test runs, one kind on a page.
+ * specifications, test cases and test runs, one kind on a page.
  */
 @Service
 @Transactional
@@ -55,7 +55,7 @@ public class MilestoneWorkspaceScreens {
 
     /** The kinds of rows of a milestone, in tab order. */
     private static final List<HistoryEntity> KINDS = List.of(HistoryEntity.ISSUE, HistoryEntity.TASK, HistoryEntity.SPEC,
-            HistoryEntity.CRITERION, HistoryEntity.TEST_CASE, HistoryEntity.TEST_RUN);
+            HistoryEntity.TEST_CASE, HistoryEntity.TEST_RUN);
 
     private static final int MAX_CANDIDATES = 20;
 
@@ -213,6 +213,7 @@ public class MilestoneWorkspaceScreens {
         }
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("project", project);
+        model.put("beforeReleaseRules", workRules.beforeReleaseChecklist(project));
         model.put("projectName", choices.projectName(project));
         model.put("milestone", milestone);
         model.put("tests", tests);
@@ -233,7 +234,6 @@ public class MilestoneWorkspaceScreens {
         tabs.add(new TabView(HistoryEntity.ISSUE.token(), milestone.totalIssues()));
         tabs.add(new TabView(HistoryEntity.TASK.token(), milestone.totalTasks()));
         tabs.add(new TabView(HistoryEntity.SPEC.token(), milestone.totalSpecs()));
-        tabs.add(new TabView(HistoryEntity.CRITERION.token(), milestone.criteriaTotal()));
         if (tests.enabled()) {
             tabs.add(new TabView(HistoryEntity.TEST_CASE.token(), tests.members()));
             tabs.add(new TabView(HistoryEntity.TEST_RUN.token(), testScreens.milestoneRunCount(project, milestone.id())));
@@ -266,9 +266,6 @@ public class MilestoneWorkspaceScreens {
             model.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
             model.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
         }
-        if (kind == HistoryEntity.CRITERION) {
-            model.put("beforeReleaseRules", workRules.beforeReleaseChecklist(project));
-        }
     }
 
     /** The choices of a tab of items; the one of the unverified items only where there are any. */
@@ -276,8 +273,7 @@ public class MilestoneWorkspaceScreens {
         return switch (kind) {
             case ISSUE -> itemViews(m.openIssues(), m.unverifiedIssues(), m.totalIssues());
             case TASK -> itemViews(m.openTasks(), m.unverifiedTasks(), m.totalTasks());
-            case SPEC -> itemViews(m.openSpecs(), m.unverifiedSpecs(), m.totalSpecs());
-            default -> itemViews(m.openCriteria(), 0, m.criteriaTotal());
+            default -> itemViews(m.openSpecs(), m.unverifiedSpecs(), m.totalSpecs());
         };
     }
 

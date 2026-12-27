@@ -14,7 +14,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
@@ -31,7 +30,6 @@ import org.veridger.database.support.LedgerDataJdbcTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.Seed;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
@@ -47,7 +45,6 @@ import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.CheckResult;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -86,8 +83,6 @@ class AggregateRepositoryTest {
     private final SpecRepository specs;
 
     private final TaskRepository tasks;
-
-    private final CriterionRepository criteria;
 
     private final DeliverableRepository deliverables;
 
@@ -144,11 +139,6 @@ class AggregateRepositoryTest {
         Task task = seed.task(project, 1, "first task");
         assertThat(tasks.findById(task.id())).hasValue(task);
         assertThat(task.state()).isEqualTo(TaskState.PLANNED);
-
-        Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "C1");
-        assertThat(criteria.findById(criterion.id())).hasValue(criterion);
-        assertThat(criterion.state()).isEqualTo(CriterionState.UNKNOWN);
-        assertThat(criteria.findByProjectIdAndMilestoneIdAndCode(project.id(), criterion.milestoneId(), "C1")).isPresent();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0086")

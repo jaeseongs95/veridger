@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -19,14 +18,12 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.MilestoneEvidenceRepository;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.MilestoneNameOrder;
 import org.veridger.domain.value.ProjectId;
 
 /**
  * Numbers the milestones that the schema upgrade gave a temporary sort order (zero or below): each project gets 1..n in the
- * order its milestones were made, as far as the ledger recorded it. {@code ledger-cli migrate} runs it after the schema files,
+ * order its milestones were made, as far as the ledger recorded it. {@code ledger-server-tool migrate} runs it after the schema files,
  * and the import of an earlier major release at its end, through {@link MilestoneOrderBackfill}.
  *
  * <p>The time a milestone was made is taken from the most exact record there is:
@@ -34,7 +31,7 @@ import org.veridger.domain.value.ProjectId;
  * <li>exact: the history row of its creation (from 15.0.0 on) or the stored answer of the batch write that created it (the
  *     earliest of these);
  * <li>otherwise an upper bound: the earliest history row that created or linked an item of the project to a milestone of its
- *     current name, or created a criterion of it under its current name (a milestone exists before anything names it; a row
+ *     current name (a milestone exists before anything names it; a row
  *     under an earlier name of a renamed milestone is not matched).
  * </ul>
  * Milestones without any record come first, by their name ({@link MilestoneNameOrder}), then by id; then the others by that
@@ -110,35 +107,17 @@ public class MilestoneOrderNumbering {
     /** The earliest history row of the project that names each milestone under its current name (milestone id to time). */
     private Map<String, Instant> upperBounds(String project, List<MilestoneRepository.Placement> current) {
         Map<String, String> idByName = new HashMap<>();
-        Map<String, String> nameById = new HashMap<>();
-        current.forEach(m -> {
-            idByName.put(m.name(), m.id());
-            nameById.put(m.id(), m.name());
-        });
-        Map<String, String> criterionMilestones = evidence.criterionMilestones(project);
+        current.forEach(m -> idByName.put(m.name(), m.id()));
         Map<String, Instant> out = new HashMap<>();
         for (MilestoneEvidenceRepository.Mention mention : evidence.mentions(project)) {
             String named = milestoneAfter(mention);
             if (named == null) {
                 continue;
             }
-            String milestoneId;
-            if (Objects.equals(HistoryEntity.CRITERION.name(), mention.entity())) {
-                // the creation of a criterion of the milestone, and only when it named the milestone under the name it has now
-                if (!Objects.equals(HistoryOp.CREATE.name(), mention.op())) {
-                    continue;
-                }
-                milestoneId = criterionMilestones.get(mention.entityId());
-                if (milestoneId == null || !Objects.equals(nameById.get(milestoneId), named)) {
-                    continue;
-                }
-            } else {
-                milestoneId = idByName.get(named);
-                if (milestoneId == null) {
-                    continue;
-                }
+            String milestoneId = idByName.get(named);
+            if (milestoneId != null) {
+                out.merge(milestoneId, mention.occurredAt(), MilestoneOrderNumbering::earlier);
             }
-            out.merge(milestoneId, mention.occurredAt(), MilestoneOrderNumbering::earlier);
         }
         return out;
     }

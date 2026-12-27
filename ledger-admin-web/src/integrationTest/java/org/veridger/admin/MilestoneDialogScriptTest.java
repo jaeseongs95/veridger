@@ -100,7 +100,7 @@ class MilestoneDialogScriptTest {
               const several = !q("[data-ms-many]").hidden;
               return { open: q("#modal-milestone-lifecycle").open, force: q("[data-ms-modal-force]").value,
                 title: q("#modal-milestone-lifecycle-title").textContent, submit: q("[data-ms-modal-submit]").textContent,
-                status: q("[data-ms-modal-status]").value, left: text(q("[data-ms-left]")), hidden: text(q("[data-ms-hidden]")),
+                status: q("[data-ms-modal-status]").value, left: text(q("[data-ms-left]")),
                 unverified: text(q("[data-ms-unverified]")), several,
                 action: q("#milestone-lifecycle-modal-form").getAttribute("action"),
                 ready: several ? group("READY_TO_CLOSE") : null, empty: several ? group("EMPTY") : null,
@@ -350,19 +350,15 @@ class MilestoneDialogScriptTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7752")
     @Test
-    @DisplayName("AWF-05: in the browser, closing or archiving one empty milestone opens the confirmation (force=true, nothing is linked) and sends nothing, as for a blocked one; the warning that archiving hides release criteria shows only for archiving a milestone with a criterion not met, alone or in a selection; archiving one ready milestone is sent at once")
-    void awf05_singleChangesOfEmptyMilestonesAreConfirmedAndArchiveWarns() throws Exception {
+    @DisplayName("AWF-05: in the browser, closing or archiving one empty milestone opens the confirmation (force=true, nothing is linked) and sends nothing, as for a blocked one; a selection with an empty milestone names it; archiving one ready milestone is sent at once")
+    void awf05_singleChangesOfEmptyMilestonesAreConfirmed() throws Exception {
         var project = seeds.project();
         String empty = milestone(project, "e-empty");
-        String hiding = milestone(project, "h-hiding");
-        String criterion = seeds.criterion(project, "H1", "h-hiding", "H1");
-        jdbc.sql("UPDATE milestone_criterion SET state = 'NOT_MET' WHERE project_id = :project AND id = :id")
-                .param("project", project.project()).param("id", criterion).update();
         String ready = readyMilestone(project);
 
-        JsonNode result = run(project, List.of(empty, hiding, ready), """
+        JsonNode result = run(project, List.of(empty, ready), """
                 const awm = window.awm;
-                const [empty, hiding, ready] = awm.input;
+                const [empty, ready] = awm.input;
                 const single = awm.single;
                 const select = (ids) => {
                   awm.q("[data-milestone-select='CLEAR']").click();
@@ -371,16 +367,15 @@ class MilestoneDialogScriptTest {
                   }
                 };
                 const r = {};
-                const confirmations = [["emptyClose", empty, "CLOSED"], ["emptyArchive", empty, "ARCHIVED"],
-                  ["hidingArchive", hiding, "ARCHIVED"], ["hidingClose", hiding, "CLOSED"]];
+                const confirmations = [["emptyClose", empty, "CLOSED"], ["emptyArchive", empty, "ARCHIVED"]];
                 for (const [label, id, target] of confirmations) {
                   single(id, target).click();
                   r[label] = Object.assign(awm.dialog(), { posts: awm.posts.length });
                   awm.close();
                 }
-                select([hiding, ready]);
+                select([empty, ready]);
                 awm.q("[data-milestone-bulk-action='ARCHIVED']").click();
-                r.bulkHiding = awm.dialog();
+                r.bulkEmpty = awm.dialog();
                 awm.close();
                 select([ready]);
                 awm.q("[data-milestone-bulk-action='ARCHIVED']").click();
@@ -397,17 +392,12 @@ class MilestoneDialogScriptTest {
             assertThat(dialog.get("open").asBoolean()).as(label).isTrue();
             assertThat(dialog.get("action").asString()).as(label).isEqualTo("/milestones/status");
             assertThat(dialog.get("force").asString()).as(label).isEqualTo("true");
-            assertThat(dialog.get("left").asString()).as(label).isEqualTo("No issues, tasks, specs or release gates are linked.");
+            assertThat(dialog.get("left").asString()).as(label).isEqualTo("No issues, tasks or specs are linked.");
             assertThat(texts(dialog.get("inputs"))).as(label).containsExactly("milestoneId=" + empty, "version=0");
-            assertThat(dialog.get("hidden").isNull()).as(label).isTrue();
         }
         assertThat(result.get("emptyClose").get("status").asString()).isEqualTo("CLOSED");
         assertThat(result.get("emptyArchive").get("status").asString()).isEqualTo("ARCHIVED");
-        assertThat(result.get("hidingArchive").get("posts").asInt()).isZero();
-        String hides = "1 release gate(s) (";
-        assertThat(result.get("hidingArchive").get("hidden").asString()).startsWith(hides);
-        assertThat(result.get("hidingClose").get("hidden").isNull()).isTrue();
-        assertThat(texts(result.get("bulkHiding").get("blocked"))).singleElement().asString().startsWith("h-hiding").contains(hides);
+        assertThat(texts(result.get("bulkEmpty").get("blocked"))).singleElement().asString().startsWith("e-empty");
         assertThat(texts(result.get("bulkReady").get("ready"))).containsExactly("r-ready");
         assertThat(result.get("bulkReady").get("force").asString()).isEqualTo("false");
         assertThat(result.get("posts").size()).isEqualTo(1);

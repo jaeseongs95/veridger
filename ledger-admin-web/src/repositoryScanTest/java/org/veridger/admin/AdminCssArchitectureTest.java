@@ -33,7 +33,6 @@ import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -58,7 +57,7 @@ class AdminCssArchitectureTest {
      * The values {@code data-state} takes from a record or a server: the states that the pages show in a badge and the states of the MCP server.
      */
     private static final Set<String> STATES = Stream.concat(
-            Stream.of(IssueStatus.values(), SpecStatus.values(), TaskState.values(), CriterionState.values(),
+            Stream.of(IssueStatus.values(), SpecStatus.values(), TaskState.values(),
                             CodeState.values(), AdrStatus.values(), MilestoneStatus.values(),
                             MilestoneReadinessState.values(), TestCasePriority.values(), VerificationVerdict.values(),
                             CheckOutcome.values(), McpStatus.State.values())
@@ -214,7 +213,7 @@ class AdminCssArchitectureTest {
             assertThat(fragments).as("sidebar group " + groupKey).contains("#{" + groupKey + "}");
         }
         for (String route : List.of("@{/}", "@{/issues}", "@{/specs}", "@{/tasks}", "@{/milestones}",
-                "@{/criteria}", "@{/verifications}", "@{/deliverables}", "@{/adrs}", "@{/history}",
+                "@{/verifications}", "@{/deliverables}", "@{/adrs}", "@{/history}",
                 "@{/projects}", "@{/rule-sets}", "@{/grants}", "@{/oauth}",
                 "@{/attachments}", "@{/driver}", "@{/passkeys}", "@{/sessions}", "@{/updates}")) {
             assertThat(fragments).as("sidebar route " + route).contains(route);
@@ -1005,6 +1004,10 @@ class AdminCssArchitectureTest {
                 new String[]{"--success-dot", "--bg-surface"},
                 new String[]{"--success-dot", "--bg-surface-subtle"},
                 new String[]{"--warning-dot", "--warning-bg"},
+                new String[]{"--warning-dot", "--bg-canvas"},
+                new String[]{"--warning-dot", "--bg-surface"},
+                new String[]{"--warning-dot", "--bg-surface-subtle"},
+                new String[]{"--warning-dot", "--bg-surface-hover"},
                 new String[]{"--danger-dot", "--danger-bg"},
                 new String[]{"--info-dot", "--info-bg"},
                 new String[]{"--neutral-dot", "--neutral-bg"},

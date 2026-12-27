@@ -13,7 +13,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.CriterionFields;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.Scope;
 
@@ -28,7 +27,7 @@ class MilestoneIdsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2273")
     @Test
-    @DisplayName("MSO-20: a milestone id is required and kept as given; blank is REQUIRED, more than 200 characters is MUST_BE_AT_MOST_CHARS, a control character is CONTAINS_CONTROL_CHAR, each on the field named; optional takes blank as none; a milestone row is created with milestone_create and edited with milestone_update; a criterion names its milestone by name or by id")
+    @DisplayName("MSO-20: a milestone id is required and kept as given; blank is REQUIRED, more than 200 characters is MUST_BE_AT_MOST_CHARS, a control character is CONTAINS_CONTROL_CHAR, each on the field named; optional takes blank as none; a milestone row is created with milestone_create and edited with milestone_update")
     void theRuleOfAMilestoneId() {
         assertThat(MilestoneIds.required(" ms:p:1.0 ")).isEqualTo(" ms:p:1.0 ");
         assertThat(MilestoneIds.required("x".repeat(200))).hasSize(200);
@@ -51,11 +50,6 @@ class MilestoneIdsTest {
         assertThat(HistoryEntity.MILESTONE.token()).isEqualTo("milestone");
         assertThat(HistoryEntity.MILESTONE.createScope()).isEqualTo(Scope.MILESTONE_CREATE);
         assertThat(HistoryEntity.MILESTONE.updateScope()).isEqualTo(Scope.MILESTONE_UPDATE);
-
-        Patch<String> none = Patch.absent();
-        assertThat(CriterionFields.of(none, none, none, none, none, none).milestoneMentioned()).isFalse();
-        assertThat(CriterionFields.of(none, Patch.set("1.0"), none, none, none, none).milestoneMentioned()).isTrue();
-        assertThat(CriterionFields.of(none, none, Patch.set("m-1"), none, none, none).milestoneMentioned()).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7816")

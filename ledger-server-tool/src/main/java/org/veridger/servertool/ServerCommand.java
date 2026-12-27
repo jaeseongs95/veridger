@@ -19,7 +19,6 @@ public enum ServerCommand implements CommandName {
     DRIVER_REGISTER("driver-register", "usage.driver-register"),
     MIGRATE("migrate", "usage.migrate"),
     SETUP("setup", "usage.setup"),
-    CRITERION_VERSION_LINKS("criterion-version-links", "usage.criterion-version-links"),
     PASSKEY_CODE("passkey-code", "usage.passkey-code"),
     PROJECT_ADD("project-add", "usage.project-add"),
     PROJECT_ATTR_SET("project-attr-set", "usage.project-attr-set"),

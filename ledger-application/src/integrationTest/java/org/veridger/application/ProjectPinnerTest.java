@@ -97,10 +97,9 @@ class ProjectPinnerTest {
     @Test
     @DisplayName("a write and a grant of the owner that meet a change of the project that is not committed yet wait for it and then go through")
     void aWriteAndAGrantGoThroughAfterAChangeOfTheProject(Scenario s) throws Exception {
-        s.ensureMilestone("one");
-        assertThat(renaming(s, "renamed first").commitBefore(() -> Expect.outcome(
-                () -> s.newCriterion("0001", "one", "met")))).isEmpty();
-        assertThat(s.criterion(s.criterionId("0001")).version()).isEqualTo(1);
+        assertThat(renaming(s, "renamed first").commitBefore(() -> Expect.outcome(() -> s.newIssue("during the rename"))))
+                .isEmpty();
+        assertThat(s.issue(s.issueId(1)).version()).isEqualTo(1);
 
         String author = s.actorWithoutGrants();
         assertThat(renaming(s, "renamed second").commitBefore(() -> Expect.outcome(() -> s.grant(author, s.projectId(), "read"))))

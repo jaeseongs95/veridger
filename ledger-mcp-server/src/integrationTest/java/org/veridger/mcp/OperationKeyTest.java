@@ -167,7 +167,7 @@ class OperationKeyTest {
                 .filter(tool -> !argument.contains(tool)).toList();
 
         assertThat(argument).containsExactlyInAnyOrder("ledger_issue_save", "ledger_spec_save", "ledger_task_save",
-                "ledger_criterion_save", "ledger_transition", "ledger_record_deliverable", "ledger_record_case",
+                "ledger_transition", "ledger_record_deliverable", "ledger_record_case",
                 "ledger_record_verification", "ledger_link", "ledger_correct", "ledger_batch", "ledger_review",
                 "ledger_review_correct", "ledger_adr_save", "ledger_test_case_save", "ledger_test_sync",
                 "ledger_test_results", "ledger_rule_propose", "ledger_rules_ack", "ledger_rule_decide",

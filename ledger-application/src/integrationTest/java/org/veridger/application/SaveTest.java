@@ -32,7 +32,6 @@ import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
@@ -43,14 +42,12 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.TaskState;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.testing.TestOwners;
 
-/** SVC-SAV-01 to SVC-SAV-19: save (creating and editing an issue, spec, task or criterion). */
+/** SVC-SAV-01 to SVC-SAV-19: save (creating and editing an issue, spec or task). */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class SaveTest {
@@ -173,7 +170,7 @@ class SaveTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8691")
     @ParameterizedTest
-    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("SVC-SAV-06: an edit from the version before another session's edit is refused, names both versions and leaves the other session's text")
     void sav06_versionConflict(HistoryEntity kind, Scenario s) {
         String id = s.created(kind).id();
@@ -235,8 +232,8 @@ class SaveTest {
     }
 
     static Stream<String> keysOfAnotherEntity() {
-        return Stream.of("purpose", "success_condition", "origin_ref", "origin_quote", "milestone", "goal_label",
-                "code", "criterion_text", "summary", "acceptance_criteria", "priority", "parent_id");
+        return Stream.of("purpose", "success_condition", "origin_ref", "origin_quote", "summary",
+                "acceptance_criteria", "priority", "parent_id");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8697")
@@ -292,29 +289,6 @@ class SaveTest {
         assertThat(s.task(t.id()).updatedAt()).isEqualTo(Instant.parse("2026-11-05T13:00:00Z"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8701")
-    @Test
-    @DisplayName("SVC-SAV-13: a criterion starts UNKNOWN at version 1, an edit bumps the version only")
-    void sav13_criterion(Scenario s) {
-        SaveResult c = s.newCriterion("1", "r1", "c1");
-        var criteria = s.bean(CriterionRepository.class);
-        var row = criteria.findById(CriterionId.of(c.id())).orElseThrow();
-        assertThat(row.state()).isEqualTo(CriterionState.UNKNOWN);
-        assertThat(row.version()).isEqualTo(1);
-        SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("criterion", c.id(), 1,
-                Map.of("criterion_text", "changed")));
-        assertThat(edited.version()).isEqualTo(2);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8702")
-    @Test
-    @DisplayName("SVC-SAV-14: a criterion key (project, milestone, code) is unique")
-    void sav14_duplicateCriterion(Scenario s) {
-        s.newCriterion("1", "r1", "c1");
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion",
-                s.criterionId("2"), s.criterionFields("r1", "c1"))), ConflictCode.DUPLICATE_KEY);
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8703")
     @Test
     @DisplayName("SVC-SAV-15: a create in an unknown project is refused as one in a project without a grant")
@@ -359,18 +333,11 @@ class SaveTest {
                 new TooLong("success_condition", 4000, s -> create(s, "task",
                         with(s.taskFields("t"), "success_condition", "s".repeat(4001)))),
                 new TooLong("origin_quote", 2000, s -> create(s, "task",
-                        with(s.taskFields("t"), "origin_quote", "q".repeat(2001)))),
-                new TooLong("criterion_text", 4000, s -> create(s, "criterion",
-                        with(s.criterionFields("r", "c"), "criterion_text", "x".repeat(4001)))),
-                new TooLong("milestone_name", 100, s -> create(s, "criterion",
-                        with(s.criterionFields("r", "c"), "milestone", "r".repeat(101)))),
-                new TooLong("goal_label", 200, s -> create(s, "criterion",
-                        with(s.criterionFields("r", "c"), "goal_label", "g".repeat(201)))));
+                        with(s.taskFields("t"), "origin_quote", "q".repeat(2001)))));
     }
 
     private static void create(Scenario s, String entity, Map<String, String> fields) {
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity,
-                "criterion".equals(entity) ? s.criterionId("1") : null, fields));
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity, null, fields));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8704")

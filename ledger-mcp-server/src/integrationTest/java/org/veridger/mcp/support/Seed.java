@@ -17,7 +17,7 @@ import org.veridger.testing.TestOwners;
 
 /**
  * Seeded baseline entities for parameterized read and write contract tests: an OPEN issue, a PLANNED spec, a PLANNED
- * task, an UNKNOWN criterion of milestone M1, a RESOLVED issue (version 2), a VERIFIED issue (with its verification history row), a
+ * task, a RESOLVED issue (version 2), a VERIFIED issue (with its verification history row), a
  * PROPOSED architecture decision record, a PASS verification record on the seeded spec, two test cases with their tests, linked to
  * milestone M1 (test cases enabled, the test gate off: the seeded issues and tasks have no test scope, and the tests complete
  * them to see other things), a pending work-rule proposal, and an owner staged work-rule draft on the project set (unpublished so
@@ -36,7 +36,6 @@ public final class Seed {
     private final SingletonSupplier<WriteOutputs.Saved> issue = SingletonSupplier.of(this::saveIssue);
     private final SingletonSupplier<String> spec = SingletonSupplier.of(this::saveSpec);
     private final SingletonSupplier<String> task = SingletonSupplier.of(this::saveTask);
-    private final SingletonSupplier<String> criterion = SingletonSupplier.of(this::saveCriterion);
     private final SingletonSupplier<String> authorAttachment = SingletonSupplier
             .of(() -> attachmentOf(actors().author()));
     private final SingletonSupplier<String> reviewerAttachment = SingletonSupplier
@@ -62,7 +61,6 @@ public final class Seed {
         seed.issue();
         seed.spec();
         seed.task();
-        seed.criterion();
         seed.resolved();
         seed.verified();
         seed.adr();
@@ -90,7 +88,7 @@ public final class Seed {
         return scenario.actors();
     }
 
-    /** The name of the milestone of the criterion and of the test cases. */
+    /** The name of the milestone of the test cases. */
     public String milestone() {
         return milestone.obtain();
     }
@@ -109,10 +107,6 @@ public final class Seed {
 
     public String task() {
         return task.obtain();
-    }
-
-    public String criterion() {
-        return criterion.obtain();
     }
 
     /** An attachment of the author that a record can name. It has no file: no test of the seed reads its content. */
@@ -190,11 +184,6 @@ public final class Seed {
     private String saveTask() {
         return session.ok("ledger_task_save", Calls.TaskSave.create(project(), "seed task", actors().author()),
                 WriteOutputs.Saved.class).id();
-    }
-
-    private String saveCriterion() {
-        return session.ok("ledger_criterion_save", Calls.CriterionSave.create(project(), scenario.criterionId("SEED-01"),
-                milestone(), "C01", actors().author()), WriteOutputs.Saved.class).id();
     }
 
     private String attachmentOf(String author) {

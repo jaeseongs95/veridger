@@ -12,8 +12,8 @@
 <body>
 <!--/* The summary action card and state-change sheet/dialog on a detail page. Model: statusChoices, statusOperationKey, statusForm, and formErrorCode after a refusal. */-->
 <div th:fragment="panel" th:remove="tag"
-          th:with="action=${choices.entity() == 'issue'} ? @{/issues/{id}/status(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/status(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/status(id=${choices.id()})} : (${choices.entity() == 'adr'} ? @{/adrs/{id}/status(id=${choices.id()})} : @{/criteria/status(id=${choices.id()})}))),
-                   reloadHref=${choices.entity() == 'issue'} ? @{/issues/{id}(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/detail(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/detail(id=${choices.id()})} : (${choices.entity() == 'adr'} ? @{/adrs/{id}(id=${choices.id()})} : @{/criteria/detail(id=${choices.id()})})))">
+          th:with="action=${choices.entity() == 'issue'} ? @{/issues/{id}/status(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/status(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/status(id=${choices.id()})} : (@{/adrs/{id}/status(id=${choices.id()})}))),
+                   reloadHref=${choices.entity() == 'issue'} ? @{/issues/{id}(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/detail(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/detail(id=${choices.id()})} : (@{/adrs/{id}(id=${choices.id()})})))">
   <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
   <section id="status-change" class="card status-summary-card">
     <div class="card-header">

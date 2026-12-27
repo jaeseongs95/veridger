@@ -20,8 +20,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.database.repository.InLists;
-import org.veridger.database.repository.CriterionRepository;
-import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
@@ -34,8 +32,6 @@ import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueCase;
@@ -52,7 +48,7 @@ import org.veridger.domain.rule.SpecTransition;
 import org.veridger.domain.rule.TaskReports;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TaskTransition;
-import org.veridger.domain.value.CriterionId;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -62,7 +58,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Full details of one issue, one specification, one task, or one milestone criterion, including deliverables, links,
+ * Full details of one issue, one specification, or one task, including deliverables, links,
  * observations, and recent history.
  */
 @Service
@@ -108,7 +104,7 @@ public class DetailService {
             String status, @Nullable String mergedInto, String symptom, String rootCause,
             @Nullable String ownerActorId, long version, Instant updatedAt, String createdBy,
             @Nullable String resolvedBy, @Nullable Instant resolvedAt, @Nullable LastChange lastChange,
-            List<DeliverableView> deliverables, List<TaskRef> tasks, List<String> specs, List<String> criteria,
+            List<DeliverableView> deliverables, List<TaskRef> tasks, List<String> specs,
             List<CaseView> cases, List<RelationView> relations, List<ChangeSummary> recentChanges,
             List<MilestoneRef> milestones, @JsonIgnore Instant createdAt) {
     }
@@ -118,7 +114,7 @@ public class DetailService {
             @Nullable String originRef, @Nullable String originQuote, long version, Instant createdAt,
             Instant updatedAt, String createdBy, @Nullable String completedBy, @Nullable LastChange lastChange,
             List<DeliverableView> deliverables, List<String> childSpecs,
-            List<String> tasks, List<String> issues, List<String> criteria, List<ChangeSummary> recentChanges,
+            List<String> tasks, List<String> issues, List<ChangeSummary> recentChanges,
             List<MilestoneRef> milestones, List<SpecCases.SpecCase> testCases) {
     }
 
@@ -126,30 +122,13 @@ public class DetailService {
             @Nullable String originRef, @Nullable String originQuote, String state, @Nullable String ownerActorId,
             long version, Instant createdAt, Instant updatedAt, String createdBy, @Nullable String completedBy,
             List<DeliverableView> deliverables,
-            List<String> issues, List<String> specs, List<String> criteria,
+            List<String> issues, List<String> specs,
             List<MilestoneRef> milestones) {
-    }
-
-    /**
-     * A 12.x link of the criterion to a version other than its own milestone, kept in the read-only archive of such links: the
-     * version name and id as the link had them, the milestone the version became (its id and current name), where the link
-     * was restored from, and when. It is shown only; the criterion has no place in that milestone.
-     */
-    public record ArchivedVersionLink(String versionName, @Nullable String versionId, String milestoneId,
-            @Nullable String milestone, String source, Instant restoredAt) {
-    }
-
-    public record CriterionDetail(String id, String projectId, @Nullable String milestone, String milestoneId,
-            @Nullable String goalLabel, @Nullable String code, String criterionText, String state, long version,
-            String createdBy, @Nullable LastChange lastChange,
-            List<String> issues, List<String> specs, List<String> tasks, List<ChangeSummary> recentChanges,
-            List<ArchivedVersionLink> archivedVersionLinks, @JsonIgnore @Nullable Instant createdAt) {
     }
 
     private final IssueRepository issues;
     private final SpecRepository specs;
     private final TaskRepository tasks;
-    private final CriterionRepository criteria;
     private final DeliverableRepository deliverables;
     private final IssueCaseRepository cases;
     private final LinkRepository links;
@@ -157,14 +136,12 @@ public class DetailService {
     private final HistoryQueryRepository historyQueries;
     private final EntityLookupRepository entityLookup;
     private final MilestoneRepository milestones;
-    private final CriterionVersionArchiveRepository versionArchive;
     private final SpecCases specCases;
 
     private record HistoryDigest(@Nullable LastChange lastChange, List<ChangeSummary> recentChanges) {
     }
 
-    public record Details(List<IssueDetail> issues, List<SpecDetail> specs, List<TaskDetail> tasks,
-            List<CriterionDetail> criteria) {
+    public record Details(List<IssueDetail> issues, List<SpecDetail> specs, List<TaskDetail> tasks) {
     }
 
     public Details details(List<GetService.Item> items) {
@@ -174,8 +151,7 @@ public class DetailService {
     public Details details(List<GetService.Item> items, @Nullable Set<ProjectId> allowedProjects) {
         return new Details(detailsOf(items, HistoryEntity.ISSUE, ids -> issuesById(ids, allowedProjects)),
                 detailsOf(items, HistoryEntity.SPEC, ids -> specsById(ids, allowedProjects)),
-                detailsOf(items, HistoryEntity.TASK, ids -> tasksById(ids, allowedProjects)),
-                detailsOf(items, HistoryEntity.CRITERION, ids -> criteriaById(ids, allowedProjects)));
+                detailsOf(items, HistoryEntity.TASK, ids -> tasksById(ids, allowedProjects)));
     }
 
     /**
@@ -217,14 +193,6 @@ public class DetailService {
         return tasksById(List.of(rawId), allowedProjects).get(rawId);
     }
 
-    public CriterionDetail criterion(String rawId) {
-        return criterion(rawId, null);
-    }
-
-    public CriterionDetail criterion(String rawId, @Nullable Set<ProjectId> allowedProjects) {
-        return criteriaById(List.of(rawId), allowedProjects).get(rawId);
-    }
-
     /** The newest {@value #RECENT_CHANGES} history summaries for one record, for console detail views without widening MCP DTOs. */
     public List<ChangeSummary> recentChanges(HistoryEntity entity, String rawId) {
         return recentDigest(entity, rawId).recentChanges();
@@ -241,8 +209,6 @@ public class DetailService {
         Map<String, EntityLookupRepository.TaskSummaryRow> taskRows = taskSummariesOf(taskIds, allowedProjects);
         Map<String, List<IssueRelation>> relationRows = links.relationsOfIssues(rawIds);
         Map<String, List<String>> specIds = filterLinkedIds(HistoryEntity.SPEC, links.specsOfIssues(rawIds), allowedProjects);
-        Map<String, List<String>> criterionIds = filterLinkedIds(HistoryEntity.CRITERION,
-                links.criteriaOfIssues(rawIds), allowedProjects);
         Set<String> allowedOtherIssues = allowedOtherIssues(rows, relationRows, allowedProjects);
         Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.ISSUE, rawIds);
         Map<String, List<CaseView>> caseViews = casesOf(rawIds.stream().map(rows::get).toList(), allowedProjects);
@@ -276,8 +242,7 @@ public class DetailService {
                     i.version(), i.updatedAt(), Objects.requireNonNull(i.createdBy(), "createdBy").value(),
                     lastDeliv == null ? null : lastDeliv.recordedBy().value(),
                     lastDeliv == null ? null : lastDeliv.recordedAt(), digest.lastChange(),
-                    toDeliverableViews(deliv), taskRefs, specIds.getOrDefault(rawId, List.of()),
-                    criterionIds.getOrDefault(rawId, List.of()), caseViews.get(rawId), relations,
+                    toDeliverableViews(deliv), taskRefs, specIds.getOrDefault(rawId, List.of()), caseViews.get(rawId), relations,
                     digest.recentChanges(),
                     itemMilestones.getOrDefault(rawId, List.of()),
                     i.createdAt()));
@@ -304,8 +269,6 @@ public class DetailService {
         }
         Map<String, List<String>> taskIds = filterLinkedIds(HistoryEntity.TASK, links.tasksOfSpecs(rawIds), allowedProjects);
         Map<String, List<String>> issueIds = filterLinkedIds(HistoryEntity.ISSUE, links.issuesOfSpecs(rawIds), allowedProjects);
-        Map<String, List<String>> criterionIds = filterLinkedIds(HistoryEntity.CRITERION,
-                links.criteriaOfSpecs(rawIds), allowedProjects);
         Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.SPEC,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, List<SpecCases.SpecCase>> testCases = new HashMap<>();
@@ -333,9 +296,8 @@ public class DetailService {
                     s.version(), s.createdAt(), s.updatedAt(),
                     Objects.requireNonNull(s.createdBy(), "createdBy").value(), completedBy,
                     digest.lastChange(), toDeliverableViews(deliv),
-                    children.getOrDefault(rawId, List.of()).stream().sorted().toList(),
-                    taskIds.getOrDefault(rawId, List.of()), issueIds.getOrDefault(rawId, List.of()),
-                    criterionIds.getOrDefault(rawId, List.of()), digest.recentChanges(),
+                    children.getOrDefault(rawId, List.of()).stream().sorted(IdOrder.BY_NUMBER).toList(),
+                    taskIds.getOrDefault(rawId, List.of()), issueIds.getOrDefault(rawId, List.of()), digest.recentChanges(),
                     itemMilestones.getOrDefault(rawId, List.of()), testCases.getOrDefault(rawId, List.of())));
         }
         return out;
@@ -352,8 +314,6 @@ public class DetailService {
                 .transitionsOfEntities(HistoryEntity.TASK, rawIds);
         Map<String, List<String>> issueIds = filterLinkedIds(HistoryEntity.ISSUE, links.issuesOfTasks(rawIds), allowedProjects);
         Map<String, List<String>> specIds = filterLinkedIds(HistoryEntity.SPEC, links.specsOfTasks(rawIds), allowedProjects);
-        Map<String, List<String>> criterionIds = filterLinkedIds(HistoryEntity.CRITERION,
-                links.criteriaOfTasks(rawIds), allowedProjects);
         Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.TASK,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, TaskDetail> out = new LinkedHashMap<>();
@@ -374,77 +334,8 @@ public class DetailService {
                     Texts.orEmpty(t.successCondition()), t.originRef(), t.originQuote(), t.state().name(),
                     t.ownerActorId() == null ? null : t.ownerActorId().value(), t.version(), t.createdAt(),
                     t.updatedAt(), Objects.requireNonNull(t.createdBy(), "createdBy").value(), completedBy,
-                    toDeliverableViews(deliv),
-                    issueIds.getOrDefault(rawId, List.of()), specIds.getOrDefault(rawId, List.of()),
-                    criterionIds.getOrDefault(rawId, List.of()), itemMilestones.getOrDefault(rawId, List.of())));
-        }
-        return out;
-    }
-
-    /** The details of the criteria with the given distinct ids; the first id without a criterion (in the order given) is refused. */
-    private Map<String, CriterionDetail> criteriaById(List<String> rawIds, @Nullable Set<ProjectId> allowedProjects) {
-        List<CriterionId> ids = rawIds.stream().map(CriterionId::of).toList();
-        Map<String, Criterion> rows = byId(InLists.read(ids, criteria::findByIdIn), row -> row.id().value());
-        filterAllowedRows(rows, Criterion::projectId, allowedProjects);
-        requireAll(HistoryEntity.CRITERION, rawIds, rows);
-        Map<String, List<CriterionLink>> linkRows = links.linksOfCriteria(rawIds);
-        Set<String> allowedIssueIds = null;
-        Set<String> allowedSpecIds = null;
-        Set<String> allowedTaskIds = null;
-        if (allowedProjects != null) {
-            Set<String> allIssues = new LinkedHashSet<>();
-            Set<String> allSpecs = new LinkedHashSet<>();
-            Set<String> allTasks = new LinkedHashSet<>();
-            for (List<CriterionLink> list : linkRows.values()) {
-                for (CriterionLink link : list) {
-                    if (link.issueId() != null) {
-                        allIssues.add(link.issueId().value());
-                    }
-                    if (link.specId() != null) {
-                        allSpecs.add(link.specId().value());
-                    }
-                    if (link.taskId() != null) {
-                        allTasks.add(link.taskId().value());
-                    }
-                }
-            }
-            allowedIssueIds = allowedEntityIds(HistoryEntity.ISSUE, allIssues, allowedProjects);
-            allowedSpecIds = allowedEntityIds(HistoryEntity.SPEC, allSpecs, allowedProjects);
-            allowedTaskIds = allowedEntityIds(HistoryEntity.TASK, allTasks, allowedProjects);
-        }
-        Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.CRITERION, rawIds);
-        Map<String, Instant> createdAt = historyQueries.firstCreationsAt(HistoryEntity.CRITERION, rawIds);
-        Map<String, List<CriterionVersionArchiveRepository.Archived>> archived = versionArchive.archivedOf(rawIds);
-        List<String> milestoneIds = new ArrayList<>(rows.values().stream().map(Criterion::milestoneId).toList());
-        archived.values().forEach(list -> list.forEach(row -> milestoneIds.add(row.milestoneId())));
-        Map<String, String> milestoneNames = milestones.names(milestoneIds.stream().distinct().toList());
-        Map<String, CriterionDetail> out = new LinkedHashMap<>();
-        for (String rawId : rawIds) {
-            Criterion c = rows.get(rawId);
-            List<CriterionLink> linked = linkRows.getOrDefault(rawId, List.of());
-            Set<String> okIssues = allowedIssueIds;
-            Set<String> okSpecs = allowedSpecIds;
-            Set<String> okTasks = allowedTaskIds;
-            List<String> linkedIssues = linked.stream().filter(l -> l.issueId() != null)
-                    .map(l -> l.issueId().value()).filter(id -> okIssues == null || okIssues.contains(id))
-                    .sorted().toList();
-            List<String> linkedSpecs = linked.stream().filter(l -> l.specId() != null)
-                    .map(l -> l.specId().value()).filter(id -> okSpecs == null || okSpecs.contains(id))
-                    .sorted().toList();
-            List<String> linkedTasks = linked.stream().filter(l -> l.taskId() != null)
-                    .map(l -> l.taskId().value()).filter(id -> okTasks == null || okTasks.contains(id))
-                    .sorted().toList();
-            HistoryDigest digest = digests.get(rawId);
-            out.put(rawId, new CriterionDetail(rawId, c.projectId().value(), milestoneNames.get(c.milestoneId()),
-                    c.milestoneId(), c.goalLabel(), c.code(),
-                    Texts.orEmpty(c.criterionText()), c.state().name(), c.version(),
-                    Objects.requireNonNull(c.createdBy(), "createdBy").value(),
-                    digest.lastChange(), linkedIssues, linkedSpecs, linkedTasks, digest.recentChanges(),
-                    archived.getOrDefault(rawId, List.of()).stream()
-                            .map(row -> new ArchivedVersionLink(row.versionName(), row.versionId(), row.milestoneId(),
-                                    milestoneNames.get(row.milestoneId()), row.source().name(), row.restoredAt()))
-                            .toList(),
-                    createdAt.get(rawId)));
+                    toDeliverableViews(deliv), issueIds.getOrDefault(rawId, List.of()),
+                    specIds.getOrDefault(rawId, List.of()), itemMilestones.getOrDefault(rawId, List.of())));
         }
         return out;
     }
@@ -497,7 +388,6 @@ public class DetailService {
             case ISSUE -> entityLookup.issues(ids);
             case SPEC -> entityLookup.specs(ids);
             case TASK -> entityLookup.tasks(ids);
-            case CRITERION -> entityLookup.criteria(ids);
             default -> List.of();
         };
         Set<String> permitted = new LinkedHashSet<>();

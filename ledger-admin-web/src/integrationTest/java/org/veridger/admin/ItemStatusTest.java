@@ -22,7 +22,6 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.SpecRepository;
@@ -31,7 +30,6 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.SpecId;
@@ -43,7 +41,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * the owner changes the state of an issue, specification, task or criterion on its detail page. The change goes
+ * the owner changes the state of an issue, specification or task on its detail page. The change goes
  * through the same rules as the review tools; the history keeps the owner and the reason; a request without a
  * reason changes nothing.
  */
@@ -72,7 +70,6 @@ class ItemStatusTest {
 
     private final TaskRepository tasks;
 
-    private final CriterionRepository criteria;
 
     /** An issue the author resolved (version 2). */
     private String resolvedIssue(Seeded project) {
@@ -130,29 +127,23 @@ class ItemStatusTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7722")
     @Test
-    @DisplayName("the owner changes a specification, a task and a criterion")
+    @DisplayName("the owner changes a specification and a task")
     void ownerChangesTheOthers() throws Exception {
         Seeded project = seeds.project();
         String spec = completed("spec", seeds.spec(project, "Spec for the console"));
         String task = completed("task", seeds.task(project, "Task for the console"));
-        String criterion = seeds.criterion(project, "1", "milestone", "G1");
         Browser browser = Browser.signedIn(mvc);
 
         post(browser, "/specs/detail?id=" + spec, "/specs/status", "id", spec, "version", "2", "to", "VERIFIED",
                 "reason", REASON).andExpect(status().is3xxRedirection());
         post(browser, "/tasks/detail?id=" + task, "/tasks/status", "id", task, "version", "2", "to", "VERIFIED",
                 "reason", REASON).andExpect(status().is3xxRedirection());
-        post(browser, "/criteria/detail?id=" + criterion, "/criteria/status", "id", criterion, "version", "1", "to",
-                "MET", "reason", REASON).andExpect(status().is3xxRedirection());
 
         assertThat(specs.findById(SpecId.of(spec)).orElseThrow().status().name()).isEqualTo("VERIFIED");
         assertThat(tasks.findById(TaskId.of(task)).orElseThrow().state().name()).isEqualTo("VERIFIED");
-        assertThat(criteria.findById(CriterionId.of(criterion)).orElseThrow().state().name()).isEqualTo("MET");
         assertThat(last(HistoryEntity.SPEC, spec).login()).isEqualTo("ledger_reviewer");
         assertThat(last(HistoryEntity.TASK, task).reason()).isEqualTo(REASON);
-        assertThat(last(HistoryEntity.CRITERION, criterion).authorId().value()).isEqualTo("user:owner");
-        for (String path : List.of("/specs/detail?id=" + spec, "/tasks/detail?id=" + task,
-                "/criteria/detail?id=" + criterion)) {
+        for (String path : List.of("/specs/detail?id=" + spec, "/tasks/detail?id=" + task)) {
             assertThat(browser.perform(browser.get(path)).andExpect(status().isOk()).andReturn().getResponse()
                     .getContentAsString()).contains("id=\"status-change\"").contains("Reopen as");
         }
@@ -214,16 +205,14 @@ class ItemStatusTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7725")
     @Test
-    @DisplayName("a refusal on the page of a specification, a task or a criterion shows the panel again with the reason of the owner")
+    @DisplayName("a refusal on the page of a specification or a task shows the panel again with the reason of the owner")
     void refusalsOnTheOtherPages() throws Exception {
         Seeded project = seeds.project();
         String spec = seeds.spec(project, "Spec refused");
         String task = seeds.task(project, "Task refused");
-        String criterion = seeds.criterion(project, "2", "milestone", "G2");
         Browser browser = Browser.signedIn(mvc);
 
-        for (String[] page : new String[][] {{"/specs", spec, "spec"}, {"/tasks", task, "task"},
-            {"/criteria", criterion, "criterion"}}) {
+        for (String[] page : new String[][] {{"/specs", spec, "spec"}, {"/tasks", task, "task"}}) {
             String uri = page[0] + "/detail?id=" + page[1];
             String html = post(browser, uri, page[0] + "/status", "id", page[1], "version", "1", "to", "COMPLETED",
                     "reason", "too short").andExpect(status().isBadRequest()).andReturn().getResponse()

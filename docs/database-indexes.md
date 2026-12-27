@@ -12,11 +12,6 @@ repository that reads several states at once is named without a method. A schema
 | `admin_session_token` | `ix_admin_sess_tok_fam` | Tokens of a sign-in | `AdminSessionRepository.findUnrotatedTokens`, `AdminSessionRepository.pruneExpiredAndRevoked` | `family_id` | - |
 | `adr` | `ix_adr_superseded` | Decisions that a decision replaces | `AdrRepository.supersededBy` | `superseded_by` | - |
 | `adr_link` | `ix_adr_link_adr` | Links of a decision | `AdrRepository.links` | `adr_id` | - |
-| `criterion_link` | `ix_criterion_link_crit` | Links of a criterion | `LinkRepository.linksOf`, `LinkRepository.linksOfCriteria`, `CriterionQueryRepository.linkCounts` | `criterion_id` | - |
-| `criterion_link` | `ix_criterion_link_issue` | Criteria of an issue | `LinkRepository.criteriaOfIssue` | `issue_id` | `criterion_id` (order) |
-| `criterion_link` | `ix_criterion_link_spec` | Criteria of a specification | `LinkRepository.criteriaOfSpec` | `spec_id` | `criterion_id` (order) |
-| `criterion_link` | `ix_criterion_link_task` | Criteria of a task | `LinkRepository.criteriaOfTask` | `task_id` | `criterion_id` (order) |
-| `criterion_version_link` | `ix_cvl_criterion` | Former milestone names of a criterion | `CriterionVersionArchiveRepository.archivedOf` | `criterion_id` | `version_name` (order) |
 | `deliverable` | `ix_deliverable_target` | Deliverables of a record | `DeliverableRepository.findByTargetEntityAndTargetIdOrderById`, `DeliverableQueryRepository.of`, `AttentionQueryRepository` | `target_entity`, `target_id` | `id` (order) |
 | `history` | `ix_history_attachment` | History rows that name an attachment | `HistoryQueryRepository.attachmentInProjects`, `AttachmentRepository.unreferencedIds` | `attachment_id` | - |
 | `history` | `ix_history_entity_id` | History of a record | `HistoryRepository.findByEntityAndEntityIdOrderById`, `HistoryQueryRepository.idsOfEntity`, `HistoryQueryRepository.latestTransition` | `entity_id` | - |
@@ -36,9 +31,6 @@ repository that reads several states at once is named without a method. A schema
 | `issue_spec` | `ix_issue_spec_spec` | Issues of a specification | `LinkRepository.issuesOfSpec` | `spec_id` | `issue_id` (order) |
 | `issue_task` | `ix_issue_task_task` | Issues of a task | `LinkRepository.issuesOfTask`, `IssueQueryRepository.page` | `task_id` | `issue_id` (order) |
 | `ledger_session` | `ux_ledger_session_author_no` | Sessions of an author, the newest number first | `LedgerSessionRepository.lockLatest`, `LedgerSessionRepository.findByAuthors` | `author_id` | `session_no` (order) |
-| `milestone_criterion` | `ix_crit_proj_msid_id` | Criteria of a milestone | `MilestoneRepository.itemPage`, `CriterionQueryRepository.page` | `project_id`, `milestone_id` | `id` (range, order) |
-| `milestone_criterion` | `ix_crit_proj_stat_id` | Criteria of a project in a state that need attention | `AttentionQueryRepository`, `StatsQueryRepository.criteriaByState` | `project_id`, `state` | `id` (range, order) |
-| `milestone_criterion` | `ix_criterion_page` | Criteria of a project by id | `CriterionQueryRepository.page` | `project_id` | `id` (range, order) |
 | `milestone_item` | `ix_ms_item_by_item` | Milestones of a record | `MilestoneRepository.namesForItems`, `HistoryMilestoneRepository.linkedNow` | `project_id`, `item_kind`, `item_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_client` | Whether a client still has codes | `OAuthClientRepository.deleteUnusedDynamic` | `client_id` | - |
 | `oauth_auth_code` | `ix_oauth_acode_code` | The code that a client redeems | `OAuthAuthCodeRepository.findByCodeHash` | `code_hash` | - |
@@ -48,7 +40,7 @@ repository that reads several states at once is named without a method. A schema
 | `oauth_refresh_token` | `ix_oauth_rtok_family` | Refresh tokens of a sign-in | `OAuthTokenRepository.hasUnrotatedRefreshToken` | `family_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_client` | Sign-ins of a client | `OAuthTokenRepository.revokeLiveFamiliesForClient`, `OAuthTokenRepository.countLiveFamiliesByClient` | `client_id` | - |
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | Live sign-ins of clients, and the ended ones to clean up | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
-| `owner_audit` | `ix_owner_audit_subject` | Audit rows about a subject | `OwnerAuditRepository.findBySubjectOrderById`, `CriterionVersionArchiveRepository.audited` | `subject` | `id` (order) |
+| `owner_audit` | `ix_owner_audit_subject` | Audit rows about a subject | `OwnerAuditRepository.findBySubjectOrderById` | `subject` | `id` (order) |
 | `session_grant` | `ix_session_grant_author` | Grants of a session | `GrantStateRepository.findLive`, `GrantStateRepository.liveReadProjectIds`, `LedgerSessionRepository.listedPage` | `author_id`, `project_id`, `grant_scope` | - |
 | `session_grant` | `ix_session_grant_live` | Live grants of a project or of all sessions | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (filter) |
 | `session_key` | `ix_session_key_author` | Keys that a session had | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (order) |

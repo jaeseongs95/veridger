@@ -8,6 +8,7 @@
 <!--/*@thymesVar id="authorGrantForm" type="org.veridger.admin.console.GrantsController.AuthorGrantForm"*/-->
 <!--/*@thymesVar id="availableMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="codeForm" type="org.veridger.admin.console.CodesController.CodeForm"*/-->
+<!--/*@thymesVar id="codeStateForm" type="org.veridger.admin.console.CodesController.CodeForm"*/-->
 <!--/*@thymesVar id="dates" type="org.veridger.admin.console.ListDateFilter"*/-->
 <!--/*@thymesVar id="deletePresetForm" type="org.veridger.admin.console.GrantsController.DeletePresetForm"*/-->
 <!--/*@thymesVar id="deleteSessionForm" type="org.veridger.admin.console.GrantsController.DeleteSessionForm"*/-->
@@ -129,10 +130,6 @@
           <li><a th:href="@{/verifications}" th:attr="aria-current=${active == 'verifications'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3 8-8"></path><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"></path></svg>
             <span th:text="#{nav.verifications}">Verifications</span>
-          </a></li>
-          <li><a th:href="@{/criteria}" th:attr="aria-current=${active == 'criteria'} ? 'page'">
-            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
-            <span th:text="#{nav.criteria}">Release gates</span>
           </a></li>
           <li><a th:href="@{/deliverables}" th:attr="aria-current=${active == 'deliverables'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7.5 4.27 9 5.15"></path><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>
@@ -259,9 +256,10 @@
     <p th:if="${@ui.reauthErrorKey() != null}" class="alert alert-danger" role="alert" data-reauth-error
        th:text="#{${@ui.reauthErrorKey()}}">Re-authentication did not confirm a fresh sign-in.</p>
     <!--/* the one alert of a refused form that has no alert of its own: a dialog, the state panel (statusFormFailed) and the
-           milestones of an item (linkedMilestones) show theirs. Of the pages with an editForm only the projects always show the
+           milestones of an item (linkedMilestones) show theirs, and so do the settings of the
+           attachments and of OAuth (refusalOf). Of the pages with an editForm only the projects always show the
            refusal in its dialog: the page of a test case has one without a refusal too, and the milestones edit in the list */-->
-    <th:block th:if="${formErrorDetail != null and projectForm == null and (editForm == null or active != 'projects') and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and consentPreset == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and statusFormFailed == null and linkedMilestones == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed) and !#bools.isTrue(dialogRefused) and addDraft == null and changeDraft == null}">
+    <th:block th:if="${formErrorDetail != null and projectForm == null and (editForm == null or active != 'projects') and attrForm == null and codeForm == null and codeStateForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and consentPreset == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and statusFormFailed == null and linkedMilestones == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed) and !#bools.isTrue(dialogRefused) and addDraft == null and changeDraft == null and !@ui.sentTo('/oauth/settings', '/oauth/token-policy', '/oauth/token-policy/reset', '/attachments/storage', '/attachments/storage/new', '/attachments/upload-limit')}">
       <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
     </th:block>
     <p id="passkey-status" class="alert alert-danger error" role="alert" tabindex="-1" hidden
@@ -320,6 +318,11 @@
   <div th:if="${#bools.isTrue(formOutdated) and latestHref != null}" class="form-actions">
     <a class="button secondary btn-sm" th:href="${latestHref}" data-spa-bypass="true" th:text="#{status.reloadLatest}">Load latest</a>
   </div>
+</div>
+
+<!--/* the refusal of the form that is sent to address, in that form */-->
+<div th:fragment="refusalOf(address, latestHref)" th:if="${formErrorDetail != null and @ui.sentTo(address)}" data-form-result>
+  <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
 </div>
 
 <div th:fragment="footer" th:remove="tag">

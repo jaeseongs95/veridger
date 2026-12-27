@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.veridger.apptest.Refusals.refusal;
 
 import java.util.List;
 import java.util.Map;
@@ -373,15 +372,6 @@ class IdsTest {
         assertThat(s.newIssue("mine").id()).isEqualTo(s.issueId(1));
         assertThat(s.newSpec("mine").id()).isEqualTo(s.specId(1));
         assertThat(s.newTask("mine").id()).isEqualTo(s.taskId(1));
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8335")
-    @Test
-    @DisplayName("SVC-IDS-09: a criterion needs an explicit id")
-    void ids09_criterionNeedsAnId(Scenario s) {
-        var failure = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                s.create("criterion", null, s.criterionFields("r", "c"))), ValidationCode.VALIDATION_FAILED);
-        assertThat(failure).satisfies(refusal("id", ValidationReason.REQUIRED_FOR_CRITERION));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8337")

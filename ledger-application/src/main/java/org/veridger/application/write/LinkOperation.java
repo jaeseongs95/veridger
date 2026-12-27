@@ -36,17 +36,11 @@ import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.database.repository.WorkRuleReadRepository.RuleVerRow;
 import org.veridger.domain.model.IssueRuleLink;
 import org.veridger.domain.workrule.WorkRuleId;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeCatalog;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.IssueSpecLink;
@@ -66,7 +60,6 @@ import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.ProjectId;
@@ -75,7 +68,7 @@ import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.TestCaseId;
 
 /**
- * Links or unlinks issues, specifications, tasks, milestone criteria, and issue-to-issue relations.
+ * Links or unlinks issues, specifications, tasks, and issue-to-issue relations.
  * Adding an existing link or removing an absent one fails with {@code NOTHING_CHANGES}; unlinking records the removed
  * row in {@code before_data}.
  */
@@ -130,15 +123,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         this.clock = clock;
     }
 
-    private void requireActiveCriterionMilestone(Criterion row) {
-        MilestoneRepository.Stored stored = milestones.findById(row.projectId().value(), row.milestoneId())
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", row.milestoneId())));
-        if (!stored.status().acceptsWork()) {
-            throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                    List.of(stored.name(), stored.status().name()));
-        }
-    }
-
     private LinkKind knownKind(@Nullable String token) {
         LinkKind kind = LinkKind.ofToken(token);
         if (kind != LinkKind.RELATION) {
@@ -179,12 +163,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                     .and(rows.specTarget(SpecId.of(c.b()), Scope.SPEC_UPDATE));
             case SPEC_TASK -> rows.specTarget(SpecId.of(c.a()), Scope.SPEC_UPDATE)
                     .and(rows.taskTarget(TaskId.of(c.b()), Scope.SPEC_UPDATE));
-            case CRITERION_TASK -> rows.criterionTarget(CriterionId.of(c.a()), Scope.CRITERION_UPDATE)
-                    .and(rows.taskTarget(TaskId.of(c.b()), Scope.CRITERION_UPDATE));
-            case CRITERION_ISSUE -> rows.criterionTarget(CriterionId.of(c.a()), Scope.CRITERION_UPDATE)
-                    .and(rows.issueTarget(IssueId.of(c.b()), Scope.CRITERION_UPDATE));
-            case CRITERION_SPEC -> rows.criterionTarget(CriterionId.of(c.a()), Scope.CRITERION_UPDATE)
-                    .and(rows.specTarget(SpecId.of(c.b()), Scope.CRITERION_UPDATE));
             case RELATION -> rows.issueTarget(IssueId.of(c.a()), Scope.ISSUE_UPDATE)
                     .and(rows.issueTarget(IssueId.of(c.b()), Scope.ISSUE_UPDATE));
             case ISSUE_RULE -> {
@@ -219,9 +197,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case ISSUE_TASK -> List.of(IssueId.of(c.a()).value(), TaskId.of(c.b()).value());
             case ISSUE_SPEC -> List.of(IssueId.of(c.a()).value(), SpecId.of(c.b()).value());
             case SPEC_TASK -> List.of(SpecId.of(c.a()).value(), TaskId.of(c.b()).value());
-            case CRITERION_TASK -> List.of(CriterionId.of(c.a()).value(), TaskId.of(c.b()).value());
-            case CRITERION_ISSUE -> List.of(CriterionId.of(c.a()).value(), IssueId.of(c.b()).value());
-            case CRITERION_SPEC -> List.of(CriterionId.of(c.a()).value(), SpecId.of(c.b()).value());
             case RELATION -> {
                 IssueRelation.Pair pair = IssueRelation.Pair.of(IssueId.of(c.a()), IssueId.of(c.b()), direction);
                 yield List.of(pair.first().value(), pair.second().value());
@@ -251,7 +226,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             return executeTestCaseSpec(ctx, TestCaseId.of(a), SpecId.of(b), remove);
         }
         AuthorId author = ctx.author();
-        // Canonical entity pin order: spec -> task -> criterion (issues cannot move projects), then session_grant asc.
+        // Canonical entity pin order: spec -> task (issues cannot move projects), then session_grant asc.
         PreparedLink prepared = switch (kind) {
             case ISSUE_TASK -> {
                 IssueId issue = IssueId.of(a);
@@ -281,31 +256,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ctx.authorize(gate, List.of(new Target(specProject, Scope.SPEC_UPDATE),
                         new Target(taskProject, Scope.SPEC_UPDATE)));
                 yield new PreparedLink(new SpecTaskLink(spec, task, author), specProject);
-            }
-            case CRITERION_TASK -> {
-                CriterionId criterion = CriterionId.of(a);
-                TaskId task = TaskId.of(b);
-                ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
-                ProjectId taskProject = ctx.pinTask(rows, task);
-                ProjectId criterionProject = pinLinkedCriterion(ctx, criterion, projectHint, taskProject, remove);
-                yield new PreparedLink(CriterionLink.toTask(criterion, task, author), criterionProject);
-            }
-            case CRITERION_ISSUE -> {
-                CriterionId criterion = CriterionId.of(a);
-                IssueId issue = IssueId.of(b);
-                ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
-                ctx.requirePinnedIssue(issue);
-                ProjectId issueProject = rows.issue(issue).projectId();
-                ProjectId criterionProject = pinLinkedCriterion(ctx, criterion, projectHint, issueProject, remove);
-                yield new PreparedLink(CriterionLink.toIssue(criterion, issue, author), criterionProject);
-            }
-            case CRITERION_SPEC -> {
-                CriterionId criterion = CriterionId.of(a);
-                SpecId spec = SpecId.of(b);
-                ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
-                ProjectId specProject = ctx.pinSpec(rows, spec);
-                ProjectId criterionProject = pinLinkedCriterion(ctx, criterion, projectHint, specProject, remove);
-                yield new PreparedLink(CriterionLink.toSpec(criterion, spec, author), criterionProject);
             }
             case RELATION -> {
                 IssueId first = IssueId.of(a);
@@ -473,7 +423,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case IssueSpecLink l -> links.add(l);
             case SpecTaskLink l -> links.add(l);
             case IssueRelation l -> links.add(l);
-            case CriterionLink l -> links.add(l);
             case IssueRuleLink l -> links.add(l);
         };
     }
@@ -484,43 +433,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case IssueSpecLink l -> links.remove(l.issueId(), l.specId());
             case SpecTaskLink l -> links.remove(l.specId(), l.taskId());
             case IssueRelation l -> links.remove(l);
-            case CriterionLink l -> links.remove(l);
             case IssueRuleLink l -> links.remove(l.issueId(), l.ruleId());
         };
-    }
-
-    private ProjectId pinCriterionProjectHint(WriteContext ctx, CriterionId criterion) {
-        ProjectId hint = rows.criterion(criterion).projectId();
-        ctx.pinProject(rows, hint);
-        return hint;
-    }
-
-    /**
-     * Pins the criterion of a criterion link once its other end ({@code otherProject}) is pinned, authorizes both ends, and for a
-     * new link checks the pinned project against {@code hint} and requires the milestone of the criterion to be active.
-     */
-    private ProjectId pinLinkedCriterion(WriteContext ctx, CriterionId criterion, @Nullable ProjectId hint,
-            ProjectId otherProject, boolean remove) {
-        ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
-        if (!remove) {
-            verifyPinnedCriterionProject(ctx, criterion, hint, criterionProject);
-        }
-        ctx.authorize(gate, List.of(new Target(otherProject, Scope.CRITERION_UPDATE),
-                new Target(criterionProject, Scope.CRITERION_UPDATE)));
-        if (!remove) {
-            requireActiveCriterionMilestone(rows.criterion(criterion));
-        }
-        return criterionProject;
-    }
-
-    private void verifyPinnedCriterionProject(WriteContext ctx, CriterionId criterion, @Nullable ProjectId hint,
-            ProjectId pinnedProject) {
-        if (ctx.isBatched()) {
-            ctx.pinProject(rows, pinnedProject);
-        } else if (!Objects.equals(pinnedProject, hint)) {
-            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                    List.of(HistoryEntity.CRITERION.token(), criterion.value()));
-        }
     }
 
     private Optional<Snapshot> stored(WriteContext ctx, Link link) {
@@ -540,9 +454,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                     .filter(x -> Objects.equals(x.a(), l.a()) && Objects.equals(x.b(), l.b())
                             && Objects.equals(x.relation(), l.relation()))
                     .findFirst().map(Snapshot.IssueRelationRow::of);
-            case CriterionLink l -> links.linksOf(l.criterionId()).stream()
-                    .filter(x -> Objects.equals(x.linkKey(), l.linkKey()))
-                    .findFirst().map(Snapshot.CriterionLinkRow::of);
             case IssueRuleLink l -> links.rulesOfIssue(l.issueId()).stream()
                     .filter(x -> Objects.equals(x.ruleId(), l.ruleId()))
                     .findFirst().map(Snapshot.IssueRuleRow::of);

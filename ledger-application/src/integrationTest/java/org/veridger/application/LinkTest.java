@@ -38,7 +38,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryOp;
 
-/** SVC-LNK-01 to SVC-LNK-11: links and unlinks across issues, specs, tasks, criteria and relations. */
+/** SVC-LNK-01 to SVC-LNK-11: links and unlinks across issues, specs, tasks and relations. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class LinkTest {
@@ -181,23 +181,6 @@ class LinkTest {
         assertThat(spt.id()).isEqualTo(sp.id() + "|" + t.id());
     }
 
-    static Stream<String> criterionKinds() {
-        return Stream.of("criterion_task", "criterion_issue", "criterion_spec");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8350")
-    @ParameterizedTest
-    @MethodSource("criterionKinds")
-    @DisplayName("SVC-LNK-03: a criterion is linked to a task, an issue or a spec")
-    void lnk03_criterionLinks(String kind, Scenario s) {
-        SaveResult c = s.newCriterion("1", "r", "c");
-        SaveResult target = "criterion_task".equals(kind) ? s.newTask("t")
-                : "criterion_issue".equals(kind) ? s.newIssue("i") : s.newSpec("sp");
-        LinkResult result = link(s, kind, c.id(), target.id(), null);
-        assertThat(result.entity()).isEqualTo("criterion_link");
-        assertThat(result.id()).isEqualTo(c.id() + "|" + target.id());
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8351")
     @Test
     @DisplayName("SVC-LNK-04: an unknown kind lists the kinds that exist")
@@ -206,8 +189,7 @@ class LinkTest {
         ValidationException e = (ValidationException) Expect.failure(() -> link(s, "related", i.id(), i.id(), null),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(e).satisfies(refusal("kind", ValidationReason.UNKNOWN_VALUE, "related"));
-        assertThat(e.issues().getFirst().allowed()).startsWith("issue_task", "issue_spec", "spec_task", "criterion_task",
-                "criterion_issue", "criterion_spec");
+        assertThat(e.issues().getFirst().allowed()).startsWith("issue_task", "issue_spec", "spec_task");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8353")
@@ -238,8 +220,6 @@ class LinkTest {
         return Stream.of(
                 new Missing("issue", s -> new LinkCommand(Scenario.uuid(), "issue_task", s.issueId(9), s.taskId(1),
                         Scenario.REASON, null)),
-                new Missing("criterion", s -> new LinkCommand(Scenario.uuid(), "criterion_task", s.criterionId("9"),
-                        s.taskId(1), Scenario.REASON, null)),
                 new Missing("issue of a relation", s -> new LinkCommand(Scenario.uuid(), "blocks", s.issueId(1),
                         s.issueId(9), Scenario.REASON, null)));
     }
@@ -247,7 +227,7 @@ class LinkTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8354")
     @ParameterizedTest
     @MethodSource("missing")
-    @DisplayName("SVC-LNK-07: a link of an unknown issue or criterion, and a relation to an unknown issue")
+    @DisplayName("SVC-LNK-07: a link of an unknown issue, and a relation to an unknown issue")
     void lnk07_notFound(Missing missing, Scenario s) {
         s.newIssue("i");
         s.newSpec("sp");
@@ -274,23 +254,5 @@ class LinkTest {
         LinkResult linked = link(s, "issue_task", i.id(), pipeTask, null);
         assertThat(linked.id()).isEqualTo(i.id() + "|" + pipeTask);
         assertThat(link(s, "issue_task", i.id(), pipeTask, true).removed()).isTrue();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8359")
-    @Test
-    @DisplayName("SVC-LNK-11: two criterion links whose ids split differently are both stored")
-    void lnk11_aliasingPairs(Scenario s) {
-        String c1 = s.code() + "-C";
-        String t1 = "A|" + s.code() + "-T";
-        String c2 = s.code() + "-C|A";
-        String t2 = s.code() + "-T";
-        s.ensureMilestone("r");
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", c1, s.criterionFields("r", "one")));
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", c2, s.criterionFields("r", "two")));
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", t1, s.taskFields("one")));
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", t2, s.taskFields("two")));
-        link(s, "criterion_task", c1, t1, null);
-        link(s, "criterion_task", c2, t2, null);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id IN (?, ?)").param(c1).param(c2).query(Long.class).single()).isEqualTo(2);
     }
 }

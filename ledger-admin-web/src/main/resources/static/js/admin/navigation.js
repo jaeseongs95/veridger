@@ -26,7 +26,7 @@ export function startNavigation() {
   const progress = document.getElementById("nav-progress");
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = appBase();
-  const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes", "project-attributes",
+  const detailPaths = ["specs/detail", "tasks/detail", "codes", "project-attributes",
     "tests/new"];
   const pages = new Set([...navLinks.map((link) => addressOf(link.href)?.pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);

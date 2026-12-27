@@ -43,7 +43,7 @@ class SchemaCatalogTest {
             java.util.regex.Pattern.compile("CURRENT_|LOCALTIME|NOW|SYSDATE");
 
     static final Set<String> TABLES = Set.of("project", "default_project", "task", "spec", "issue", "deliverable", "issue_case",
-            "issue_task", "issue_spec", "spec_task", "issue_relation", "milestone_criterion", "criterion_link",
+            "issue_task", "issue_spec", "spec_task", "issue_relation",
             "adr", "adr_link", "ledger_session", "session_grant", "grant_preset", "grant_preset_scope", "session_key", "session_token",
             "host_key", "owner_audit", "history", "history_milestone", "request_receipt", "common_code",
             "code_revision", "id_counter", "schema_history", "driver_audit_key", "owner_passkey_user",
@@ -54,7 +54,7 @@ class SchemaCatalogTest {
             "oauth_signing_key", "oauth_client", "oauth_auth_code", "oauth_token_family", "oauth_refresh_token", "oauth_token_policy",
             "oauth_setting", "oauth_key_request", "oauth_pending_consent",
             "verification", "verification_target", "verification_item", "verification_evidence", "verification_retraction",
-            "verification_waiver", "criterion_version_link", "project_attr_def", "project_attr",
+            "verification_waiver", "project_attr_def", "project_attr",
             "test_case_seq", "test_case", "test_case_milestone", "test_case_alias", "test_case_test", "test_case_spec", "test_tag", "test_case_tag", "test_selector", "test_scope_member", "test_scope_drop", "test_run", "test_run_shard", "test_result", "test_result_part", "test_case_state", "test_ms_summary", "test_ingest", "test_ingest_file", "test_completion_waiver",
             "test_ci_token", "test_oidc_trust", "test_oidc_jti", "test_ci_exchange",
             "work_rule_lock", "code_namespace", "work_rule_set", "work_rule_set_project", "work_rule",
@@ -91,7 +91,7 @@ class SchemaCatalogTest {
             "oauth_setting.updated_at", "oauth_key_request.requested_at", "oauth_key_request.fulfilled_at",
             "oauth_pending_consent.created_at", "oauth_pending_consent.expires_at", "oauth_pending_consent.consumed_at",
             "verification.performed_at", "verification.recorded_at", "verification_retraction.retracted_at",
-            "verification_waiver.waived_at", "criterion_version_link.restored_at",
+            "verification_waiver.waived_at",
             "test_case_test.synced_at", "test_case_spec.linked_at", "test_tag.created_at",
             "test_case.created_at", "test_case.updated_at", "test_case_milestone.linked_at", "test_case_alias.recorded_at", "test_selector.created_at", "test_run.created_at", "test_run.published_at", "test_run_shard.created_at", "test_case_state.result_at", "test_case_state.non_ci_result_at", "test_ingest.created_at", "test_ingest.purge_after", "test_ingest_file.created_at", "test_completion_waiver.waived_at",
             "test_ci_token.created_at", "test_ci_token.expires_at", "test_ci_token.last_used_at", "test_ci_token.revoked_at",
@@ -226,8 +226,8 @@ class SchemaCatalogTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0478")
     @DisplayName("REPO-005: created by is not null")
     @ParameterizedTest
-    @ValueSource(strings = {"project", "task", "spec", "issue", "milestone_criterion", "issue_task", "issue_spec",
-            "spec_task", "issue_relation", "criterion_link", "common_code"})
+    @ValueSource(strings = {"project", "task", "spec", "issue", "issue_task", "issue_spec",
+            "spec_task", "issue_relation", "common_code"})
     void repo005_createdByIsNotNull(String table) {
         assertThat(columns()).filteredOn(c -> Objects.equals(c.table(), table) && "created_by".equals(c.name()))
                 .singleElement().satisfies(c -> assertThat(c.nullable()).isFalse());

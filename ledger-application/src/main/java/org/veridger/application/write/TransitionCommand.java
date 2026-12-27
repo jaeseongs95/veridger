@@ -5,7 +5,7 @@ package org.veridger.application.write;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Moves an issue, specification, task, or milestone criterion to another state. {@code testsWaivedReason} says why an issue or
+ * Moves an issue, specification, or task to another state. {@code testsWaivedReason} says why an issue or
  * task without a test case is complete ({@link TestGate}). The owner at the admin console can also complete one whose cases are
  * not met, one without a passing verification record ({@code verificationWaivedReason}, {@link VerificationGate}) and one whose
  * required work rules were not checked ({@code rulesWaivedReason}, {@link WorkRuleCheckGate}); from anyone else these are refused.

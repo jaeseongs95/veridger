@@ -44,7 +44,7 @@ class LockOrderTest {
         List<Scope> reversed = new ArrayList<>(List.of(Scope.values()));
         Collections.reverse(reversed);
         assertThat(reversed.stream().sorted(LockOrder.SCOPE).map(Scope::name)).containsExactly(
-                "ADR_CREATE", "ADR_UPDATE", "CRITERION_CREATE", "CRITERION_UPDATE", "DELIVERABLE_ADD", "DELIVERABLE_EDIT",
+                "ADR_CREATE", "ADR_UPDATE", "DELIVERABLE_ADD", "DELIVERABLE_EDIT",
                 "ISSUE_CREATE", "ISSUE_UPDATE", "MILESTONE_CREATE", "MILESTONE_UPDATE", "READ", "RULE_PROPOSE", "RULE_PUBLISH",
                 "SPEC_CREATE", "SPEC_UPDATE", "TASK_CREATE", "TASK_UPDATE", "TEST_SCOPE", "TEST_SYNC",
                 "TEST_UPLOAD", "VERIFICATION_REC", "VERIFY");

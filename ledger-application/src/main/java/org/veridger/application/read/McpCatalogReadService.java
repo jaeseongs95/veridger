@@ -53,11 +53,6 @@ public class McpCatalogReadService {
         return lists.tasks(query);
     }
 
-    public Page<ListService.CriterionItem> criteria(String actor, ListService.CriteriaQuery query) {
-        readGate.openProjectRead(actor, query.project());
-        return lists.criteria(query);
-    }
-
     public TestReadService.View tests(String actor, TestReadService.Query query) {
         readGate.openProjectRead(actor, query.project());
         return tests.read(query);

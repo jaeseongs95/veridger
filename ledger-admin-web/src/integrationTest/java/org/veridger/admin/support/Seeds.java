@@ -221,25 +221,6 @@ public class Seeds {
         }
     }
 
-    public String criterion(Seeded seeded, String suffix, String milestone, String criterionCode) {
-        milestone(seeded, milestone);
-        return saves.save(AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion",
-                criterionId(seeded, suffix), 0L, criterionFields(seeded, milestone, criterionCode), REASON)).id();
-    }
-
-    private static String criterionId(Seeded seeded, String suffix) {
-        return seeded.code() + "-C-" + suffix;
-    }
-
-    private static FieldsInput criterionFields(Seeded seeded, String milestone, String criterionCode) {
-        Map<String, String> fields = new LinkedHashMap<>();
-        fields.put("project_id", seeded.project());
-        fields.put("milestone_name", milestone);
-        fields.put("code", criterionCode);
-        fields.put("criterion_text", "criterion " + criterionCode);
-        return fieldsOf(fields);
-    }
-
     /** The issue that {@link #issue(Seeded, String)} saves, for {@link #saveAll}. */
     public static BatchOpInput newIssue(Seeded seeded, String title) {
         return new BatchOpInput.Save("issue", issueFields(seeded, title), REASON, null, 0L);
@@ -253,12 +234,6 @@ public class Seeds {
     /** The task that {@link #task(Seeded, String)} saves, for {@link #saveAll}. */
     public static BatchOpInput newTask(Seeded seeded, String title) {
         return new BatchOpInput.Save("task", taskFields(seeded, title), REASON, null, 0L);
-    }
-
-    /** The criterion that {@link #criterion} saves, for {@link #saveAll}; its milestone exists already. */
-    public static BatchOpInput newCriterion(Seeded seeded, String suffix, String milestone, String criterionCode) {
-        return new BatchOpInput.Save("criterion", criterionFields(seeded, milestone, criterionCode), REASON,
-                criterionId(seeded, suffix), 0L);
     }
 
     /** The test case that {@link #testCase} saves, for {@link #saveAll}. */
@@ -292,11 +267,7 @@ public class Seeds {
                 patch(raw, "purpose"),
                 patch(raw, "success_condition"),
                 patch(raw, "origin_ref"),
-                patch(raw, "origin_quote"),
-                patch(raw, "milestone_name"),
-                patch(raw, "goal_label"),
-                patch(raw, "code"),
-                patch(raw, "criterion_text"));
+                patch(raw, "origin_quote"));
     }
 
     private static Patch<String> patch(Map<String, String> raw, String key) {

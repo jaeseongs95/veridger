@@ -332,8 +332,7 @@ class AttachmentRecordWireTest {
             assertThat(property.description()).contains("attachment").doesNotStartWith("param.");
         }
         assertThat(inputs.get("ledger_review").required()).doesNotContain("evidence_uri");
-        for (String tool : List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_criterion_save",
-                "ledger_link")) {
+        for (String tool : List.of("ledger_issue_save", "ledger_spec_save", "ledger_task_save", "ledger_link")) {
             assertThat(inputs.get(tool).properties()).doesNotContainKey("attachment_id");
         }
     }

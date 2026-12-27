@@ -26,7 +26,7 @@ import org.veridger.application.support.Scenario;
 /**
  * The numbering of the milestones that the schema upgrade left with a temporary sort order (zero or below), on rows made as an
  * upgraded 14.x ledger holds them: milestones with the stored answer of the batch write that created them (exact), with history
- * rows that linked an item or created a criterion under their current name (an upper bound), with rows under an earlier name
+ * rows that linked an item under their current name (an upper bound), with rows under an earlier name
  * only, and with no record at all.
  */
 @VeridgerKind("INT")
@@ -62,12 +62,6 @@ class MilestoneOrderBackfillTest {
                 .param(Scenario.uuid()).param(response).param(java.sql.Timestamp.from(at)).update();
     }
 
-    private static void criterion(Scenario s, String project, String id, String milestoneId, String code) {
-        s.ctx().jdbc().sql("INSERT INTO milestone_criterion (id, id_key, project_id, code, criterion_text, state, version, "
-                + "created_by, milestone_id) VALUES (:id, :id, :project, :code, 'gate', 'UNKNOWN', 1, 'claude:old', :ms)")
-                .param("id", id).param("project", project).param("code", code).param("ms", milestoneId).update();
-    }
-
     /** The sort order of each milestone of the project, by id. */
     private static Map<String, Long> orders(Scenario s, String project) {
         Map<String, Long> out = new LinkedHashMap<>();
@@ -80,7 +74,7 @@ class MilestoneOrderBackfillTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8859")
     @Test
-    @DisplayName("MSO-04: the milestones without a record come first by their name as a person reads it, then the others by the earliest record: the answer of the batch write that created one wins over an earlier link under the same name, a link or a criterion creation under an earlier name is not matched, and a 15.0.0 creation row is exact")
+    @DisplayName("MSO-04: the milestones without a record come first by their name as a person reads it, then the others by the earliest record: the answer of the batch write that created one wins over an earlier link under the same name, a link or a creation under an earlier name is not matched, and a 15.0.0 creation row is exact")
     void theMilestonesAreNumberedByTheRecordsOfTheirCreation(Scenario s) {
         String project = s.projectId();
         String tag = Scenario.uuid().substring(0, 8);
@@ -105,11 +99,9 @@ class MilestoneOrderBackfillTest {
         // an answer that did not create the milestone (a link) gives no time; the link row is the upper bound
         receipt(s, "{\"project_id\":\"" + project + "\",\"milestone_id\":\"" + linked + "\",\"created\":false}", at(0));
         history(s, project, "TASK", "X-T-1", "LINK", "{\"milestone\":[null,\"linked\"]}", at(2));
-        // a criterion created under the current name is an upper bound; one created under another name is not matched
-        criterion(s, project, "X-C-1-" + tag, gated, "G-1");
-        criterion(s, project, "X-C-2-" + tag, gated, "G-2");
-        history(s, project, "CRITERION", "X-C-1-" + tag, "CREATE", "{\"milestone\":[null,\"gated\"]}", at(4));
-        history(s, project, "CRITERION", "X-C-2-" + tag, "CREATE", "{\"milestone\":[null,\"previous\"]}", at(0));
+        // an item created under the current name is an upper bound; one created under another name is not matched
+        history(s, project, "SPEC", "X-S-1-" + tag, "CREATE", "{\"milestone\":[null,\"gated\"]}", at(4));
+        history(s, project, "SPEC", "X-S-2-" + tag, "CREATE", "{\"milestone\":[null,\"previous\"]}", at(0));
         history(s, project, "MILESTONE", madeIn15, "CREATE", "{\"name\":[null,\"hist\"]}", at(5));
 
         List<Numbered> numbered = s.bean(MilestoneOrderBackfill.class).backfill();

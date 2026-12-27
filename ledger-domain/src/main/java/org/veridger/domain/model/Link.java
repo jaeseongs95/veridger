@@ -9,7 +9,7 @@ import org.veridger.domain.rule.HistoryEntity;
  * are deleted (an UNLINK), and the history keeps the story. The {@code entity_id} and {@code owner_key} of those rows are
  * built and read back by the application's history key ({@code HistoryKey}), the one owner of that format.
  */
-public sealed interface Link permits IssueTaskLink, IssueSpecLink, SpecTaskLink, IssueRelation, CriterionLink, IssueRuleLink {
+public sealed interface Link permits IssueTaskLink, IssueSpecLink, SpecTaskLink, IssueRelation, IssueRuleLink {
 
     HistoryEntity historyEntity();
 }

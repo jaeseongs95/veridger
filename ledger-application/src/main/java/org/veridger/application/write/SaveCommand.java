@@ -8,8 +8,8 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.VisibleText;
 
 /**
- * Create (expected version absent or 0) or edit (expected version of the row) an issue, specification, task, or
- * milestone criterion. A new issue, specification or task can be linked to a milestone named by its name
+ * Create (expected version absent or 0) or edit (expected version of the row) an issue, specification, or
+ * task. A new issue, specification or task can be linked to a milestone named by its name
  * ({@code milestone}), its id ({@code milestoneId}) or both (which must then name the same milestone).
  */
 public record SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,

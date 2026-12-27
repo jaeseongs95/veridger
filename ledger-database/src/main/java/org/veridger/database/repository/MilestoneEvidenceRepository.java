@@ -17,7 +17,7 @@ import org.veridger.domain.rule.HistoryOp;
 /**
  * What the ledger recorded about the creation of its milestones, for the numbering of milestones that an upgrade gave a
  * temporary sort order. It only reads: the receipts of the batch writes (the answer of a milestone operation names the
- * milestone id and whether it created it), the history rows that name a milestone, the criteria of a project, and the history
+ * milestone id and whether it created it), the history rows that name a milestone, and the history
  * rows of the milestones themselves (written from 15.0.0 on).
  */
 @Repository
@@ -28,7 +28,7 @@ public class MilestoneEvidenceRepository {
     public record Receipt(String authorId, String operationKey, String response, Instant createdAt) {
     }
 
-    /** A history row (by its id) of an issue, specification, task or criterion that names a milestone in its changes. */
+    /** A history row (by its id) of an issue, specification or task that names a milestone in its changes. */
     public record Mention(long id, String entity, String entityId, String op, String changes, Instant occurredAt) {
     }
 
@@ -42,15 +42,14 @@ public class MilestoneEvidenceRepository {
                         rs.getString("response"), Objects.requireNonNull(UtcTime.read(rs, "created_at")))).list();
     }
 
-    /** The creation and link rows of the items and criteria of {@code project} whose changes name a milestone. */
+    /** The creation and link rows of the items of {@code project} whose changes name a milestone. */
     public List<Mention> mentions(String project) {
         return jdbc.sql("""
                 SELECT id, entity, entity_id, op, changes, occurred_at FROM history
                 WHERE project_id = :project AND entity IN (:entities)
                   AND op IN (:operations) AND changes LIKE '%"milestone"%'
                 """).param("project", project)
-                .param("entities", List.of(HistoryEntity.ISSUE.name(), HistoryEntity.SPEC.name(), HistoryEntity.TASK.name(),
-                        HistoryEntity.CRITERION.name()))
+                .param("entities", List.of(HistoryEntity.ISSUE.name(), HistoryEntity.SPEC.name(), HistoryEntity.TASK.name()))
                 .param("operations", List.of(HistoryOp.CREATE.name(), HistoryOp.LINK.name()))
                 .query((rs, _) -> new Mention(rs.getLong("id"), rs.getString("entity"), rs.getString("entity_id"),
                         rs.getString("op"), rs.getString("changes"),
@@ -68,17 +67,6 @@ public class MilestoneEvidenceRepository {
                 .param("operation", HistoryOp.CREATE.name())
                 .query(rs -> {
                     out.put(rs.getString("entity_id"), Objects.requireNonNull(UtcTime.read(rs, "created_at")));
-                });
-        return out;
-    }
-
-    /** The milestone of each criterion of {@code project} (criterion id to milestone id). */
-    public Map<String, String> criterionMilestones(String project) {
-        Map<String, String> out = new HashMap<>();
-        jdbc.sql("SELECT id, milestone_id FROM milestone_criterion WHERE project_id = :project")
-                .param("project", project)
-                .query(rs -> {
-                    out.put(rs.getString("id"), rs.getString("milestone_id"));
                 });
         return out;
     }

@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -23,14 +22,18 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.MilestoneNameRepairService.Renamed;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.read.DateRange;
+import org.veridger.application.read.DetailService;
+import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.ListService;
-import org.veridger.application.read.ListService.CriteriaQuery;
+import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.domain.model.OwnerAuditEntry;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.ProjectId;
@@ -40,7 +43,7 @@ import org.veridger.testing.database.LockWaits;
 
 /**
  * The repair of milestone names that the name rule cannot address, on the rows the upgrade that unified project versions and
- * milestones leaves: a version name of up to 120 characters and release criterion milestone names with white space at an end or
+ * milestones leaves: a version name of up to 120 characters and names with white space at an end or
  * of white space only, next to milestones whose names already hold.
  */
 @VeridgerKind("INT")
@@ -62,18 +65,9 @@ class MilestoneNameRepairServiceTest {
                 .param("description", description).param("status", status).update();
     }
 
-    private static void insertCriterion(Scenario s, String id) {
-        s.ctx().jdbc().sql("""
-                INSERT INTO milestone_criterion (id, id_key, project_id, code, criterion_text, state, version,
-                                                 created_by, milestone_id)
-                VALUES (:id, :idKey, :project, :code, 'carried gate', 'UNKNOWN', 1, 'claude:legacy', :milestoneId)
-                """).param("id", id).param("idKey", id.toUpperCase(Locale.ROOT)).param("project", s.projectId())
-                .param("code", "GATE-A").param("milestoneId", "ms-ws-lead").update();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8856")
     @Test
-    @DisplayName("carried-over names that the name rule cannot address get deterministic unique names, criteria follow, the old names are audited, and the milestones are managed by name afterwards")
+    @DisplayName("carried-over names that the name rule cannot address get deterministic unique names, their items follow, the old names are audited, and the milestones are managed by name afterwards")
     void carriedOverNamesBecomeAddressable(Scenario s) {
         String project = s.projectId();
         MilestoneService service = s.bean(MilestoneService.class);
@@ -81,7 +75,6 @@ class MilestoneNameRepairServiceTest {
         service.add(project, "1.0", "current");
         service.add(project, "L".repeat(100), null);
         String current = milestones.find(project, "1.0").orElseThrow().id();
-        s.newCriterion("cur", "1.0", "GATE-A");
         insertMilestone(s, "ms-blank", "   ", null, "ARCHIVED");
         insertMilestone(s, "ms-ideo", "2.0　", null, "ACTIVE");
         insertMilestone(s, "ms-long", LONG, "legacy version", "ACTIVE");
@@ -89,8 +82,8 @@ class MilestoneNameRepairServiceTest {
         insertMilestone(s, "ms-trail", "1.0 ", null, "CLOSED");
         insertMilestone(s, "ms-quote", " a\" new_name=\"b", null, "ACTIVE");
         insertMilestone(s, "ms-ws-lead", " 1.0", null, "ACTIVE");
-        String carried = s.criterionId("carried");
-        insertCriterion(s, carried);
+        String carried = s.newIssue("carried work").id();
+        service.changeItemLink(project, "ms-ws-lead", HistoryEntity.ISSUE, carried, true);
         // before the repair a lookup by the normalized name reaches another milestone than the carried one
         assertThat(milestones.find(project, TextRule.MILESTONE_NAME.required(" 1.0")).orElseThrow().id()).isEqualTo(current);
 
@@ -115,7 +108,6 @@ class MilestoneNameRepairServiceTest {
         assertThat(milestones.findById(project, "ms-trail").orElseThrow().status()).isEqualTo(MilestoneStatus.CLOSED);
         assertThat(milestones.findById(project, "ms-long").orElseThrow().description()).isEqualTo("legacy version");
         assertThat(milestones.find(project, "1.0").orElseThrow().id()).isEqualTo(current);
-        assertThat(s.criterionMilestone(carried)).isEqualTo("1.0 (3)");
 
         List<OwnerAuditEntry> audit = s.bean(OwnerAuditRepository.class).findBySubjectOrderById(project).stream()
                 .filter(row -> row.operation() == OwnerAction.MILESTONE_RENAMED).toList();
@@ -125,13 +117,18 @@ class MilestoneNameRepairServiceTest {
                 "milestone_id=ms-long old_name=\"" + LONG + "\" new_name=\"" + cutLong + "\"",
                 "milestone_id=ms-quote old_name=\" a\\\" new_name=\\\"b\" new_name=\"a\\\" new_name=\\\"b\"");
 
-        // every carried milestone is now reached by its name: filtered, renamed, given a criterion
-        assertThat(s.bean(ListService.class).criteria(new CriteriaQuery(project, null, "1.0 (3)", 50, null)).items())
-                .extracting(ListService.CriterionItem::id).containsExactly(carried);
+        // every carried milestone is now reached by its name: filtered, renamed, given work
+        assertThat(s.bean(DetailService.class).issue(carried).milestones()).extracting(MilestoneRef::name)
+                .containsExactly("1.0 (3)");
+        assertThat(s.bean(ListService.class).issues(new IssuesQuery(project, null, null, null, null, null, null, null, null,
+                null, 50, null, "1.0 (3)"), DateRange.NONE).items()).extracting(ListService.IssueItem::id).containsExactly(carried);
         service.update(project, s.readMilestone(project, "ms-ws-lead"), "1.0-legacy", null);
         assertThat(milestones.findById(project, "ms-ws-lead").orElseThrow().name()).isEqualTo("1.0-legacy");
-        assertThat(s.criterionMilestone(carried)).isEqualTo("1.0-legacy");
-        assertThat(s.criterionMilestone(s.newCriterion("long", cutLong, "GATE-L").id())).isEqualTo(cutLong);
+        assertThat(s.bean(DetailService.class).issue(carried).milestones()).extracting(MilestoneRef::name)
+                .containsExactly("1.0-legacy");
+        service.changeItemMilestone(HistoryEntity.ISSUE, carried, cutLong, true);
+        assertThat(s.bean(DetailService.class).issue(carried).milestones()).extracting(MilestoneRef::name)
+                .containsExactlyInAnyOrder("1.0-legacy", cutLong);
         assertThat(milestones.find(project, "2.0").orElseThrow().id()).isEqualTo("ms-ideo");
 
         // a second run finds nothing to do and writes nothing

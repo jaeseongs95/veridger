@@ -21,6 +21,10 @@ and options of `ledger-cli` and `ledger-server-tool`, the [management API](admin
 schema that `migrate` leaves, the form of `_hostAttestation` and the transfer protocol of attachments. A breaking change is made only in a major version and is listed in the section "Upgrading & Breaking Changes" of its
 release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 
+One removal was made in a minor version, by a decision of the owner of the product: 18.2.0 removes the release criteria with their
+three tools, their two permissions, the entity `criterion` of the other tools and the command `criterion-version-links`. No release
+marked them as deprecated before. The milestone itself shows what is left before a release.
+
 ## Upgrade path
 
 An installation upgrades to a new major version only from the **last release of the previous major version**. 18.x upgrades from

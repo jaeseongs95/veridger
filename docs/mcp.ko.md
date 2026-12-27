@@ -15,12 +15,11 @@
 | `ledger_issue_save` | author | 명시적 파라미터(`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`)로 이슈를 만들거나 수정합니다 |
 | `ledger_spec_save` | author | 명세를 만들거나 수정합니다(`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | 작업을 만들거나 수정합니다(`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, 생성 시 `milestone` 또는 `milestone_id`, `id`, `expected_version`, `reason`); 작업을 만들 때는 `project_id`, `title`, `purpose`, `success_condition`이 필요하며 뒤의 둘은 빈 문자열도 됩니다 |
-| `ledger_criterion_save` | author | 마일스톤 기준을 만들거나 수정합니다(`project_id`, `id`, `milestone`, `milestone_id`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone`(이름)이나 `milestone_id`는 기존 `ACTIVE` 마일스톤을 가리켜야 하며, 둘 다 주면 같은 마일스톤이어야 합니다 |
 | `ledger_transition` | author | 작성자 채널 상태를 바꿉니다(`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | `issue`, `spec`, `task`에 새 산출물을 등록하며 선택으로 해결·완료를 보고하거나(`mark_done`), 기존 산출물의 점검 정보를 바꿉니다. 점검 정보를 바꾸거나 `mark_done=true`를 줄 때는 대상의 `expected_version`이 필요하고, 산출물을 더하기만 할 때는 필요 없습니다 |
 | `ledger_record_case` | author | 이슈 아래에 관찰된 사례를 추가합니다(`MERGED` 이슈는 거절되며 병합 대상을 알려 줍니다) |
 | `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
-| `ledger_link` | author | 이슈, 명세, 작업, 기준, 테스트 케이스와 그 마일스톤·명세를 연결(`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, `test_case_milestone`, `test_case_spec`, `issue_rule` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
+| `ledger_link` | author | 이슈, 명세, 작업, 테스트 케이스와 그 마일스톤·명세를 연결(`issue_task`, `issue_spec`, `spec_task`, `test_case_milestone`, `test_case_spec`, `issue_rule` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
 | `ledger_correct` | author | 이력 행이 잘못되었음을 표시합니다. 검증 기록의 `CREATE` 행에 쓰면 그 기록을 철회합니다 |
 | `ledger_batch` | author | 마일스톤 변경(`op=milestone`)과 테스트 케이스 단건 생성·수정(`op=test_case_save`), 이슈·작업 테스트 범위 선택자(`op=test_scope`), 프로젝트의 태그(`op=test_tag`, `create`, `rename`, `retire`, `restore`)를 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
 | `ledger_review` | reviewer | 확정된 `attachment_id`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다. |
@@ -52,18 +51,16 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 
 | 도구 | 내용 |
 |---|---|
-| `ledger_get` | 최대 200개 ID의 상태와 행 버전을 한 번에 조회합니다. `include_details=true`를 지정하면 최대 10개 ID의 이슈·명세·작업·기준·ADR 상세(ADR 상세는 `adr_details`)도 받습니다 |
-| `ledger_issue` | 이슈 하나와 산출물, 작업, 명세, 기준, 사례(병합된 이슈 포함), 관계, `owner_actor_id`(지정된 담당자만), 최근 이력을 보여 줍니다 |
-| `ledger_spec` | 명세 하나와 요약, 수용 기준, 상위·하위 명세, 산출물, 작업, 이슈, 기준, 최근 이력을 보여 줍니다 |
+| `ledger_get` | 최대 200개 ID의 상태와 행 버전을 한 번에 조회합니다. `include_details=true`를 지정하면 최대 10개 ID의 이슈·명세·작업·ADR 상세(ADR 상세는 `adr_details`)도 받습니다 |
+| `ledger_issue` | 이슈 하나와 산출물, 작업, 명세, 사례(병합된 이슈 포함), 관계, `owner_actor_id`(지정된 담당자만), 최근 이력을 보여 줍니다 |
+| `ledger_spec` | 명세 하나와 요약, 수용 기준, 상위·하위 명세, 산출물, 작업, 이슈, 최근 이력을 보여 줍니다 |
 | `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다. `ledger_issue`, `ledger_spec`, `ledger_task`는 그 항목의 검증 상태 `verification`도 함께 줍니다 |
-| `ledger_criterion` | 마일스톤 기준 하나와 마일스톤, 목표 라벨, 코드, 기준 문장, 상태, 연결된 작업·이슈·명세와 최근 변경 5건(`recent_changes`)을 보여 줍니다. `archived_version_links`는 소유자가 읽기 전용 보관 표에 복원한 12.x의 다른 버전 연결입니다(버전 이름과 ID, 마일스톤, `source`, `restored_at`. 없으면 생략) |
 | `ledger_history` | 추가 전용 이력과 영수증을 ID, ID 범위, 대상, 프로젝트, 마일스톤(`project`와 함께. 기록 당시 항목에 연결돼 있던 마일스톤으로 찾으며 그 마일스톤의 `test_run`, `test_case`, `test_scope` 이력 포함), 연산, 작성자, 기간으로 오래된 것부터 조회합니다. `at_from`이 없으면 ID 범위를 주어도 `at_to`(없으면 현재)까지 7일을 조회하고 적용한 `at_from`과 `at_to`를 응답에 돌려줍니다. `ids`와 `entity_id` 조회만 전체 이력을 읽습니다. `include_before`를 주면 `before_data`를 더합니다. 산출물·사례·연결 이력은 자체 `entity_id` 키를 가지므로(사례는 `<issue ID>\|<number>`) `project`나 `entity`로 찾습니다. 이력은 저장된 프로젝트에 속합니다. 이전 릴리스의 이력 중 업그레이드에서 프로젝트를 확실히 정할 수 없던 것은 어느 프로젝트에도 속하지 않으므로, 언제나 읽기 허용된 프로젝트로 제한되는 `ledger_history`에는 나열되지 않습니다. 이력은 자기 프로젝트에서 언제나 보이지만, 읽을 수 없는 프로젝트의 항목 ID(연결의 반대쪽, 병합된 이슈가 가리키는 이슈, 옮긴 명세가 그곳에서 가졌던 상위 명세)와 읽을 수 없는 프로젝트의 ID·마일스톤 이름은 `entity_id`, `changes`, `before_data`에서 모두 `(hidden)`으로 나옵니다. 사람이 쓴 글은 바꾸지 않습니다. 그런 ID가 든 키를 `entity_id`로 조회하면 없는 키와 똑같이 빈 목록이 나옵니다 |
 | `ledger_search` | 키워드 또는 `project`와 `milestone`으로 여러 유형의 항목 ID를 찾습니다. 키워드 조건은 `ANY`(기본) 또는 `ALL`입니다 |
 | `ledger_issues` | 프로젝트의 이슈를 상태, 심각도, 분류, 주의 종류, 담당, 마일스톤(`milestone`)으로 거릅니다 |
 | `ledger_specs` | 명세를 상태, 상위 ID, 우선순위, 담당, 주의 종류, `milestone`으로 거릅니다 |
 | `ledger_tasks` | 작업을 상태, 담당, 주의 종류, `milestone`으로 거릅니다 |
-| `ledger_criteria` | 출시 기준을 상태 또는 `milestone`으로 거릅니다 |
-| `ledger_attention` | 조치가 필요한 항목입니다(`project`와 `milestone` 필터 선택): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED`. 테스트 케이스를 쓰면 `RESOLVED_TESTS_WAIVED`·`DONE_TESTS_WAIVED`(충족된 케이스가 아니라 사유로 완료했고 아직 검증되거나 다시 전이되지 않음)와 `RESOLVED_THEN_FAILED`·`DONE_THEN_FAILED`(완료 뒤 게시된 결과에서 범위의 케이스가 실패하거나 오류)도 있습니다 |
+| `ledger_attention` | 조치가 필요한 항목입니다(`project`와 `milestone` 필터 선택): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`. 테스트 케이스를 쓰면 `RESOLVED_TESTS_WAIVED`·`DONE_TESTS_WAIVED`(충족된 케이스가 아니라 사유로 완료했고 아직 검증되거나 다시 전이되지 않음)와 `RESOLVED_THEN_FAILED`·`DONE_THEN_FAILED`(완료 뒤 게시된 결과에서 범위의 케이스가 실패하거나 오류)도 있습니다 |
 | `ledger_stats` | 한 프로젝트(선택 `milestone` 필터) 또는 전체의 상태별·심각도별 건수이며, `milestone`을 주면 마일스톤 `readiness` 요약을 함께 반환합니다. `bucket`을 `day`로 주면 UTC 일별 신규 건수를 더합니다. `project`가 없으면 `projects_by_kind`에 주 구분별 프로젝트 수를 한 번씩 세고, 구분이 없으면 `unspecified`로 셉니다 |
 | `ledger_projects` | 고정 `project` ID 또는 `display_name`에 포함된 문구로 프로젝트를 찾습니다. 응답의 `id`는 고정 ID, `code`는 항목 ID 접두사, `display_name`은 현재 표시명, `title`은 설명(`display_name`과 같으면 생략)입니다. `include_milestones=true`로 마일스톤 준비 현황 요약을 조회합니다(`include_inactive=true`로 `CLOSED`·`ARCHIVED` 포함). 프로젝트마다 `attributes`(속성 이름별 값, `kind`는 첫 코드가 주 구분), `tests_enabled`, `test_gate`가 있고, `include_attribute_defs=true`이면 정의 목록(`attribute_defs`)을 더합니다. 속성을 쓰는 MCP 도구는 없습니다 |
 | `ledger_codes` | 공통코드 전체 한·영 정의를 조회합니다(도구 스키마에는 간결한 코드 라벨과 관계 방향만 표시). 폐기한 코드는 `include_inactive`를 주면 포함됩니다. 코드에는 값이 있는 속성 열(`attributes`)과 그룹이 정한 열 이름(`attribute_labels`)이 있습니다 |
@@ -74,7 +71,7 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 | `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 케이스 하나의 모든 본문, 마일스톤과 명세, 그것을 확인하는 테스트 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
 | `ledger_rules` | 프로젝트에 적용 중인 게시된 작업 규칙을 조회합니다(`project`, `format` `json` 또는 `markdown`, `lang` `ko` 또는 `en`, 선택 `since_rev`, `phase`, `role`, `include_text`). 현재 `rules_rev`, 정규 `rules_sha256`, `rules_enforce`와 정렬된 규칙 목록을 돌려줍니다 |
 
-목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다. 기준은 생성 시각이 없으므로 둘 중 하나라도 주면 검색에서 빠집니다(범위와 함께 기준만 검색하면 결과가 없습니다). 보관 처리한 마일스톤의 기준은 `ledger_criteria`, `ledger_search`와 `ledger_stats`의 건수에서 빠지며, ID로는 `ledger_criterion`이나 `ledger_get`으로 조회합니다.
+목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다.
 1.x의 `execute_sql_reader`와 `search_objects_reader` 도구는 제거되었으므로 위의 읽기 도구를 사용합니다.
 
 모든 MCP 도구에서 `fields`로 `data` 안의 필요한 경로를 최대 16개 지정할 수 있습니다. 일괄 변경 전에
@@ -99,9 +96,7 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 항목 ID를 최대 200개까지 받습니다. 항목 연결·해제에는 유형별로 `issue_update`, `spec_update`, `task_update` 권한과
 `ACTIVE` 상태의 마일스톤이 필요합니다(`CLOSED`·`ARCHIVED` 마일스톤은 `MILESTONE_NOT_ACTIVE`로 거절됩니다). 사유는 작업의 `reason`
 또는 배치의 `default_reason`으로 지정하세요. 새 항목을 만들며 바로 `ACTIVE` 마일스톤에 연결할 때는 `ledger_issue_save`,
-`ledger_spec_save`, `ledger_task_save` 또는 `ledger_batch`의 `op=save`에 `milestone`이나 `milestone_id`(둘 다 주면 같은 마일스톤)를 지정합니다. 출시 기준은
-`ledger_criterion_save`의 `milestone`이나 `milestone_id`로 하나의 마일스톤에 속합니다(둘 다 주면 같은 마일스톤이어야
-하며, 아니면 현재 이름을 담아 `milestone_id`에 `VALIDATION_FAILED`를 돌려줍니다).
+`ledger_spec_save`, `ledger_task_save` 또는 `ledger_batch`의 `op=save`에 `milestone`이나 `milestone_id`(둘 다 주면 같은 마일스톤)를 지정합니다.
 
 새 이름, 새 설명, 이동에는 `expected_version`도 필요합니다. `ledger_projects(include_milestones=true)`가 마일스톤과 함께
 보여 주는 `version`을 넣습니다. 읽은 뒤에 다른 사람이 마일스톤을 바꾸었으면 `VERSION_CONFLICT`로 거절되므로 다시 읽고 새로
@@ -124,15 +119,13 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 마일스톤 등록·이름 변경·설명 변경·이동은 각각 그 마일스톤의 이력 행 하나를 남깁니다(`ledger_history`의
 `entity=milestone`). 이동으로 자리가 밀린 마일스톤에는 이력을 남기지 않습니다.
 
-프로젝트 순서대로 나열한 활성 마일스톤 목록(각각 `milestone_id`, `version`, `sort_order`)과 미완료·전체 항목 건수(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) 및
-기준 준비 현황 요약은 `ledger_projects(project=..., include_milestones=true)`에서 조회합니다
+프로젝트 순서대로 나열한 활성 마일스톤 목록(각각 `milestone_id`, `version`, `sort_order`)과 미완료·전체 항목 건수(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`)는
+ `ledger_projects(project=..., include_milestones=true)`에서 조회합니다
 (`include_inactive=true`로 `CLOSED`·`ARCHIVED` 마일스톤도 함께 조회). `closed_without_verification`은 `NOT_AN_ISSUE`나 `MERGED`로 닫은 연결된 이슈와
-`CANCELLED`가 된 연결된 명세·작업의 수이며, `ledger_stats`도 마일스톤 하나를 지정하면 알려 줍니다. 준비 상태는 이 항목들을 끝난 것으로 셉니다. 아무도 검증하지는 않았습니다. 준비 현황과 차단 요인(`CRITERION_NOT_MET`,
-`CRITERION_COMPLETED_NOT_VERIFIED`)은 `ledger_stats`·`ledger_attention`에 `project`와 `milestone`을 지정해 확인하고,
+`CANCELLED`가 된 연결된 명세·작업의 수이며, `ledger_stats`도 마일스톤 하나를 지정하면 알려 줍니다. 준비 상태는 이 항목들을 끝난 것으로 셉니다. 아무도 검증하지는 않았습니다. 준비 현황과 차단 요인은 `ledger_stats`·`ledger_attention`에 `project`와 `milestone`을 지정해 확인하고,
 여러 항목 유형을 한 번에 보려면 `ledger_search`에 `project`와 `milestone`을 지정하세요. `milestone`을 받는 모든
 조회는 `milestone_id`도 받습니다. 프로젝트에 없는 마일스톤은 `NOT_FOUND`이며, 둘 다 주면 같은 마일스톤이어야 합니다.
-ID를 알고 있으면 `ledger_get(include_details=true)`에서 연결된 마일스톤(이슈·명세·작업·ADR의 `milestones`는 각각 `milestone_id`와 `name`,
-출시 기준은 `milestone`과 `milestone_id`)을 함께 확인할 수 있습니다.
+ID를 알고 있으면 `ledger_get(include_details=true)`에서 연결된 마일스톤(이슈·명세·작업·ADR의 `milestones`는 각각 `milestone_id`와 `name`)을 함께 확인할 수 있습니다.
 장부 항목 두 개 사이의 관계는 `ledger_link`로 관리합니다.
 
 ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록은 `ledger_attention`, 집계는 `ledger_stats`를 사용합니다.
@@ -237,15 +230,13 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 | 권한 | 허용되는 작업 |
 |---|---|
-| `read` | MCP 읽기 도구(OAuth 세션의 경우 MCP 리소스·프롬프트 포함)로 프로젝트와 이슈·명세·작업·기준·결정 기록·검증·테스트·이력·통계·작업 규칙·연결 첨부를 조회합니다. 쓰기·검수 권한만으로는 조회할 수 없습니다. |
+| `read` | MCP 읽기 도구(OAuth 세션의 경우 MCP 리소스·프롬프트 포함)로 프로젝트와 이슈·명세·작업·결정 기록·검증·테스트·이력·통계·작업 규칙·연결 첨부를 조회합니다. 쓰기·검수 권한만으로는 조회할 수 없습니다. |
 | `issue_create` | `ledger_issue_save`로 새 이슈를 등록합니다. |
 | `issue_update` | 이슈 내용·작성자 상태를 바꾸고, 관찰 사례를 추가하거나 작업·다른 이슈·마일스톤 연결을 관리합니다. |
 | `spec_create` | `ledger_spec_save`로 새 명세를 등록합니다. |
 | `spec_update` | 명세 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 이슈·작업·마일스톤 연결을 관리합니다. |
 | `task_create` | `ledger_task_save`로 새 작업을 등록합니다. |
 | `task_update` | 작업 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 작성자 완료 보고를 철회하거나 마일스톤 연결을 관리합니다. |
-| `criterion_create` | `ledger_criterion_save`로 새 마일스톤 출시 기준을 등록합니다. |
-| `criterion_update` | 출시 기준 내용·작성자 상태를 바꾸거나 프로젝트를 옮기고, 이슈·명세·작업 연결을 관리합니다. |
 | `deliverable_create` | 새 산출물을 등록합니다. `mark_done=true`로 이슈 해결이나 명세·작업 완료를 보고할 수 있으며, 이때 대상의 `issue_update`, `spec_update`, `task_update`도 필요합니다. |
 | `deliverable_update` | 기존 산출물의 점검 정보나 감사 이력을 정정합니다. 대상의 상태는 유지됩니다. |
 | `verification_record` | `ledger_record_verification`으로 검증을 기록하거나 `ledger_correct`로 철회합니다. |
@@ -265,9 +256,8 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | 검수 상황 | 도구와 필요한 권한 |
 |---|---|
 | 이슈 `RESOLVED → VERIFIED`, 명세·작업 `COMPLETED → VERIFIED` | `ledger_review`에 `verify`, 근거, 독립 세션이 필요합니다. 이슈는 산출물도 필요합니다. |
-| 출시 기준을 `MET` 또는 `NOT_MET`로 판정 | `ledger_review`에 `verify`, 근거, 독립 세션이 필요합니다. |
-| 이슈 `RESOLVED → OPEN`, 명세·작업·출시 기준 `COMPLETED → ACTIVE`로 재작업 반려 | `ledger_review`에 `verify`, 근거, 독립 세션이 필요합니다. |
-| 반려 뒤 검수자 외에는 아무도 기록을 바꾸지 않은 동안 자신의 반려 번복: 이슈 `OPEN → RESOLVED` 또는 `OPEN → VERIFIED`, 명세·작업 `ACTIVE → COMPLETED` 또는 `ACTIVE → VERIFIED`, 출시 기준 `ACTIVE → COMPLETED` | `ledger_review`에 `verify`, 근거, 독립 세션이 필요하며 반려와 같은 규칙입니다. 이력 행은 검수 결정입니다. 검수자 외의 편집·상태 변경·정정·산출물·관측 사례가 있으면 번복할 수 없고 작업자가 다시 보고해야 하며, 그 외에 `OPEN`·`ACTIVE`는 `VERIFIED`로 갈 수 없습니다. |
+| 이슈 `RESOLVED → OPEN`, 명세·작업 `COMPLETED → ACTIVE`로 재작업 반려 | `ledger_review`에 `verify`, 근거, 독립 세션이 필요합니다. |
+| 반려 뒤 검수자 외에는 아무도 기록을 바꾸지 않은 동안 자신의 반려 번복: 이슈 `OPEN → RESOLVED` 또는 `OPEN → VERIFIED`, 명세·작업 `ACTIVE → COMPLETED` 또는 `ACTIVE → VERIFIED` | `ledger_review`에 `verify`, 근거, 독립 세션이 필요하며 반려와 같은 규칙입니다. 이력 행은 검수 결정입니다. 검수자 외의 편집·상태 변경·정정·산출물·관측 사례가 있으면 번복할 수 없고 작업자가 다시 보고해야 하며, 그 외에 `OPEN`·`ACTIVE`는 `VERIFIED`로 갈 수 없습니다. |
 | 작업 `VERIFIED → ACTIVE`와 같은 판정 철회 | `ledger_review`에 `verify`와 근거가 필요합니다. |
 | 판정 철회와 함께 명세·작업 취소 또는 이슈 기각·분쟁 | `ledger_review`에 `verify`, 해당 항목의 수정 권한, 근거가 필요합니다. |
 | `VERIFIED` 이슈를 다른 이슈에 병합 | 두 단계입니다. 검수자가 `ledger_review`에 `verify`와 근거로 이슈를 `OPEN`으로 되돌립니다. 그다음 `ledger_transition`에 `to` `MERGED`와 `merged_into`를 주어 병합하며, 양쪽 프로젝트의 `issue_update`가 필요합니다. `ledger_review`는 병합 대상을 받지 않아 병합할 수 없습니다. |
@@ -282,7 +272,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `verify`만 가진 검수자가 담당자를 지정하거나 일반 작성자 상태를 변경 | `SESSION_NOT_GRANTED`와 해당 항목의 수정 권한 |
 | 세션에 활성 권한이 하나도 없는 프로젝트의 항목을 ID로 지정해 쓰기 | `NOT_FOUND`. 없는 ID일 때와 똑같습니다 |
 | 세션에 활성 권한이 하나도 없는 프로젝트를 지정해 쓰기(프로젝트가 있든 없든) | `SESSION_NOT_GRANTED` |
-| `ledger_transition`에 `VERIFIED`, `MET`, `NOT_MET`를 목표 상태로 지정 | `VALIDATION_FAILED` |
+| `ledger_transition`에 `VERIFIED`를 목표 상태로 지정 | `VALIDATION_FAILED` |
 | 작성자 연산으로 기존 검증 상태를 되돌림 | `VERIFY_NEEDS_REVIEWER_LOGIN` |
 | 작업에 참여한 세션이 해당 보고를 승인 또는 반려 | `SAME_SESSION` |
 | 새 산출물 또는 파일 근거 참조에 확정 `attachment_id`가 없음 | `VALIDATION_FAILED` (`attachment_id`) |

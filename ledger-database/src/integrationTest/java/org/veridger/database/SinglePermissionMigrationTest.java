@@ -47,7 +47,7 @@ class SinglePermissionMigrationTest {
             Scope.MILESTONE_UPDATE);
     private static final List<Scope> OF_SPEC = List.of(Scope.ADR_CREATE, Scope.ADR_UPDATE, Scope.SPEC_CREATE,
             Scope.SPEC_UPDATE);
-    private static final List<Scope> OF_TASK = List.of(Scope.CRITERION_CREATE, Scope.CRITERION_UPDATE, Scope.TASK_CREATE,
+    private static final List<Scope> OF_TASK = List.of(Scope.TASK_CREATE,
             Scope.TASK_UPDATE);
     private static final List<Scope> OF_DELIVERABLE = List.of(Scope.DELIVERABLE_ADD, Scope.DELIVERABLE_EDIT,
             Scope.VERIFICATION_REC);

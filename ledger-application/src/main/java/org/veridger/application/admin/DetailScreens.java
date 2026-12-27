@@ -40,7 +40,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * The detail screens of the console: the page of one issue, specification, task or milestone criterion with the panel that moves
+ * The detail screens of the console: the page of one issue, specification or task with the panel that moves
  * it to another state, the change of that state, and the attaching of an issue, specification or task to a milestone.
  * A refusal shows the page again with the reason and, for a change of the state, the form as it was sent.
  */
@@ -119,11 +119,6 @@ public class DetailScreens {
         return withStatusPanel(taskModel(id), HistoryEntity.TASK, id, null);
     }
 
-    @Transactional(readOnly = true)
-    public PageModel criterion(String id) {
-        return withStatusPanel(criterionModel(id), HistoryEntity.CRITERION, id, null);
-    }
-
     /** Attaches the issue to the milestone of the name, or detaches it ({@code remove}); {@code failure} gets the issue page. */
     public void changeIssueMilestone(String id, String name, boolean remove, FailurePage<PageModel> failure) {
         failure.show(() -> withStatusPanel(issueModel(id), HistoryEntity.ISSUE, id, null));
@@ -155,11 +150,6 @@ public class DetailScreens {
     /** Moves the task to another state as the owner; returns the required work rules that the completion went past. */
     public List<MissingRule> changeTaskStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
         return change(owner, form, failure, this::taskModel);
-    }
-
-    /** Moves the release gate (milestone criterion) to another state as the owner. */
-    public void changeCriterionStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
-        change(owner, form, failure, this::criterionModel);
     }
 
     private List<MissingRule> change(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure,
@@ -213,8 +203,6 @@ public class DetailScreens {
                     d.version(), false);
             case DetailService.TaskDetail d -> transitions.choices(HistoryEntity.TASK.token(), d.id(), d.state(),
                     d.version(), false);
-            case DetailService.CriterionDetail d -> transitions.choices(HistoryEntity.CRITERION.token(), d.id(),
-                    d.state(), d.version(), false);
             case null, default -> transitions.choices(entity.token(), id);
         };
     }
@@ -344,14 +332,5 @@ public class DetailScreens {
     private Map<String, List<AttachmentFile>> attachedFiles(Stream<@Nullable String> attachmentIds) {
         List<String> ids = attachmentIds.filter(Objects::nonNull).distinct().toList();
         return attachmentPanels.downloadableFilesByAttachment(ids);
-    }
-
-    private PageModel criterionModel(String id) {
-        var criterion = details.criterion(id);
-        var sessions = pageSessions.of(Stream.concat(Stream.of(criterion.createdBy()),
-                criterion.recentChanges().stream().map(ChangeSummary::author)));
-        Map<String, @Nullable Object> model = new LinkedHashMap<>();
-        model.put("criterion", criterion);
-        return new PageModel(model, sessions);
     }
 }

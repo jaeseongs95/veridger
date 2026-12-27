@@ -47,11 +47,6 @@ class ProvenanceTest {
                                 .param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single(),
                         s -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE project_id = ? AND created_by <> ?")
                                 .param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single()),
-                new Created("criterion",
-                        s -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_criterion WHERE project_id = ? "
-                                + "AND created_by = ?").param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single(),
-                        s -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_criterion WHERE project_id = ? "
-                                + "AND created_by <> ?").param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single()),
                 new Created("issue_task",
                         s -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE task_id IN "
                                 + "(SELECT id FROM task WHERE project_id = ?) AND created_by = ?")
@@ -79,13 +74,6 @@ class ProvenanceTest {
                                 .param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single(),
                         s -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE a IN "
                                 + "(SELECT id FROM issue WHERE project_id = ?) AND created_by <> ?")
-                                .param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single()),
-                new Created("criterion_link",
-                        s -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id IN "
-                                + "(SELECT id FROM milestone_criterion WHERE project_id = ?) AND created_by = ?")
-                                .param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single(),
-                        s -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id IN "
-                                + "(SELECT id FROM milestone_criterion WHERE project_id = ?) AND created_by <> ?")
                                 .param(s.projectId()).param(Scenario.AUTHOR).query(Long.class).single()));
     }
 
@@ -98,14 +86,11 @@ class ProvenanceTest {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Save("task", Fields.of(s.taskFields("t")), Scenario.REASON, s.taskId(1), null),
                 new BatchOpInput.Save("spec", Fields.of(s.specFields("sp")), Scenario.REASON, s.specId(1), null),
-                new BatchOpInput.Save("criterion", Fields.of(s.criterionFields("r", "c")), Scenario.REASON,
-                        s.criterionId("1"), null),
                 new BatchOpInput.Save("issue", Fields.of(s.issueFields("second")), Scenario.REASON, null, null),
                 new BatchOpInput.Link("issue_task", i1.id(), s.taskId(1), Scenario.REASON, null),
                 new BatchOpInput.Link("issue_spec", i1.id(), s.specId(1), Scenario.REASON, null),
                 new BatchOpInput.Link("spec_task", s.specId(1), s.taskId(1), Scenario.REASON, null),
-                new BatchOpInput.Link("blocks", i1.id(), s.issueId(2), Scenario.REASON, null),
-                new BatchOpInput.Link("criterion_task", s.criterionId("1"), s.taskId(1), Scenario.REASON, null)));
+                new BatchOpInput.Link("blocks", i1.id(), s.issueId(2), Scenario.REASON, null)));
         assertThat(createdRows()).allSatisfy(created -> {
             assertThat(created.byAuthor().applyAsLong(s)).as(created.name()).isPositive();
             assertThat(created.byOther().applyAsLong(s)).as(created.name()).isZero();

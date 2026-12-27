@@ -25,7 +25,7 @@ import org.veridger.domain.value.ProjectId;
 @Repository
 public class AttentionQueryRepository {
 
-    /** One item: its kind, the id of the issue, spec, task, or criterion and its project. */
+    /** One item: its kind, the id of the issue, spec, or task and its project. */
     public record Item(AttentionKind kind, String id, String projectId) {
     }
 
@@ -39,6 +39,7 @@ public class AttentionQueryRepository {
 
     private static final Comparator<Item> ITEM_ORDER = Comparator
             .comparing((Item item) -> item.kind().name())
+            .thenComparingInt((Item item) -> item.id().length())
             .thenComparing(Item::id);
 
     private final JdbcClient jdbc;
@@ -83,7 +84,7 @@ public class AttentionQueryRepository {
                 bindAfterId = (cmp == 0);
             }
             String limitedSql = sqlBuilder.applyLimit(
-                    AttentionSql.branch(kind, scope, hasMilestone, bindAfterId) + " ORDER BY id", ":row_count");
+                    AttentionSql.branch(kind, scope, hasMilestone, bindAfterId) + " ORDER BY LENGTH(id), id", ":row_count");
             return runPage(limitedSql, project, milestoneId, allowedProjects, 1, maxRows, after, bindAfterId);
         }
         List<String> branches = new ArrayList<>();
@@ -106,7 +107,7 @@ public class AttentionQueryRepository {
             return new KeysetPage<>(List.of(), false);
         }
         String limitedSql = sqlBuilder.applyLimit(
-                "SELECT kind, id, project_id FROM (" + String.join(" UNION ALL ", branches) + ") a ORDER BY kind, id",
+                "SELECT kind, id, project_id FROM (" + String.join(" UNION ALL ", branches) + ") a ORDER BY kind, LENGTH(id), id",
                 ":row_count");
         return runPage(limitedSql, project, milestoneId, allowedProjects, branches.size(), maxRows, after, bindAfterId);
     }
@@ -138,7 +139,8 @@ public class AttentionQueryRepository {
         JdbcClient.StatementSpec spec = jdbc.sql(limitedSql).param("row_count", limit);
         spec = bindScope(spec, project, milestoneId, allowedChunk);
         if (bindAfterId) {
-            spec = spec.param("afterId", Objects.requireNonNull(after, "after").id());
+            String afterId = Objects.requireNonNull(after, "after").id();
+            spec = spec.param("afterId", afterId).param("afterLength", afterId.length());
         }
         return spec.query((rs, _) -> new Item(AttentionKind.valueOf(rs.getString("kind")),
                 rs.getString("id"), rs.getString("project_id"))).list();

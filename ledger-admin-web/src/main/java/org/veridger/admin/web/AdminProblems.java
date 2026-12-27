@@ -13,6 +13,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.ErrorSubjects;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
@@ -91,9 +92,6 @@ public class AdminProblems {
             Map.entry("acceptance_criteria", "milestones.acceptance"),
             Map.entry("purpose", "milestones.purpose"),
             Map.entry("success_condition", "milestones.successCondition"),
-            Map.entry("criterion_code", "criteria.code"),
-            Map.entry("goal_label", "milestones.goal"),
-            Map.entry("criterion_text", "milestones.criterionText"),
             Map.entry("category", "common.category"),
             Map.entry("severity", "common.severity"),
             Map.entry("reason", "history.reason"),
@@ -289,11 +287,11 @@ public class AdminProblems {
     public @Nullable String pageDetail(LedgerException failure, ProblemDetail problem, Locale locale) {
         return switch (failure) {
             case ConflictException conflict when conflict.code() == ConflictCode.DUPLICATE_KEY ->
-                messages.getMessage("form.taken", new Object[0], locale);
+                messages.getMessage("form.taken", new Object[0], problem.getDetail(), locale);
             case ConflictException conflict when isOutdated(conflict) ->
-                messages.getMessage("form.outdated", new Object[0], locale);
-            case LookupException lookup when lookup.code() == LookupCode.NOT_FOUND ->
-                messages.getMessage("form.notFound", new Object[] {lookup.args().getLast()}, locale);
+                messages.getMessage("form.outdated", new Object[0], problem.getDetail(), locale);
+            case LookupException lookup when lookup.code() == LookupCode.NOT_FOUND && !lookup.args().isEmpty() ->
+                messages.getMessage("form.notFound", new Object[] {lookup.args().getLast()}, problem.getDetail(), locale);
             default -> problem.getDetail();
         };
     }
@@ -315,7 +313,8 @@ public class AdminProblems {
 
     private ProblemDetail plain(LedgerException failure, List<String> args, Locale locale) {
         MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
-                new String[] {failure.code().messageKey()}, args.toArray(), failure.code().token());
+                new String[] {failure.code().messageKey()}, ErrorSubjects.arguments(failure.code(), args),
+                failure.code().token());
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, messages.getMessage(resolvable, locale));
     }
 

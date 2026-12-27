@@ -39,11 +39,9 @@ class ClosedSetsTest {
                 "COMPLETED", "VERIFIED", "CANCELLED");
         assertThat(names(TaskState.class)).containsExactlyInAnyOrder("UNKNOWN", "PLANNED", "ACTIVE", "BLOCKED",
                 "COMPLETED", "VERIFIED", "CANCELLED");
-        assertThat(names(CriterionState.class)).containsExactlyInAnyOrder("UNKNOWN", "PLANNED", "ACTIVE",
-                "COMPLETED", "MET", "NOT_MET");
         assertThat(Scope.assignable()).extracting(Scope::token).containsExactly(
                 "read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create", "task_update",
-                "criterion_create", "criterion_update", "deliverable_create", "deliverable_update",
+                "deliverable_create", "deliverable_update",
                 "milestone_create", "milestone_update", "adr_create", "adr_update", "verification_record", "verify",
                 "test_sync", "test_upload", "test_scope", "rule_propose", "rule_publish");
         assertThat(Scope.READ.isWriteScope()).isFalse();
@@ -77,8 +75,6 @@ class ClosedSetsTest {
         assertThat(LinkKind.ofToken("issue_task")).isEqualTo(LinkKind.ISSUE_TASK);
         assertThat(LinkKind.ofToken("issue_spec")).isEqualTo(LinkKind.ISSUE_SPEC);
         assertThat(LinkKind.ofToken("spec_task")).isEqualTo(LinkKind.SPEC_TASK);
-        assertThat(LinkKind.ofToken("criterion_issue")).isEqualTo(LinkKind.CRITERION_ISSUE);
-        assertThat(LinkKind.ofToken("criterion_spec")).isEqualTo(LinkKind.CRITERION_SPEC);
         assertThat(LinkKind.ofToken("test_case_spec")).isEqualTo(LinkKind.TEST_CASE_SPEC);
         assertThat(LinkKind.ofToken("related")).isEqualTo(LinkKind.RELATION);
     }

@@ -12,7 +12,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationException;
 
-/** DOM-006, DOM-036, DOM-047: the free-text ids of tasks, specs and criteria, and the number of a server-issued one. */
+/** DOM-006, DOM-036, DOM-047: the free-text ids of tasks and specs, and the number of a server-issued one. */
 @VeridgerKind("UNIT")
 class EntityIdTest {
 
@@ -29,7 +29,6 @@ class EntityIdTest {
         Expect.assertInvalid(() -> SpecId.of(" "));
         Expect.assertInvalid(() -> TaskId.of(null));
         Expect.assertInvalid(() -> SpecId.of(null));
-        Expect.assertInvalid(() -> CriterionId.of(null));
         assertThat(TaskId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-T-0007");
         assertThat(SpecId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-S-0007");
     }
@@ -68,15 +67,13 @@ class EntityIdTest {
     void dom036_freeTextIdsAreKept() {
         for (String ok : List.of("E2E-I-0001", "E2E-T-1", "E2E-T|PIPE", "OLD-PIPE-C|A", "OLD-C-1", "E2E-t-1", "Abc",
                 "AGS:A01", "AGS:A07-a", "USER_BACKLOG:revision58:task:ledger-storage-reliability-design",
-                "AGS:criterion:milestone-check-01",
+                "AGS:gate:milestone-check-01",
                 "a#b/c.d:e_f-g|h", "x", "a".repeat(120), "가".repeat(120))) {
             assertThat(EntityId.of(ok).value()).isEqualTo(ok);
             assertThat(TaskId.of(ok).value()).isEqualTo(ok);
             assertThat(SpecId.of(ok).value()).isEqualTo(ok);
-            assertThat(CriterionId.of(ok).value()).isEqualTo(ok);
             assertThat(TaskId.parse(ok)).isPresent();
             assertThat(SpecId.parse(ok)).isPresent();
-            assertThat(CriterionId.parse(ok)).isPresent();
         }
         String zeroWidthSpace = "A\u200BB";
         for (String bad : List.of("", " ", "   ", "a".repeat(121), "AGS A01", "A\tB", "A\nB", "A\r\nB", "A\u00A0B",
@@ -85,10 +82,8 @@ class EntityIdTest {
             assertThat(refused.issues().getFirst().reason().name()).as("reason for %s", bad).isEqualTo("MUST_BE_ID");
             Expect.assertInvalid(() -> TaskId.of(bad));
             Expect.assertInvalid(() -> SpecId.of(bad));
-            Expect.assertInvalid(() -> CriterionId.of(bad));
             assertThat(TaskId.parse(bad)).isEmpty();
             assertThat(SpecId.parse(bad)).isEmpty();
-            assertThat(CriterionId.parse(bad)).isEmpty();
         }
         assertThat(IssueId.of("AGS-I-0001").value()).isEqualTo("AGS-I-0001");
         ValidationException lower = (ValidationException) Expect.invalid(() -> IssueId.of("ags-i-0001"));
@@ -101,6 +96,5 @@ class EntityIdTest {
     void equalityOfIdsIsExact() {
         assertThat(TaskId.of("AGS:A07-a")).isNotEqualTo(TaskId.of("AGS:A07-A")).isEqualTo(TaskId.of("AGS:A07-a"));
         assertThat(SpecId.of("ags:s1")).isNotEqualTo(SpecId.of("AGS:S1"));
-        assertThat(CriterionId.of("ags:c1")).isNotEqualTo(CriterionId.of("AGS:C1"));
     }
 }

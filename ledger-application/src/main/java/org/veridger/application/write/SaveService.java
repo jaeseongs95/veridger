@@ -14,7 +14,7 @@ import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.TextRule;
 
-/** Create or edit an issue, specification, task, or milestone criterion through the author channel. */
+/** Create or edit an issue, specification, or task through the author channel. */
 @Service
 @Transactional
 @RequiredArgsConstructor

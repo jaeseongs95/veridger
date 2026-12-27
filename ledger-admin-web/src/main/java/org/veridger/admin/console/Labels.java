@@ -14,7 +14,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.application.admin.ChoiceLists;
-import org.veridger.application.admin.CriterionVersionLinkService;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.CodeView;
@@ -29,7 +28,6 @@ import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
@@ -98,11 +96,14 @@ public class Labels {
             "alternatives", "adr.alternatives",
             "consequences", "adr.consequences");
 
-    private static final Map<String, String> ARCHIVED_LINK_SOURCE_KEYS = Map.of(
-            // written by the backup import of an earlier version; no source of today writes it
-            "BACKUP", "criteria.detail.archivedSource.BACKUP",
-            CriterionVersionLinkService.Source.HISTORY_KEEP.name(), "criteria.detail.archivedSource.HISTORY_KEEP",
-            CriterionVersionLinkService.Source.HISTORY.name(), "criteria.detail.archivedSource.HISTORY");
+    /** The states that the history of a release criterion of an earlier release names. */
+    private static final Map<String, String> CRITERION_STATE_KEYS = Map.of(
+            "UNKNOWN", "criterion.state.UNKNOWN",
+            "PLANNED", "criterion.state.PLANNED",
+            "ACTIVE", "criterion.state.ACTIVE",
+            "COMPLETED", "criterion.state.COMPLETED",
+            "MET", "criterion.state.MET",
+            "NOT_MET", "criterion.state.NOT_MET");
 
     private static final Map<String, String> ATTENTION_KEYS = Map.ofEntries(
             Map.entry(AttentionKind.OPEN_WITH_DELIVERABLE.name(), "attention.OPEN_WITH_DELIVERABLE"),
@@ -111,8 +112,6 @@ public class Labels {
             Map.entry(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED.name(), "attention.SPEC_COMPLETED_NOT_VERIFIED"),
             Map.entry(AttentionKind.TASK_UNKNOWN.name(), "attention.TASK_UNKNOWN"),
             Map.entry(AttentionKind.DONE_NOT_VERIFIED.name(), "attention.DONE_NOT_VERIFIED"),
-            Map.entry(AttentionKind.CRITERION_NOT_MET.name(), "attention.CRITERION_NOT_MET"),
-            Map.entry(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED.name(), "attention.CRITERION_COMPLETED_NOT_VERIFIED"),
             Map.entry(AttentionKind.RESOLVED_TESTS_WAIVED.name(), "attention.RESOLVED_TESTS_WAIVED"),
             Map.entry(AttentionKind.RESOLVED_THEN_FAILED.name(), "attention.RESOLVED_THEN_FAILED"),
             Map.entry(AttentionKind.DONE_TESTS_WAIVED.name(), "attention.DONE_TESTS_WAIVED"),
@@ -219,7 +218,6 @@ public class Labels {
             "issue", "grants.group.issue",
             "spec", "grants.group.spec",
             "task", "grants.group.task",
-            "criterion", "grants.group.criterion",
             "deliverable", "grants.group.deliverable",
             "adr", "grants.group.adr",
             "verification", "grants.group.verification",
@@ -231,7 +229,6 @@ public class Labels {
             "issue", "grants.matrix.col.issue",
             "spec", "grants.matrix.col.spec",
             "task", "grants.matrix.col.task",
-            "criterion", "grants.matrix.col.criterion",
             "deliverable", "grants.matrix.col.deliverable",
             "milestone", "grants.matrix.col.milestone",
             "adr", "grants.matrix.col.adr",
@@ -258,8 +255,6 @@ public class Labels {
             Map.entry(Scope.SPEC_UPDATE.token(), "grants.scope.desc.spec_update"),
             Map.entry(Scope.TASK_CREATE.token(), "grants.scope.desc.task_create"),
             Map.entry(Scope.TASK_UPDATE.token(), "grants.scope.desc.task_update"),
-            Map.entry(Scope.CRITERION_CREATE.token(), "grants.scope.desc.criterion_create"),
-            Map.entry(Scope.CRITERION_UPDATE.token(), "grants.scope.desc.criterion_update"),
             Map.entry(Scope.DELIVERABLE_ADD.token(), "grants.scope.desc.deliverable_create"),
             Map.entry(Scope.DELIVERABLE_EDIT.token(), "grants.scope.desc.deliverable_update"),
             Map.entry(Scope.MILESTONE_CREATE.token(), "grants.scope.desc.milestone_create"),
@@ -282,8 +277,6 @@ public class Labels {
             Map.entry(Scope.SPEC_UPDATE.token(), "grants.scope.help.spec_update"),
             Map.entry(Scope.TASK_CREATE.token(), "grants.scope.help.task_create"),
             Map.entry(Scope.TASK_UPDATE.token(), "grants.scope.help.task_update"),
-            Map.entry(Scope.CRITERION_CREATE.token(), "grants.scope.help.criterion_create"),
-            Map.entry(Scope.CRITERION_UPDATE.token(), "grants.scope.help.criterion_update"),
             Map.entry(Scope.DELIVERABLE_ADD.token(), "grants.scope.help.deliverable_create"),
             Map.entry(Scope.DELIVERABLE_EDIT.token(), "grants.scope.help.deliverable_update"),
             Map.entry(Scope.MILESTONE_CREATE.token(), "grants.scope.help.milestone_create"),
@@ -329,7 +322,6 @@ public class Labels {
             Map.entry("specs", "nav.specs"),
             Map.entry("tasks", "nav.tasks"),
             Map.entry("milestones", "nav.milestones"),
-            Map.entry("criteria", "nav.criteria"),
             Map.entry("deliverables", "nav.deliverables"),
             Map.entry("history", "nav.history"),
             Map.entry("attachments", "nav.attachments"),
@@ -502,34 +494,6 @@ public class Labels {
         return lookup(ADR_PART_KEYS, part);
     }
 
-    /** Localized label for a {@link CriterionState} name. */
-    public String criterionState(@Nullable String value) {
-        if (!StringUtils.hasText(value)) {
-            return "";
-        }
-        Optional<CriterionState> parsed = Tokens.find(value, CriterionState.values());
-        if (parsed.isEmpty()) {
-            return value;
-        }
-        String key = switch (parsed.orElseThrow()) {
-            case UNKNOWN -> "criterion.state.UNKNOWN";
-            case PLANNED -> "criterion.state.PLANNED";
-            case ACTIVE -> "criterion.state.ACTIVE";
-            case COMPLETED -> "criterion.state.COMPLETED";
-            case MET -> "criterion.state.MET";
-            case NOT_MET -> "criterion.state.NOT_MET";
-        };
-        return message(key, value);
-    }
-
-    /**
-     * Localized label for where an archived 12.x link of a criterion to another version was restored from ({@code BACKUP},
-     * {@code HISTORY_KEEP} or {@code HISTORY}); another value is shown as it is.
-     */
-    public String archivedLinkSource(@Nullable String value) {
-        return lookup(ARCHIVED_LINK_SOURCE_KEYS, value);
-    }
-
     /** Localized label for a {@link HistoryEntity} token (e.g. {@code issue}, {@code task}). */
     public String entity(@Nullable String token) {
         if (!StringUtils.hasText(token)) {
@@ -604,7 +568,7 @@ public class Labels {
             case ISSUE -> issueStatus(stateValue);
             case SPEC -> specStatus(stateValue);
             case TASK -> taskState(stateValue);
-            case CRITERION -> criterionState(stateValue);
+            case CRITERION -> lookup(CRITERION_STATE_KEYS, stateValue);
             case ADR -> adrStatus(stateValue);
             case TEST_PLAN -> testPlanState(stateValue);
             case TEST_RUN -> testRunState(stateValue);
@@ -701,8 +665,6 @@ public class Labels {
             case SPEC_UPDATE -> "grants.scope.spec_update";
             case TASK_CREATE -> "grants.scope.task_create";
             case TASK_UPDATE -> "grants.scope.task_update";
-            case CRITERION_CREATE -> "grants.scope.criterion_create";
-            case CRITERION_UPDATE -> "grants.scope.criterion_update";
             case DELIVERABLE_ADD -> "grants.scope.deliverable_create";
             case DELIVERABLE_EDIT -> "grants.scope.deliverable_update";
             case MILESTONE_CREATE -> "grants.scope.milestone_create";

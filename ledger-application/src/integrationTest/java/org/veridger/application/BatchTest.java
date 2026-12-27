@@ -8,6 +8,7 @@ import static org.veridger.apptest.Refusals.refusal;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -40,6 +41,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OperationKey;
 
@@ -119,6 +121,24 @@ class BatchTest {
                 null, null, null)), "ops[0].expected_version");
         BatchOpInput noReason = new BatchOpInput.Save("issue", Fields.of(s.issueFields("x")), null, null, null);
         assertRefused(s, List.of(saveIssue(s, "x"), noReason), "ops[1].reason");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10328")
+    @Test
+    @DisplayName("a value that an operation refuses only while it runs has a path below ops[i] too, also in the arguments of the code")
+    void aRefusalOfARunningOperationNamesItsPlace(Scenario s) {
+        SaveResult i = s.newIssue("i");
+        BatchOpInput badVersion = new BatchOpInput.Save("issue", Fields.of(Map.of("title", "changed")), Scenario.REASON, i.id(),
+                -1L);
+        String batchKey = Scenario.uuid();
+
+        ValidationException refused = (ValidationException) Expect.failure(
+                () -> batch(s, Scenario.AUTHOR, batchKey, List.of(saveIssue(s, "x"), badVersion)), ValidationCode.VALIDATION_FAILED);
+
+        assertThat(refused.issues()).extracting(ValidationIssue::path).containsExactly("ops[1].expected_version");
+        assertThat(refused.args()).containsExactly("ops[1].expected_version");
+        assertThat(refused.details()).containsEntry("op_index", List.of("2")).containsEntry("op", List.of("save"));
+        assertThat(s.requestReceiptCountForKey(batchKey)).isZero();
     }
 
     private void assertRefused(Scenario s, List<BatchOpInput> ops, String path) {
@@ -212,17 +232,12 @@ class BatchTest {
         s.ensureMilestone("m1");
         String sp1 = s.specId(1);
         String t1 = s.taskId(1);
-        String c1 = s.criterionId("1");
         BatchResult mixed = batch(s, Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Save("spec", Fields.of(s.specFields("spec one")), Scenario.REASON, sp1, null),
                 new BatchOpInput.Save("task", Fields.of(s.taskFields("task one")), Scenario.REASON, t1, null),
-                new BatchOpInput.Save("criterion", Fields.of(s.criterionFields("m1", "one")), Scenario.REASON, c1,
-                        null),
                 new BatchOpInput.Link("issue_task", i.id(), t1, Scenario.REASON, null),
                 new BatchOpInput.Link("issue_spec", i.id(), sp1, Scenario.REASON, null),
-                new BatchOpInput.Link("spec_task", sp1, t1, Scenario.REASON, null),
-                new BatchOpInput.Link("criterion_task", c1, t1, Scenario.REASON, null),
-                new BatchOpInput.Link("criterion_issue", c1, i.id(), Scenario.REASON, null)));
+                new BatchOpInput.Link("spec_task", sp1, t1, Scenario.REASON, null)));
         assertThat(mixed.count()).isEqualTo(8);
 
         java.util.function.Function<String, List<BatchOpInput>> gatedOps = actor -> List.of(

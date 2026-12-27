@@ -22,7 +22,6 @@ public enum ValidationReason {
     REQUIRED_WHEN_SET("reason.REQUIRED_WHEN_SET"),
     REQUIRED_WITH_SCOPE("reason.REQUIRED_WITH_SCOPE"),
     REQUIRED_TO_EDIT("reason.REQUIRED_TO_EDIT"),
-    REQUIRED_FOR_CRITERION("reason.REQUIRED_FOR_CRITERION"),
     REQUIRED_FOR_IMPORTED_OPERATIONS("reason.REQUIRED_FOR_IMPORTED_OPERATIONS"),
     /** {0} = the longest length in characters. */
     MUST_BE_AT_MOST_CHARS("reason.MUST_BE_AT_MOST_CHARS"),
@@ -73,7 +72,7 @@ public enum ValidationReason {
     ISSUE_ID_FORMAT("reason.ISSUE_ID_FORMAT"),
     ADR_ID_FORMAT("reason.ADR_ID_FORMAT"),
     MUST_BE_POSITIVE("reason.MUST_BE_POSITIVE"),
-    /** {0} = the longest length in characters: an id of a spec, task or criterion has 1 to {0} characters, no whitespace, no control character. */
+    /** {0} = the longest length in characters: an id of a spec or task has 1 to {0} characters, no whitespace, no control character. */
     MUST_BE_ID("reason.MUST_BE_ID"),
     /** {0} = the id of the same kind that this id equals when the case is ignored (an import reports the later one). */
     ID_DIFFERS_ONLY_IN_CASE("reason.ID_DIFFERS_ONLY_IN_CASE"),

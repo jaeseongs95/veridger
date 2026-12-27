@@ -44,9 +44,7 @@ class LifecycleStateTest {
         assertThat(LifecycleState.isVerification(HistoryEntity.TASK, "VERIFIED")).isTrue();
         assertThat(LifecycleState.isVerification(HistoryEntity.SPEC, "VERIFIED")).isTrue();
         assertThat(LifecycleState.isVerification(HistoryEntity.ISSUE, "VERIFIED")).isTrue();
-        assertThat(LifecycleState.isVerification(HistoryEntity.CRITERION, "MET")).isTrue();
-        assertThat(LifecycleState.isVerification(HistoryEntity.CRITERION, "NOT_MET")).isTrue();
-        assertThat(LifecycleState.isVerification(HistoryEntity.CRITERION, "UNKNOWN")).isFalse();
+        assertThat(LifecycleState.isVerification(HistoryEntity.CRITERION, "MET")).as("a state of the history only").isFalse();
         assertThat(LifecycleState.isVerification(HistoryEntity.SPEC, "COMPLETED")).isFalse();
         assertThat(LifecycleState.isVerification(HistoryEntity.TASK, "ACTIVE")).isFalse();
         assertThat(LifecycleState.isVerification(HistoryEntity.TASK, "MET")).isFalse();

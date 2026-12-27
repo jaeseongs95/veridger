@@ -24,8 +24,7 @@ import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 
 /**
- * MCW-PRN-01: flat save tools ({@code ledger_issue_save}, {@code ledger_spec_save}, {@code ledger_task_save},
- * {@code ledger_criterion_save}) and {@code save} operations of {@code ledger_batch} treat omitted or JSON {@code null}
+ * MCW-PRN-01: flat save tools ({@code ledger_issue_save}, {@code ledger_spec_save}, {@code ledger_task_save}) and {@code save} operations of {@code ledger_batch} treat omitted or JSON {@code null}
  * values as untouched and an empty string {@code ""} as clearing an optional field.
  */
 @VeridgerKind("INT")

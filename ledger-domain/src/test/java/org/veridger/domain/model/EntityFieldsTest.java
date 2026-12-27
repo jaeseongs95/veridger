@@ -17,13 +17,12 @@ import org.veridger.domain.Expect;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 
-/** DOM-030: the fields of a new or edited issue, spec, task and criterion, and the texts that may be empty. */
+/** DOM-030: the fields of a new or edited issue, spec and task, and the texts that may be empty. */
 @VeridgerKind("UNIT")
 class EntityFieldsTest {
 
@@ -81,9 +80,6 @@ class EntityFieldsTest {
         assertThat(task.requireCreatable().originRef().orElse("unset")).isNull();
         Expect.assertInvalid(() -> TaskFields.of(set("e2e"), set("t"), none(), set("s"), none(), none(), none())
                 .requireCreatable());
-        CriterionFields criterion = CriterionFields.of(set("e2e"), set("1.0"), none(), none(), set("C1"), set("text"));
-        assertThat(criterion.requireCreatable()).isSameAs(criterion);
-        Expect.assertInvalid(() -> CriterionFields.of(none(), none(), none(), none(), none(), none()).requireEditable());
 
         assertThat(IssueFields.class.getRecordComponents()).extracting("name").containsExactly("projectId",
                 "title", "category", "severity", "symptom", "rootCause", "ownerActorId");
@@ -91,8 +87,6 @@ class EntityFieldsTest {
                 "title", "summary", "acceptanceCriteria", "priority", "ownerActorId", "originRef", "originQuote");
         assertThat(TaskFields.class.getRecordComponents()).extracting("name").containsExactly("projectId", "title",
                 "purpose", "successCondition", "ownerActorId", "originRef", "originQuote");
-        assertThat(CriterionFields.class.getRecordComponents()).extracting("name").containsExactly("projectId",
-                "milestone", "milestoneId", "goalLabel", "code", "criterionText");
     }
 
     @Test
@@ -123,20 +117,16 @@ class EntityFieldsTest {
         Expect.assertInvalid(withoutPurpose::requireCreatable);
         Expect.assertInvalid(() -> IssueFields.of(Patch.set("p1"), Patch.set("t"), Patch.set("PROCESS"), Patch.set("P2"),
                 Patch.absent(), Patch.set("c"), Patch.absent()).requireCreatable());
-        Expect.assertInvalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set("1.0"), Patch.absent(), Patch.absent(),
-                Patch.set("C1"), Patch.absent()).requireCreatable());
-        // a title and a milestone name are still required to have text
+        // a title is still required to have text
         Expect.assertInvalid(() -> TaskFields.of(Patch.set("p1"), Patch.set(""), Patch.set("p"), Patch.set("s"),
                 Patch.absent(), Patch.absent(), Patch.absent()));
-        Expect.assertInvalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set(""), Patch.absent(), Patch.absent(),
-                Patch.set("C1"), Patch.set("t")));
         assertThat(Expect.invalid(() -> SpecFields.of(Patch.set("p1"), Patch.absent(), Patch.set(""), Patch.set("s"),
                 Patch.set("ac"), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent()))).isNotNull();
     }
 
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2156")
-    void anIssueSpecAndCriterionMayHaveEmptyText() {
+    void anIssueAndASpecMayHaveEmptyText() {
         IssueFields issue = IssueFields.of(Patch.set("p1"), Patch.set("t"), Patch.set("PROCESS"), Patch.set("P2"),
                 Patch.set(""), Patch.set(" "), Patch.absent());
         Issue row = Issue.open(IssueId.of("AGS-I-0001"), issue, NOW);
@@ -148,11 +138,6 @@ class EntityFieldsTest {
         Spec spec = Spec.create(SpecId.of("AGS-S-0001"), specFields, NOW);
         assertThat(spec.summary()).isNull();
         assertThat(spec.acceptanceCriteria()).isNull();
-
-        CriterionFields criterion = CriterionFields.of(Patch.set("p1"), Patch.set("1.0"), Patch.absent(),
-                Patch.absent(), Patch.set("C1"), Patch.set(""));
-        Criterion open = Criterion.open(CriterionId.of("ags:c1"), criterion, "ms-1");
-        assertThat(open.criterionText()).isNull();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7760")

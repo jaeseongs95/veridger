@@ -30,7 +30,6 @@ import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.read.DetailService;
-import org.veridger.application.read.DetailService.CriterionDetail;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.IssueDetail;
 import org.veridger.application.read.DetailService.SpecDetail;
@@ -134,7 +133,7 @@ class ReviewReversalAndDetailScreensUnitTest {
                 10L, null, REVIEWER_LOGIN)).thenReturn(false);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
 
-        // Spec and Task with empty deliverables -> standing return without child history query; Criterion -> default false
+        // Spec and Task with empty deliverables -> standing return without child history query
         String specId = "PRJ-S-0001";
         when(historyQueries.latestTransition(HistoryEntity.SPEC, specId))
                 .thenReturn(Optional.of(new TransitionMeta(20L, "COMPLETED", "ACTIVE", REVIEWER_LOGIN, null)));
@@ -191,16 +190,11 @@ class ReviewReversalAndDetailScreensUnitTest {
         var activeTask = console.choicesForLoaded("task", "PRJ-T-0001", "ACTIVE", 2L, false);
         assertThat(activeTask.targets()).contains("COMPLETED").doesNotContain("UNKNOWN", "VERIFIED", "ACTIVE");
 
-        var metCriterion = console.choicesForLoaded("criterion", "PRJ-C-1", "MET", 2L, false);
-        assertThat(metCriterion.reopen()).isEqualTo("ACTIVE");
-        assertThat(metCriterion.targets()).doesNotContain("MET");
-
         assertThatThrownBy(() -> console.choicesForLoaded("deliverable", "d1", "OPEN", 1L, false))
                 .satisfies(refusal("entity", ValidationReason.UNKNOWN_VALUE, "deliverable"));
         verify(rows, never()).findIssue(any());
         verify(rows, never()).findSpec(any());
         verify(rows, never()).findTask(any());
-        verify(rows, never()).findCriterion(any());
         verify(deliverables, never()).findByTargetEntityAndTargetIdOrderById(any(), anyString());
 
         // DetailScreens uses loaded details via ItemStatusService.choices(entity, id, state, version, delivered)
@@ -227,20 +221,17 @@ class ReviewReversalAndDetailScreensUnitTest {
         DeliverableView dv = new DeliverableView(1L, "code_change", "ref-1", null, "sum", null, null, null, null,
                 "claude:a", T1);
         IssueDetail issueDetail = new IssueDetail("PRJ-I-0001", "p1", "Title", "ARC", "P1", "OPEN", null, "sym",
-                "root", "claude:a", 5L, T1, "claude:a", null, null, null, List.of(dv), List.of(), List.of(),
+                "root", "claude:a", 5L, T1, "claude:a", null, null, null, List.of(dv), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of(), T1);
         SpecDetail specDetail = new SpecDetail("PRJ-S-0001", "p1", null, "Title", "sum", "acc", "P1", "COMPLETED",
-                "claude:a", null, null, 2L, T1, T1, "claude:a", "claude:a", null, List.of(), List.of(), List.of(),
+                "claude:a", null, null, 2L, T1, T1, "claude:a", "claude:a", null, List.of(), List.of(),
                 List.of(), List.of(), List.of(), List.of(), List.of());
         TaskDetail taskDetail = new TaskDetail("PRJ-T-0001", "p1", "Title", "purp", "succ", null, null, "ACTIVE",
-                "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of());
-        CriterionDetail critDetail = new CriterionDetail("PRJ-C-1", "p1", "m", "ms-1", "g", "c", "text", "UNKNOWN", 1L,
-                "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of(), T1);
+                "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of());
 
         when(details.issue("PRJ-I-0001")).thenReturn(issueDetail);
         when(details.spec("PRJ-S-0001")).thenReturn(specDetail);
         when(details.task("PRJ-T-0001")).thenReturn(taskDetail);
-        when(details.criterion("PRJ-C-1")).thenReturn(critDetail);
         ItemStatusService.Choices stubChoices = new ItemStatusService.Choices("issue", "PRJ-I-0001", "OPEN", 5L,
                 List.of("RESOLVED"), null);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(true))).thenReturn(stubChoices);
@@ -252,12 +243,10 @@ class ReviewReversalAndDetailScreensUnitTest {
         assertThat(issuePage.attributes()).containsEntry("statusChoices", stubChoices);
         screens.spec("PRJ-S-0001");
         screens.task("PRJ-T-0001");
-        screens.criterion("PRJ-C-1");
 
         verify(itemStatus).choices("issue", "PRJ-I-0001", "OPEN", 5L, true);
         verify(itemStatus).choices("spec", "PRJ-S-0001", "COMPLETED", 2L, false);
         verify(itemStatus).choices("task", "PRJ-T-0001", "ACTIVE", 3L, false);
-        verify(itemStatus).choices("criterion", "PRJ-C-1", "UNKNOWN", 1L, false);
         verify(itemStatus, never()).choices(anyString(), anyString());
     }
 }

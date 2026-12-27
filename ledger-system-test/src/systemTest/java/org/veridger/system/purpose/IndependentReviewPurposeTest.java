@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +18,6 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.system.InstalledProduct;
@@ -267,77 +265,9 @@ class IndependentReviewPurposeTest {
         assertThat(worker.state(target)).isEqualTo(Unit.ISSUE.reported());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0074")
-    @ParameterizedTest
-    @EnumSource
-    @DisplayName("whoever wrote a release criterion, chose what it is judged by or did that work does not decide on it")
-    void nobodyDecidesOnTheirOwnCriterion(Unit unit) {
-        Map<String, Session> parts = new LinkedHashMap<>();
-        for (String part : List.of("writer", "editor", "one who linked", "one who unlinked", "deliverer", "worker")) {
-            parts.put(part, session(part));
-        }
-        Session worker = parts.get("worker");
-        String record = worker.creates(unit);
-        Session deliverer = parts.get("deliverer");
-        deliverer.delivers(unit, record, Map.of("attachment_id", deliverer.evidence(), "mark_done", false)).data();
-        reports(worker, unit, record);
-        String criterion = criterion(parts.get("writer"));
-        parts.get("editor").does("ledger_criterion_save", Map.of("id", criterion, "expected_version", 1,
-                "criterion_text", "Every total subtracts the discount", "reason", Session.REASON));
-        links(parts.get("one who linked"), unit, criterion, record, false);
-        Session colleague = session("colleague");
-        String other = colleague.creates(unit);
-        links(colleague, unit, criterion, other, false);
-        links(parts.get("one who unlinked"), unit, criterion, other, true);
-
-        long version = worker.version(criterion);
-        parts.forEach((part, session) -> {
-            for (String verdict : List.of("MET", "NOT_MET")) {
-                assertThat(decides(session, criterion, version, verdict).refusal()).as("%s of the %s", verdict, part)
-                        .isEqualTo("SAME_SESSION");
-            }
-        });
-        assertThat(worker.state(criterion)).isEqualTo("UNKNOWN");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0075")
-    @ParameterizedTest
-    @ValueSource(strings = {"MET", "NOT_MET"})
-    @DisplayName("a session without a part in a release criterion decides on it, also when it reviewed the work behind it")
-    void aStrangerDecidesOnACriterion(String verdict) {
-        Session worker = session("worker");
-        Session reviewer = session("reviewer");
-        String task = worker.creates(Unit.TASK);
-        reports(worker, Unit.TASK, task);
-        String criterion = criterion(worker);
-        links(worker, Unit.TASK, criterion, task, false);
-        reviewer.reviews(Unit.TASK, task, APPROVED, reviewer.evidence()).data();
-
-        decides(reviewer, criterion, reviewer.version(criterion), verdict).data();
-
-        assertThat(worker.state(criterion)).isEqualTo(verdict);
-    }
-
     /** Reports the work on a record as done. */
     private static void reports(Session session, Unit unit, String record) {
         session.delivers(unit, record, Map.of("attachment_id", session.evidence())).data();
-    }
-
-    private static String criterion(Session writer) {
-        String id = "criterion-" + UUID.randomUUID();
-        writer.does("ledger_criterion_save", Map.of("id", id, "code", id, "project_id", SHOP, "milestone", MILESTONE,
-                "criterion_text", "The total subtracts the discount", "reason", Session.REASON));
-        return id;
-    }
-
-    private static void links(Session session, Unit unit, String criterion, String record, boolean remove) {
-        session.does("ledger_link", Map.of("kind", "criterion_" + unit.token(), "a", criterion, "b", record, "remove", remove,
-                "reason", Session.REASON));
-    }
-
-    private static Session.Answer decides(Session session, String criterion, long version, String verdict) {
-        return session.ask("ledger_review", Map.of("entity", "criterion", "id", criterion, "expected_version", version,
-                "to", verdict, "attachment_id", session.evidence(), "reason", Session.REASON));
     }
 
     /** A session that may do everything that these tests ask for, so that only what it did stands in its way. */

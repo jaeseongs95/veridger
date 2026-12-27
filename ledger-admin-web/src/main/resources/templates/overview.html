@@ -18,8 +18,7 @@
       <h1 th:text="#{overview.title}">Overview</h1>
       <p class="hint" th:text="#{overview.subtitle}">Action queue and live readiness snapshot across your ledger projects.</p>
       <span th:if="${overview.mcp().state().name() != 'DOWN'}" id="mcp-status"
-            class="mcp-pill"
-            th:attr="aria-label=#{overview.mcp}">
+            class="mcp-pill">
         <span th:text="#{overview.mcp}">MCP server</span>
         <span class="badge" th:data-state="${overview.mcp().state()}" th:text="${@labels.mcpState(overview.mcp().state().name())}">Up</span>
       </span>
@@ -94,11 +93,6 @@
             <span th:text="#{overview.kpi.tasks}">Tasks</span>
             <strong th:text="${console.tasksCompleted()}">0</strong>
           </a>
-          <a th:if="${console.criteriaCompleted() > 0}" class="cockpit-sublink"
-             th:with="href=${@links.statHref(overview.project(), '/criteria', 'state', 'COMPLETED')}" th:href="${href}">
-            <span th:text="#{overview.kpi.criteria}">Release gates</span>
-            <strong th:text="${console.criteriaCompleted()}">0</strong>
-          </a>
           <span th:if="${console.needsVerification() == 0}" class="muted" th:text="#{overview.tile.allClear}">None</span>
         </div>
       </article>
@@ -134,11 +128,6 @@
             <span th:text="#{overview.kpi.tasks}">Tasks</span>
             <strong th:text="${console.tasksBlocked()}">0</strong>
           </a>
-          <a th:if="${console.criteriaNotMet() > 0}" class="cockpit-sublink"
-             th:with="href=${@links.statHref(overview.project(), '/criteria', 'state', 'NOT_MET')}" th:href="${href}">
-            <span th:text="#{overview.kpi.criteria}">Release gates</span>
-            <strong th:text="${console.criteriaNotMet()}">0</strong>
-          </a>
           <span th:if="${console.blockedDisputed() == 0}" class="muted" th:text="#{overview.tile.allClear}">None</span>
         </div>
       </article>
@@ -162,11 +151,6 @@
              th:with="href=${@links.statHref(overview.project(), '/tasks', 'state', 'ACTIVE')}" th:href="${href}">
             <span th:text="#{overview.kpi.tasks}">Tasks</span>
             <strong th:text="${console.tasksActive()}">0</strong>
-          </a>
-          <a th:if="${console.criteriaActive() > 0}" class="cockpit-sublink"
-             th:with="href=${@links.statHref(overview.project(), '/criteria', 'state', 'ACTIVE')}" th:href="${href}">
-            <span th:text="#{overview.kpi.criteria}">Release gates</span>
-            <strong th:text="${console.criteriaActive()}">0</strong>
           </a>
           <span th:if="${console.activeWork() == 0}" class="muted" th:text="#{overview.tile.allClear}">None</span>
         </div>
@@ -192,11 +176,11 @@
                   th:text="${@labels.milestoneReadiness(m.readinessState().name())}">Ready</span>
           </div>
           <div class="version-readiness-gates">
-            <span th:if="${m.criteriaTotal() == 0}" class="muted" th:text="#{overview.milestones.noGates}">No release criteria</span>
-            <th:block th:if="${m.criteriaTotal() > 0}">
-              <span th:text="#{overview.milestones.met(${m.criteriaMet()}, ${m.criteriaTotal()})}">2 of 3 criteria met</span>
-              <progress class="gate-progress" th:value="${m.criteriaMet()}" th:max="${m.criteriaTotal()}"
-                        th:attr="aria-label=#{overview.milestones.met(${m.criteriaMet()}, ${m.criteriaTotal()})}"></progress>
+            <span th:if="${m.total() == 0}" class="muted" th:text="#{milestones.progress.empty}">Nothing is linked yet</span>
+            <th:block th:if="${m.total() > 0}">
+              <span th:text="#{milestones.doneLabel(${m.done()}, ${m.total()})}">2 of 3 done</span>
+              <progress class="gate-progress" th:value="${m.done()}" th:max="${m.total()}"
+                        th:attr="aria-label=#{milestones.doneLabel(${m.done()}, ${m.total()})}"></progress>
             </th:block>
           </div>
           <div class="version-readiness-items">
@@ -211,12 +195,6 @@
     <!-- Needs Attention Queue -->
     <section th:id="'attention'" th:if="${#lists.isEmpty(console.attentionItems()) and #lists.isEmpty(console.activeAttentionCounts())}" class="calm-banner" role="status">
       <span th:text="#{overview.attention.none}">All clear — nothing needs immediate action.</span>
-      <span th:if="${console.criteriaCompleted() > 0}" class="calm-banner-sub">
-        <span th:text="#{overview.attention.pendingCriteria(${console.criteriaCompleted()})}">Pending criteria</span>
-        <a class="button secondary btn-sm"
-           th:with="href=${@links.statHref(overview.project(), '/criteria', 'state', 'COMPLETED')}" th:href="${href}"
-           th:text="#{overview.attention.openCriteria}">Review release gates</a>
-      </span>
     </section>
 
     <section id="attention" th:if="${!#lists.isEmpty(console.attentionItems()) or !#lists.isEmpty(console.activeAttentionCounts())}" class="card"
@@ -362,20 +340,6 @@
             </a>
           </div>
           <p th:if="${#maps.isEmpty(console.nonZeroTasksByState())}" class="hint" th:text="#{overview.emptyChart}">No items yet.</p>
-        </article>
-
-        <article class="breakdown-card" th:if="${overview.stats().criteria() > 0}">
-          <div class="breakdown-card-head">
-            <h3><a class="link-target" th:with="href=${@links.projectHref('/criteria', overview.project())}" th:href="${href}" th:text="#{overview.kpi.criteria}">Release gates</a></h3>
-            <span class="muted num" th:text="${overview.stats().criteria()}">0</span>
-          </div>
-          <div th:if="${!#maps.isEmpty(console.nonZeroCriteriaByState())}" class="pill-list">
-            <a th:each="e : ${console.nonZeroCriteriaByState()}"
-               th:with="href=${@links.statHref(overview.project(), '/criteria', 'state', e.key)}" th:href="${href}" class="stat-pill">
-              <span class="badge" th:data-state="${e.key}" th:text="${@labels.criterionState(e.key)}">Met</span>
-              <strong th:text="${e.value}">0</strong>
-            </a>
-          </div>
         </article>
       </div>
     </details>

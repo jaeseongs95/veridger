@@ -161,16 +161,11 @@ class HiddenRecordsTest {
         Function<World, String> issue = w -> w.s().newIssue("hidden").id();
         Function<World, String> spec = w -> w.s().newSpec("hidden").id();
         Function<World, String> task = w -> w.s().newTask("hidden").id();
-        Function<World, String> criterion = w -> {
-            String unique = Scenario.uuid().substring(0, 8);
-            return w.s().newCriterion(unique, MILESTONE, "hidden-" + unique).id();
-        };
         Function<World, String> kase = w -> w.caseIn(w.s().projectId());
         return List.of(
                 of("edit an issue", issue, w -> id -> edit(w, "issue", id, Map.of("title", "after"))),
                 of("edit a specification", spec, w -> id -> edit(w, "spec", id, Map.of("title", "after"))),
                 of("edit a task", task, w -> id -> edit(w, "task", id, Map.of("title", "after"))),
-                of("edit a criterion", criterion, w -> id -> edit(w, "criterion", id, Map.of("criterion_text", "after"))),
                 of("take a task into an own project", task, w -> id -> edit(w, "task", id, Map.of("project_id", w.own()))),
                 of("name the parent of a specification", spec, w -> {
                     String own = w.ownSpec();
@@ -179,7 +174,6 @@ class HiddenRecordsTest {
                 of("dispute an issue", issue, _ -> id -> move("issue", id, "DISPUTED", null)),
                 of("start a specification", spec, _ -> id -> move("spec", id, "ACTIVE", null)),
                 of("start a task", task, _ -> id -> move("task", id, "ACTIVE", null)),
-                of("start a criterion", criterion, _ -> id -> move("criterion", id, "ACTIVE", null)),
                 of("verify an issue as its author", w -> w.s().resolvedIssue("hidden").id(),
                         _ -> id -> move("issue", id, "VERIFIED", null)),
                 of("move a verified issue as its author", w -> w.s().verifiedIssue("hidden").id(),
@@ -215,18 +209,6 @@ class HiddenRecordsTest {
                 of("relate an own issue to another", issue, w -> {
                     String own = w.ownIssue();
                     return id -> link("same_site", own, id);
-                }),
-                of("link from a criterion to an own task", criterion, w -> {
-                    String own = w.ownTask();
-                    return id -> link("criterion_task", id, own);
-                }),
-                of("link from a criterion to an own issue", criterion, w -> {
-                    String own = w.ownIssue();
-                    return id -> link("criterion_issue", id, own);
-                }),
-                of("link from a criterion to an own specification", criterion, w -> {
-                    String own = w.ownSpec();
-                    return id -> link("criterion_spec", id, own);
                 }),
                 of("link from an issue to a rule", issue, w -> id -> link("issue_rule", id, w.s().code() + "-R-0001")),
                 of("link from a test case to a milestone", kase,

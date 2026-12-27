@@ -200,8 +200,7 @@ class CatalogChangeTest {
         assertThat(SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema())
                 .at("kind").orElseThrow().allowed()).doesNotContain("PERF");
 
-        assertThat(kinds).contains("issue_task", "issue_spec", "spec_task", "criterion_task", "criterion_issue",
-                "criterion_spec", "BLOCKS_NEW");
+        assertThat(kinds).contains("issue_task", "issue_spec", "spec_task", "BLOCKS_NEW");
         assertThat(severity.allowed()).contains("P1", "P2", "P3", "P7");
         assertThat(severity.description()).contains("P7 (Name P7)");
         assertThat(deliverableKind.allowed()).contains("code_change", "document", "media", "AUDIO_CUT");

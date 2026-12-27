@@ -57,7 +57,6 @@ class TransitionLinkDeliverableEdgeTest {
         SaveResult issue2 = s.newIssue("trn-edge-2");
         SaveResult spec = s.newSpec("trn-edge-spec");
         SaveResult task = s.newTask("trn-edge-task");
-        SaveResult crit = s.newCriterion("te-1", "M1", "C1");
 
         TransitionService transitions = s.bean(TransitionService.class);
 
@@ -65,7 +64,7 @@ class TransitionLinkDeliverableEdgeTest {
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
                 "not-an-issue", 1L, "OPEN", Scenario.REASON, null, null, null)), "issue_id",
                 ValidationReason.ISSUE_ID_FORMAT);
-        for (String entity : List.of("spec", "task", "criterion")) {
+        for (String entity : List.of("spec", "task")) {
             Expect.refused(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), entity,
                     "   ", 1L, "OPEN", Scenario.REASON, null, null, null)), entity + "_id", ValidationReason.MUST_BE_ID,
                     String.valueOf(EntityId.MAX_LENGTH));
@@ -78,16 +77,12 @@ class TransitionLinkDeliverableEdgeTest {
                 s.move("spec", s.specId(99), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
         Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("task", s.taskId(99), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
-        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
-                s.move("criterion", s.criterionId("99"), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
 
-        // Unknown target states on spec, task, and criterion
+        // Unknown target states on spec and task
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("spec", spec.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
         Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("task", task.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
-        Expect.refused(() -> transitions.transition(Scenario.AUTHOR,
-                s.move("criterion", crit.id(), 1, "BOGUS", null)), "to", ValidationReason.UNKNOWN_VALUE, "BOGUS");
 
         // Missing expected_version fails REQUIRED
         ValidationException missingVer = (ValidationException) Expect.failure(() -> transitions.transition(
@@ -150,7 +145,6 @@ class TransitionLinkDeliverableEdgeTest {
         SaveResult sp2 = s.newSpec("lnk-sp2");
         SaveResult t1 = s.newTask("lnk-t1");
         SaveResult t2 = s.newTask("lnk-t2");
-        SaveResult crit = s.newCriterion("lnk-1", "M1", "C1");
 
         LinkService links = s.bean(LinkService.class);
 
@@ -169,9 +163,6 @@ class TransitionLinkDeliverableEdgeTest {
         s.link("issue_task", i1.id(), t2.id());
         s.link("issue_spec", i1.id(), sp1.id());
         s.link("spec_task", sp1.id(), t1.id());
-        s.link("criterion_task", crit.id(), t1.id());
-        s.link("criterion_issue", crit.id(), i1.id());
-        s.link("criterion_spec", crit.id(), sp1.id());
         s.link("blocks", i1.id(), i2.id());
         s.link("blocks", i1.id(), i3.id());
         s.link("caused_by", i1.id(), i2.id());
@@ -185,30 +176,21 @@ class TransitionLinkDeliverableEdgeTest {
         Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "spec_task", sp1.id(), t1.id(), Scenario.REASON, false)),
                 TransitionCode.NOTHING_CHANGES);
-        Expect.fails(() -> links.link(Scenario.AUTHOR,
-                new LinkCommand(Scenario.uuid(), "criterion_task", crit.id(), t1.id(), Scenario.REASON, false)),
-                TransitionCode.NOTHING_CHANGES);
 
-        // Unlink second item when multiple links exist (covers filter non-match + match for issue_task, criterion_link, issue_relation)
+        // Unlink second item when multiple links exist (covers filter non-match + match for issue_task, issue_relation)
         assertThat(links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t2.id(), Scenario.REASON, true)).removed())
-                .isTrue();
-        assertThat(links.link(Scenario.AUTHOR,
-                new LinkCommand(Scenario.uuid(), "criterion_spec", crit.id(), sp1.id(), Scenario.REASON, true)).removed())
                 .isTrue();
         assertThat(links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "caused_by", i1.id(), i2.id(), Scenario.REASON, true)).removed())
                 .isTrue();
 
-        // Unlink absent links -> NOTHING_CHANGES across issue_spec, spec_task, criterion_link
+        // Unlink absent links -> NOTHING_CHANGES across issue_spec, spec_task
         Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_spec", i1.id(), sp2.id(), Scenario.REASON, true)),
                 TransitionCode.NOTHING_CHANGES);
         Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "spec_task", sp2.id(), t2.id(), Scenario.REASON, true)),
-                TransitionCode.NOTHING_CHANGES);
-        Expect.fails(() -> links.link(Scenario.AUTHOR,
-                new LinkCommand(Scenario.uuid(), "criterion_spec", crit.id(), sp1.id(), Scenario.REASON, true)),
                 TransitionCode.NOTHING_CHANGES);
 
         // latestCreator in batch when link predates batch (buffered is empty, skips CORRECT row, finds LINK)

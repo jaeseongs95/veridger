@@ -83,13 +83,12 @@
         <th:block th:replace="~{fragments :: deliverables(items=${task.deliverables()})}"></th:block>
       </section>
 
-      <details class="disclosure" open th:if="${!#lists.isEmpty(task.issues()) or !#lists.isEmpty(task.specs()) or !#lists.isEmpty(task.criteria())}">
+      <details class="disclosure" open th:if="${!#lists.isEmpty(task.issues()) or !#lists.isEmpty(task.specs())}">
         <summary th:text="#{item.links}">Links</summary>
         <div class="disclosure-body">
           <ul class="link-list">
             <li th:each="i : ${task.issues()}"><a class="code" th:href="@{/issues/{id}(id=${i})}" th:text="${i}">ID</a></li>
             <li th:each="s : ${task.specs()}"><a class="code" th:href="@{/specs/detail(id=${s})}" th:text="${s}">spec</a></li>
-            <li th:each="c : ${task.criteria()}"><a class="code" th:href="@{/criteria/detail(id=${c})}" th:text="${c}">criterion</a></li>
           </ul>
         </div>
       </details>

@@ -24,7 +24,7 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
 
-/** The milestones of a project: listed, named, placed in their order and renumbered, and the issues, specifications, tasks and criteria they hold. */
+/** The milestones of a project: listed, named, placed in their order and renumbered, and the issues, specifications and tasks they hold. */
 @VeridgerKind("INT")
 @DatabaseTest
 class MilestoneRepositoryTest {
@@ -192,28 +192,5 @@ class MilestoneRepositoryTest {
     private String severityOf(String issue) {
         return ctx.jdbc().sql("SELECT severity FROM issue WHERE id = :id").param("id", issue).query(String.class)
                 .single();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-7443")
-    @Test
-    @DisplayName("the criteria of a milestone are listed with their code and state, those that are not met first")
-    void theCriteriaOfAMilestone() {
-        String first = milestone("1.0");
-        JdbcClient jdbc = ctx.jdbc();
-        for (String n : List.of("2", "1", "3")) {
-            String id = pid + "-C-" + n;
-            jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, state, version, created_by) "
-                    + "VALUES (:id, :id, :project, :milestone, :code, 'PLANNED', 1, 'user:owner')").param("id", id).param("project", pid)
-                    .param("milestone", first).param("code", "G" + n).update();
-        }
-
-        jdbc.sql("UPDATE milestone_criterion SET state = 'MET' WHERE id = :id").param("id", pid + "-C-1").update();
-
-        assertThat(milestones.itemPage(pid, first, HistoryEntity.CRITERION, MilestoneItemView.ALL, null, 0, 10)).isEqualTo(
-                new MilestoneRepository.ItemPage(List.of(new MilestoneRepository.Item(pid + "-C-2", "G2", "PLANNED", null),
-                        new MilestoneRepository.Item(pid + "-C-3", "G3", "PLANNED", null),
-                        new MilestoneRepository.Item(pid + "-C-1", "G1", "MET", null)), 3));
-        assertThat(ids(first, HistoryEntity.CRITERION, MilestoneItemView.OPEN, "g3", 0, 10)).containsExactly(pid + "-C-3");
-        assertThat(ids(first, HistoryEntity.CRITERION, MilestoneItemView.UNVERIFIED, null, 0, 10)).isEmpty();
     }
 }

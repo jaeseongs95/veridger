@@ -8,8 +8,8 @@ Use the admin console to organize project records and inspect their progress, ev
 
 1. In **Projects**, create a project with a stable ID, a record ID prefix, and a display name. Use **Edit** to change the display name and description.
 2. Open **Milestones** from the navigation bar or project shortcuts. Add the milestone you want to track, then open it.
-3. The page of the milestone shows what is left before it can be closed. In its tabs, create issues, tasks, specifications and release gates, link existing ones, or unlink them. Unlinking an item removes its association with that milestone and keeps the item in the ledger. Moving a specification or task to another project also removes its milestone links in the project it leaves; **History** shows one unlink entry for each of those milestones.
-4. Open **Overview** for the project and milestone. Use the active milestone readiness cards and action queue to find records and release gates that need a decision or follow-up.
+3. The page of the milestone shows what is left before it can be closed. In its tabs, create issues, tasks and specifications, link existing ones, or unlink them. Unlinking an item removes its association with that milestone and keeps the item in the ledger. Moving a specification or task to another project also removes its milestone links in the project it leaves; **History** shows one unlink entry for each of those milestones.
+4. Open **Overview** for the project and milestone. Use the active milestone readiness cards and action queue to find records that need a decision or follow-up.
 
 ## Record work and evidence
 
@@ -18,7 +18,6 @@ Use the admin console to organize project records and inspect their progress, ev
 | Specification | The expected outcome, rationale, and acceptance criteria. Link the work and issues that affect it. |
 | Issue | The observed problem or deviation, its symptoms, and the cause when established. Add observations, evidence, and related work as they become available. |
 | Task | A unit of work with an owner, purpose, and success condition. Record its deliverable and report completion. |
-| Release criterion | A measurable Go/No-Go condition under a milestone. Link the items that support the decision and record the independent verdict. |
 
 Open a record to inspect its milestones, linked items, evidence, and history. In **Milestones**, close a shipped milestone (`CLOSED`) or archive a canceled milestone (`ARCHIVED`), and restore it to `ACTIVE` when needed.
 

@@ -20,7 +20,6 @@ import org.veridger.database.repository.SearchQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AdrStatus;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
@@ -37,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Multi-entity structured keyword search across issues, specifications, tasks, and milestone criteria, newest first.
+ * Multi-entity structured keyword search across issues, specifications, tasks and decision records, newest first.
  */
 @Service
 @Transactional(readOnly = true)
@@ -64,9 +63,6 @@ public class SearchService {
             out.add(s.name());
         }
         for (AdrStatus s : AdrStatus.values()) {
-            out.add(s.name());
-        }
-        for (CriterionState s : CriterionState.values()) {
             out.add(s.name());
         }
         return Set.copyOf(out);
@@ -204,8 +200,7 @@ public class SearchService {
     }
 
     private static String encodeSortKey(SearchQueryRepository.Hit hit) {
-        Instant sortAt = hit.createdAt() == null ? Instant.EPOCH : hit.createdAt();
-        return new UtcInstant(sortAt) + "|" + kindToken(hit.kind());
+        return new UtcInstant(hit.createdAt()) + "|" + kindToken(hit.kind());
     }
 
     private static SearchQueryRepository.Position toPosition(Cursors.Position pos) {

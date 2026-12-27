@@ -48,7 +48,7 @@ class TextRuleTest {
     void dom029_limitsAtTheBoundaries() {
         for (TextRule rule : new TextRule[] {TextRule.TITLE, TextRule.SYMPTOM, TextRule.ROOT_CAUSE, TextRule.SUMMARY,
                 TextRule.ACCEPTANCE_CRITERIA, TextRule.PURPOSE, TextRule.SUCCESS_CONDITION, TextRule.ORIGIN_QUOTE,
-                TextRule.CRITERION_TEXT, TextRule.OBSERVATION, TextRule.EVIDENCE, TextRule.SOURCE_QUOTE,
+                TextRule.OBSERVATION, TextRule.EVIDENCE, TextRule.SOURCE_QUOTE,
                 TextRule.GRANT_NOTE, TextRule.DELIVERABLE_REF, TextRule.LOCATION}) {
             assertThat(rule.optional("x".repeat(rule.max()))).hasSize(rule.max());
             assertThat(rule.optional("가".repeat(rule.max()))).hasSize(rule.max());
@@ -183,11 +183,8 @@ class TextRuleTest {
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2155")
     void theLimitsLeaveRoomForImportedValues() {
-        assertThat(TextRule.CRITERION_CODE.max()).isEqualTo(200);
         assertThat(TextRule.CHECK_REF.max()).isEqualTo(2000);
-        assertThat(TextRule.CRITERION_CODE.required("c".repeat(200))).hasSize(200);
         assertThat(TextRule.CHECK_REF.optional("r".repeat(2000))).hasSize(2000);
-        Expect.assertInvalid(() -> TextRule.CRITERION_CODE.required("c".repeat(201)));
         Expect.assertInvalid(() -> TextRule.CHECK_REF.optional("r".repeat(2001)));
         ValidationException refused = (ValidationException) Expect.invalid(
                 () -> TextRule.CHECK_REF.optional("r".repeat(2001)));
@@ -205,7 +202,7 @@ class TextRuleTest {
         for (String name : new @Nullable String[] {null, "", "   ", " 1.0", "1.0 ", "1.0\u3000", "\t1.0", "m".repeat(101)}) {
             assertThat(TextRule.MILESTONE_NAME.isNormalized(name)).as(String.valueOf(name)).isFalse();
         }
-        assertThat(TextRule.CRITERION_TEXT.isNormalized(" kept as typed ")).as("a rule that does not trim").isTrue();
+        assertThat(TextRule.SUMMARY.isNormalized(" kept as typed ")).as("a rule that does not trim").isTrue();
     }
 
     @Test

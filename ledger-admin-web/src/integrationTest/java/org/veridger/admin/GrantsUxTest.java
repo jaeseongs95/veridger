@@ -79,7 +79,7 @@ class GrantsUxTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(enHtml).contains("data-session-id", "/grants/sync", "/grants/author")
                 .contains(firstAuthor, secondAuthor)
-                .contains("aria-label=\"Help for Verify\"", "completed specification, task, or criterion to Active")
+                .contains("aria-label=\"Help for Verify\"", "completed specification or task to Active")
                 .doesNotContain("/grants/preview", "/grants/tokens", "/grants/keys/revoke");
 
         String koHtml = browser.perform(browser.get("/grants").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))

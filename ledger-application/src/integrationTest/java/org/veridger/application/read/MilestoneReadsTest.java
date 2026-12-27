@@ -20,7 +20,6 @@ import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.HistoryService.HistoryQuery;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
@@ -58,8 +57,6 @@ class MilestoneReadsTest {
                         null, name, milestoneId)),
                 s -> s.bean(ListService.class).tasks(new TasksQuery(s.projectId(), null, null, null, null, null, name,
                         milestoneId)),
-                s -> s.bean(ListService.class).criteria(new CriteriaQuery(s.projectId(), null, name, null, null,
-                        false, milestoneId)),
                 s -> s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, null, null, null, null,
                         null, null, null, name, milestoneId)),
                 s -> s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), null, name, milestoneId)),
@@ -166,10 +163,6 @@ class MilestoneReadsTest {
                 "gone", 50, null), DateRange.NONE).page()).items()).isEmpty();
         assertThat(Objects.requireNonNull(lists.tasks(new ListScreens.TaskRequest(s.projectId(), null, null, null,
                 "gone", 50, null), DateRange.NONE).page()).items()).isEmpty();
-        var criteria = lists.criteria(new ListScreens.CriterionRequest(s.projectId(), null, "gone", 50, null, false),
-                DateRange.NONE);
-        assertThat(Objects.requireNonNull(criteria.page()).items()).isEmpty();
-        assertThat(criteria.data().get("customMilestone")).isEqualTo(true);
         var history = lists.history(new ListScreens.HistoryRequest(s.projectId(), null, null, null, null, "gone", 50,
                 null), DateRange.NONE);
         assertThat(Objects.requireNonNull(history.page()).items()).isEmpty();

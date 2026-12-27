@@ -55,14 +55,13 @@ public enum OwnerAction {
      */
     SIGN_IN_CHANGED,
     /**
-     * The owner restored a 12.x link of a release criterion to another version into the read-only archive of such links
-     * ({@code criterion-version-links restore}); the subject names the criterion and the version name, the detail the source.
+     * The owner restored a 12.x link of a release criterion to another version into the read-only archive of such links; the
+     * subject names the criterion and the version name, the detail the source. Releases before 18.2.0 wrote it.
      */
     CRIT_LINK_RESTORED,
     /**
-     * The owner confirmed that a 12.x link of a release criterion to another version is given up
-     * ({@code criterion-version-links discard}); nothing else changes. The subject and detail are those of
-     * {@link #CRIT_LINK_RESTORED}.
+     * The owner confirmed that a 12.x link of a release criterion to another version is given up; the
+     * subject and detail are those of {@link #CRIT_LINK_RESTORED}. Releases before 18.2.0 wrote it.
      */
     CRIT_LINK_DISCARDED,
     /**

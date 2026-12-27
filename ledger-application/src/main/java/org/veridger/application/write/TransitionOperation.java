@@ -14,7 +14,6 @@ import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
-import org.veridger.application.history.CriterionHistory;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.history.SpecHistory;
@@ -22,26 +21,18 @@ import org.veridger.application.history.TaskHistory;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.HistoryRepository;
-import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.Channel;
-import org.veridger.domain.rule.CriterionReports;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableHistory;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
@@ -55,7 +46,6 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskReports;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.CanonicalPayload;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.EntityId;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.IssueId;
@@ -69,8 +59,8 @@ import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
- * Transitions an issue, specification, task, or milestone criterion with one {@code TRANSITION} history row.
- * Entering or leaving verification states ({@code VERIFIED}, {@code MET}, {@code NOT_MET}) requires {@code Scope.VERIFY}
+ * Transitions an issue, specification, or task with one {@code TRANSITION} history row.
+ * Entering or leaving the verification state ({@code VERIFIED}) requires {@code Scope.VERIFY}
  * and the reviewer channel, plus independent-verifier separation from the participants in the work.
  */
 @Component
@@ -90,7 +80,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     private static final HistoryEntity[] STATEFUL = {
-        HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK, HistoryEntity.CRITERION
+        HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK
     };
 
     /**
@@ -101,7 +91,6 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
 
     private final WriteGate gate;
     private final Rows rows;
-    private final MilestoneRepository milestones;
     private final HistoryRepository historyRows;
     private final HistoryWriter history;
     private final AttachmentLinks attachments;
@@ -112,14 +101,13 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final WorkRuleCheckGate workRuleCheckGate;
     private final Clock clock;
 
-    TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows, MilestoneRepository milestones,
+    TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
             HistoryRepository historyRows, HistoryWriter history, AttachmentLinks attachments, ReviewReversals reversals,
             WorkParticipants participants, VerificationGate verificationGate, TestGate testGate,
             WorkRuleCheckGate workRuleCheckGate, Clock clock) {
         super(gate, receipts, ReceiptOperation.TRANSITION, TransitionResult.class);
         this.gate = gate;
         this.rows = rows;
-        this.milestones = milestones;
         this.historyRows = historyRows;
         this.history = history;
         this.attachments = attachments;
@@ -158,13 +146,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 yield rows.findTask(id).map(row -> target(HistoryEntity.TASK, id.value(), row.projectId(), row.state(), to,
                         channel)).orElseGet(() -> missing(HistoryEntity.TASK, id.value()));
             }
-            case CRITERION -> {
-                CriterionId id = CriterionId.of(c.id());
-                CriterionState to = Tokens.parse("to", c.to(), CriterionState.values());
-                yield rows.findCriterion(id).map(row -> target(HistoryEntity.CRITERION, id.value(), row.projectId(),
-                        row.state(), to, channel)).orElseGet(() -> missing(HistoryEntity.CRITERION, id.value()));
-            }
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK,
                     VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
@@ -245,9 +227,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                         Tokens.parse("to", c.to(), SpecStatus.values()), evidence, attachment);
                 case TASK -> task(ctx, TaskId.of(id), version,
                         Tokens.parse("to", c.to(), TaskState.values()), evidence, attachment, waiver);
-                case CRITERION -> criterion(ctx, CriterionId.of(id), version,
-                        Tokens.parse("to", c.to(), CriterionState.values()), evidence, attachment);
-                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE,
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE,
                         MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                         RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                     throw new IllegalStateException("Tokens.parse refused it");
@@ -286,7 +266,6 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                     || state == IssueStatus.DISPUTED;
             case SpecStatus state -> state == SpecStatus.CANCELLED;
             case TaskState state -> state == TaskState.CANCELLED;
-            case CriterionState ignored -> false;
         }) {
             return List.of(primary, new Target(project, entity.updateScope()));
         }
@@ -510,53 +489,6 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                     rulesWaived);
         }
         return result(ctx, HistoryEntity.TASK, id.value(), row.state().name(), to.name(), saved.version(),
-                historyId, reviewReturn, reversal);
-    }
-
-    private TransitionResult criterion(WriteContext ctx, CriterionId id, long expected, CriterionState to,
-            Evidence evidence, @Nullable String attachment) {
-        ProjectId projectHint = rows.criterion(id).projectId();
-        if (!ctx.isBatched()) {
-            ctx.pinProject(rows, projectHint);
-        }
-        ProjectId pinnedProject = ctx.pinCriterion(rows, id);
-        if (ctx.isBatched()) {
-            ctx.pinProject(rows, pinnedProject);
-        } else if (!Objects.equals(pinnedProject, projectHint)) {
-            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                    List.of(HistoryEntity.CRITERION.token(), id.value()));
-        }
-        Criterion row = rows.criterion(id);
-        List<HistoryEntry> entries = historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.CRITERION, id.value());
-        Optional<String> reported = reportedBy(ctx, HistoryEntity.CRITERION, id.value(), row.state(), to, entries);
-        boolean reversal = reported.isPresent();
-        recheck(ctx, HistoryEntity.CRITERION, pinnedProject, row.state(), to, reversal);
-        Rows.requireVersion(HistoryEntity.CRITERION.token(), id.value(), expected, row.version());
-        MilestoneRepository.Stored stored = milestones.findById(row.projectId().value(), row.milestoneId())
-                .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("milestone", row.milestoneId())));
-        if (ctx.session().channel() == Channel.AUTHOR) {
-            if (!stored.status().acceptsWork()) {
-                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE,
-                        List.of(stored.name(), stored.status().name()));
-            }
-        }
-        CriterionReports reports = new CriterionHistory(reversals.workRows(HistoryEntity.CRITERION, id.value(), entries))
-                .reports();
-        SessionKey actor = actorOf(ctx);
-        boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.state(), to);
-        // only a judgement asks who took part, and it reads the history of every linked item
-        List<SessionKey> contributors = to.verification() || reviewReturn || reversal
-                ? participants.ofCriterion(row, entries) : List.of();
-        requireIndependentReturn(reviewReturn || reversal, to, evidence,
-                contributors.contains(actor) || reports.completedBy(actor));
-        row.state().requireTransitionTo(to, evidence, actor, contributors, reports);
-        requireEvidenceAttachment(ctx, evidence, row.state(), to, reviewReturn || reversal);
-        Criterion saved = rows.saveCriterion(row.transitioned(to));
-        long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.CRITERION, id.value(),
-                HistoryOp.TRANSITION, ChangeSet.empty()).withStates(row.state().name(), to.name())
-                .withEvidence(evidence).withBefore(Snapshot.CriterionRow.of(row, stored.name())).withAttachment(attachment)
-                .withProject(row.projectId().value()));
-        return result(ctx, HistoryEntity.CRITERION, id.value(), row.state().name(), to.name(), saved.version(),
                 historyId, reviewReturn, reversal);
     }
 

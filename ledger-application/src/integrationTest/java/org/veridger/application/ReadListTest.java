@@ -33,7 +33,6 @@ import org.veridger.application.read.CatalogService.ProjectsQuery;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.ListService;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
@@ -61,9 +60,9 @@ class ReadListTest {
 
     private static final int ROWS = 51;
 
-    /** The nine list tools. */
+    /** The eight list tools. */
     enum Tool {
-        ISSUES, SPECS, TASKS, CRITERIA, HISTORY, SEARCH, ATTENTION, PROJECTS, CODES
+        ISSUES, SPECS, TASKS, HISTORY, SEARCH, ATTENTION, PROJECTS, CODES
     }
 
     /** How a cursor is damaged. */
@@ -90,10 +89,6 @@ class ReadListTest {
             Scenario s = new Scenario(ctx);
             saveRows(s, ROWS);
             s.ensureMilestone("r1");
-            List<BatchOpInput> criteria = IntStream.rangeClosed(1, ROWS).mapToObj(i -> (BatchOpInput)
-                    new BatchOpInput.Save("criterion", Fields.of(s.criterionFields("r1", "c" + i)), Scenario.REASON,
-                            s.criterionId(String.format("%04d", i)), null)).toList();
-            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), criteria);
             IntStream.rangeClosed(1, ROWS).forEach(i -> s.bean(ProjectService.class).add(new ProjectCommand(
                     "list-" + s.code().toLowerCase() + "-" + i, "L" + s.code() + "X" + i, "list project " + i),
                     TestOwners.OWNER));
@@ -113,8 +108,6 @@ class ReadListTest {
                     null, null, null, maxRows, cursor));
             case TASKS -> s.bean(ListService.class).tasks(new TasksQuery(project, narrowed ? "PLANNED" : null, null,
                     null, maxRows, cursor));
-            case CRITERIA -> s.bean(ListService.class).criteria(new CriteriaQuery(project, narrowed ? "UNKNOWN"
-                    : null, null, maxRows, cursor));
             case HISTORY -> s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, narrowed
                     ? "issue" : null, null, project, null, null, null, null, null, maxRows, cursor)).page();
             case SEARCH -> s.bean(SearchService.class).search(new SearchQuery(project, null, List.of("row"), null,
@@ -128,13 +121,16 @@ class ReadListTest {
 
     private static int total(Scenario s, Tool tool) {
         return (int) switch (tool) {
-            case ISSUES, SPECS, TASKS, CRITERIA, ATTENTION -> ROWS;
+            case ISSUES, SPECS, TASKS, ATTENTION -> ROWS;
             case HISTORY -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM issue "
-                    + "WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE "
-                    + "entity_id IN (SELECT id FROM spec WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM task WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM "
-                    + "milestone_criterion WHERE project_id = ?)").param(s.projectId()).query(Long.class).single()
+                    + "WHERE project_id = ?)").param(s.projectId()).query(Long.class).single()
+                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM spec WHERE project_id = ?)")
+                    .param(s.projectId()).query(Long.class).single()
+                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM task WHERE project_id = ?)")
+                    .param(s.projectId()).query(Long.class).single()
                     // the rows of the milestones themselves (their creation)
-                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'MILESTONE' AND project_id = ?").param(s.projectId()).query(Long.class).single();
+                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'MILESTONE' AND project_id = ?")
+                    .param(s.projectId()).query(Long.class).single();
             case SEARCH -> 3L * ROWS;
             case PROJECTS -> s.projectCount();
             case CODES -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'RELATION_KIND'").query(Long.class).single();

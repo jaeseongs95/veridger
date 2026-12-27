@@ -278,7 +278,7 @@ class PackagedProductSystemTest {
 
         assertThat(owner.schemaExists(schema)).isTrue();
         List<String> tables = owner.tableNames(schema);
-        assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
+        assertThat(tables).contains("project", "issue", "spec", "task", "deliverable", "history",
                 "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
         List<Map<String, String>> migrated = schemaHistory(schema);
         assertThat(migrated).hasSize(ShippedMigrations.count(cliJar)).allSatisfy(row -> assertThat(row.get("outcome"))
@@ -311,7 +311,7 @@ class PackagedProductSystemTest {
         Together.run(
                 () -> {
                     grant(author, "issue_create", "issue_update", "milestone_create", "milestone_update", "spec_create", "spec_update",
-                            "adr_create", "adr_update", "task_create", "task_update", "criterion_create", "criterion_update",
+                            "adr_create", "adr_update", "task_create", "task_update",
                             "deliverable_create", "deliverable_update", "verification_record", "verify", "read");
                     return grant(secondAuthor, "spec_create", "spec_update", "deliverable_create");
                 },

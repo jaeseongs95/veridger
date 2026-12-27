@@ -23,8 +23,6 @@ import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionFields;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueFields;
 import org.veridger.domain.model.Spec;
@@ -33,7 +31,6 @@ import org.veridger.domain.model.Task;
 import org.veridger.domain.model.TaskFields;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.SpecId;
@@ -52,8 +49,7 @@ class EntityEditorsUnitTest {
 
     static Stream<HistoryEntity> nonSaveableEntities() {
         return Stream.of(HistoryEntity.DELIVERABLE, HistoryEntity.ISSUE_TASK, HistoryEntity.ISSUE_SPEC,
-                HistoryEntity.SPEC_TASK, HistoryEntity.ISSUE_RELATION, HistoryEntity.CRITERION_LINK,
-                HistoryEntity.ISSUE_CASE);
+                HistoryEntity.SPEC_TASK, HistoryEntity.ISSUE_RELATION, HistoryEntity.ISSUE_CASE);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0863")
@@ -66,14 +62,10 @@ class EntityEditorsUnitTest {
                 "acceptance_criteria", "priority", "owner_actor_id", "origin_ref", "origin_quote");
         assertThat(editors.keys(HistoryEntity.TASK)).containsExactly("project_id", "title", "purpose",
                 "success_condition", "owner_actor_id", "origin_ref", "origin_quote");
-        assertThat(editors.keys(HistoryEntity.CRITERION)).containsExactly("project_id", "milestone",
-                "milestone_id", "goal_label", "code", "criterion_text");
 
         assertThat(editors.keySet(HistoryEntity.ISSUE)).isEqualTo(Set.copyOf(editors.keys(HistoryEntity.ISSUE)));
         assertThat(editors.keySet(HistoryEntity.SPEC)).isEqualTo(Set.copyOf(editors.keys(HistoryEntity.SPEC)));
         assertThat(editors.keySet(HistoryEntity.TASK)).isEqualTo(Set.copyOf(editors.keys(HistoryEntity.TASK)));
-        assertThat(editors.keySet(HistoryEntity.CRITERION))
-                .isEqualTo(Set.copyOf(editors.keys(HistoryEntity.CRITERION)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0861")
@@ -85,7 +77,7 @@ class EntityEditorsUnitTest {
             assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
             assertThat(e.issues().getFirst().path()).isEqualTo("entity");
             assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);
-            assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion");
+            assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task");
         });
         assertThatThrownBy(() -> editors.keySet(entity)).satisfies(
                 refusal("entity", ValidationReason.CANNOT_BE_SAVED, entity.token()));
@@ -115,17 +107,11 @@ class EntityEditorsUnitTest {
                     assertThat(e.issues().getFirst().path()).isEqualTo("fields.parent_id");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
                 });
-
-        assertThatThrownBy(() -> editors.parse(HistoryEntity.CRITERION, Fields.of("title", "not for criterion")))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("fields.title");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
-                });
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0862")
     @Test
-    @DisplayName("Mentioned projects set and cleared patches for issue, spec, task, and criterion while omitting absent fields")
+    @DisplayName("Mentioned projects set and cleared patches for issue, spec, and task while omitting absent fields")
     void mentionedExtractsSetAndClearedFields() {
         Map<String, String> issueRaw = new LinkedHashMap<>();
         issueRaw.put("project_id", "p1");
@@ -175,25 +161,11 @@ class EntityEditorsUnitTest {
         assertThat(taskMentioned).containsOnlyKeys("title", "owner_actor_id")
                 .containsEntry("title", "Task title")
                 .containsEntry("owner_actor_id", null);
-
-        Map<String, String> critRaw = new LinkedHashMap<>();
-        critRaw.put("project_id", "p1");
-        critRaw.put("milestone", "M1");
-        critRaw.put("goal_label", "");
-        critRaw.put("code", "C1");
-        critRaw.put("criterion_text", "Must pass");
-        CriterionFields critFields = (CriterionFields) editors.parse(HistoryEntity.CRITERION, Fields.of(critRaw));
-        Map<String, @Nullable String> critMentioned = editors.mentioned(critFields);
-        assertThat(critMentioned).containsEntry("project_id", "p1")
-                .containsEntry("milestone", "M1")
-                .containsEntry("goal_label", null)
-                .containsEntry("code", "C1")
-                .containsEntry("criterion_text", "Must pass");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0864")
     @Test
-    @DisplayName("Column projections map both present and null optional fields across all four entity types")
+    @DisplayName("Column projections map both present and null optional fields across all three entity types")
     void columnProjectionsHandlePresentAndNullOptionals() {
         IssueFields issueWithOwner = (IssueFields) editors.parse(HistoryEntity.ISSUE,
                 Fields.of(Map.of("project_id", "p1", "title", "I1", "category", "ARC", "severity", "P2",
@@ -215,10 +187,6 @@ class EntityEditorsUnitTest {
         TaskFields taskMinimal = (TaskFields) editors.parse(HistoryEntity.TASK,
                 Fields.of(Map.of("project_id", "p1", "title", "T2", "purpose", "p", "success_condition", "sc")));
 
-        CriterionFields critFields = (CriterionFields) editors.parse(HistoryEntity.CRITERION,
-                Fields.of(Map.of("project_id", "p1", "milestone", "M1", "goal_label", "G1", "code", "C1",
-                        "criterion_text", "text")));
-
         ScopedValue.where(ActorScope.CURRENT, ACTOR).run(() -> {
             Issue i1 = Issue.open(IssueId.of(ProjectCode.of("P1"), 1), issueWithOwner, NOW);
             Issue i2 = Issue.open(IssueId.of(ProjectCode.of("P1"), 2), issueNoOwner, NOW);
@@ -237,15 +205,6 @@ class EntityEditorsUnitTest {
             assertThat(editors.columns(t1)).containsEntry("owner_actor_id", ACTOR.value())
                     .containsEntry("purpose", "p").containsEntry("success_condition", "sc");
             assertThat(editors.columns(t2)).containsEntry("owner_actor_id", null);
-
-            Criterion c1 = Criterion.open(CriterionId.of("P1-C-1"), critFields, "ms-1");
-            assertThat(editors.columns(c1, "M1")).containsExactly(
-                    Map.entry("project_id", "p1"),
-                    Map.entry("milestone", "M1"),
-                    Map.entry("milestone_id", "ms-1"),
-                    Map.entry("goal_label", "G1"),
-                    Map.entry("code", "C1"),
-                    Map.entry("criterion_text", "text"));
         });
     }
 }

@@ -7,7 +7,7 @@ import java.util.List;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
-/** The kinds of item that need attention across issues, specs, tasks, and milestone criteria. */
+/** The kinds of item that need attention across issues, specs, and tasks. */
 @RequiredArgsConstructor
 public enum AttentionKind {
     OPEN_WITH_DELIVERABLE(HistoryEntity.ISSUE),
@@ -19,11 +19,9 @@ public enum AttentionKind {
     TASK_UNKNOWN(HistoryEntity.TASK),
     DONE_NOT_VERIFIED(HistoryEntity.TASK),
     DONE_TESTS_WAIVED(HistoryEntity.TASK),
-    DONE_THEN_FAILED(HistoryEntity.TASK),
-    CRITERION_NOT_MET(HistoryEntity.CRITERION),
-    CRITERION_COMPLETED_NOT_VERIFIED(HistoryEntity.CRITERION);
+    DONE_THEN_FAILED(HistoryEntity.TASK);
 
-    /** The entity kind this item belongs to: ISSUE, SPEC, TASK, or CRITERION. */
+    /** The entity kind this item belongs to: ISSUE, SPEC, or TASK. */
     @Getter
     private final HistoryEntity entity;
 

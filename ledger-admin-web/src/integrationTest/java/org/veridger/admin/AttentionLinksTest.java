@@ -65,7 +65,6 @@ class AttentionLinksTest {
         assertThat(links.itemPage("issue")).isEqualTo("/issues/{id}");
         assertThat(links.itemPage("spec")).isEqualTo("/specs/detail");
         assertThat(links.itemPage("task")).isEqualTo("/tasks/detail");
-        assertThat(links.itemPage("criterion")).isEqualTo("/criteria/detail");
         assertThatThrownBy(() -> links.itemPage("defect")).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> links.itemPage("issue_case")).isInstanceOf(IllegalArgumentException.class);
     }

@@ -40,9 +40,6 @@ import org.veridger.database.repository.CiExchangeTokenRepository;
 import org.veridger.database.repository.CiTokenRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.Counter;
-import org.veridger.database.repository.CriterionVersionArchiveRepository;
-import org.veridger.database.repository.CriterionVersionArchiveRepository.Archived;
-import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.GrantPresetRepository;
 import org.veridger.database.repository.HistoryRepository;
@@ -89,7 +86,6 @@ import org.veridger.domain.model.CiExchangeToken;
 import org.veridger.domain.model.CiToken;
 import org.veridger.domain.model.CodeAttributes;
 import org.veridger.domain.model.CommonCode;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.GrantPreset;
 import org.veridger.domain.model.HistoryEntry;
@@ -143,7 +139,6 @@ import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OAuthTokenLifetimes;
@@ -327,14 +322,8 @@ class WriteConstraintsTest {
                         r -> r.insert(new AttachmentStorage("a", -1, 0, StorageKey.of("b".repeat(32)), "k", T))),
                 wrong("attachment storage: revision", "rev", AttachmentStorageRepository.class,
                         r -> r.insert(new AttachmentStorage("a", 0, -1, StorageKey.of("b".repeat(32)), "k", T))),
-                wrong("criterion link: one target", "target", LinkRepository.class,
-                        r -> r.add(new CriterionLink("k", CriterionId.of("c"), null, null, null, AuthorId.OWNER))),
                 wrong("issue relation: two issues", "b", LinkRepository.class,
                         r -> r.add(new IssueRelation(ISSUE, ISSUE, CodeValue.of("blocks"), AuthorId.OWNER))),
-                wrong("version archive: name", "version_name", CriterionVersionArchiveRepository.class,
-                        r -> r.insert(new Archived("p", "c", "", null, "m", SourceKind.HISTORY, 1L, T, "user:owner"))),
-                wrong("version archive: history row", "history_id", CriterionVersionArchiveRepository.class,
-                        r -> r.insert(new Archived("p", "c", "1", null, "m", SourceKind.HISTORY, null, T, "user:owner"))),
                 wrong("verification: number", "ver_no", VerificationRepository.class,
                         r -> r.insert(new VerificationRepository.Stored("v", "p", 0, VerificationVerdict.PASS, "x", null, T, T,
                                 "user:owner"),

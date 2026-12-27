@@ -16,7 +16,6 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryPage;
 import org.veridger.application.read.HistoryService.HistoryQuery;
@@ -102,16 +101,12 @@ class HiddenHistoryIdsTest {
 
     static List<Far> links() {
         Function<World, String> issue = w -> w.s().newIssue("near").id();
-        Function<World, String> criterion = w -> w.s().newCriterion("N", "r", "near").id();
         Function<World, String> issueThere = World::issueThere;
         return List.of(
                 new Far("issue_task", "issue_task", issue, w -> w.taskThere(null)),
                 new Far("issue_spec", "issue_spec", issue, World::specThere),
                 new Far("spec_task", "spec_task", w -> w.s().newSpec("near").id(), w -> w.taskThere(null)),
-                new Far("same_site", "issue_relation", issue, issueThere, "|same_site"),
-                new Far("criterion_task", "criterion_link", criterion, w -> w.taskThere(null)),
-                new Far("criterion_issue", "criterion_link", criterion, issueThere),
-                new Far("criterion_spec", "criterion_link", criterion, World::specThere));
+                new Far("same_site", "issue_relation", issue, issueThere, "|same_site"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9619")
@@ -176,32 +171,6 @@ class HiddenHistoryIdsTest {
 
         assertThat(open).contains("\"" + w.other() + "\"");
         assertThat(hidden).doesNotContain("\"" + w.other() + "\"").contains("\"" + s.projectId() + "\"").contains("\"(hidden)\"");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-9623")
-    @ParameterizedTest(name = "include_before = {0}")
-    @NullSource
-    @ValueSource(booleans = {false, true})
-    @DisplayName("a criterion that came from a hidden project does not name the milestone it had there, by its id or its name, whether or not before_data is asked for")
-    void theMilestoneThatACriterionCameFrom(@Nullable Boolean includeBefore, Scenario s) {
-        World w = World.of(s);
-        MilestoneService milestones = s.bean(MilestoneService.class);
-        milestones.add(w.other(), "there", null);
-        s.ensureMilestone("here");
-        Map<String, String> fields = s.criterionFields("there", "C1");
-        fields.put("project_id", w.other());
-        String criterion = w.save("criterion", s.criterionId("moved"), fields);
-        String there = s.criterion(criterion).milestoneId();
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("criterion", criterion, 1,
-                Map.of("project_id", s.projectId(), "milestone", "here")));
-        String here = s.criterion(criterion).milestoneId();
-
-        String open = ids(w.page(w.insider(), "criterion", criterion, 200, includeBefore).items().getLast());
-        String hidden = ids(w.page(w.outsider(), "criterion", criterion, 200, includeBefore).items().getLast());
-
-        assertThat(open).contains(there).contains(here).contains("\"there\"");
-        assertThat(hidden).doesNotContain(there).doesNotContain("\"there\"").contains(here).contains("\"here\"")
-                .contains("\"(hidden)\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9624")

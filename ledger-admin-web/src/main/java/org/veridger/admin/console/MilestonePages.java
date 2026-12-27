@@ -40,15 +40,8 @@ public class MilestonePages {
     /** What is left of a milestone by kind, in one line ("Issues 3 · Tasks 1") that breaks between kinds only; empty when nothing is left. */
     public String left(Readiness m) {
         return joined(count("milestones.left.issues", m.openIssues()), count("milestones.left.tasks", m.openTasks()),
-                count("milestones.left.specs", m.openSpecs()), count("milestones.left.criteria", m.openCriteria()),
-                count("milestones.left.tests", m.testsUnmet())).replaceAll("(?<!·) (?!·)", "\u00a0");
-    }
-
-    /** The open release criteria by how far they are; empty when every one is met. */
-    public String openCriteria(Readiness m) {
-        return joined(count("milestones.criteria.notMet", m.criteriaNotMet()),
-                count("milestones.criteria.awaiting", m.criteriaAwaitingVerification()),
-                count("milestones.criteria.notCompleted", m.criteriaRemaining()));
+                count("milestones.left.specs", m.openSpecs()), count("milestones.left.tests", m.testsUnmet()))
+                .replaceAll("(?<!·) (?!·)", "\u00a0");
     }
 
     /** What the scripts of the page need of a milestone: to fill its edit form and to ask before it is closed or archived. */
@@ -65,12 +58,7 @@ public class MilestonePages {
         data.put("left", left(m));
         data.put("work", joined(count("milestones.confirm.issues", m.openIssues()),
                 count("milestones.confirm.tasks", m.openTasks()), count("milestones.confirm.specs", m.openSpecs())));
-        data.put("criteria", joined(count("milestones.confirm.criteria", m.openCriteria())));
         data.put("tests", joined(count("milestones.confirm.tests", m.testsUnmet())));
-        data.put("hidden", m.hidesCriteria() ? message("milestones.confirm.hidden",
-                m.criteriaNotMet() + m.criteriaAwaitingVerification(), joined(
-                        count("milestones.criteria.notMet", m.criteriaNotMet()),
-                        count("milestones.criteria.awaiting", m.criteriaAwaitingVerification()))) : "");
         return json.writeValueAsString(data);
     }
 

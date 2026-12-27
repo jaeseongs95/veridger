@@ -153,15 +153,11 @@ class RaceTest {
         SaveResult i = s.newIssue("i1");
         SaveResult t = s.bean(SaveService.class).save(mover,
                 s.create("task", "FREE-LINK-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
-        SaveResult c = s.newCriterion("c1", "r", "code");
         assertThat(uncommittedMove(s, mover, "task", t.id(), p2).commitAgainst(() -> s.bean(LinkService.class)
                 .link(p1Only, new LinkCommand(Scenario.uuid(), "issue_task", i.id(), t.id(), Scenario.REASON, null))))
                 .contains(TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ? AND task_id = ?").param(i.id()).param(t.id()).query(Long.class).single())
                 .isZero();
-        Expect.fails(() -> s.bean(LinkService.class).link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task",
-                c.id(), t.id(), Scenario.REASON, null)), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8533")
@@ -197,24 +193,6 @@ class RaceTest {
         assertThat(s.issue(a.id()).status()).isEqualTo(IssueStatus.OPEN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8535")
-    @Test
-    @DisplayName("REM-009: criterion_task pins task before milestone_criterion so concurrent task move blocks without AB-BA deadlock")
-    void rem009_criterionTaskPinsTaskBeforeCriterionConcurrentWithMove(Scenario s) throws Exception {
-        String p2 = s.otherProject();
-        String mover = s.actorWith("task");
-        s.grant(mover, p2, "task");
-        String p1Only = s.actorWith("task");
-        SaveResult c = s.newCriterion("c1", "r1", "code1");
-        SaveResult t = s.bean(SaveService.class).save(mover,
-                s.create("task", "FREE-RELINK-" + Scenario.uuid().substring(0, 8), s.taskFields("t1")));
-
-        assertThat(uncommittedMove(s, mover, "task", t.id(), p2).commitAgainst(() -> s.bean(LinkService.class)
-                .link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task", c.id(), t.id(), Scenario.REASON, null))))
-                .contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8536")
     @Test
     @DisplayName("record_deliverable on a spec or task across a concurrent uncommitted move to another project re-authorizes after the move and fails SESSION_NOT_GRANTED")
@@ -246,7 +224,7 @@ class RaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8537")
     @Test
-    @DisplayName("save edit on spec, task, or criterion across a concurrent uncommitted move re-authorizes after the move and fails SESSION_NOT_GRANTED")
+    @DisplayName("save edit on spec or task across a concurrent uncommitted move re-authorizes after the move and fails SESSION_NOT_GRANTED")
     void saveEditWaitsAndRechecksMovedProject(Scenario s) throws Exception {
         String p2 = s.otherProject();
         s.bean(org.veridger.application.admin.MilestoneService.class).add(p2, "m1", null);
@@ -258,7 +236,6 @@ class RaceTest {
                 Map.of("project_id", s.projectId(), "title", "movable spec")));
         SaveResult task = s.bean(SaveService.class).save(mover, s.create("task",
                 "FREE-TK-F1-" + Scenario.uuid().substring(0, 8), s.taskFields("movable task")));
-        SaveResult criterion = s.newCriterion("FREE-CR-F1-" + Scenario.uuid().substring(0, 8), "m1", "c1");
 
         // Spec move vs edit
         assertThat(uncommittedMove(s, mover, "spec", spec.id(), p2).commitAgainst(() -> s.bean(SaveService.class)
@@ -271,12 +248,6 @@ class RaceTest {
                 .save(p1Only, s.edit("task", task.id(), 1, Map.of("title", "unauthorized edit")))))
                 .contains(TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.task(task.id()).title()).isEqualTo("movable task");
-
-        // Criterion move vs edit
-        assertThat(uncommittedMove(s, mover, "criterion", criterion.id(), p2).commitAgainst(() -> s.bean(SaveService.class)
-                .save(p1Only, s.edit("criterion", criterion.id(), 1, Map.of("criterion_text", "unauthorized edit")))))
-                .contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.criterion(criterion.id()).criterionText()).isNotEqualTo("unauthorized edit");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8538")

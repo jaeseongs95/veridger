@@ -49,9 +49,6 @@ public record WriteCase(String tool, Class<?> output, Function<Actors, String> r
                         (seed, actor) -> Calls.SpecSave.create(seed.project(), "another spec", actor)),
                 new WriteCase("ledger_task_save", WriteOutputs.Saved.class, Actors::author,
                         (seed, actor) -> Calls.TaskSave.create(seed.project(), "another task", actor)),
-                new WriteCase("ledger_criterion_save", WriteOutputs.Saved.class, Actors::author,
-                        (seed, actor) -> Calls.CriterionSave.create(seed.project(), seed.project() + "-CRIT-CASE",
-                                seed.milestone(), "CODE-CASE", actor)),
                 new WriteCase("ledger_transition", WriteOutputs.Transitioned.class, Actors::author,
                         (seed, actor) -> Calls.Transition.of("issue", seed.issue(), 1, "DISPUTED", actor)
                                 .withEvidence(Scenario.EVIDENCE)),

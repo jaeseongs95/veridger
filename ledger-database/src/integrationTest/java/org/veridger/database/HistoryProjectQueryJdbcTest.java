@@ -45,8 +45,7 @@ import org.veridger.domain.value.OperationKey;
  * <ul>
  *   <li>{@link HistoryQueryRepository} emits a direct {@code h.project_id = ?} predicate with zero subqueries when no
  *       {@code project_id IS NULL} rows exist, and falls back only once unkeyed rows appear.</li>
- *   <li>{@link SearchQueryRepository} skips {@code milestone_criterion} when timestamped rows fill the page, skips
- *       timestamped tables when continuing at {@code Instant.EPOCH}, and prepends {@code created_at <= ?} on seek.</li>
+ *   <li>{@link SearchQueryRepository} prepends {@code created_at <= ?} on seek.</li>
  * </ul>
  */
 @VeridgerKind("INT")
@@ -118,39 +117,25 @@ class HistoryProjectQueryJdbcTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0372")
     @Test
-    @DisplayName("SearchQueryRepository split execution skips milestone_criterion or timestamped tables and bounds created_at")
-    void searchQuerySplitExecutionStatementShapes() {
+    @DisplayName("the first page of a search is one statement and the next one is bounded by created_at")
+    void aSearchPageIsBoundedByTheCursor() {
         Project p1 = seed.project();
         seed.issue(p1, 1, "split one", T0);
         seed.issue(p1, 2, "split two", T0.plusSeconds(1));
         seed.spec(p1, 1, "split spec", T0.plusSeconds(2));
         seed.task(p1, 1, "split task");
-        seed.criterion(p1, p1.code().value() + "-SC-1", "m1", "C1");
 
         SearchQueryRepository.Filter filter = new SearchQueryRepository.Filter(p1.id(), Set.of(Kind.values()),
                 List.of("split"), KeywordMatch.ANY, Set.of(), null, null);
 
-        // Full page from timestamped kinds skips milestone_criterion entirely
         spy.clear();
         assertThat(searchQueries.page(filter, new MaxRows(1), null).rows()).hasSize(1);
         assertThat(spy.statements()).hasSize(1);
-        assertThat(spy.statements().getFirst()).doesNotContain("milestone_criterion");
 
         // Keyset seek after timestamped cursor prepends created_at <= ?
         spy.clear();
         searchQueries.page(filter, new MaxRows(1),
                 new SearchQueryRepository.Position(T0.plusSeconds(5), Kind.ISSUE, "Z"));
         assertThat(spy.statements().getFirst()).contains("created_at <= ?");
-
-        // Cursor at Instant.EPOCH skips issue/spec/task completely and seeks milestone_criterion
-        spy.clear();
-        searchQueries.page(filter, new MaxRows(5),
-                new SearchQueryRepository.Position(Instant.EPOCH, Kind.CRITERION, "Z"));
-        assertThat(spy.statements()).hasSize(1);
-        assertThat(spy.statements().getFirst())
-                .contains("FROM milestone_criterion")
-                .doesNotContain("FROM issue")
-                .doesNotContain("FROM spec")
-                .doesNotContain("FROM task");
     }
 }

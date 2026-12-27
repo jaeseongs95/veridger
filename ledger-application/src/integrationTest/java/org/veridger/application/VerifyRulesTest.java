@@ -37,14 +37,12 @@ import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CriterionId;
 
 /**
- * VRF-002 to VRF-050, VRF-052, F6: verified items (issue, spec, task, criterion) refuse edits, deliverables,
+ * VRF-002 to VRF-050, VRF-052, F6: verified items (issue, spec, task) refuse edits, deliverables,
  * cases, and merges until reopened by a reviewer, and independent verification blocks every contributor/amender/owner.
  */
 @VeridgerKind("INT")
@@ -120,8 +118,8 @@ class VerifyRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8824")
     @Test
-    @DisplayName("F6: save and record_deliverable of a VERIFIED spec or task, and save of a MET/NOT_MET criterion, are refused with VERIFIED_ENTITY until reopened")
-    void f6_verifiedSpecTaskAndCriterionRefuseEditsUntilReopened(Scenario s) {
+    @DisplayName("F6: save and record_deliverable of a VERIFIED spec or task are refused with VERIFIED_ENTITY until reopened")
+    void f6_verifiedSpecAndTaskRefuseEditsUntilReopened(Scenario s) {
         SaveResult sp = s.newSpec("sp");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("spec", sp.id(), 1, "COMPLETED",
                 Scenario.EVIDENCE)));
@@ -131,11 +129,6 @@ class VerifyRulesTest {
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("task", t.id(), 1, "COMPLETED",
                 Scenario.EVIDENCE)));
         review(s, Scenario.REVIEWER, "task", t.id(), 2, "VERIFIED");
-
-        SaveResult cMet = s.newCriterion("1", "m1", "c1");
-        review(s, Scenario.REVIEWER, "criterion", cMet.id(), 1, "MET");
-        SaveResult cNotMet = s.newCriterion("2", "m1", "c2");
-        review(s, Scenario.REVIEWER, "criterion", cNotMet.id(), 1, "NOT_MET");
 
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("spec", sp.id(), 3, Map.of("title", "edited"))), TransitionCode.VERIFIED_ENTITY);
@@ -147,23 +140,13 @@ class VerifyRulesTest {
         Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, deliverable("task", t.id(), Scenario.ref('t'), null, null, null))), TransitionCode.VERIFIED_ENTITY);
 
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                s.edit("criterion", cMet.id(), 2, Map.of("criterion_text", "edited"))), TransitionCode.VERIFIED_ENTITY);
-        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
-                s.edit("criterion", cNotMet.id(), 2, Map.of("criterion_text", "edited"))),
-                TransitionCode.VERIFIED_ENTITY);
-
         review(s, Scenario.REVIEWER, "spec", sp.id(), 3, "ACTIVE");
         review(s, Scenario.REVIEWER, "task", t.id(), 3, "ACTIVE");
-        review(s, Scenario.REVIEWER, "criterion", cMet.id(), 2, "UNKNOWN");
 
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("spec", sp.id(), 4, Map.of("title", "reopened spec"))).version()).isEqualTo(5);
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("task", t.id(), 4, Map.of("title", "reopened task"))).version()).isEqualTo(5);
-        assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR,
-                s.edit("criterion", cMet.id(), 3, Map.of("criterion_text", "reopened criterion"))).version())
-                .isEqualTo(4);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8825")
@@ -312,27 +295,6 @@ class VerifyRulesTest {
         }
         assertThat(s.task(t.id()).state()).isEqualTo(TaskState.COMPLETED);
         assertThat(review(s, independent, "task", t.id(), 4, "VERIFIED").to()).isEqualTo("VERIFIED");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8832")
-    @Test
-    @DisplayName("VRF-016: a milestone criterion is judged (MET, NOT_MET) by none of the registrant or completion reporter; leaving MET needs no such check")
-    void vrf016_criteriaFollowTheSamePrinciple(Scenario s) {
-        String completer = s.actorWith("task", "verify");
-        SaveResult c = s.newCriterion("1", "r1", "c1");
-        s.bean(TransitionService.class).transition(completer, s.withEvidence(completer, s.move("criterion", c.id(), 1, "COMPLETED",
-                Scenario.EVIDENCE)));
-        for (String to : List.of("MET", "NOT_MET")) {
-            Expect.fails(() -> review(s, Scenario.AUTHOR, "criterion", c.id(), 2, to), TransitionCode.SAME_SESSION);
-            Expect.fails(() -> review(s, completer, "criterion", c.id(), 2, to), TransitionCode.SAME_SESSION);
-        }
-        assertThat(s.bean(Rows.class).criterion(CriterionId.of(c.id())).state()).isEqualTo(CriterionState.COMPLETED);
-        String independent = s.actorWith("verify");
-        assertThat(review(s, independent, "criterion", c.id(), 2, "MET").to()).isEqualTo("MET");
-        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
-                s.move("criterion", c.id(), 3, "UNKNOWN", null)), TransitionCode.EVIDENCE_REQUIRED);
-        assertThat(s.bean(ReviewService.class).review(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, s.move("criterion", c.id(), 3, "UNKNOWN", Scenario.EVIDENCE))).to()).isEqualTo("UNKNOWN");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8833")
@@ -521,28 +483,6 @@ class VerifyRulesTest {
         Expect.fails(() -> review(s, parties.ofTask(), "task", task.id(), taskVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "task", task.id(), taskVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8840")
-    @Test
-    @DisplayName("AUDIT-F2: a session that edited a milestone criterion (HistoryOp.EDIT) cannot verify it to MET or NOT_MET")
-    void auditF2_criterionEditAuthorCannotSelfVerify(Scenario s) {
-        String editor = s.actorWith("task", "verify");
-        String independent = s.actorWith("verify");
-
-        SaveResult criterion = s.newCriterion("f2-c1", "m1", "initial criterion text");
-        SaveResult edited = s.bean(SaveService.class).save(editor,
-                s.edit("criterion", criterion.id(), 1, Map.of("criterion_text", "edited criterion text")));
-        assertThat(edited.version()).isEqualTo(2);
-
-        Expect.fails(() -> review(s, editor, "criterion", criterion.id(), 2, "MET"),
-                TransitionCode.SAME_SESSION);
-        Expect.fails(() -> review(s, editor, "criterion", criterion.id(), 2, "NOT_MET"),
-                TransitionCode.SAME_SESSION);
-        assertThat(s.criterion(criterion.id()).state()).isEqualTo(CriterionState.UNKNOWN);
-
-        assertThat(review(s, independent, "criterion", criterion.id(), 2, "MET").to()).isEqualTo("MET");
-        assertThat(s.criterion(criterion.id()).state()).isEqualTo(CriterionState.MET);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8841")

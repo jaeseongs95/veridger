@@ -13,8 +13,8 @@ const SELECT = Object.freeze({ ALL: "ALL", CLEAR: "CLEAR" });
 
 /**
  * What the page says of the milestone that holds {@code element} (data-milestone), or null when it cannot be read.
- * @returns {{id: string, version: number, name: string, status: string, state: string, remaining: number, unverified: number, hidden: string,
- *   work: string, criteria: string, tests: string}|null}
+ * @returns {{id: string, version: number, name: string, status: string, state: string, remaining: number, unverified: number,
+ *   work: string, tests: string}|null}
  */
 function milestoneOf(element) {
   const read = parseJsonObject(element.closest("[data-milestone]")?.dataset.milestone, "a milestone");
@@ -48,11 +48,11 @@ function sayOne(dialog, milestone, textOf) {
   say(dialog, "[data-ms-left]", milestone.remaining > 0 ? fill(textOf("left"), milestone.remaining)
     : milestone.state === MILESTONE_READINESS.EMPTY ? dialog.dataset.empty : "");
   const list = dialog.querySelector("[data-ms-left-list]");
-  list.replaceChildren(...[milestone.work, milestone.criteria, milestone.tests].filter(Boolean).map(listItem));
+  list.replaceChildren(...[milestone.work, milestone.tests].filter(Boolean).map(listItem));
   list.hidden = list.children.length === 0;
 }
 
-function sayMany(dialog, milestones, archived) {
+function sayMany(dialog, milestones) {
   dialog.querySelectorAll("[data-ms-group]").forEach((group) => {
     const members = milestones.filter((milestone) => milestone.state === group.dataset.msGroup);
     const heading = group.querySelector("[data-ms-group-title]");
@@ -61,7 +61,7 @@ function sayMany(dialog, milestones, archived) {
     group.querySelector("[data-ms-group-list]").replaceChildren(...members.map((milestone) => {
       const left = milestone.remaining > 0 ? fill(dialog.dataset.stays, milestone.name, milestone.remaining)
         : milestone.state === MILESTONE_READINESS.EMPTY ? fill(dialog.dataset.nothing, milestone.name) : milestone.name;
-      return listItem(archived && milestone.hidden ? `${left}. ${milestone.hidden}` : left);
+      return listItem(left);
     }));
   });
 }
@@ -85,8 +85,7 @@ function askLifecycle(dialog, target, milestones, { single = false, skipped = 0,
     ? fill(textOf("title"), milestones[0].name) : fill(textOf("titles"), count);
   dialog.querySelector("[data-ms-one]").hidden = !single;
   dialog.querySelector("[data-ms-many]").hidden = single;
-  if (single) { sayOne(dialog, milestones[0], textOf); } else { sayMany(dialog, milestones, target === MILESTONE_STATUS.ARCHIVED); }
-  say(dialog, "[data-ms-hidden]", single && target === MILESTONE_STATUS.ARCHIVED ? milestones[0].hidden : "");
+  if (single) { sayOne(dialog, milestones[0], textOf); } else { sayMany(dialog, milestones); }
   say(dialog, "[data-ms-unverified]", unverified > 0 ? fill(data.unverified, unverified) : "");
   say(dialog, "[data-ms-skipped]", skipped > 0 ? fill(data.skipped, skipped) : "");
   say(dialog, "[data-ms-note]", [single ? "" : data.notes, textOf("note")].filter(Boolean).join(" "));
@@ -122,8 +121,7 @@ export function connectMilestoneLifecycle(signal) {
     const target = form.dataset.targetStatus;
     const milestone = milestoneOf(form);
     if (target === MILESTONE_STATUS.ACTIVE || !milestone) { return; }
-    const hides = target === MILESTONE_STATUS.ARCHIVED && milestone.hidden;
-    if (milestone.state === MILESTONE_READINESS.READY_TO_CLOSE && milestone.unverified === 0 && !hides) { return; }
+    if (milestone.state === MILESTONE_READINESS.READY_TO_CLOSE && milestone.unverified === 0) { return; }
     event.preventDefault();
     askLifecycle(dialog, target, [milestone], { single: true, trigger: event.submitter || form });
   }, { capture: true, signal });

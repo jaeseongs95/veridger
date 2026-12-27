@@ -27,7 +27,6 @@ import org.veridger.application.read.StatsService.Stats;
 import org.veridger.application.read.StatsService.StatsQuery;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.SpecStatus;
@@ -57,11 +56,9 @@ public class OverviewService {
         AttentionKind.RESOLVED_THEN_FAILED,
         AttentionKind.DONE_THEN_FAILED,
         AttentionKind.SPEC_COMPLETED_NOT_VERIFIED,
-        AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED,
         AttentionKind.DONE_NOT_VERIFIED,
         AttentionKind.RESOLVED_TESTS_WAIVED,
         AttentionKind.DONE_TESTS_WAIVED,
-        AttentionKind.CRITERION_NOT_MET,
         AttentionKind.OPEN_WITH_DELIVERABLE,
         AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
         AttentionKind.OPEN_NO_OWNER,
@@ -100,12 +97,11 @@ public class OverviewService {
     /** Enriched cockpit model for the HTML overview page while keeping {@link Overview} JSON untouched. */
     public record ConsoleOverview(Overview base, List<AttentionService.HydratedItem> attentionItems,
             List<AttentionCount> activeAttentionCounts, long needsVerification, long specsCompleted,
-            long tasksCompleted, long criteriaCompleted, BoundedTotal hygieneAnomalies, long activeWork,
-            long issuesOpen, long specsActive, long tasksActive, long criteriaActive, long blockedDisputed,
-            long issuesDisputed, long specsBlocked, long tasksBlocked, long criteriaNotMet, long totalItems,
+            long tasksCompleted, BoundedTotal hygieneAnomalies, long activeWork,
+            long issuesOpen, long specsActive, long tasksActive, long blockedDisputed,
+            long issuesDisputed, long specsBlocked, long tasksBlocked, long totalItems,
             Map<String, Long> nonZeroIssuesByStatus, Map<String, Long> nonZeroIssuesBySeverity,
-            Map<String, Long> nonZeroSpecsByStatus, Map<String, Long> nonZeroTasksByState,
-            Map<String, Long> nonZeroCriteriaByState) {
+            Map<String, Long> nonZeroSpecsByStatus, Map<String, Long> nonZeroTasksByState) {
     }
 
     /** One hydrated, localized attention row returned by the inline drilldown endpoint. */
@@ -148,10 +144,6 @@ public class OverviewService {
                         countOf(currentStats.specsByStatus(), SpecStatus.COMPLETED));
                 case TASK_UNKNOWN -> boundedCount(kind, countOf(currentStats.tasksByState(), TaskState.UNKNOWN));
                 case DONE_NOT_VERIFIED -> boundedCount(kind, countOf(currentStats.tasksByState(), TaskState.COMPLETED));
-                case CRITERION_NOT_MET -> boundedCount(kind,
-                        countOf(currentStats.criteriaByState(), CriterionState.NOT_MET));
-                case CRITERION_COMPLETED_NOT_VERIFIED -> boundedCount(kind,
-                        countOf(currentStats.criteriaByState(), CriterionState.COMPLETED));
                 case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER, RESOLVED_TESTS_WAIVED,
                         RESOLVED_THEN_FAILED, DONE_TESTS_WAIVED, DONE_THEN_FAILED -> {
                     AttentionService.BoundedCount bc = queriedCounts.get(kind);
@@ -340,19 +332,16 @@ public class OverviewService {
         }
         long specsCompleted = countOf(s.specsByStatus(), SpecStatus.COMPLETED);
         long tasksCompleted = countOf(s.tasksByState(), TaskState.COMPLETED);
-        long criteriaCompleted = countOf(s.criteriaByState(), CriterionState.COMPLETED);
-        long needsVerification = specsCompleted + tasksCompleted + criteriaCompleted;
+        long needsVerification = specsCompleted + tasksCompleted;
         long issuesOpen = countOf(s.issuesByStatus(), IssueStatus.OPEN);
         long specsActive = countOf(s.specsByStatus(), SpecStatus.ACTIVE);
         long tasksActive = countOf(s.tasksByState(), TaskState.ACTIVE);
-        long criteriaActive = countOf(s.criteriaByState(), CriterionState.ACTIVE);
-        long activeWork = issuesOpen + specsActive + tasksActive + criteriaActive;
+        long activeWork = issuesOpen + specsActive + tasksActive;
         long issuesDisputed = countOf(s.issuesByStatus(), IssueStatus.DISPUTED);
         long specsBlocked = countOf(s.specsByStatus(), SpecStatus.BLOCKED);
         long tasksBlocked = countOf(s.tasksByState(), TaskState.BLOCKED);
-        long criteriaNotMet = countOf(s.criteriaByState(), CriterionState.NOT_MET);
-        long blockedDisputed = issuesDisputed + specsBlocked + tasksBlocked + criteriaNotMet;
-        long totalItems = s.issues() + s.specs() + s.tasks() + s.criteria();
+        long blockedDisputed = issuesDisputed + specsBlocked + tasksBlocked;
+        long totalItems = s.issues() + s.specs() + s.tasks();
         List<AttentionService.HydratedItem> hydrated;
         Overview effectiveBase = base;
         if (selectedKind != null) {
@@ -365,10 +354,10 @@ public class OverviewService {
             hydrated = base.attention().isEmpty() ? List.of() : attention.hydrate(base.attention());
         }
         return new ConsoleOverview(effectiveBase, hydrated, activeAttention, needsVerification, specsCompleted,
-                tasksCompleted, criteriaCompleted, new BoundedTotal(hygieneCount, hygieneAtLeast), activeWork,
-                issuesOpen, specsActive, tasksActive, criteriaActive, blockedDisputed, issuesDisputed, specsBlocked,
-                tasksBlocked, criteriaNotMet, totalItems, nonZero(s.issuesByStatus()), nonZero(s.issuesBySeverity()),
-                nonZero(s.specsByStatus()), nonZero(s.tasksByState()), nonZero(s.criteriaByState()));
+                tasksCompleted, new BoundedTotal(hygieneCount, hygieneAtLeast), activeWork,
+                issuesOpen, specsActive, tasksActive, blockedDisputed, issuesDisputed, specsBlocked,
+                tasksBlocked, totalItems, nonZero(s.issuesByStatus()), nonZero(s.issuesBySeverity()),
+                nonZero(s.specsByStatus()), nonZero(s.tasksByState()));
     }
 
     private static long countOf(Map<String, Long> map, Enum<?> key) {

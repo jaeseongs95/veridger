@@ -54,7 +54,6 @@ class NoDriverTest {
         lines.put(ServerCommand.MIGRATE, List.of());
         // SET-018: the first setup uses the database like migrate (the seed is read first and needs no driver)
         lines.put(ServerCommand.SETUP, List.of());
-        lines.put(ServerCommand.CRITERION_VERSION_LINKS, List.of("list"));
         lines.put(ServerCommand.PASSKEY_CODE, List.of());
         lines.put(ServerCommand.PROJECT_ADD, List.of("e2e", "E2E", "End-to-end test project"));
         lines.put(ServerCommand.PROJECT_ATTR_SET, List.of("e2e", "kind=research"));

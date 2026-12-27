@@ -89,11 +89,12 @@ class AttachmentAccessMatrixTest {
                 }),
                 new Case("spec transition", s -> transition(s, "spec", s.newSpec("sp").id(), "ACTIVE", null)),
                 new Case("task transition", s -> transition(s, "task", s.newTask("t").id(), "ACTIVE", null)),
-                new Case("criterion review", s -> {
+                new Case("issue review", s -> {
+                    String id = s.newIssue("i").id();
+                    s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("issue", id, 1, "RESOLVED", Scenario.EVIDENCE));
                     String attachment = upload(s, Scenario.REVIEWER);
-                    String id = s.newCriterion("1", "r", "c").id();
                     s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(),
-                            "criterion", id, 1L, "MET", Scenario.REASON, Scenario.EVIDENCE, null, null, attachment));
+                            "issue", id, 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null, attachment));
                     return new Linked(Scenario.REVIEWER, attachment);
                 }));
     }

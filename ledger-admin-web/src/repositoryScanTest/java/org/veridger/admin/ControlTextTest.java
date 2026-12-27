@@ -32,7 +32,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.CodeState;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OAuthKeyState;
@@ -155,7 +154,7 @@ class ControlTextTest {
             + "and no page puts such a word into a sentence: "
             + "the reader sees the state by the name that the page gives it everywhere else")
     void noSentenceHoldsAStoredState(String bundle) throws IOException {
-        String states = Stream.of(AdrStatus.values(), CodeState.values(), CriterionState.values(), IssueStatus.values(),
+        String states = Stream.of(AdrStatus.values(), CodeState.values(), IssueStatus.values(),
                 MilestoneStatus.values(), OAuthKeyState.values(), OAuthOperationalState.values(), OidcTrustState.values(),
                 RulesEnforce.values(), SpecStatus.values(), TaskState.values(), TestCaseState.values(), TestRunState.values(),
                 TestTagState.values(), VerificationVerdict.values(), WorkRuleProposalState.values(), WorkRuleSetState.values())

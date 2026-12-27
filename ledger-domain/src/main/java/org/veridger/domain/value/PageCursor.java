@@ -22,7 +22,7 @@ public record PageCursor(Kind kind, @Nullable String sortKey, String id) {
 
     /** The list a cursor belongs to; a cursor of another list is rejected. */
     public enum Kind {
-        ISSUES, SPECS, TASKS, CRITERIA, HISTORY, SEARCH, ATTENTION, PROJECTS, CODES, DELIVERABLES, ADRS, VERIFICATIONS, TESTS,
+        ISSUES, SPECS, TASKS, HISTORY, SEARCH, ATTENTION, PROJECTS, CODES, DELIVERABLES, ADRS, VERIFICATIONS, TESTS,
         MILESTONE_ITEMS
     }
 

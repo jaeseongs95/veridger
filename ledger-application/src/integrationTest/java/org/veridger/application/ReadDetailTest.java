@@ -59,18 +59,16 @@ class ReadDetailTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8546")
     @Test
-    @DisplayName("MCR-G01: an issue, a spec, a task and a criterion in one call, in the order of the request")
+    @DisplayName("MCR-G01: an issue, a spec and a task in one call, in the order of the request")
     void g01_mixedIds(Scenario s) {
         SaveResult i = s.newIssue("i");
         SaveResult sp = s.newSpec("sp");
         SaveResult t = s.newTask("t");
-        SaveResult c = s.newCriterion("1", "r", "c");
-        var result = s.bean(GetService.class).get(List.of(c.id(), i.id(), sp.id(), t.id()));
-        assertThat(result.items()).extracting(GetService.Item::entity)
-                .containsExactly("criterion", "issue", "spec", "task");
+        var result = s.bean(GetService.class).get(List.of(t.id(), i.id(), sp.id()));
         assertThat(result.items()).extracting(GetService.Item::state)
-                .containsExactly("UNKNOWN", "OPEN", "PLANNED", "PLANNED");
-        assertThat(result.items()).extracting(GetService.Item::version).containsExactly(1L, 1L, 1L, 1L);
+                .containsExactly("PLANNED", "OPEN", "PLANNED");
+        assertThat(result.items()).extracting(GetService.Item::id).containsExactly(t.id(), i.id(), sp.id());
+        assertThat(result.items()).extracting(GetService.Item::version).containsExactly(1L, 1L, 1L);
         assertThat(result.items()).extracting(GetService.Item::projectId).containsOnly(s.projectId());
         assertThat(result.notFound()).isEmpty();
     }
@@ -132,18 +130,15 @@ class ReadDetailTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8553")
     @Test
-    @DisplayName("LDIR-08: MCR-D01: the detail of an issue has deliverables, tasks, specs, criteria, cases, relations and changes")
+    @DisplayName("LDIR-08: MCR-D01: the detail of an issue has deliverables, tasks, specs, cases, relations and changes")
     void d01_fullDetail(Scenario s) {
         SaveResult i = s.newIssue("i");
         SaveResult other = s.newIssue("other");
         SaveResult sp = s.newSpec("sp");
         SaveResult t = s.newTask("t");
-        SaveResult c = s.newCriterion("1", "r", "c");
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", i.id(), t.id(),
                 Scenario.REASON, null));
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_spec", i.id(), sp.id(),
-                Scenario.REASON, null));
-        s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_issue", c.id(), i.id(),
                 Scenario.REASON, null));
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "blocks", other.id(), i.id(),
                 Scenario.REASON, null));
@@ -158,7 +153,6 @@ class ReadDetailTest {
                 .containsExactly(Scenario.ref('a'));
         assertThat(detail.tasks()).extracting(DetailService.TaskRef::task).containsExactly(t.id());
         assertThat(detail.specs()).containsExactly(sp.id());
-        assertThat(detail.criteria()).containsExactly(c.id());
         assertThat(detail.relations()).extracting(DetailService.RelationView::kind).containsExactly("blocks");
         assertThat(detail.relations()).extracting(DetailService.RelationView::other).containsExactly(other.id());
         assertThat(detail.relations()).extracting(DetailService.RelationView::end).containsExactly(RelationEnd.B);
@@ -173,7 +167,7 @@ class ReadDetailTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8554")
     @Test
-    @DisplayName("MCR-D06: the detail of a spec includes parent/children, deliverables, tasks, issues, criteria and completedBy")
+    @DisplayName("MCR-D06: the detail of a spec includes parent/children, deliverables, tasks, issues and completedBy")
     void s01_specDetail(Scenario s) {
         SaveResult parent = s.newSpec("parent");
         var childFields = s.specFields("child");
@@ -181,13 +175,10 @@ class ReadDetailTest {
         SaveResult child = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, childFields));
         SaveResult t = s.newTask("t");
         SaveResult i = s.newIssue("i");
-        SaveResult c = s.newCriterion("1", "m", "c");
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", parent.id(), t.id(),
                 Scenario.REASON, null));
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_spec", i.id(), parent.id(),
                 Scenario.REASON, null));
-        s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_spec", c.id(),
-                parent.id(), Scenario.REASON, null));
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", parent.id(), Scenario.ref('s'))));
         SpecDetail detail = s.bean(DetailService.class).spec(parent.id());
@@ -196,7 +187,6 @@ class ReadDetailTest {
         assertThat(detail.childSpecs()).containsExactly(child.id());
         assertThat(detail.tasks()).containsExactly(t.id());
         assertThat(detail.issues()).containsExactly(i.id());
-        assertThat(detail.criteria()).containsExactly(c.id());
         assertThat(detail.deliverables()).hasSize(1);
         Expect.fails(() -> s.bean(DetailService.class).spec(s.specId(99)), LookupCode.NOT_FOUND);
     }
@@ -319,12 +309,9 @@ class ReadDetailTest {
         SaveResult t = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, fields));
         SaveResult i = s.newIssue("i");
         SaveResult sp = s.newSpec("sp");
-        SaveResult c = s.newCriterion("1", "r", "c");
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task", i.id(), t.id(),
                 Scenario.REASON, null));
         s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", sp.id(), t.id(),
-                Scenario.REASON, null));
-        s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", c.id(), t.id(),
                 Scenario.REASON, null));
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("task", t.id(), 1, "COMPLETED",
                 Scenario.EVIDENCE)));
@@ -343,7 +330,6 @@ class ReadDetailTest {
         assertThat(detail.completedBy()).isEqualTo(Scenario.AUTHOR);
         assertThat(detail.issues()).containsExactly(i.id());
         assertThat(detail.specs()).containsExactly(sp.id());
-        assertThat(detail.criteria()).containsExactly(c.id());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8563")

@@ -34,10 +34,6 @@ class ScopeTest {
                 .isEqualTo(Scope.TASK_UPDATE);
         assertThat(Scope.forTransition(HistoryEntity.TASK, TaskState.COMPLETED, TaskState.VERIFIED))
                 .isEqualTo(Scope.VERIFY);
-        assertThat(Scope.forTransition(HistoryEntity.CRITERION, CriterionState.UNKNOWN, CriterionState.MET))
-                .isEqualTo(Scope.VERIFY);
-        assertThat(Scope.forTransition(HistoryEntity.CRITERION, CriterionState.NOT_MET, CriterionState.UNKNOWN))
-                .isEqualTo(Scope.VERIFY);
         Expect.assertInvalid(() -> Scope.forTransition(HistoryEntity.DELIVERABLE, IssueStatus.OPEN, IssueStatus.DISPUTED));
     }
 

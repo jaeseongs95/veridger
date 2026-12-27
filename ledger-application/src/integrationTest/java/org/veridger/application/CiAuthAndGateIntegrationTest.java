@@ -495,12 +495,12 @@ class CiAuthAndGateIntegrationTest {
         s.ensureMilestone("ms-edit");
         String msId = milestones.readiness(s.projectId(), true).stream()
                 .filter(r -> "ms-edit".equals(r.name())).findFirst().orElseThrow().id();
-        // Attach a MET criterion so ms-edit is READY_TO_CLOSE whenever tests_unmet == 0 (never EMPTY)
-        SaveResult readyCriterion = s.newCriterion("gate-ready", "ms-edit", "G-EDIT");
-        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                s.move("criterion", readyCriterion.id(), 1L, "COMPLETED", Scenario.EVIDENCE)));
+        // a closed issue makes ms-edit READY_TO_CLOSE whenever tests_unmet == 0 (never EMPTY)
+        SaveResult closed = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+                Fields.of(s.issueFields("closed work")), Scenario.REASON, "ms-edit"));
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("issue", closed.id(), 1, "RESOLVED", Scenario.EVIDENCE));
         s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
-                s.move("criterion", readyCriterion.id(), 2L, "MET", Scenario.EVIDENCE)));
+                s.move("issue", closed.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
 
         TestRuns.sync(s, "ms-edit", List.of(TestRuns.test(s, "suite::ciOnly", false),
                 TestRuns.test(s, "suite::disabledInGate", true)));

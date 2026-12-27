@@ -135,7 +135,7 @@ const NARROWEST = 24;
 const TOKEN_SELECTOR = ".cell-id, code, .code, .fingerprint, .session-id, kbd, samp, pre";
 const SKIPPED_SELECTOR = ".sr-only, .cell-label, [hidden], .verification-targets-full";
 // Elements kept whole on one line.
-const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button";
+const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button, .time-part";
 const ACTION_GROUP_SELECTOR = ".project-actions, .action-btn-group";
 
 function resolveReadyIfIdle(notify = true) {
@@ -489,7 +489,6 @@ function classify(th, sampleCells) {
     || sampleCells.some((c) => c.classList.contains("cell-time") || c.querySelector("time[datetime]") !== null);
   const isWide = sampleCells.some((c) =>
     c.classList.contains("cell-title")
-    || c.classList.contains("cell-criterion")
     || c.classList.contains("cell-reason")
     || c.classList.contains("session-cell")
     || c.classList.contains("project-description")

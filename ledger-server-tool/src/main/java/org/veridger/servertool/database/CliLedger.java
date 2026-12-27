@@ -7,7 +7,6 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.veridger.application.admin.CommonCodeService;
-import org.veridger.application.admin.CriterionVersionLinkService;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.admin.PasskeyService;
@@ -64,12 +63,6 @@ public final class CliLedger {
     /** Runtime OAuth operational settings ({@code oauth-setting}). */
     @Getter
     private final OAuthSettingService oauthSettings;
-    /**
-     * The 12.x links of release criteria to other versions: their sources, the read-only archive and the record of the links
-     * given up ({@code criterion-version-links}).
-     */
-    @Getter
-    private final CriterionVersionLinkService criterionVersionLinks;
     /** Work-rule read and Markdown rendering ({@code rules-export}, {@code rule-set list}). */
     @Getter
     private final WorkRuleReadService workRuleRead;

@@ -29,7 +29,6 @@ import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.CodeCatalog;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -41,7 +40,6 @@ import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
@@ -54,7 +52,7 @@ import org.springframework.stereotype.Component;
 /**
  * Plans and acquires all entity, {@code session_grant}, and milestone-summary locks for a multi-operation
  * {@link BatchService#batch} transaction in the exact global canonical lock order ({@link LockOrder}):
- * {@code project (id asc) -> issue -> spec -> task -> milestone_criterion -> session_grant -> common_code ->
+ * {@code project (id asc) -> issue -> spec -> task -> session_grant -> common_code ->
  * test_ms_summary (milestone_id asc)}.
  */
 @Component
@@ -62,7 +60,7 @@ import org.springframework.stereotype.Component;
 class BatchLockPlanner {
 
     private static final HistoryEntity[] STATEFUL = {
-        HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK, HistoryEntity.CRITERION
+        HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK
     };
 
     /** The kinds a verification record can be about. */
@@ -100,13 +98,10 @@ class BatchLockPlanner {
         TreeSet<SpecId> specIds = new TreeSet<>(Comparator.comparing(SpecId::value));
         Map<SpecId, ProjectId> hierarchySpecs = new LinkedHashMap<>();
         TreeSet<TaskId> taskIds = new TreeSet<>(Comparator.comparing(TaskId::value));
-        TreeSet<CriterionId> criterionIds = new TreeSet<>(Comparator.comparing(CriterionId::value));
-        Map<CriterionId, Optional<ProjectId>> discoveredCriteria = new HashMap<>();
 
         // Phase 0: read-only discovery of all existing entities & projects touched by the batch
         for (BatchOpInput op : ops) {
-            discoverEntities(op, projectIds, issueIds, specIds, hierarchySpecs, taskIds, criterionIds,
-                    discoveredCriteria);
+            discoverEntities(op, projectIds, issueIds, specIds, hierarchySpecs, taskIds);
         }
 
         // Phase 1: acquire all entity locks in strict global order (Tiers 1..5)
@@ -145,14 +140,9 @@ class BatchLockPlanner {
         for (TaskId t : taskIds) {
             taskProjects.put(t.value(), rows.pinTask(t));
         }
-        Map<String, ProjectId> criterionProjects = new HashMap<>();
-        for (CriterionId c : criterionIds) {
-            criterionProjects.put(c.value(), rows.pinCriterion(c));
-        }
 
         // Phase 1.5: collect all (project, scope) targets after Phase 1 pins and lock live grants once in canonical order
-        List<Set<Target>> targetsByOp = collectGrantTargets(ops, issueProjects, specProjects, taskProjects,
-                criterionProjects);
+        List<Set<Target>> targetsByOp = collectGrantTargets(ops, issueProjects, specProjects, taskProjects);
         Set<Target> candidates = new LinkedHashSet<>();
         targetsByOp.forEach(candidates::addAll);
         Set<Target> authorized = gate.authorizeAvailable(author, candidates);
@@ -163,7 +153,7 @@ class BatchLockPlanner {
         // Phase 1.7: pre-lock test_ms_summary rows in canonical ascending (project_id, milestone_id) order
         pinMilestones(ops, targetsByOp, authorized);
 
-        return new BatchBuffer(projectIds, issueIds, specIds, taskIds, criterionIds, authorized, heldKinds);
+        return new BatchBuffer(projectIds, issueIds, specIds, taskIds, authorized, heldKinds);
     }
 
     /**
@@ -360,19 +350,14 @@ class BatchLockPlanner {
     }
 
     private void discoverEntities(BatchOpInput op, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
-            TreeSet<SpecId> specIds, Map<SpecId, ProjectId> hierarchySpecs, TreeSet<TaskId> taskIds,
-            TreeSet<CriterionId> criterionIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
+            TreeSet<SpecId> specIds, Map<SpecId, ProjectId> hierarchySpecs, TreeSet<TaskId> taskIds) {
         switch (op) {
-            case BatchOpInput.Save s -> discoverSave(s, projectIds, issueIds, specIds, hierarchySpecs, taskIds,
-                    criterionIds, discoveredCriteria);
-            case BatchOpInput.Transition t -> discoverTransition(t, projectIds, issueIds, specIds, taskIds,
-                    criterionIds, discoveredCriteria);
+            case BatchOpInput.Save s -> discoverSave(s, projectIds, issueIds, specIds, hierarchySpecs, taskIds);
+            case BatchOpInput.Transition t -> discoverTransition(t, issueIds, specIds, taskIds);
             case BatchOpInput.RecordDeliverable d -> discoverDeliverable(d, issueIds, specIds, taskIds);
             case BatchOpInput.RecordCase c -> addIssueIfPresent(c.issueId(), issueIds);
-            case BatchOpInput.Link l -> discoverLink(l, projectIds, issueIds, specIds, taskIds, criterionIds,
-                    discoveredCriteria);
-            case BatchOpInput.Correct c -> discoverCorrect(c, projectIds, issueIds, specIds, taskIds, criterionIds,
-                    discoveredCriteria);
+            case BatchOpInput.Link l -> discoverLink(l, projectIds, issueIds, specIds, taskIds);
+            case BatchOpInput.Correct c -> discoverCorrect(c, projectIds, issueIds, specIds, taskIds);
             case BatchOpInput.Milestone m -> projectId(m.projectId()).filter(projects::existsById).ifPresent(project -> {
                 projectIds.add(project);
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
@@ -452,8 +437,7 @@ class BatchLockPlanner {
     }
 
     private void discoverSave(BatchOpInput.Save s, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
-            TreeSet<SpecId> specIds, Map<SpecId, ProjectId> hierarchySpecs, TreeSet<TaskId> taskIds,
-            TreeSet<CriterionId> criterionIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
+            TreeSet<SpecId> specIds, Map<SpecId, ProjectId> hierarchySpecs, TreeSet<TaskId> taskIds) {
         Optional<SaveTarget> parsed = saveTarget(s);
         if (parsed.isEmpty()) {
             return;
@@ -484,18 +468,15 @@ class BatchLockPlanner {
                     addTaskIfPresent(s.id(), taskIds);
                 }
             }
-            case CRITERION -> addCriterionWithOptionalProject(s.id(), criterionIds, projectIds, discoveredCriteria,
-                    true);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
         }
     }
 
-    private void discoverTransition(BatchOpInput.Transition t, TreeSet<ProjectId> projectIds,
-            TreeSet<IssueId> issueIds, TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds,
-            TreeSet<CriterionId> criterionIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
+    private void discoverTransition(BatchOpInput.Transition t, TreeSet<IssueId> issueIds, TreeSet<SpecId> specIds,
+            TreeSet<TaskId> taskIds) {
         Optional<HistoryEntity> parsed = Tokens.find(t.entity(), STATEFUL);
         if (parsed.isEmpty()) {
             return;
@@ -507,9 +488,7 @@ class BatchLockPlanner {
             }
             case SPEC -> addSpecIfPresent(t.id(), specIds);
             case TASK -> addTaskIfPresent(t.id(), taskIds);
-            case CRITERION -> addCriterionWithOptionalProject(t.id(), criterionIds, projectIds, discoveredCriteria,
-                    true);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
             }
@@ -530,12 +509,10 @@ class BatchLockPlanner {
     }
 
     private void discoverLink(BatchOpInput.Link l, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
-            TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds,
-            Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
+            TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds) {
         if (l.kind() == null || given(l.kind()).isEmpty()) {
             return;
         }
-        boolean pinCriterionProject = !Boolean.TRUE.equals(l.remove());
         switch (LinkKind.ofToken(l.kind())) {
             case ISSUE_TASK -> {
                 addIssueIfPresent(l.a(), issueIds);
@@ -548,21 +525,6 @@ class BatchLockPlanner {
             case SPEC_TASK -> {
                 addSpecIfPresent(l.a(), specIds);
                 addTaskIfPresent(l.b(), taskIds);
-            }
-            case CRITERION_TASK -> {
-                addCriterionWithOptionalProject(l.a(), criterionIds, projectIds, discoveredCriteria,
-                        pinCriterionProject);
-                addTaskIfPresent(l.b(), taskIds);
-            }
-            case CRITERION_ISSUE -> {
-                addCriterionWithOptionalProject(l.a(), criterionIds, projectIds, discoveredCriteria,
-                        pinCriterionProject);
-                addIssueIfPresent(l.b(), issueIds);
-            }
-            case CRITERION_SPEC -> {
-                addCriterionWithOptionalProject(l.a(), criterionIds, projectIds, discoveredCriteria,
-                        pinCriterionProject);
-                addSpecIfPresent(l.b(), specIds);
             }
             case RELATION -> {
                 addIssueIfPresent(l.a(), issueIds);
@@ -577,24 +539,8 @@ class BatchLockPlanner {
         }
     }
 
-    private void addCriterionWithOptionalProject(@Nullable String raw, TreeSet<CriterionId> criterionIds,
-            @Nullable TreeSet<ProjectId> projectIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria,
-            boolean pinProject) {
-        CriterionId.parse(raw).ifPresent(id -> {
-            Optional<ProjectId> foundProject = discoveredCriteria.computeIfAbsent(id,
-                    key -> rows.findCriterion(key).map(Criterion::projectId));
-            foundProject.ifPresent(project -> {
-                criterionIds.add(id);
-                if (pinProject) {
-                    Objects.requireNonNull(projectIds).add(project);
-                }
-            });
-        });
-    }
-
     private void discoverCorrect(BatchOpInput.Correct c, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
-            TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds, TreeSet<CriterionId> criterionIds,
-            Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
+            TreeSet<SpecId> specIds, TreeSet<TaskId> taskIds) {
         for (CorrectOperation.EndpointRef ref : correctOperation.referencedEndpoints(c.historyId())) {
             switch (ref) {
                 case CorrectOperation.EndpointRef.IssueRef r -> rows.findIssue(r.id())
@@ -603,8 +549,6 @@ class BatchLockPlanner {
                         .ifPresent(row -> specIds.add(row.id()));
                 case CorrectOperation.EndpointRef.TaskRef r -> rows.findTask(r.id())
                         .ifPresent(row -> taskIds.add(row.id()));
-                case CorrectOperation.EndpointRef.CriterionRef r -> addCriterionWithOptionalProject(r.id().value(),
-                        criterionIds, null, discoveredCriteria, false);
                 // a row of a decision record pins the project of the record, as the single correction does
                 case CorrectOperation.EndpointRef.AdrRef r -> projectIds.add(r.project());
             }
@@ -613,24 +557,20 @@ class BatchLockPlanner {
 
     /** The targets of each operation, in the order of the operations. */
     private List<Set<Target>> collectGrantTargets(List<BatchOpInput> ops, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
-            Map<String, ProjectId> criterionProjects) {
+            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects) {
         List<Set<Target>> targetsByOp = new ArrayList<>(ops.size());
         for (BatchOpInput op : ops) {
             Set<Target> targets = new LinkedHashSet<>();
             switch (op) {
-                case BatchOpInput.Save s -> collectSaveTargets(s, issueProjects, specProjects, taskProjects,
-                        criterionProjects, targets);
+                case BatchOpInput.Save s -> collectSaveTargets(s, issueProjects, specProjects, taskProjects, targets);
                 case BatchOpInput.Transition t -> collectTransitionTargets(t, issueProjects, specProjects,
-                        taskProjects, criterionProjects, targets);
+                        taskProjects, targets);
                 case BatchOpInput.RecordDeliverable d -> collectDeliverableTargets(d, issueProjects, specProjects,
                         taskProjects, targets);
                 case BatchOpInput.RecordCase c -> resolveIssueProject(c.issueId(), issueProjects)
                         .ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
-                case BatchOpInput.Link l -> collectLinkTargets(l, issueProjects, specProjects, taskProjects,
-                        criterionProjects, targets);
-                case BatchOpInput.Correct c -> collectCorrectTargets(c, issueProjects, specProjects, taskProjects,
-                        criterionProjects, targets);
+                case BatchOpInput.Link l -> collectLinkTargets(l, issueProjects, specProjects, taskProjects, targets);
+                case BatchOpInput.Correct c -> collectCorrectTargets(c, issueProjects, specProjects, taskProjects, targets);
                 case BatchOpInput.Milestone m -> projectId(m.projectId())
                         .ifPresent(p -> targets.addAll(MilestoneLinks.from(m).targets(p, m)));
                 case BatchOpInput.RecordVerification v -> projectId(v.projectId())
@@ -653,8 +593,7 @@ class BatchLockPlanner {
     }
 
     private void collectSaveTargets(BatchOpInput.Save s, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
-            Map<String, ProjectId> criterionProjects, Set<Target> targets) {
+            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects, Set<Target> targets) {
         Optional<SaveTarget> parsed = saveTarget(s);
         if (parsed.isEmpty()) {
             return;
@@ -671,8 +610,7 @@ class BatchLockPlanner {
                         case ISSUE -> issueProjects.put(s.id(), p);
                         case SPEC -> specProjects.put(s.id(), p);
                         case TASK -> taskProjects.put(s.id(), p);
-                        case CRITERION -> criterionProjects.put(s.id(), p);
-                        case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
+                        case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK,
                                 ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
                                 TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                         }
@@ -684,7 +622,7 @@ class BatchLockPlanner {
         if (s.id() == null || given(s.id()).isEmpty()) {
             return;
         }
-        currentProject(entity, s.id(), issueProjects, specProjects, taskProjects, criterionProjects)
+        currentProject(entity, s.id(), issueProjects, specProjects, taskProjects)
                 .ifPresent(p -> targets.add(new Target(p, scope)));
         if (entity != HistoryEntity.ISSUE && mentionedProject.isPresent()) {
             ProjectId dest = mentionedProject.orElseThrow();
@@ -692,8 +630,7 @@ class BatchLockPlanner {
             switch (entity) {
                 case SPEC -> specProjects.put(s.id(), dest);
                 case TASK -> taskProjects.put(s.id(), dest);
-                case CRITERION -> criterionProjects.put(s.id(), dest);
-                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK,
                         ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
                         TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                 }
@@ -703,14 +640,12 @@ class BatchLockPlanner {
 
     /** The project of a stored record, or of one that an earlier operation of the batch makes or moves. */
     private Optional<ProjectId> currentProject(HistoryEntity entity, String id, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
-            Map<String, ProjectId> criterionProjects) {
+            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects) {
         return switch (entity) {
             case ISSUE -> resolveIssueProject(id, issueProjects);
             case SPEC -> resolveSpecProject(id, specProjects);
             case TASK -> resolveTaskProject(id, taskProjects);
-            case CRITERION -> resolveCriterionProject(id, criterionProjects);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 Optional.empty();
@@ -718,15 +653,14 @@ class BatchLockPlanner {
     }
 
     private void collectTransitionTargets(BatchOpInput.Transition t, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
-            Map<String, ProjectId> criterionProjects, Set<Target> targets) {
+            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects, Set<Target> targets) {
         Optional<HistoryEntity> parsed = Tokens.find(t.entity(), STATEFUL);
         if (parsed.isEmpty()) {
             return;
         }
         HistoryEntity entity = parsed.orElseThrow();
         // Batches always run on Channel.AUTHOR (Scope.VERIFY is rejected by VERIFY_NEEDS_REVIEWER_LOGIN)
-        currentProject(entity, t.id(), issueProjects, specProjects, taskProjects, criterionProjects)
+        currentProject(entity, t.id(), issueProjects, specProjects, taskProjects)
                 .ifPresent(p -> targets.add(new Target(p, entity.updateScope())));
         if (entity == HistoryEntity.ISSUE && Tokens.find(t.to(), IssueStatus.values()).filter(s -> s == IssueStatus.MERGED)
                 .isPresent()) {
@@ -754,8 +688,7 @@ class BatchLockPlanner {
     }
 
     private void collectLinkTargets(BatchOpInput.Link l, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
-            Map<String, ProjectId> criterionProjects, Set<Target> targets) {
+            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects, Set<Target> targets) {
         if (l.kind() == null || given(l.kind()).isEmpty()) {
             return;
         }
@@ -771,18 +704,6 @@ class BatchLockPlanner {
             case SPEC_TASK -> {
                 resolveSpecProject(l.a(), specProjects).ifPresent(p -> targets.add(new Target(p, Scope.SPEC_UPDATE)));
                 resolveTaskProject(l.b(), taskProjects).ifPresent(p -> targets.add(new Target(p, Scope.SPEC_UPDATE)));
-            }
-            case CRITERION_TASK -> {
-                resolveCriterionProject(l.a(), criterionProjects).ifPresent(p -> targets.add(new Target(p, Scope.CRITERION_UPDATE)));
-                resolveTaskProject(l.b(), taskProjects).ifPresent(p -> targets.add(new Target(p, Scope.CRITERION_UPDATE)));
-            }
-            case CRITERION_ISSUE -> {
-                resolveCriterionProject(l.a(), criterionProjects).ifPresent(p -> targets.add(new Target(p, Scope.CRITERION_UPDATE)));
-                resolveIssueProject(l.b(), issueProjects).ifPresent(p -> targets.add(new Target(p, Scope.CRITERION_UPDATE)));
-            }
-            case CRITERION_SPEC -> {
-                resolveCriterionProject(l.a(), criterionProjects).ifPresent(p -> targets.add(new Target(p, Scope.CRITERION_UPDATE)));
-                resolveSpecProject(l.b(), specProjects).ifPresent(p -> targets.add(new Target(p, Scope.CRITERION_UPDATE)));
             }
             case RELATION -> {
                 resolveIssueProject(l.a(), issueProjects).ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
@@ -808,8 +729,7 @@ class BatchLockPlanner {
     }
 
     private void collectCorrectTargets(BatchOpInput.Correct c, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
-            Map<String, ProjectId> criterionProjects, Set<Target> targets) {
+            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects, Set<Target> targets) {
         for (CorrectOperation.EndpointRef ref : correctOperation.referencedEndpoints(c.historyId())) {
             switch (ref) {
                 case CorrectOperation.EndpointRef.IssueRef r -> resolveIssueProject(r.id().value(), issueProjects)
@@ -818,9 +738,6 @@ class BatchLockPlanner {
                         .ifPresent(p -> targets.add(new Target(p, r.scope())));
                 case CorrectOperation.EndpointRef.TaskRef r -> resolveTaskProject(r.id().value(), taskProjects)
                         .ifPresent(p -> targets.add(new Target(p, r.scope())));
-                case CorrectOperation.EndpointRef.CriterionRef r ->
-                    resolveCriterionProject(r.id().value(), criterionProjects)
-                            .ifPresent(p -> targets.add(new Target(p, r.scope())));
                 case CorrectOperation.EndpointRef.AdrRef r -> targets.add(new Target(r.project(), r.scope()));
             }
         }
@@ -857,13 +774,6 @@ class BatchLockPlanner {
             return Optional.of(cached);
         }
         return projectByPrefix(raw, "-T-");
-    }
-
-    private Optional<ProjectId> resolveCriterionProject(@Nullable String raw, Map<String, ProjectId> known) {
-        if (raw == null) {
-            return Optional.empty();
-        }
-        return Optional.ofNullable(known.get(raw));
     }
 
     private Optional<ProjectId> projectByPrefix(String raw, String separator) {

@@ -103,8 +103,6 @@ class StatsHistoryAttentionScopeBoundaryTest {
         seed.spec(p2, 1, "stat spec 2", T0);
         Task t1 = seed.task(p1, 1, "stat task 1");
         seed.task(p2, 1, "stat task 2");
-        seed.criterion(p1, p1.code().value() + "-C-1", "m1", "G1");
-        seed.criterion(p2, p2.code().value() + "-C-1", "m2", "G2");
 
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
         String m1Id = milestones.find(p1.id().value(), "m1").orElseThrow().id();
@@ -116,36 +114,22 @@ class StatsHistoryAttentionScopeBoundaryTest {
 
         StatsQueryRepository stats = ctx.bean(StatsQueryRepository.class);
 
-        // 2-arg milestone count overloads
-        assertThat(stats.countIssues(p1.id(), m1Id)).isEqualTo(1L);
-        assertThat(stats.countSpecs(p1.id(), m1Id)).isEqualTo(1L);
-        assertThat(stats.countTasks(p1.id(), m1Id)).isEqualTo(1L);
-
-        // Empty allowedProjects and disallowed single-project short-circuits across all 11 query methods
+        // Empty allowedProjects and disallowed single-project short-circuits across the query methods
         for (Set<ProjectId> denied : List.of(Set.<ProjectId>of(), Set.of(p2.id()))) {
             ProjectId target = denied.isEmpty() ? null : p1.id();
             assertThat(stats.issueBreakdown(target, null, denied).byStatus()).isEmpty();
             assertThat(stats.specsByStatus(target, null, denied)).isEmpty();
             assertThat(stats.tasksByState(target, null, denied)).isEmpty();
-            assertThat(stats.criteriaByState(target, null, denied)).isEmpty();
             assertThat(stats.issuesCreatedPerDay(target, null, denied)).isEmpty();
             assertThat(stats.specsCreatedPerDay(target, null, denied)).isEmpty();
             assertThat(stats.tasksCreatedPerDay(target, null, denied)).isEmpty();
-            assertThat(stats.countIssues(target, null, denied)).isZero();
-            assertThat(stats.countSpecs(target, null, denied)).isZero();
-            assertThat(stats.countTasks(target, null, denied)).isZero();
-            assertThat(stats.countCriteria(target, null, denied)).isZero();
         }
 
         // Single-project allowed (project != null && allowedProjects.contains(project))
-        assertThat(stats.countIssues(p1.id(), null, Set.of(p1.id()))).isEqualTo(1L);
+        assertThat(stats.issuesCreatedPerDay(p1.id(), null, Set.of(p1.id())).values()).containsExactly(1L);
 
-        // Multi-chunk allowedProjects (project == null) across singleCount and perDay
+        // Multi-chunk allowedProjects (project == null) across counts and perDay
         Set<ProjectId> wideAllowed = multiChunkAllowed(p1, p2);
-        assertThat(stats.countIssues(null, null, wideAllowed)).isEqualTo(2L);
-        assertThat(stats.countSpecs(null, null, wideAllowed)).isEqualTo(2L);
-        assertThat(stats.countTasks(null, null, wideAllowed)).isEqualTo(2L);
-        assertThat(stats.countCriteria(null, null, wideAllowed)).isEqualTo(2L);
         assertThat(stats.issuesCreatedPerDay(null, null, wideAllowed).values().stream().mapToLong(Long::longValue).sum())
                 .isEqualTo(2L);
         assertThat(stats.specsCreatedPerDay(null, null, wideAllowed).values().stream().mapToLong(Long::longValue).sum())
@@ -237,9 +221,6 @@ class StatsHistoryAttentionScopeBoundaryTest {
         seed.issue(p1, 1, "needle alpha", T0);
         seed.issue(p1, 2, "needle beta", T0.plusSeconds(1));
         seed.issue(p2, 1, "needle gamma", T0.plusSeconds(2));
-        seed.criterion(p1, p1.code().value() + "-C-1", "m1", "needle crit 1");
-        seed.criterion(p2, p2.code().value() + "-C-1", "m2", "needle crit 2");
-        seed.criterion(p2, p2.code().value() + "-C-2", "m2", "needle crit 3");
 
         AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
         Set<ProjectId> wideAllowed = multiChunkAllowed(p1, p2);
@@ -270,7 +251,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
         Map<AttentionKind, BoundedCount> singleAllowedCounts = attention.counts(p1.id(), 10, subset, null, Set.of(p1.id()));
         assertThat(singleAllowedCounts.get(AttentionKind.OPEN_NO_OWNER)).isEqualTo(new BoundedCount(2, false));
 
-        // SearchQueryRepository empty/disallowed scopes + multi-chunk timed and criteria merged.size() > limit
+        // SearchQueryRepository empty/disallowed scopes + multi-chunk timed merged.size() > limit
         SearchQueryRepository search = ctx.bean(SearchQueryRepository.class);
         assertThat(search.page(new SearchQueryRepository.Filter(null, Set.of(SearchQueryRepository.Kind.ISSUE),
                 List.of("needle"), KeywordMatch.ALL, Set.of(), null, null, Set.of()), MaxRows.DEFAULT, null).rows()).isEmpty();
@@ -282,11 +263,6 @@ class StatsHistoryAttentionScopeBoundaryTest {
                 List.of("needle"), KeywordMatch.ALL, Set.of(), null, null, wideAllowed), new MaxRows(1), null);
         assertThat(timedMulti.rows()).hasSize(1);
         assertThat(timedMulti.truncated()).isTrue();
-
-        var critMulti = search.page(new SearchQueryRepository.Filter(null, Set.of(SearchQueryRepository.Kind.CRITERION),
-                List.of("needle"), KeywordMatch.ALL, Set.of(), null, null, wideAllowed), new MaxRows(1), null);
-        assertThat(critMulti.rows()).hasSize(1);
-        assertThat(critMulti.truncated()).isTrue();
 
         // VerificationQueryRepository empty/disallowed scopes
         VerificationQueryRepository verQuery = ctx.bean(VerificationQueryRepository.class);

@@ -12,7 +12,7 @@ import org.veridger.domain.value.Token;
 /** What a session grant allows on a project. */
 @RequiredArgsConstructor
 public enum Scope implements Token {
-    /** Reading a project and its issues, specs, tasks, criteria, ADRs, verifications, tests, work rules, and attachments. */
+    /** Reading a project and its issues, specs, tasks, ADRs, verifications, tests, work rules, and attachments. */
     READ("read"),
     ISSUE_CREATE("issue_create"),
     ISSUE_UPDATE("issue_update"),
@@ -20,8 +20,6 @@ public enum Scope implements Token {
     SPEC_UPDATE("spec_update"),
     TASK_CREATE("task_create"),
     TASK_UPDATE("task_update"),
-    CRITERION_CREATE("criterion_create"),
-    CRITERION_UPDATE("criterion_update"),
     DELIVERABLE_ADD("deliverable_create"),
     DELIVERABLE_EDIT("deliverable_update"),
     MILESTONE_CREATE("milestone_create"),
@@ -69,8 +67,8 @@ public enum Scope implements Token {
             return VERIFY;
         }
         return switch (entity) {
-            case ISSUE, SPEC, TASK, CRITERION, ADR -> entity.updateScope();
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+            case ISSUE, SPEC, TASK, ADR -> entity.updateScope();
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
                     RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
                 throw ValidationException.invalid("entity", ValidationReason.HAS_NO_STATE, entity.token());

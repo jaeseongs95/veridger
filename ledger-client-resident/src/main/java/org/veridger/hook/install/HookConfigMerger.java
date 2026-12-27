@@ -39,20 +39,20 @@ public final class HookConfigMerger {
 
     /** Exact tool matcher written into Claude Code and Codex configurations. */
     public static final String FLAT_MATCHER =
-            "^mcp__[A-Za-z0-9_-]+__(?:[A-Za-z0-9_-]+_)?(?:ledger_(issue_save|spec_save|task_save|criterion_save|"
+            "^mcp__[A-Za-z0-9_-]+__(?:[A-Za-z0-9_-]+_)?(?:ledger_(issue_save|spec_save|task_save|"
                     + "transition|record_deliverable|record_case|record_verification|link|correct|batch|review|"
                     + "review_correct|whoami|adr_save|test_case_save|test_sync|test_results|rule_propose|rules_ack|"
-                    + "rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|history|search|issues|"
-                    + "specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|verifications|verification|tests|"
+                    + "rule_drafts|rule_decide|rules_publish|get|issue|spec|task|history|search|issues|"
+                    + "specs|tasks|attention|stats|projects|codes|adr|adrs|verifications|verification|tests|"
                     + "rules)|artifact_(begin|chunk|finish|status|read|upload|download))$";
 
     /** Exact tool matcher written into Antigravity configurations. */
     public static final String ANTIGRAVITY_MATCHER =
             "^(call_mcp_tool|mcp:[A-Za-z0-9._-]+[:/_](?:[A-Za-z0-9._-]+[:/_])?(?:ledger_(issue_save|spec_save|"
-                    + "task_save|criterion_save|transition|record_deliverable|record_case|record_verification|link|"
+                    + "task_save|transition|record_deliverable|record_case|record_verification|link|"
                     + "correct|batch|review|review_correct|whoami|adr_save|test_case_save|test_sync|test_results|"
-                    + "rule_propose|rules_ack|rule_drafts|rule_decide|rules_publish|get|issue|spec|task|criterion|"
-                    + "history|search|issues|specs|tasks|criteria|attention|stats|projects|codes|adr|adrs|"
+                    + "rule_propose|rules_ack|rule_drafts|rule_decide|rules_publish|get|issue|spec|task|"
+                    + "history|search|issues|specs|tasks|attention|stats|projects|codes|adr|adrs|"
                     + "verifications|verification|tests|rules)|artifact_(begin|chunk|finish|status|read|upload|download)))$";
     private static final String HOOK_JAR_MARKER = "ledger-client-hook.jar";
     private static final String ANTIGRAVITY_SECTION = "veridger-host-attestation";

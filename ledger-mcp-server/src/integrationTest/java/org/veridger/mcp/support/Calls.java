@@ -52,28 +52,21 @@ public final class Calls {
             @Nullable String category, @Nullable String severity, @Nullable String symptom,
             @Nullable String rootCause, @Nullable String summary, @Nullable String acceptanceCriteria,
             @Nullable String priority, @Nullable String ownerActorId, @Nullable String purpose,
-            @Nullable String successCondition, @Nullable String originRef, @Nullable String originQuote,
-            @Nullable String milestone, @Nullable String goalLabel, @Nullable String code,
-            @Nullable String criterionText) {
+            @Nullable String successCondition, @Nullable String originRef, @Nullable String originQuote) {
 
         public static Fields issue(String projectId, String title) {
             return new Fields(projectId, null, title, "ARC", "P2", "symptom of " + title, "cause of " + title,
-                    null, null, null, null, null, null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, null);
         }
 
         public static Fields spec(String projectId, String title) {
             return new Fields(projectId, null, title, null, null, null, null, "summary of " + title,
-                    "criteria of " + title, "P1", null, null, null, null, null, null, null, null, null);
+                    "criteria of " + title, "P1", null, null, null, null, null);
         }
 
         public static Fields task(String projectId, String title) {
             return new Fields(projectId, null, title, null, null, null, null, null, null, null, null,
-                    "purpose of " + title, "success of " + title, null, null, null, null, null, null);
-        }
-
-        public static Fields criterion(String projectId, String milestone, String code) {
-            return new Fields(projectId, null, null, null, null, null, null, null, null, null, null, null, null,
-                    null, null, milestone, null, code, "criterion " + code);
+                    "purpose of " + title, "success of " + title, null, null);
         }
     }
 
@@ -157,21 +150,6 @@ public final class Calls {
         public TaskSave withId(String newId) {
             return new TaskSave(projectId, title, purpose, successCondition, ownerActorId, originRef, originQuote,
                     newId, expectedVersion, reason, operationKey, hostAttestation);
-        }
-    }
-
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    public record CriterionSave(@Nullable String projectId, @Nullable String id, @Nullable String milestone,
-            @Nullable String goalLabel, @Nullable String code, @Nullable String criterionText,
-            @Nullable Long expectedVersion, @Nullable String reason,
-            @JsonProperty("operationKey") @Nullable String operationKey,
-            @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
-
-        public static CriterionSave create(String projectId, String id, String milestone, String code,
-                @Nullable String author) {
-            return new CriterionSave(projectId, id, milestone, null, code, "criterion " + code, null,
-                    Scenario.REASON, freshKey(), author);
         }
     }
 

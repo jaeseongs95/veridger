@@ -24,18 +24,15 @@ import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
-import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.CriterionId;
 
 /**
  * SVC-BEF-01 to SVC-BEF-07, SVC-BEF-10 and SVC-BEF-11: {@code before_data}, the full row as it was replaced (SVC-BEF-12 is in the
@@ -56,14 +53,12 @@ class BeforeDataTest {
         SaveResult i = s.newIssue("i");
         SaveResult sp = s.newSpec("sp");
         SaveResult t = s.newTask("t");
-        SaveResult c = s.newCriterion("1", "r", "c");
         long caseRow = s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
                 i.id(), "seen", Scenario.REASON, null, null, null)).historyId();
         long linkRow = s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "issue_task",
                 i.id(), t.id(), Scenario.REASON, null)).historyId();
         long deliverableRow = s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a')).historyId();
-        List<Long> all = List.of(i.historyId(), sp.historyId(), t.historyId(), c.historyId(), caseRow, linkRow,
-                deliverableRow);
+        List<Long> all = List.of(i.historyId(), sp.historyId(), t.historyId(), caseRow, linkRow, deliverableRow);
         assertThat(all).allSatisfy(id -> assertThat(row(s, id).beforeData()).isNull());
     }
 
@@ -86,24 +81,18 @@ class BeforeDataTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8117")
     @Test
-    @DisplayName("SVC-BEF-03: spec, task and criterion edits keep the previous row")
-    void bef03_specTaskAndCriterionEdits(Scenario s) {
+    @DisplayName("SVC-BEF-03: spec and task edits keep the previous row")
+    void bef03_specAndTaskEdits(Scenario s) {
         SaveResult sp = s.newSpec("sp");
         SaveResult t = s.newTask("t");
-        SaveResult c = s.newCriterion("1", "r", "c");
         Snapshot.SpecRow spec = Snapshot.SpecRow.of(s.spec(sp.id()));
         Snapshot.TaskRow task = Snapshot.TaskRow.of(s.task(t.id()));
-        Snapshot.CriterionRow criterion = Snapshot.CriterionRow.of(s.bean(CriterionRepository.class)
-                .findById(CriterionId.of(c.id())).orElseThrow(), s.criterionMilestone(c.id()));
         SaveResult specEdit = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("spec", sp.id(), 1,
                 Map.of("title", "sp2")));
         SaveResult taskEdit = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", t.id(), 1,
                 Map.of("title", "t2")));
-        SaveResult criterionEdit = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("criterion", c.id(), 1,
-                Map.of("criterion_text", "changed")));
         assertThat(s.before(specEdit.historyId(), Snapshot.SpecRow.class)).isEqualTo(spec);
         assertThat(s.before(taskEdit.historyId(), Snapshot.TaskRow.class)).isEqualTo(task);
-        assertThat(s.before(criterionEdit.historyId(), Snapshot.CriterionRow.class)).isEqualTo(criterion);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8118")
@@ -129,10 +118,6 @@ class BeforeDataTest {
         var active = s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("task", t.id(), 1, "ACTIVE",
                 null));
         assertThat(s.before(active.historyId(), Snapshot.TaskRow.class).state()).isEqualTo("PLANNED");
-        SaveResult c = s.newCriterion("1", "r", "c");
-        var met = s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, s.move("criterion", c.id(), 1, "MET",
-                Scenario.EVIDENCE)));
-        assertThat(s.before(met.historyId(), Snapshot.CriterionRow.class).state()).isEqualTo("UNKNOWN");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8119")

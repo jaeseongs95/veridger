@@ -45,7 +45,7 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import tools.jackson.databind.json.JsonMapper;
 
-/** SVC-TRN-01 to SVC-TRN-18: transitions and review across issues, specs, tasks and criteria. */
+/** SVC-TRN-01 to SVC-TRN-18: transitions and review across issues, specs and tasks. */
 @VeridgerKind("INT")
 @LedgerServiceTest
 class TransitionTest {
@@ -67,7 +67,7 @@ class TransitionTest {
         ValidationException e = (ValidationException) Expect.failure(() -> author(s, "ticket", s.issueId(1), 1,
                 "OPEN", null), ValidationCode.VALIDATION_FAILED);
         assertThat(e).satisfies(refusal("entity", ValidationReason.UNKNOWN_VALUE, "ticket"));
-        assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion");
+        assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8755")
@@ -92,7 +92,7 @@ class TransitionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8757")
     @ParameterizedTest
-    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     @DisplayName("SVC-TRN-03: a transition from the version before another session's edit is refused and the state stays")
     void trn03_versionConflict(HistoryEntity kind, Scenario s) {
         String id = s.created(kind).id();
@@ -286,7 +286,7 @@ class TransitionTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8774")
     @ParameterizedTest
-    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK", "CRITERION"})
+    @EnumSource(value = HistoryEntity.class, names = {"ISSUE", "SPEC", "TASK"})
     void independentReviewerCanReturnReportedWork(HistoryEntity kind, Scenario s) {
         SaveResult reported = s.reported(kind);
         String entity = kind.token();
@@ -393,31 +393,6 @@ class TransitionTest {
     void trn15_doneNeedsEvidence(Scenario s) {
         SaveResult t = s.newTask("t");
         Expect.fails(() -> author(s, "task", t.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8781")
-    @Test
-    @DisplayName("SVC-TRN-16: criterion completion and MET/NOT_MET verification")
-    void trn16_criterion(Scenario s) {
-        SaveResult c = s.newCriterion("1", "r", "c");
-        Expect.fails(() -> author(s, "criterion", c.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
-        assertThat(author(s, "criterion", c.id(), 1, "COMPLETED", Scenario.EVIDENCE).to()).isEqualTo("COMPLETED");
-        Expect.fails(() -> review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "MET", null),
-                TransitionCode.EVIDENCE_REQUIRED);
-        assertThat(review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "MET", Scenario.EVIDENCE).to())
-                .isEqualTo("MET");
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-8782")
-    @Test
-    @DisplayName("SVC-TRN-16 / MET back to UNKNOWN needs the verify scope and evidence")
-    void trn16_backToUnknownNeedsEvidence(Scenario s) {
-        SaveResult c = s.newCriterion("1", "r", "c");
-        review(s, Scenario.REVIEWER, "criterion", c.id(), 1, "MET", Scenario.EVIDENCE);
-        Expect.fails(() -> review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "UNKNOWN", null),
-                TransitionCode.EVIDENCE_REQUIRED);
-        assertThat(review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "UNKNOWN", Scenario.EVIDENCE).to())
-                .isEqualTo("UNKNOWN");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8783")

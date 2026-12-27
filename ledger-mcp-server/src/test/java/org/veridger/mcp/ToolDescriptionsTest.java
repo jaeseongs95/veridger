@@ -46,7 +46,6 @@ import org.veridger.application.read.DetailService;
 import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
@@ -179,8 +178,7 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCW-045: the four save tools name ledger_review for a VERIFIED record and explain milestone assignment")
     void saveToolsPointToTheReviewAndTheBatchForMilestones() {
-        for (String tool : List.of("tool.ledger_issue_save", "tool.ledger_spec_save", "tool.ledger_task_save",
-                "tool.ledger_criterion_save")) {
+        for (String tool : List.of("tool.ledger_issue_save", "tool.ledger_spec_save", "tool.ledger_task_save")) {
             assertThat(en(tool)).as(tool).contains("withdraw", "ledger_review",
                     "ledger_projects(include_milestones=true)", "milestone");
             assertThat(ko(tool)).as(tool).contains("ledger_review", "마일스톤");
@@ -227,15 +225,14 @@ class ToolDescriptionsTest {
         expected.put("issue", names(IssueStatus.values(), null));
         expected.put("spec", names(SpecStatus.values(), null));
         expected.put("task", names(TaskState.values(), TaskState.UNKNOWN));
-        expected.put("criterion", names(CriterionState.values(), null));
-        Map<String, String> korean = Map.of("issue", "이슈", "spec", "명세", "task", "작업", "criterion", "출시 기준");
+        Map<String, String> korean = Map.of("issue", "이슈", "spec", "명세", "task", "작업");
         for (Map.Entry<String, Set<String>> entity : expected.entrySet()) {
             assertThat(listed(en("param.transition_to"), entity.getKey())).as("EN " + entity.getKey())
                     .isEqualTo(entity.getValue());
             assertThat(listed(ko("param.transition_to"), korean.get(entity.getKey()))).as("KO " + entity.getKey())
                     .isEqualTo(entity.getValue());
         }
-        assertThat(en("param.transition_to")).contains("VERIFIED, MET and NOT_MET", "ledger_review");
+        assertThat(en("param.transition_to")).contains("The state VERIFIED", "ledger_review");
     }
 
     private static Set<String> names(LifecycleState[] states, @Nullable LifecycleState skipped) {
@@ -252,18 +249,16 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6605")
     @Test
-    @DisplayName("MCW-045: whoami says what can_verify_login means; ledger_review keeps project verify and names the field that a criterion lacks (resolved_by and completed_by exist on issue, spec and task only)")
+    @DisplayName("MCW-045: whoami says what can_verify_login means; ledger_review keeps project verify, and resolved_by and completed_by exist on issue, spec and task")
     void whoamiAndReviewTexts() {
         assertThat(en("tool.ledger_whoami")).contains("any project", "<vendor>:<session-id>", "can_verify_login",
                 "single MCP connection");
         assertThat(ko("tool.ledger_whoami")).contains("어느 프로젝트든", "can_verify_login");
-        assertThat(en("tool.ledger_review")).contains("project verify", "single MCP connection",
-                "a criterion has no such field", "ledger_history");
-        assertThat(ko("tool.ledger_review")).contains("ledger_history", "출시 기준에는 해당 필드가 없");
+        assertThat(en("tool.ledger_review")).contains("project verify", "single MCP connection", "resolved_by", "completed_by");
+        assertThat(ko("tool.ledger_review")).contains("resolved_by", "completed_by");
         assertThat(jsonNames(ReadOutputs.Issue.class)).contains("resolved_by");
         assertThat(jsonNames(ReadOutputs.Spec.class)).contains("completed_by");
         assertThat(jsonNames(ReadOutputs.Task.class)).contains("completed_by");
-        assertThat(jsonNames(ReadOutputs.Criterion.class)).doesNotContain("resolved_by", "completed_by");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6606")
@@ -344,7 +339,7 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6611")
     @Test
-    @DisplayName("param attention_kind names exactly the list tools that take it and sends the criterion kinds to ledger_attention, since ledger_criteria has no attention argument")
+    @DisplayName("param attention_kind names exactly the list tools that take it and sends the reader to ledger_attention for the meaning of the kinds")
     void attentionKindNamesOnlyTheToolsThatTakeIt() {
         Set<String> taking = toolMethods().entrySet().stream()
                 .filter(tool -> Arrays.stream(tool.getValue().getParameters())
@@ -352,19 +347,9 @@ class ToolDescriptionsTest {
                         .anyMatch(param -> param != null && "param.attention_kind".equals(param.description())))
                 .map(Map.Entry::getKey).collect(Collectors.toCollection(TreeSet::new));
         assertThat(taking).containsExactly("ledger_issues", "ledger_specs", "ledger_tasks");
-        assertThat(argumentNames("ledger_criteria")).doesNotContain("attention");
-        Set<String> criterionKinds = AttentionKind.of(HistoryEntity.CRITERION).stream().map(Enum::name)
-                .collect(Collectors.toCollection(TreeSet::new));
-        assertThat(criterionKinds).isNotEmpty();
 
         for (String text : List.of(en("param.attention_kind"), ko("param.attention_kind"))) {
-            assertThat(text).contains(taking.toArray(new String[0])).contains("ledger_criteria", "ledger_attention")
-                    .doesNotContain("criteria accept", "기준:");
-            int pointer = text.indexOf("ledger_attention");
-            for (String kind : criterionKinds) {
-                assertThat(text.indexOf(kind)).as("%s is named only where the text sends it to ledger_attention", kind)
-                        .isGreaterThan(pointer);
-            }
+            assertThat(text).contains(taking.toArray(new String[0])).contains("ledger_attention");
         }
     }
 
@@ -372,7 +357,7 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCR-014: the filters that a list tool names in 'Filter by' are arguments of that tool (status, parent_id, milestone, not state, parent)")
     void listToolsNameTheirRealArguments() {
-        for (String tool : List.of("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria")) {
+        for (String tool : List.of("ledger_issues", "ledger_specs", "ledger_tasks")) {
             String english = en("tool." + tool);
             Matcher filter = Pattern.compile("Filter by ([a-z_, ]+?)( or ([a-z_]+))?\\.").matcher(english);
             assertThat(filter.find()).as(tool).isTrue();
@@ -391,11 +376,11 @@ class ToolDescriptionsTest {
         int detailIds = GetWithDetailsService.MAX_DETAIL_IDS;
         assertThat(detailIds).isEqualTo(10);
         assertThat(DetailService.RECENT_CHANGES).isEqualTo(5);
-        for (String tool : List.of("tool.ledger_issue", "tool.ledger_spec", "tool.ledger_task", "tool.ledger_criterion")) {
+        for (String tool : List.of("tool.ledger_issue", "tool.ledger_spec", "tool.ledger_task")) {
             assertThat(en(tool)).as(tool).contains("up to " + detailIds);
             assertThat(ko(tool)).as(tool).contains("최대 " + detailIds + "개");
         }
-        for (String tool : List.of("tool.ledger_issue", "tool.ledger_spec", "tool.ledger_criterion")) {
+        for (String tool : List.of("tool.ledger_issue", "tool.ledger_spec")) {
             assertThat(en(tool)).as(tool).contains("the last " + DetailService.RECENT_CHANGES);
             assertThat(ko(tool)).as(tool).contains("최근 " + DetailService.RECENT_CHANGES + "건");
         }
@@ -430,12 +415,11 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6616")
     @Test
-    @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_criteria, ledger_search and ledger_stats leave out archived milestones; ledger_attention covers all four entity kinds")
+    @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_stats leaves out archived milestones; ledger_attention covers all three entity kinds")
     void listAndStatsTexts() {
         assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all readable projects",
                 "open/total item counts");
         assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "읽기 허용된 프로젝트를 모두 나열", "미완료·전체 항목 건수");
-        assertThat(en("tool.ledger_criteria")).contains("archived milestones");
         assertThat(en("tool.ledger_stats")).contains("archived milestones", "by state", "by severity", "per-UTC-day",
                 "open/total item counts");
         assertThat(ko("tool.ledger_stats")).contains("보관 처리한 마일스톤", "심각도별", "미완료·전체 항목 건수");
@@ -447,11 +431,9 @@ class ToolDescriptionsTest {
                 "open_tasks", "total_tasks");
         assertThat(ko("param.include_milestones")).contains("open_issues", "total_issues", "open_specs", "total_specs",
                 "open_tasks", "total_tasks");
-        assertThat(jsonNames(ReadOutputs.DayCount.class)).doesNotContain("criteria");
-        assertThat(en("tool.ledger_attention")).contains("issues, specs, tasks and criteria", "milestone");
+        assertThat(en("tool.ledger_attention")).contains("milestone");
         assertThat(Arrays.stream(AttentionKind.values()).map(AttentionKind::entity).collect(Collectors.toSet()))
-                .containsExactlyInAnyOrder(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK,
-                        HistoryEntity.CRITERION);
+                .containsExactlyInAnyOrder(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6617")
@@ -488,8 +470,7 @@ class ToolDescriptionsTest {
                 }
             }
         });
-        assertThat(required).containsExactlyInAnyOrder("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_criteria",
-                "ledger_adrs", "ledger_tests", "ledger_rules");
+        assertThat(required).containsExactlyInAnyOrder("ledger_issues", "ledger_specs", "ledger_tasks", "ledger_adrs", "ledger_tests", "ledger_rules");
         required.remove("ledger_adrs");
         required.remove("ledger_tests");
         required.remove("ledger_rules");
@@ -629,9 +610,7 @@ class ToolDescriptionsTest {
             Map.entry("field.priority", TextRule.PRIORITY), Map.entry("field.purpose", TextRule.PURPOSE),
             Map.entry("field.success_condition", TextRule.SUCCESS_CONDITION),
             Map.entry("field.origin_ref", TextRule.ORIGIN_REF), Map.entry("field.origin_quote", TextRule.ORIGIN_QUOTE),
-            Map.entry("field.milestone", TextRule.MILESTONE_NAME),
-            Map.entry("field.goal_label", TextRule.GOAL_LABEL), Map.entry("field.code", TextRule.CRITERION_CODE),
-            Map.entry("field.criterion_text", TextRule.CRITERION_TEXT));
+            Map.entry("field.milestone", TextRule.MILESTONE_NAME));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6628")
     @Test
@@ -732,8 +711,7 @@ class ToolDescriptionsTest {
         for (ResourceBundle bundle : List.of(EN, KO)) {
             String kind = bundle.getString("param.kind").replace(" (", "(");
             for (String token : structural) {
-                boolean named = kind.contains(token) || token.startsWith("criterion_") && kind.contains("criterion_*");
-                assertThat(named).as("%s names %s", bundle.getLocale(), token).isTrue();
+                assertThat(kind).as("%s names %s", bundle.getLocale(), token).contains(token);
             }
             assertThat(kind).contains(org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_task",
                     org.veridger.domain.rule.Scope.SPEC_UPDATE.token() + "(issue_spec/spec_task)",
@@ -745,7 +723,7 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6629")
     @Test
-    @DisplayName("MCC-029: the limit of a field that has a bounded column is the width of the column (title, priority, origin_quote, milestone_name, goal_label, criterion code)")
+    @DisplayName("MCC-029: the limit of a field that has a bounded column is the width of the column (title, priority, origin_quote)")
     void fieldLimitsAreTheWidthOfTheColumns() throws IOException {
         String schema = resource("/db/V1__core_tables.sql");
         assertThat(width(schema, "issue", "title")).isEqualTo(TextRule.TITLE.max());
@@ -754,9 +732,6 @@ class ToolDescriptionsTest {
         assertThat(width(schema, "spec", "priority")).isEqualTo(TextRule.PRIORITY.max());
         assertThat(width(schema, "spec", "origin_quote")).isEqualTo(TextRule.ORIGIN_QUOTE.max());
         assertThat(width(schema, "task", "origin_quote")).isEqualTo(TextRule.ORIGIN_QUOTE.max());
-        assertThat(width(schema, "milestone_criterion", "milestone_name")).isEqualTo(TextRule.MILESTONE_NAME.max());
-        assertThat(width(schema, "milestone_criterion", "goal_label")).isEqualTo(TextRule.GOAL_LABEL.max());
-        assertThat(width(schema, "milestone_criterion", "code")).isEqualTo(TextRule.CRITERION_CODE.max());
     }
 
     private static int width(String schema, String table, String column) {

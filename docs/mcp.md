@@ -18,12 +18,11 @@ Write tools (authenticated author and a live grant are needed). Every write tool
 | `ledger_issue_save` | author | create or edit an issue with explicit parameters (`project_id`, `title`, `category`, `severity`, `symptom`, `root_cause`, `owner_actor_id`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`) |
 | `ledger_spec_save` | author | create or edit a specification (`project_id`, `parent_id`, `title`, `summary`, `acceptance_criteria`, `priority`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`) |
 | `ledger_task_save` | author | create or edit a task (`project_id`, `title`, `purpose`, `success_condition`, `owner_actor_id`, `origin_ref`, `origin_quote`, `milestone` or `milestone_id` on create, `id`, `expected_version`, `reason`); creating a task needs `project_id`, `title`, `purpose` and `success_condition`, and the last two may be empty strings |
-| `ledger_criterion_save` | author | create or edit a milestone criterion (`project_id`, `id`, `milestone`, `milestone_id`, `goal_label`, `code`, `criterion_text`, `expected_version`, `reason`); `milestone` (name) or `milestone_id` must name an existing `ACTIVE` milestone, and when both are given they must name the same one |
 | `ledger_transition` | author | change author-side status or state (`OPEN`, `RESOLVED`, `NOT_AN_ISSUE`, `DISPUTED`, `MERGED`, `DRAFT`, `PLANNED`, `ACTIVE`, `BLOCKED`, `COMPLETED`, `CANCELLED`, `UNKNOWN`) |
 | `ledger_record_deliverable` | author | register a deliverable on an `issue`, `spec`, or `task` and optionally report progress with `mark_done`, or amend the check metadata of an existing deliverable; amending and `mark_done=true` need the `expected_version` of the target, adding a deliverable does not |
 | `ledger_record_case` | author | add an observed case under an issue (`MERGED` issues are refused and name their target) |
 | `ledger_record_verification` | author | record how issues, specifications or tasks were checked: method, numbered check items, result, environment and evidence attachments (see [Verification records](#verification-records)) |
-| `ledger_link` | author | link issues, specs, tasks, criteria, and test cases with their milestones and specifications (`issue_task`, `issue_spec`, `spec_task`, `criterion_task`, `criterion_issue`, `criterion_spec`, `test_case_milestone`, `test_case_spec`, `issue_rule`, or issue `RELATION_KIND` codes), or remove a link |
+| `ledger_link` | author | link issues, specs, tasks, and test cases with their milestones and specifications (`issue_task`, `issue_spec`, `spec_task`, `test_case_milestone`, `test_case_spec`, `issue_rule`, or issue `RELATION_KIND` codes), or remove a link |
 | `ledger_correct` | author | mark a history row as wrong; on the `CREATE` row of a verification record it retracts the record |
 | `ledger_batch` | author | up to 200 author operations in one transaction, including milestone changes (`op=milestone`) and, for test cases, creating or editing a case (`op=test_case_save`), the selectors of the test scope of an issue or task (`op=test_scope`) and the tags of the project (`op=test_tag`, `create`, `rename`, `retire` or `restore`); one `operationKey` for the batch, with shared `status`, `author`, and `login` hoisted to the top level |
 | `ledger_review` | reviewer | record a verdict, return reported work for rework, or withdraw a verdict with a finalized `attachment_id` |
@@ -55,18 +54,16 @@ Read tools (authenticated caller identity via signed `_hostAttestation` or OAuth
 
 | Tool | What |
 |---|---|
-| `ledger_get` | state and row version for up to 200 IDs. Set `include_details=true` for full details across up to 10 mixed issue, spec, task, criterion or ADR IDs (the details of ADRs are in `adr_details`) |
-| `ledger_issue` | one issue with deliverables, tasks, specs, criteria, cases (including merged issues), relations, `owner_actor_id` (only the owner that was set) and recent history |
-| `ledger_spec` | one specification with summary, acceptance criteria, parent/child specs, deliverables, tasks, issues, criteria and recent history |
+| `ledger_get` | state and row version for up to 200 IDs. Set `include_details=true` for full details across up to 10 mixed issue, spec, task or ADR IDs (the details of ADRs are in `adr_details`) |
+| `ledger_issue` | one issue with deliverables, tasks, specs, cases (including merged issues), relations, `owner_actor_id` (only the owner that was set) and recent history |
+| `ledger_spec` | one specification with summary, acceptance criteria, parent/child specs, deliverables, tasks, issues and recent history |
 | `ledger_task` | one task with purpose, success condition, origin, owner, deliverables and related records. Use `ledger_history` for changes. `ledger_issue`, `ledger_spec` and `ledger_task` also carry `verification`: the verification state of the record |
-| `ledger_criterion` | one milestone criterion with milestone, goal label, code, criterion text, state, linked tasks, issues and specs, and the last 5 changes (`recent_changes`); `archived_version_links` lists its 12.x links to other versions that the owner restored into the read-only archive (version name and ID, the milestone, `source`, `restored_at`; left out when there is none) |
 | `ledger_history` | append-only history and receipts by ids, id range, entity, project, milestone (with `project`; the milestones a record had when the row was written, and the `test_run`, `test_case` and `test_scope` rows of that milestone), operation, author or time range, oldest first. Without `at_from` it covers the 7 days up to `at_to` (or now), also with an id range, and the answer returns the applied `at_from` and `at_to`; only `ids` and `entity_id` read all of the history. `include_before` adds `before_data`. The rows of deliverables, cases and links have their own `entity_id` keys (a case is `<issue ID>\|<number>`), so find them with `project` or `entity`. A row belongs to the project it stores; a row of an earlier release for which the upgrade could find no certain project belongs to none, so `ledger_history`, which is always limited to readable projects, never lists it. A row always appears in the history of its project, but the ID of a record in a project you may not read (the other end of a link, the issue an issue was merged into, the parent a moved specification had there) and the ID and the milestone names of a project you may not read appear as `(hidden)`, in `entity_id`, `changes` and `before_data` alike; a text that somebody wrote is never changed. Asking with `entity_id` for a key that holds such an ID returns an empty list, as for a key that does not exist |
 | `ledger_search` | find IDs across record types by keyword or by `project` and `milestone`. Keywords use `ANY` (default) or `ALL` |
 | `ledger_issues` | issues of a project, filtered by status, severity, category, attention kind, owner and `milestone` |
 | `ledger_specs` | specifications by status, parent ID, priority, owner, attention or `milestone` |
 | `ledger_tasks` | tasks by state, owner, attention or `milestone` |
-| `ledger_criteria` | release criteria by state or `milestone` |
-| `ledger_attention` | items needing action (optional `project` and `milestone` filter): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`, `CRITERION_NOT_MET`, `CRITERION_COMPLETED_NOT_VERIFIED`; with test cases, `RESOLVED_TESTS_WAIVED` and `DONE_TESTS_WAIVED` (completed for a reason and not on met cases, until verified or moved again) and `RESOLVED_THEN_FAILED` and `DONE_THEN_FAILED` (a case of the scope failed or errored in a result published after the completion) |
+| `ledger_attention` | items needing action (optional `project` and `milestone` filter): `OPEN_WITH_DELIVERABLE`, `RESOLVED_WITHOUT_DELIVERABLE`, `OPEN_NO_OWNER`, `SPEC_COMPLETED_NOT_VERIFIED`, `TASK_UNKNOWN`, `DONE_NOT_VERIFIED`; with test cases, `RESOLVED_TESTS_WAIVED` and `DONE_TESTS_WAIVED` (completed for a reason and not on met cases, until verified or moved again) and `RESOLVED_THEN_FAILED` and `DONE_THEN_FAILED` (a case of the scope failed or errored in a result published after the completion) |
 | `ledger_stats` | counts per state and severity of one project (optional `milestone` filter) or of all, plus a milestone `readiness` summary when `milestone` is given; `bucket` = `day` adds new items per UTC day; without `project`, `projects_by_kind` counts the projects by their main kind (each once, `unspecified` for none) |
 | `ledger_projects` | projects by stable `project` ID or case-insensitive `display_name` substring. Returns the stable `id`, record ID prefix `code`, current `display_name`, and description `title` (omitted when identical to `display_name`). Use `include_milestones=true` for milestone readiness summaries (`include_inactive=true` includes `CLOSED` and `ARCHIVED` milestones). Each project carries its `attributes` (values by attribute name; for `kind` the first code is the main kind), `tests_enabled` and `test_gate`; `include_attribute_defs=true` adds the definitions (`attribute_defs`). No MCP tool writes attributes |
 | `ledger_codes` | full bilingual common-code definitions (tool schemas list compact code labels and relation directions); retired codes included with `include_inactive`; a code carries the attribute columns that are set (`attributes`) and the names its group gives them (`attribute_labels`) |
@@ -77,7 +74,7 @@ Read tools (authenticated caller identity via signed `_hostAttestation` or OAuth
 | `ledger_tests` | the test cases of a project (`project`, `view`): `catalog` (project cases with `kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test` and `contains` filters plus optional milestone `tally`), `case` (one case by `id` with all its texts, its milestones and specifications, and the test that checks it), `runs`, `run` (the results of one run, `unmet_only`), `gaps` (linked cases of a milestone that are not met), `scope` (the selectors of an issue or task and where each case of its scope stands) and `tags` (the tags of the project by code, each with its name, its state and the `version` that a change of it sends) |
 | `ledger_rules` | effective published work rules of a project (`project`, `format` `json` or `markdown`, `lang` `ko` or `en`, optional `since_rev`, `phase`, `role`, `include_text`); returns the current `rules_rev`, canonical `rules_sha256`, `rules_enforce` and ordered rules |
 
-The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks; a criterion has no creation time, so a search with either bound leaves criteria out (a search for criteria only with a bound returns nothing). The criteria of an archived milestone are left out of `ledger_criteria`, `ledger_search` and the counts of `ledger_stats`; read one by ID with `ledger_criterion` or `ledger_get`.
+The list read tools take `max_rows` (1 to 1000, default 50) and `cursor`; their answers carry `truncated` and `next_cursor`. `ledger_search` applies `created_from` and `created_to` to issues, specs and tasks.
 The tools `execute_sql_reader` and `search_objects_reader` of 1.x were removed: use the read tools above.
 
 All MCP tools accept `fields` to return up to 16 selected paths inside `data`. For example, use
@@ -104,9 +101,7 @@ when you have it. Each direction accepts at most 200 record IDs
 from the same project. Linking requires `issue_update`, `spec_update`, or `task_update` for the respective record type and
 an `ACTIVE` milestone (`CLOSED` or `ARCHIVED` milestones return `MILESTONE_NOT_ACTIVE`). Supply `reason` on the operation
 or `default_reason` on the batch. To create a record and attach it to an `ACTIVE` milestone at once, pass `milestone` or `milestone_id` (both given must match) on
-`ledger_issue_save`, `ledger_spec_save`, `ledger_task_save`, or `op=save` in `ledger_batch`. Every release criterion belongs
-to one milestone set via `milestone` or `milestone_id` on `ledger_criterion_save` (when both are given they must name the same
-milestone, else `VALIDATION_FAILED` on `milestone_id` with the current name).
+`ledger_issue_save`, `ledger_spec_save`, `ledger_task_save`, or `op=save` in `ledger_batch`.
 
 A new name, a new description and a move also need `expected_version`, the `version` that
 `ledger_projects(include_milestones=true)` lists with the milestone. When somebody changed the milestone since you read it, the
@@ -131,15 +126,14 @@ in `ledger_history`); the milestones moved aside by a move get none.
 
 Use `ledger_projects(project=..., include_milestones=true)` to list active milestones in the order of the project, each
 with its `milestone_id`, `version`, `sort_order` and open/total item counts
-(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`) and criterion readiness summaries
+(`open_issues`, `total_issues`, `open_specs`, `total_specs`, `open_tasks`, `total_tasks`)
 (add `include_inactive=true` to include `CLOSED` and `ARCHIVED` milestones). `closed_without_verification`, which `ledger_stats`
 also gives for one milestone, counts the linked issues that were closed as `NOT_AN_ISSUE` or `MERGED` and the linked specs and
 tasks that were `CANCELLED`: the readiness state takes them as done, though nobody verified them. Use `ledger_stats` and
-`ledger_attention` with `project` and `milestone` to inspect readiness and blockers (`CRITERION_NOT_MET`,
-`CRITERION_COMPLETED_NOT_VERIFIED`), or `ledger_search` with `project` and `milestone` to list all linked record types
+`ledger_attention` with `project` and `milestone` to inspect readiness and blockers, or `ledger_search` with `project` and `milestone` to list all linked record types
 without keywords. Every read that takes `milestone` also takes `milestone_id`; a milestone the project does not have is
 `NOT_FOUND`, and when both are given they must name the same milestone. Retrieve known IDs and their milestone links
-(`milestones` as `milestone_id` and `name` on issues, specs, tasks and ADRs; `milestone` and `milestone_id` on criteria) with
+(`milestones` as `milestone_id` and `name` on issues, specs, tasks and ADRs) with
 `ledger_get(include_details=true)`.
 Use `ledger_link` for relationships between two ledger records.
 
@@ -258,15 +252,13 @@ The owner grants single permissions, one by one or from a preset. The product of
 
 | Permission | Allowed actions |
 |---|---|
-| `read` | Read the project and its issues, specs, tasks, criteria, ADRs, verifications, tests, history, statistics, work rules, and linked attachments through MCP read tools (and MCP resources/prompts for OAuth sessions). Write and review scopes do not grant read access on their own. |
+| `read` | Read the project and its issues, specs, tasks, ADRs, verifications, tests, history, statistics, work rules, and linked attachments through MCP read tools (and MCP resources/prompts for OAuth sessions). Write and review scopes do not grant read access on their own. |
 | `issue_create` | Register an issue with `ledger_issue_save`. |
 | `issue_update` | Edit issues, change author states, add observations, manage issue–task and issue–issue relationships, or link issues to milestones. |
 | `spec_create` | Register a specification with `ledger_spec_save`. |
 | `spec_update` | Edit or move specifications, change author states, manage specification links to issues or tasks, or link specifications to milestones. |
 | `task_create` | Register a task with `ledger_task_save`. |
 | `task_update` | Edit or move tasks, change author states, withdraw a task completion report as an author, or link tasks to milestones. |
-| `criterion_create` | Register a milestone release criterion with `ledger_criterion_save`. |
-| `criterion_update` | Edit or move criteria, change author states, or manage criterion links to issues, specifications or tasks. |
 | `deliverable_create` | Register a deliverable. `mark_done=true` also resolves the issue or completes the specification or task; that needs `issue_update`, `spec_update` or `task_update` of the target as well. |
 | `deliverable_update` | Amend check metadata on an existing deliverable or correct its audit history. The target retains its state. |
 | `verification_record` | Record a verification with `ledger_record_verification`, or retract one with `ledger_correct`. |
@@ -286,9 +278,8 @@ For a cross-project relationship, grant the relationship's update permission in 
 | Review case | Tool and required permission |
 |---|---|
 | `RESOLVED → VERIFIED` for an issue or `COMPLETED → VERIFIED` for a specification or task | `ledger_review` with `verify`, evidence, and an independent session. An issue also needs a deliverable. |
-| Decide a release criterion as `MET` or `NOT_MET` | `ledger_review` with `verify`, evidence, and an independent session. |
-| Return a report for rework, `RESOLVED → OPEN` for an issue or `COMPLETED → ACTIVE` for a specification, task, or criterion | `ledger_review` with `verify`, evidence, and an independent session. |
-| Undo your own return while no one but a reviewer has changed the record since: `OPEN → RESOLVED` or `OPEN → VERIFIED` for an issue, `ACTIVE → COMPLETED` or `ACTIVE → VERIFIED` for a specification or task, `ACTIVE → COMPLETED` for a criterion | `ledger_review` with `verify`, evidence, and an independent session, the rules of the return. The history row is a reviewer decision. An edit, transition, correction, deliverable or observation by anyone but a reviewer ends it: the worker reports again, and `OPEN` or `ACTIVE` otherwise never reaches `VERIFIED`. |
+| Return a report for rework, `RESOLVED → OPEN` for an issue or `COMPLETED → ACTIVE` for a specification or task | `ledger_review` with `verify`, evidence, and an independent session. |
+| Undo your own return while no one but a reviewer has changed the record since: `OPEN → RESOLVED` or `OPEN → VERIFIED` for an issue, `ACTIVE → COMPLETED` or `ACTIVE → VERIFIED` for a specification or task | `ledger_review` with `verify`, evidence, and an independent session, the rules of the return. The history row is a reviewer decision. An edit, transition, correction, deliverable or observation by anyone but a reviewer ends it: the worker reports again, and `OPEN` or `ACTIVE` otherwise never reaches `VERIFIED`. |
 | Withdraw a prior verdict such as `VERIFIED → ACTIVE` on a task | `ledger_review` with `verify` and evidence. |
 | Withdraw a verdict while cancelling work, or dismissing or disputing an issue | `ledger_review` with `verify`, the applicable update permission, and evidence. |
 | Merge a `VERIFIED` issue into another | Two steps. A reviewer returns it to `OPEN` with `ledger_review`, `verify`, and evidence. Then `ledger_transition` with `to` `MERGED` and `merged_into` merges it, with `issue_update` on both projects. `ledger_review` takes no merge target and cannot merge. |
@@ -303,7 +294,7 @@ Project permission is checked against the current state, target state, and write
 | A reviewer with only `verify` assigns an owner or changes an ordinary author state | `SESSION_NOT_GRANTED` with the record's update permission |
 | A write names, by its ID, a record of a project in which the session has no live permission at all | `NOT_FOUND`, exactly as for an ID that does not exist |
 | A write names a project in which the session has no live permission, whether or not the project exists | `SESSION_NOT_GRANTED` |
-| `ledger_transition` receives `VERIFIED`, `MET`, or `NOT_MET` as its target | `VALIDATION_FAILED` |
+| `ledger_transition` receives `VERIFIED` as its target | `VALIDATION_FAILED` |
 | An author operation attempts to leave a verification state | `VERIFY_NEEDS_REVIEWER_LOGIN` |
 | A participant attempts to approve or return their own work | `SAME_SESSION` |
 | A new deliverable or a file evidence reference lacks a finalized `attachment_id` | `VALIDATION_FAILED` (`attachment_id`) |

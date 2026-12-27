@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
@@ -25,7 +26,7 @@ import org.veridger.domain.value.MilestoneIds;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 
-/** One milestone: how far it is, and its issues, tasks, specifications, release criteria, test cases and test runs. */
+/** One milestone: how far it is, and its issues, tasks, specifications, test cases and test runs. */
 @Controller
 @RequestMapping(MilestonePages.WORKSPACE_PATH)
 @RequiredArgsConstructor
@@ -55,6 +56,13 @@ public class MilestoneWorkspaceController {
     public record EditForm(@Nullable Long version, @Nullable String name, @Nullable String description) {
     }
 
+    /** The inputs of the dialog for a new item by the wire path of the failure. */
+    static final Map<String, String> ITEM_INPUTS = Map.of("title", "title", "category", "category", "severity", "severity",
+            "symptom", "symptom", "root_cause", "rootCause", "summary", "summary", "acceptance_criteria", "acceptanceCriteria",
+            "purpose", "purpose", "success_condition", "successCondition", "reason", "reason");
+
+    static final Map<String, String> CARRY_OVER_INPUTS = Map.of("fromMilestoneId", "fromMilestoneId");
+
     /** An item that the dialog offers for a link; {@code state} is the name of its state. */
     public record LinkChoice(String id, String title, String state, boolean linked) {
     }
@@ -80,21 +88,22 @@ public class MilestoneWorkspaceController {
     @PostMapping("/edit")
     String edit(@ModelAttribute Shown shown, @ModelAttribute EditForm form, HttpServletRequest request,
             RedirectAttributes redirect) {
-        screens.update(shown.request(), form.version(), form.name(), form.description(), form, failure(request, shown));
+        screens.update(shown.request(), form.version(), form.name(), form.description(), form,
+                failure(request, shown, MilestonesController.INPUTS));
         return saved(shown, "milestones.saved", redirect);
     }
 
     @PostMapping("/items")
     String create(@ModelAttribute Shown shown, @ModelAttribute ItemForm form, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes redirect) {
-        screens.createItem(owner, shown.request(), form, failure(request, shown));
+        screens.createItem(owner, shown.request(), form, failure(request, shown, ITEM_INPUTS));
         return saved(shown, "milestones.itemSaved", redirect);
     }
 
     @PostMapping("/relationships")
     String relationship(@ModelAttribute Shown shown, @RequestParam(required = false) String itemId,
             @RequestParam(defaultValue = "false") boolean remove, HttpServletRequest request, RedirectAttributes redirect) {
-        screens.changeItemLink(shown.request(), itemId, remove, failure(request, shown));
+        screens.changeItemLink(shown.request(), itemId, remove, failure(request, shown, Map.of()));
         return saved(shown, "milestones.relationshipSaved", redirect);
     }
 
@@ -102,14 +111,14 @@ public class MilestoneWorkspaceController {
     String status(@ModelAttribute Shown shown, @RequestParam(required = false) Long version,
             @RequestParam String status, @RequestParam(defaultValue = "false") boolean force, OwnerIdentity owner,
             HttpServletRequest request, RedirectAttributes redirect) {
-        boolean changed = screens.changeStatus(shown.request(), version, status, force, owner, failure(request, shown));
+        boolean changed = screens.changeStatus(shown.request(), version, status, force, owner, failure(request, shown, Map.of()));
         return saved(shown, FlashKeys.milestoneSingleStatus(changed), redirect);
     }
 
     @PostMapping("/cases/link-all")
     String linkAllCases(@ModelAttribute Shown shown, @RequestParam(required = false) String operationKey, OwnerIdentity owner,
             HttpServletRequest request, RedirectAttributes redirect) {
-        CasesLinked linked = screens.linkAllCases(owner, shown.request(), operationKey, failure(request, shown));
+        CasesLinked linked = screens.linkAllCases(owner, shown.request(), operationKey, failure(request, shown, Map.of()));
         return saved(shown, FlashKeys.linkedCases("milestones.tests.allLinked", linked), redirect);
     }
 
@@ -118,12 +127,12 @@ public class MilestoneWorkspaceController {
             @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes redirect) {
         CasesLinked linked = screens.carryOverCases(owner, shown.request(), fromMilestoneId, operationKey,
-                failure(request, shown));
+                failure(request, shown, CARRY_OVER_INPUTS));
         return saved(shown, FlashKeys.linkedCases("milestones.tests.carriedOver", linked), redirect);
     }
 
-    private FailurePage<PageModel> failure(HttpServletRequest request, Shown shown) {
-        return pages.failureFrom(request, VIEW, page -> milestonePages.workspace(shown, page));
+    private FailurePage<PageModel> failure(HttpServletRequest request, Shown shown, Map<String, String> inputs) {
+        return pages.failureFrom(request, VIEW, inputs, page -> milestonePages.workspace(shown, page));
     }
 
     private static String saved(Shown shown, String message, RedirectAttributes redirect) {

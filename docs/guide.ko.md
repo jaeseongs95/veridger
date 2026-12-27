@@ -17,7 +17,7 @@
 | 문서 | 주요 내용 |
 |---|---|
 | [README](../README.ko.md) | 제품 소개, 품질 배지, 관리자 화면, 빠른 시작 |
-| [사용자 가이드](user-guide.ko.md) | 프로젝트·마일스톤·명세·이슈·작업·출시 기준·이력 관리 |
+| [사용자 가이드](user-guide.ko.md) | 프로젝트·마일스톤·명세·이슈·작업·이력 관리 |
 | [관리자 가이드](administration.ko.md) | 소유자 인증, 세션 권한, 첨부, 업데이트 설정 |
 | [관리 API](admin-api.ko.md) | 소유자 작업을 HTTP로 자동화: 코드, 프로젝트, 세션 권한, 호스트 키, OAuth, 작업 규칙 |
 | [테스트 클라이언트 어댑터](test-adapters.ko.md) | JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 Veridger 테스트 매니페스트 v3와 결과 파일 생성 |

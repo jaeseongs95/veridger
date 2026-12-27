@@ -13,7 +13,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CheckOutcome;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
@@ -36,7 +35,7 @@ import org.veridger.domain.rule.VerificationVerdict;
 final class StateParameters {
 
     private static final List<Class<? extends Enum<?>>> TYPES = List.of(IssueStatus.class, SpecStatus.class,
-            TaskState.class, CriterionState.class, MilestoneStatus.class, TestCaseState.class,
+            TaskState.class, MilestoneStatus.class, TestCaseState.class,
             TestOutcome.class, DeliverableTarget.class, HistoryEntity.class, HistoryOp.class, CheckOutcome.class,
             VerificationVerdict.class);
 

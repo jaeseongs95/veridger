@@ -20,11 +20,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
-import org.veridger.database.repository.CriterionQueryRepository;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IssueQueryRepository;
@@ -35,10 +33,8 @@ import org.veridger.database.repository.SpecSummary;
 import org.veridger.database.repository.TaskQueryRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.rule.CriterionState;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -53,8 +49,7 @@ class ListServiceCountsTest {
 
     private final SpecQueryRepository specs = mock(SpecQueryRepository.class);
     private final TaskQueryRepository tasks = mock(TaskQueryRepository.class);
-    private final CriterionQueryRepository criteria = mock(CriterionQueryRepository.class);
-    private final ListService service = new ListService(mock(IssueQueryRepository.class), specs, tasks, criteria,
+    private final ListService service = new ListService(mock(IssueQueryRepository.class), specs, tasks,
             new Cursors(), mock(MilestoneRepository.class), mock(EntityLookupRepository.class));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1641")
@@ -101,28 +96,6 @@ class ListServiceCountsTest {
         assertThat(service.tasks(new TasksQuery("p1", null, null, null, 1, first.nextCursor()), DateRange.NONE, true)
                 .matchingCount()).isEqualTo(4L);
         verify(tasks, times(2)).count(eq(P1), any(), eq(DateQuery.NONE), isNull());
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1640")
-    @Test
-    @DisplayName("FUP-25: a criteria list counts its rows when its first page is the whole list, and the repository on the "
-            + "page after a cursor")
-    void fup25_criteriaCountOnThePageAfter() {
-        CriterionQueryRepository.CriterionSummary row = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-1"), "m1", "ver-1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T1);
-        when(criteria.page(eq(P1), any(), any(), eq(DateQuery.NONE), isNull()))
-                .thenReturn(new KeysetPage<>(List.of(row), false))
-                .thenReturn(new KeysetPage<>(List.of(row), true));
-        when(criteria.page(eq(P1), any(), any(), eq(DateQuery.NONE), notNull()))
-                .thenReturn(new KeysetPage<>(List.of(row), false));
-        when(criteria.count(eq(P1), any(), eq(DateQuery.NONE))).thenReturn(9L);
-
-        assertThat(service.criteria(new CriteriaQuery("p1", null, null, 1, null), DateRange.NONE, true).matchingCount())
-                .isEqualTo(1L);
-        verify(criteria, never()).count(any(), any(), any());
-        String next = service.criteria(new CriteriaQuery("p1", null, null, 1, null), DateRange.NONE).nextCursor();
-        assertThat(service.criteria(new CriteriaQuery("p1", null, null, 1, next), DateRange.NONE, true).matchingCount())
-                .isEqualTo(9L);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1638")

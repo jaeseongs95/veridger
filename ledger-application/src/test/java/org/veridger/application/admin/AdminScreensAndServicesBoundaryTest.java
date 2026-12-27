@@ -115,7 +115,7 @@ class AdminScreensAndServicesBoundaryTest {
 
         DetailService.TaskDetail taskDetail = new DetailService.TaskDetail(
                 "P1-T-1", "P1", "Task 1", "", "", null, null, "ACTIVE", null, 1L, T0, T0, "claude:s1", null,
-                List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of());
         when(details.task("P1-T-1")).thenReturn(taskDetail);
         when(milestones.list("P1", true)).thenReturn(List.of());
         when(pageSessions.of(any())).thenReturn(List.of());
@@ -279,8 +279,8 @@ class AdminScreensAndServicesBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7594")
     @Test
-    @DisplayName("the page of a milestone has the tabs of tests only where the project keeps tests, reads the rules before a release "
-            + "with the release criteria, and says how many linked tests are not met")
+    @DisplayName("the page of a milestone has the tabs of tests only where the project keeps tests, reads the rules before a release, "
+            + "and says how many linked tests are not met")
     void milestonePageFollowsTheTestsOfTheProjectAndReadsReleaseRules() {
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
@@ -290,7 +290,7 @@ class AdminScreensAndServicesBoundaryTest {
         WorkRuleReadService workRules = mock(WorkRuleReadService.class);
         when(choices.projectName("P1")).thenReturn("Project 1");
         when(milestones.readiness("P1", true)).thenReturn(List.of(new MilestoneService.Readiness("m-1", "v1", "desc",
-                MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1, 1, 0, 0, 0, 1, MilestoneReadinessState.BLOCKED, 1L)));
+                MilestoneStatus.ACTIVE, 2, 5, 0, 0, 1, 1, MilestoneReadinessState.BLOCKED, 1L)));
         when(milestones.items(eq("P1"), eq("m-1"), any(), eq(MilestoneItemView.OPEN), eq(null), eq(0L), anyInt()))
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
         MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones, attributes, testStandings,
@@ -298,11 +298,10 @@ class AdminScreensAndServicesBoundaryTest {
 
         // a project without tests has no tab of them: an address of one shows the issues
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));
-        PageModel withoutTests = screens.page(milestonePage("test_case"));
+        PageModel withoutTests = screens.page(testCasesPage());
         assertThat(withoutTests.attributes()).containsEntry("kind", "issue").containsEntry("tabs", List.of(
                 new MilestoneWorkspaceScreens.TabView("issue", 5), new MilestoneWorkspaceScreens.TabView("task", 1),
-                new MilestoneWorkspaceScreens.TabView("spec", 0), new MilestoneWorkspaceScreens.TabView("criterion", 1)));
-        assertThat(screens.page(milestonePage("criterion")).attributes()).containsEntry("beforeReleaseRules", List.of());
+                new MilestoneWorkspaceScreens.TabView("spec", 0))).containsEntry("beforeReleaseRules", List.of());
         verify(workRules).beforeReleaseChecklist("P1");
 
         ProjectAttrDef testCasesDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CASES, "테스트", "Tests",
@@ -313,13 +312,13 @@ class AdminScreensAndServicesBoundaryTest {
         when(testStandings.milestoneCounts("P1", "m-1")).thenReturn(new TestStandings.MilestoneCounts(15, 3, 11, 1));
         when(testStandings.milestoneCases(eq("P1"), eq("m-1"), eq(MilestoneCaseView.UNMET), eq(null), eq(""), anyInt()))
                 .thenReturn(new TestStandings.MilestoneCasePage(List.of(), null));
-        PageModel withTests = screens.page(milestonePage("test_case"));
+        PageModel withTests = screens.page(testCasesPage());
         assertThat(withTests.attributes()).containsEntry("kind", "test_case").containsEntry("total", 12L)
                 .containsEntry("tests", new MilestoneWorkspaceScreens.MilestoneTestsView(true, false, false, 15, 3, 11, 1, 12));
     }
 
-    private static MilestoneWorkspaceScreens.WorkspaceRequest milestonePage(String kind) {
-        return new MilestoneWorkspaceScreens.WorkspaceRequest("P1", "m-1", kind, null, null, null, null, null);
+    private static MilestoneWorkspaceScreens.WorkspaceRequest testCasesPage() {
+        return new MilestoneWorkspaceScreens.WorkspaceRequest("P1", "m-1", "test_case", null, null, null, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6008")

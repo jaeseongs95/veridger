@@ -5,8 +5,6 @@ package org.veridger.application.history;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.Adr;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
@@ -81,18 +79,6 @@ public sealed interface Snapshot {
         }
     }
 
-    record CriterionRow(String id, String projectId, String milestoneName, @Nullable String goalLabel, String code,
-            @Nullable String criterionText, String state, long version, @Nullable String createdBy,
-            String milestoneId) implements Snapshot {
-
-        /** The criterion as it was, with the name its milestone had then. */
-        public static CriterionRow of(Criterion c, String milestoneName) {
-            return new CriterionRow(c.id().value(), c.projectId().value(), milestoneName, c.goalLabel(), c.code(),
-                    c.criterionText(), c.state().name(), c.version(),
-                    c.createdBy() == null ? null : c.createdBy().value(), c.milestoneId());
-        }
-    }
-
     record DeliverableRow(long id, String targetEntity, String targetId, String kind, String deliverableRef,
             @Nullable String location, String summary, @Nullable String checkRef, @Nullable String checkResult,
             @Nullable Instant checkedAt, @Nullable String attachmentId, String recordedBy, Instant recordedAt,
@@ -135,18 +121,6 @@ public sealed interface Snapshot {
         public static IssueRelationRow of(IssueRelation r) {
             return new IssueRelationRow(r.a().value(), r.b().value(), r.relation().value(),
                     r.createdBy() == null ? null : r.createdBy().value());
-        }
-    }
-
-    record CriterionLinkRow(String linkKey, String criterionId, @Nullable String taskId, @Nullable String issueId,
-            @Nullable String specId, @Nullable String createdBy) implements Snapshot {
-
-        public static CriterionLinkRow of(CriterionLink l) {
-            return new CriterionLinkRow(l.linkKey(), l.criterionId().value(),
-                    l.taskId() == null ? null : l.taskId().value(),
-                    l.issueId() == null ? null : l.issueId().value(),
-                    l.specId() == null ? null : l.specId().value(),
-                    l.createdBy() == null ? null : l.createdBy().value());
         }
     }
 

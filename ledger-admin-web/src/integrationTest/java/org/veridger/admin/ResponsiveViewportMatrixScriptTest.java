@@ -744,8 +744,6 @@ class ResponsiveViewportMatrixScriptTest {
                     + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
             screens.put("milestone-none-match", "/milestones/workspace?q=no-such-item&milestoneId="
                     + encode(data.milestoneId()) + "&project=" + encode(data.project().project()));
-            screens.put("criteria", "/criteria?project=" + data.project().project());
-            screens.put("criterion-detail", "/criteria/detail?id=" + encode(data.criterionId()));
             screens.put("deliverables", "/deliverables?project=" + data.project().project());
             screens.put("deliverable-detail", "/deliverables/" + data.deliverableId());
             screens.put("verifications", "/verifications?project=" + data.project().project());
@@ -961,7 +959,7 @@ class ResponsiveViewportMatrixScriptTest {
     private static void auditFullLists(DevToolsBrowser browser, String base, String query, String milestone, Viewport vp) {
         List<String> failures = new ArrayList<>();
         browser.setViewport(vp.width(), vp.height(), vp.mobile());
-        for (String list : List.of("/issues", "/specs", "/tasks", "/criteria", "/history", "/tests")) {
+        for (String list : List.of("/issues", "/specs", "/tasks", "/history", "/tests")) {
             browser.open(base + list + query);
             String label = list + " @ " + vp.name();
             JsonNode size = browser.evaluate("""
@@ -1032,8 +1030,6 @@ class ResponsiveViewportMatrixScriptTest {
             records.add(Seeds.newIssue(project, title));
             records.add(Seeds.newSpec(project, title));
             records.add(Seeds.newTask(project, title));
-            records.add(Seeds.newCriterion(project, "%04d".formatted(number), number % 2 == 0 ? "2026.12" : LONG_MILESTONE,
-                    "GATE-%03d".formatted(number)));
             records.add(Seeds.newTestCase(project, "UNIT", title, "2026.12"));
         }
         seeds.saveAll(records);
@@ -2079,7 +2075,6 @@ class ResponsiveViewportMatrixScriptTest {
                 "/attachments/" + attachment + "/details",
                 "/specs/detail?id=" + encode(data.specId()),
                 "/tasks/detail?id=" + encode(data.taskId()),
-                "/criteria/detail?id=" + encode(data.criterionId()),
                 "/adrs/" + encode(data.adrId()),
                 "/projects/" + encode(data.project().project()) + "/rules?tab=rules",
                 "/rule-sets/" + encode(data.sharedRuleSetCode()),
@@ -2088,7 +2083,6 @@ class ResponsiveViewportMatrixScriptTest {
                 "/issues?project=" + data.project().project(),
                 "/milestones?project=" + data.project().project(),
                 "/milestones/workspace?milestoneId=" + encode(data.milestoneId()) + "&project=" + data.project().project(),
-                "/criteria?project=" + data.project().project(),
                 "/deliverables/" + data.deliverableId(),
                 "/tests?manageTags=true&project=" + data.project().project(),
                 "/tests/runs/" + encode(data.testRunId()),
@@ -2568,7 +2562,7 @@ class ResponsiveViewportMatrixScriptTest {
     private void verify200PercentZoom(DevToolsBrowser browser, String base, SeededData data) {
         String project = data.project().project();
         List<String> pages = List.of("/?project=" + project, "/issues?project=" + project, "/issues/" + encode(data.issueId()),
-                "/projects", "/grants", "/oauth", "/criteria?project=" + project, "/history?project=" + project,
+                "/projects", "/grants", "/oauth", "/history?project=" + project,
                 "/tests?project=" + project, "/milestones?project=" + project,
                 "/milestones/workspace?project=" + project + "&milestoneId=" + encode(data.milestoneId()),
                 "/verifications?project=" + project, "/deliverables?project=" + project, "/adrs?project=" + project);
@@ -2795,7 +2789,7 @@ class ResponsiveViewportMatrixScriptTest {
     }
 
     private record SeededData(Seeded project, String milestoneId, String issueId, String specId, String taskId,
-            String criterionId, String adrId, long deliverableId, String verificationId, String consentPath,
+            String adrId, long deliverableId, String verificationId, String consentPath,
             String testCaseId, String testRunId, String sharedRuleSetCode) {
     }
 
@@ -2824,7 +2818,6 @@ class ResponsiveViewportMatrixScriptTest {
         String issueId = seeds.issue(project, "Zeta responsive viewport layout issue with a long descriptive title");
         String specId = seeds.spec(project, "Mobile-first responsive design specification");
         String taskId = seeds.task(project, "Verify adaptive list cards and detail layouts");
-        String criterionId = seeds.criterion(project, "01", "1.0.0", "UI-01");
         String adrId = adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null,
                 project.project(), "Adopt mobile-first six-layer CSS architecture",
                 "Monolithic desktop CSS caused mobile horizontal overflow.",
@@ -2953,7 +2946,7 @@ class ResponsiveViewportMatrixScriptTest {
                 .queryParam("scope", "mcp:tools offline_access")
                 .build().toUriString();
 
-        return new SeededData(project, milestoneId, issueId, specId, taskId, criterionId, adrId, deliverableId,
+        return new SeededData(project, milestoneId, issueId, specId, taskId, adrId, deliverableId,
                 verificationId, consentPath, testCaseId, runResult.runId(), sharedRuleSetCode);
     }
 

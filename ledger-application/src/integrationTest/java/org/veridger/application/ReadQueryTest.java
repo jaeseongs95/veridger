@@ -42,7 +42,6 @@ import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.ListService;
-import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssuesQuery;
 import org.veridger.application.read.ListService.SpecsQuery;
 import org.veridger.application.read.ListService.TasksQuery;
@@ -345,7 +344,7 @@ class ReadQueryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8601")
     @ParameterizedTest
     @ValueSource(strings = {"login", "LOGIN", "LoGiN"})
-    @DisplayName("MCR-S01: the keyword is found in every text field of issues, specs, tasks and criteria, in any case")
+    @DisplayName("MCR-S01: the keyword is found in every text field of issues, specs and tasks, in any case")
     void s01_everyField(String keyword, Scenario s) {
         var title = s.issueFields("Login in the title");
         var symptom = s.issueFields("x1");
@@ -357,16 +356,12 @@ class ReadQueryTest {
         var purpose = s.taskFields("x4");
         purpose.put("purpose", "fix login");
         s.ensureMilestone("r");
-        var criterion = s.criterionFields("r", "c");
-        criterion.put("criterion_text", "Login works");
         List<String> ids = List.of(
                 s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, title)).id(),
                 s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, symptom)).id(),
                 s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, cause)).id(),
                 s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, summary)).id(),
-                s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, purpose)).id(),
-                s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", s.criterionId("1"),
-                        criterion)).id());
+                s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, purpose)).id());
         s.newIssue("nothing about it");
         assertThat(search(s, List.of(keyword), null).items()).extracting(SearchService.Hit::id)
                 .containsExactlyInAnyOrderElementsOf(ids);
@@ -434,7 +429,7 @@ class ReadQueryTest {
         ValidationException unknownKind = (ValidationException) Expect.failure(() -> s.bean(SearchService.class).search(
                 new SearchQuery(s.projectId(), List.of("Issue"), List.of("common"), null, null, null, null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(unknownKind.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion", "adr");
+        assertThat(unknownKind.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "adr");
         assertThat(unknownKind).satisfies(refusal("entities", ValidationReason.UNKNOWN_VALUE, "Issue"));
     }
 
@@ -561,8 +556,8 @@ class ReadQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8612")
     @Test
-    @DisplayName("MCR-L03: specs by status/parent/priority/owner, tasks by state and owner, criteria by state and milestone")
-    void l03_specsTasksAndCriteria(Scenario s) {
+    @DisplayName("MCR-L03: specs by status/parent/priority/owner, tasks by state and owner")
+    void l03_specsAndTasks(Scenario s) {
         SaveResult parentSpec = s.newSpec("parent");
         var childSpec = s.specFields("child");
         childSpec.put("parent_id", parentSpec.id());
@@ -579,8 +574,6 @@ class ReadQueryTest {
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, owned));
         SaveResult plain = s.newTask("plain");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("task", plain.id(), 1, "ACTIVE", null));
-        s.newCriterion("1", "r1", "c1");
-        s.newCriterion("2", "r2", "c2");
         ListService lists = s.bean(ListService.class);
         assertThat(lists.specs(new SpecsQuery(s.projectId(), "PLANNED", parentSpec.id(), "P1", "codex:owner1", null, null,
                 null)).items()).extracting(ListService.SpecItem::id).containsExactly(savedChild.id());
@@ -588,8 +581,6 @@ class ReadQueryTest {
                 .extracting(ListService.TaskItem::id).containsExactly(plain.id());
         assertThat(lists.tasks(new TasksQuery(s.projectId(), null, "codex:owner1", null, null, null)).items())
                 .extracting(ListService.TaskItem::title).containsExactly("owned");
-        assertThat(lists.criteria(new CriteriaQuery(s.projectId(), "UNKNOWN", "r2", null, null)).items())
-                .extracting(ListService.CriterionItem::id).containsExactly(s.criterionId("2"));
         assertThat(lists.tasks(new TasksQuery(s.projectId(), null, null, null, null, null)).items()
                 .getFirst().title()).as("newest first").isEqualTo("plain");
     }
@@ -662,7 +653,6 @@ class ReadQueryTest {
         s.ctx().jdbc().sql("UPDATE issue SET severity = 'UNRATED' WHERE id = ?").param(open.id()).update();
         s.newSpec("sp1");
         s.newTask("t1");
-        s.newCriterion("1", "r", "c");
         MergeFixture.merge(s, source.id(), 1, open.id());
         StatsService.Stats stats = s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), null));
         assertThat(stats.issuesByStatus()).containsEntry("OPEN", 2L).containsEntry("MERGED", 1L)
@@ -671,11 +661,9 @@ class ReadQueryTest {
                 .containsEntry("P1", 0L);
         assertThat(stats.specsByStatus()).containsEntry("PLANNED", 1L).hasSize(7);
         assertThat(stats.tasksByState()).containsEntry("PLANNED", 1L).hasSize(7);
-        assertThat(stats.criteriaByState()).containsEntry("UNKNOWN", 1L).hasSize(6);
         assertThat(stats.issues()).isEqualTo(s.issueCountInProject());
         assertThat(stats.specs()).isEqualTo(1);
         assertThat(stats.tasks()).isEqualTo(1);
-        assertThat(stats.criteria()).isEqualTo(1);
         assertThat(s.bean(StatsService.class).stats(new StatsQuery(null, null)).issues())
                 .isGreaterThanOrEqualTo(3);
     }

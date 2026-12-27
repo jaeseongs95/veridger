@@ -12,12 +12,14 @@ public enum HistoryEntity implements Token {
     ISSUE("issue"),
     SPEC("spec"),
     TASK("task"),
+    /** A release criterion of a milestone, which releases before 18.2.0 had: only their history names it. */
     CRITERION("criterion"),
     DELIVERABLE("deliverable"),
     ISSUE_TASK("issue_task"),
     ISSUE_SPEC("issue_spec"),
     SPEC_TASK("spec_task"),
     ISSUE_RELATION("issue_relation"),
+    /** A link of a release criterion ({@link #CRITERION}). */
     CRITERION_LINK("criterion_link"),
     ISSUE_CASE("issue_case"),
     /** A milestone: its creation, a change of its name or description, and a move in the order of its project. */
@@ -59,13 +61,12 @@ public enum HistoryEntity implements Token {
             case ISSUE -> Scope.ISSUE_CREATE;
             case SPEC -> Scope.SPEC_CREATE;
             case TASK -> Scope.TASK_CREATE;
-            case CRITERION -> Scope.CRITERION_CREATE;
             case DELIVERABLE -> Scope.DELIVERABLE_ADD;
             case MILESTONE -> Scope.MILESTONE_CREATE;
             case ADR -> Scope.ADR_CREATE;
             case VERIFICATION -> Scope.VERIFICATION_REC;
             case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK,
-                    ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, ADR_LINK, ISSUE_RULE_LINK -> updateScope();
+                    ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, ADR_LINK, ISSUE_RULE_LINK -> updateScope();
             case RULE -> Scope.RULE_PUBLISH;
             case RULE_PROPOSAL, RULE_ACK -> Scope.RULE_PROPOSE;
         };
@@ -77,9 +78,8 @@ public enum HistoryEntity implements Token {
             case ISSUE, ISSUE_TASK, ISSUE_RELATION, ISSUE_CASE, ISSUE_RULE_LINK -> Scope.ISSUE_UPDATE;
             case SPEC, ISSUE_SPEC, SPEC_TASK -> Scope.SPEC_UPDATE;
             case TASK -> Scope.TASK_UPDATE;
-            case CRITERION, CRITERION_LINK -> Scope.CRITERION_UPDATE;
             case DELIVERABLE -> Scope.DELIVERABLE_EDIT;
-            case MILESTONE -> Scope.MILESTONE_UPDATE;
+            case MILESTONE, CRITERION, CRITERION_LINK -> Scope.MILESTONE_UPDATE;
             case ADR, ADR_LINK -> Scope.ADR_UPDATE;
             case VERIFICATION -> Scope.VERIFICATION_REC;
             case TEST_CASE, TEST_PLAN, TEST_TAG -> Scope.TEST_SYNC;

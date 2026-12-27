@@ -16,10 +16,7 @@ import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
-import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MergeChainRepository;
-import org.veridger.domain.model.Criterion;
-import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
@@ -31,14 +28,11 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.SessionKey;
-import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
- * The sessions that took part in the work of a record, so that none of them judges it. A release criterion is judged on the
- * items linked to it, so the sessions of its work are also those that chose these items and those that worked on them, by the
- * rule that each item is judged by itself. Reviewing an item is no part of its work.
+ * The sessions that took part in the work of a record, so that none of them judges it.
  */
 @Component
 @RequiredArgsConstructor
@@ -48,7 +42,6 @@ class WorkParticipants {
     private final DeliverableRepository deliverables;
     private final IssueCaseRepository cases;
     private final MergeChainRepository mergeChain;
-    private final LinkRepository links;
     private final HistoryRepository historyRows;
     private final HistoryQueryRepository historyQueries;
     private final ReviewReversals reversals;
@@ -72,37 +65,6 @@ class WorkParticipants {
         sessions.addAll(creatorAndEditors(row.createdBy(), entries));
         sessions.addAll(new TaskHistory(reversals.workRows(HistoryEntity.TASK, id, entries)).reports().reporters());
         return sessions;
-    }
-
-    /**
-     * Every session that wrote the criterion, linked an item to it or unlinked one from it, or worked on an item that is
-     * linked to it now; {@code entries} is the whole history of the criterion, oldest first.
-     */
-    List<SessionKey> ofCriterion(Criterion row, List<HistoryEntry> entries) {
-        List<SessionKey> sessions = creatorAndEditors(row.createdBy(), entries);
-        historyQueries.linkAuthorsOf(HistoryEntity.CRITERION_LINK, row.id().value())
-                .forEach(author -> sessions.add(author.sessionKey()));
-        for (CriterionLink link : links.linksOf(row.id())) {
-            sessions.add(Objects.requireNonNull(link.createdBy()).sessionKey());
-            sessions.addAll(ofLinkedItem(link));
-        }
-        return sessions;
-    }
-
-    private List<SessionKey> ofLinkedItem(CriterionLink link) {
-        if (link.issueId() != null) {
-            Issue issue = rows.issue(link.issueId());
-            List<SessionKey> sessions = new ArrayList<>(
-                    deliverableContributors(DeliverableTarget.ISSUE, issue.id().value()));
-            sessions.addAll(ofIssueWork(issue));
-            return sessions;
-        }
-        if (link.specId() != null) {
-            return ofSpec(rows.spec(link.specId()),
-                    historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.SPEC, link.specId().value()));
-        }
-        TaskId task = Objects.requireNonNull(link.taskId());
-        return ofTask(rows.task(task), historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.TASK, task.value()));
     }
 
     /**

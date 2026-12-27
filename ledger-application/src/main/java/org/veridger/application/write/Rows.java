@@ -8,7 +8,6 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.gate.Resolution;
-import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
@@ -17,14 +16,12 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Spec;
 import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.Scope;
-import org.veridger.domain.value.CriterionId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
@@ -39,15 +36,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class Rows {
 
-    private static final int MAX_PIN_ATTEMPTS = 16;
-
     private final ProjectRepository projects;
     private final ProjectPinner projectPinner;
     private final IssueRepository issues;
     private final SpecRepository specs;
     private final TaskRepository tasks;
-    private final CriterionRepository criteria;
-
     public Optional<Issue> findIssue(IssueId id) {
         return issues.findById(id);
     }
@@ -58,10 +51,6 @@ public class Rows {
 
     public Optional<Task> findTask(TaskId id) {
         return tasks.findById(id);
-    }
-
-    public Optional<Criterion> findCriterion(CriterionId id) {
-        return criteria.findById(id);
     }
 
     public Resolution issueTarget(IssueId id, Scope... scopes) {
@@ -77,11 +66,6 @@ public class Rows {
     public Resolution taskTarget(TaskId id, Scope... scopes) {
         return tasks.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.TASK.token(), id.value(), scopes))
                 .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.TASK.token(), id.value())));
-    }
-
-    public Resolution criterionTarget(CriterionId id, Scope... scopes) {
-        return criteria.findById(id).map(row -> Resolution.found(row.projectId(), HistoryEntity.CRITERION.token(), id.value(), scopes))
-                .orElseGet(() -> Resolution.failed(notFound(HistoryEntity.CRITERION.token(), id.value())));
     }
 
     public Project project(ProjectId id) {
@@ -100,10 +84,6 @@ public class Rows {
         return tasks.findById(id).orElseThrow(() -> notFound(HistoryEntity.TASK.token(), id.value()));
     }
 
-    public Criterion criterion(CriterionId id) {
-        return criteria.findById(id).orElseThrow(() -> notFound(HistoryEntity.CRITERION.token(), id.value()));
-    }
-
     /** Pins a project row at its current version in a bounded loop to serialize spec hierarchy mutations. */
     public void pinProject(ProjectId id) {
         projectPinner.pin(id);
@@ -116,7 +96,7 @@ public class Rows {
 
     /** Pins a spec in its current project in a bounded loop and returns the pinned project id. */
     public ProjectId pinSpec(SpecId id) {
-        for (int attempt = 0; attempt < MAX_PIN_ATTEMPTS; attempt++) {
+        for (int attempt = 0; attempt < ProjectPinner.MAX_PIN_ATTEMPTS; attempt++) {
             ProjectId current = spec(id).projectId();
             if (specs.pinProject(id, current)) {
                 return current;
@@ -133,7 +113,7 @@ public class Rows {
 
     /** Pins a task in its current project in a bounded loop and returns the pinned project id. */
     public ProjectId pinTask(TaskId id) {
-        for (int attempt = 0; attempt < MAX_PIN_ATTEMPTS; attempt++) {
+        for (int attempt = 0; attempt < ProjectPinner.MAX_PIN_ATTEMPTS; attempt++) {
             ProjectId current = task(id).projectId();
             if (tasks.pinProject(id, current)) {
                 return current;
@@ -141,18 +121,6 @@ public class Rows {
         }
         throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
                 List.of(HistoryEntity.TASK.token(), id.value()));
-    }
-
-    /** Pins a milestone criterion in its current project in a bounded loop and returns the pinned project id. */
-    public ProjectId pinCriterion(CriterionId id) {
-        for (int attempt = 0; attempt < MAX_PIN_ATTEMPTS; attempt++) {
-            ProjectId current = criterion(id).projectId();
-            if (criteria.pinProject(id, current)) {
-                return current;
-            }
-        }
-        throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                List.of(HistoryEntity.CRITERION.token(), id.value()));
     }
 
     /** Guards an issue entering MERGED via its owning {@link IssueRepository}. */
@@ -193,13 +161,6 @@ public class Rows {
         return row;
     }
 
-    public Criterion criterionForWrite(CriterionId id, @Nullable Long expectedVersion) {
-        Criterion row = criteria.findById(id)
-                .orElseThrow(() -> notFound(HistoryEntity.CRITERION.token(), id.value()));
-        requireVersion(HistoryEntity.CRITERION.token(), id.value(), expectedVersion, row.version());
-        return row;
-    }
-
     public Issue saveIssue(Issue after) {
         try {
             return issues.save(after);
@@ -227,16 +188,6 @@ public class Rows {
             throw versionConflict(HistoryEntity.TASK.token(), after.id().value(), after.version(), tasks
                     .findById(after.id()).map(Task::version)
                     .orElseThrow(() -> notFound(HistoryEntity.TASK.token(), after.id().value())), e);
-        }
-    }
-
-    public Criterion saveCriterion(Criterion after) {
-        try {
-            return criteria.save(after);
-        } catch (OptimisticLockingFailureException e) {
-            throw versionConflict(HistoryEntity.CRITERION.token(), after.id().value(), after.version(), criteria
-                    .findById(after.id()).map(Criterion::version)
-                    .orElseThrow(() -> notFound(HistoryEntity.CRITERION.token(), after.id().value())), e);
         }
     }
 

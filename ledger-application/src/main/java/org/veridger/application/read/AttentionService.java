@@ -29,7 +29,7 @@ import org.veridger.domain.value.Tokens;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Issues, specifications, tasks, and milestone criteria needing attention, ordered by kind and id in keyset pages. */
+/** Issues, specifications and tasks needing attention, ordered by kind and id in keyset pages. */
 @Service
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
@@ -56,7 +56,7 @@ public class AttentionService {
         }
     }
 
-    /** One attention item; {@code entity} is {@code issue}, {@code spec}, {@code task}, or {@code criterion}. */
+    /** One attention item; {@code entity} is {@code issue}, {@code spec} or {@code task}. */
     public record Item(String kind, String entity, String id, String projectId) {
     }
 
@@ -203,7 +203,6 @@ public class AttentionService {
         Set<String> issueIds = new LinkedHashSet<>();
         Set<String> specIds = new LinkedHashSet<>();
         Set<String> taskIds = new LinkedHashSet<>();
-        Set<String> criterionIds = new LinkedHashSet<>();
         for (Item item : items) {
             if (Objects.equals(HistoryEntity.ISSUE.token(), item.entity())) {
                 issueIds.add(item.id());
@@ -211,13 +210,11 @@ public class AttentionService {
                 specIds.add(item.id());
             } else if (Objects.equals(HistoryEntity.TASK.token(), item.entity())) {
                 taskIds.add(item.id());
-            } else if (Objects.equals(HistoryEntity.CRITERION.token(), item.entity())) {
-                criterionIds.add(item.id());
             }
         }
         Map<String, EntityLookupRepository.AttentionDetailRow> byKey = new HashMap<>();
         for (EntityLookupRepository.AttentionDetailRow row : entityLookup.attentionDetails(issueIds, specIds,
-                taskIds, criterionIds)) {
+                taskIds)) {
             byKey.put(row.entity().token() + "\0" + row.id(), row);
         }
         List<HydratedItem> out = new ArrayList<>(items.size());

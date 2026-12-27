@@ -26,10 +26,9 @@ import org.veridger.system.purpose.Owner.Input;
  */
 public record Ledger(InstalledProduct product, Owner owner, OAuthProgram cloud) implements AutoCloseable {
 
-    /** What a session needs to work on issues, specifications, tasks and release criteria and to report the work done. */
+    /** What a session needs to work on issues, specifications, tasks and to report the work done. */
     static final List<String> WORK = List.of("read", "issue_create", "issue_update", "spec_create", "spec_update", "task_create",
-            "task_update", "deliverable_create", "deliverable_update", "verification_record", "milestone_create", "milestone_update",
-            "criterion_create", "criterion_update");
+            "task_update", "deliverable_create", "deliverable_update", "verification_record", "milestone_create", "milestone_update");
 
     /** What a session needs to judge the work of others. */
     static final List<String> REVIEW = List.of("read", "verify");

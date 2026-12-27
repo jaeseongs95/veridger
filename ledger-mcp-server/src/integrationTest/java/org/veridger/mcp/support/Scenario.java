@@ -122,8 +122,4 @@ public final class Scenario {
     public String taskId(int number) {
         return code + "-T-" + String.format("%04d", number);
     }
-
-    public String criterionId(String suffix) {
-        return code + "-C-" + suffix;
-    }
 }

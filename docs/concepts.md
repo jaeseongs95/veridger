@@ -16,24 +16,22 @@
   cannot name an `oauth:` author. See [remote MCP clients](remote-mcp-clients.md).
 - **Reads and writes need a live grant.** The owner grants an author a scope on a project with `ledger-server-tool grant` (or on the grants page of
   the admin web). Reading a project and its records requires the `read` scope on that project; only `ledger_whoami` is callable without a project grant, and write or review scopes do not grant read access on their own. Broad read queries omit unauthorized projects, direct lookups hide unauthorized IDs as `NOT_FOUND` or `not_found`, and cross-project links to unauthorized projects are omitted. Creation and editing are separate scopes, for example `issue_create` and `issue_update`. Specifications, tasks,
-  release criteria, deliverables and milestones have corresponding scopes. Author-side state changes and relationships require
+  deliverables and milestones have corresponding scopes. Author-side state changes and relationships require
   the owning record's update scope. Independent review requires `verify`. Moves, links and issue merges across projects require
   the matching grant on both projects. A milestone belongs to one project: moving a specification or task to another project
   removes its links to the milestones of the project it leaves and records one `UNLINK` history entry for each of those milestones.
   The product offers three presets of permissions, for viewing, for doing the work and for reviewing it. A preset only fills in the
   choice: a grant stores the single permissions, and the admin web names the preset when a session holds exactly those.
 - **Completion and verification are separate across all entities.** Authors record deliverables (`ledger_record_deliverable`) on an
-  `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec`, `task` or criterion). `VERIFIED`,
-  `MET` and `NOT_MET` are set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope
+  `issue`, `spec` or `task` and report completion (`RESOLVED` on an `issue`, `COMPLETED` on a `spec` or `task`). `VERIFIED`
+  is set only through the reviewer tools `ledger_review` and `ledger_review_correct`, which need the scope
   `verify`. Every new deliverable and review decision requires the `attachment_id` of a server-archived file bundle. Upload the files and
   seal them with `artifact_finish` before recording. An issue requires at least one deliverable and an independent reviewer. A session that
   only registered the issue can review another session's resolution. A session that took part in the resolution or its evidence, that is one
   that owned or edited the issue, reported it resolved, recorded a case, or recorded or changed a deliverable, cannot (the work on an
   issue that was merged into it counts too). A
   specification or task is verified only by a session that did not create it, does not own it, never recorded a deliverable on it and
-  never reported it completed; a milestone criterion is set `MET` or `NOT_MET` only by a session that did not register or complete it,
-  did not link an item to it or unlink one from it, and did not take part in the work of the issues, specifications and tasks linked
-  to it (otherwise `SAME_SESSION`). A session that only reviewed them, and the owner in the admin web, can judge it. A deliverable
+  never reported it completed (otherwise `SAME_SESSION`). The owner in the admin web can judge it. A deliverable
   reports completion only with `mark_done=true`, which also needs the update scope of the record; only then does the session that
   recorded it become the owner of the record. Verification and rework follow-ups route to `owner_actor_id` rather than `created_by`. Check metadata
   (`check_ref`, `check_result`) is optional and vendor-neutral. A `VERIFIED` entity takes no `ledger_record_deliverable` and no edit
@@ -87,7 +85,7 @@
   and nothing is saved.
 - **Projects and ids.** An issue belongs to a project and gets the id `<CODE>-I-0001`, `<CODE>-I-0002`, and so on (imported 1.x rows
   keep `<CODE>-D-0001`). A specification without an id gets `<CODE>-S-0001`, and a task without an id gets `<CODE>-T-0001`. An id that
-  a caller chooses for a specification, task or milestone criterion is 1 to 120 characters without whitespace, in any case and with any
+  a caller chooses for a specification or task is 1 to 120 characters without whitespace, in any case and with any
   characters (`:`, `/`, `#`, `.`, `_`, `-` and so on); an id that equals an existing one when the case is ignored is refused
   (`DUPLICATE_KEY`), and an id is always compared exactly. An issue id that a caller chooses, and a spec or task id in the numbered form
   `<CODE>-S-0001` or `<CODE>-T-0001`, must have a number that is not above the next number of the project: a free number below it is

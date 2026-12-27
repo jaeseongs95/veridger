@@ -144,7 +144,6 @@ class UiOverhaulTest {
         seeds.issue(project, "drilldown issue");
         seeds.spec(project, "drilldown spec");
         seeds.task(project, "drilldown task");
-        seeds.criterion(project, "R1", "1.0", "C1");
         Browser browser = Browser.signedIn(mvc);
 
         String html = browser.perform(browser.get("/?project=" + project.project())).andExpect(status().isOk())
@@ -154,7 +153,6 @@ class UiOverhaulTest {
                 .contains("href=\"/issues?project=" + project.project() + "\"")
                 .contains("href=\"/specs?project=" + project.project() + "\"")
                 .contains("href=\"/tasks?project=" + project.project() + "\"")
-                .contains("href=\"/criteria?project=" + project.project() + "\"")
                 .contains("data-attention-kind=\"OPEN_NO_OWNER\"")
                 .contains("href=\"/?project=" + project.project() + "&amp;attentionKind=OPEN_NO_OWNER#attention\"")
                 .contains("href=\"/issues?project=" + project.project() + "&amp;status=OPEN\"");
