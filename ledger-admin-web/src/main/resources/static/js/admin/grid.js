@@ -692,6 +692,8 @@ function placeContent(record, row) {
 function syncTableRoles(host) {
   const setRole = (selector, role) => host.querySelectorAll(selector).forEach((el) => el.setAttribute("role", role));
   host.setAttribute("role", "table");
+  // a table owns its rows by where they stand; Tabulator says so once more, as a grid would
+  host.removeAttribute("aria-owns");
   setRole(".tabulator-header, .tabulator-table", "rowgroup");
   setRole(".tabulator-header > *, .tabulator-header-contents, .tabulator-col-resize-handle, .tabulator-tableholder", "none");
   setRole(".tabulator-headers", "row");

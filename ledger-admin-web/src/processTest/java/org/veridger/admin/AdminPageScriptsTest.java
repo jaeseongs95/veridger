@@ -728,7 +728,8 @@ class AdminPageScriptsTest {
                     }
                     return between; });
                 window.t.done({ labels: headers.map((h) => h.getAttribute("aria-label")),
-                  table: grid.getAttribute("role"), rows: count("row"), groups: count("rowgroup"),
+                  table: grid.getAttribute("role"), owns: grid.hasAttribute("aria-owns"), rows: count("row"),
+                  groups: count("rowgroup"),
                   columns: [...grid.querySelectorAll("[role='columnheader']")].map((c) => c.textContent.trim()), stray,
                   cells: document.querySelectorAll(".veridger-grid .tabulator-row .tabulator-cell[role='cell']").length });
                 """;
@@ -737,6 +738,7 @@ class AdminPageScriptsTest {
         assertThat(texts(result.get("labels"))).containsExactly("Check 1: Acknowledgment", "Check 2: Handoff");
         assertThat(result.get("cells").asInt()).as("the other cells of the two rows").isEqualTo(4);
         assertThat(result.get("table").asString()).isEqualTo("table");
+        assertThat(result.get("owns").asBoolean()).as("the table points at no rows that it owns as a grid").isFalse();
         assertThat(result.get("rows").asInt()).as("the header row and the two rows").isEqualTo(3);
         assertThat(result.get("groups").asInt()).as("the header and the body").isEqualTo(2);
         assertThat(texts(result.get("columns"))).containsExactly("#", "What", "Outcome");
@@ -1260,7 +1262,17 @@ class AdminPageScriptsTest {
                 """;
         String scenario = """
                 const form = document.getElementById("attr-def-form");
-                window.t.done({ open: document.getElementById("modal-attr-def").open,
+                // the cursor, the opacity and whether the text is in the secondary color, of each field, light and dark
+                const states = ["light", "dark"].flatMap((theme) => {
+                  document.documentElement.dataset.theme = theme;
+                  const probe = document.body.appendChild(document.createElement("span"));
+                  probe.style.color = "var(--text-secondary)";
+                  const secondary = getComputedStyle(probe).color;
+                  probe.remove();
+                  return [...form.querySelectorAll("input:not([type=hidden]), select")].map((field) => {
+                    const style = getComputedStyle(field);
+                    return [style.cursor, style.opacity, style.color === secondary].join(" "); }); });
+                window.t.done({ states, open: document.getElementById("modal-attr-def").open,
                   title: document.getElementById("modal-attr-def-title").textContent,
                   name: document.getElementById("attr-def-name").readOnly,
                   type: document.getElementById("attr-def-type").disabled,
@@ -1286,6 +1298,10 @@ class AdminPageScriptsTest {
         assertThat(added.get("title").asString()).isEqualTo("Add");
         assertThat(texts(edited.get("looks"))).as("a fixed field looks different from one that can be changed, light and dark")
                 .hasSize(6).doesNotContainAnyElementsOf(texts(added.get("looks")));
+        assertThat(texts(edited.get("states"))).as("a fixed field refuses the pointer and is not faded")
+                .hasSize(6).containsOnly("not-allowed 1 true");
+        assertThat(texts(added.get("states"))).as("a free field does not refuse the pointer").hasSize(6)
+                .noneMatch(state -> state.startsWith("not-allowed"));
         assertThat(added.get("name").asBoolean() || added.get("type").asBoolean() || added.get("group").asBoolean())
                 .as("a new attribute is free").isFalse();
         assertThat(texts(added.get("types"))).containsExactly("CODE");

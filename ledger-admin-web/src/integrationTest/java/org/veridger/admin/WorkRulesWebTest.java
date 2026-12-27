@@ -430,7 +430,9 @@ class WorkRulesWebTest {
         String p1Html = owner.perform(owner.get("/projects/" + p1.project() + "/rules"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(p1Html).contains("No secrets in repo", "/rule-sets/" + code, "Shared set rule")
-                .doesNotContain("edit-title-" + code + "-R-0001");
+                .doesNotContain("edit-title-" + code + "-R-0001")
+                // the link to the set in the sentence of a shared rule is a code link, as large to touch as the other ones
+                .containsPattern("edit in:</span>\\s*<a class=\"code\" href=\"/rule-sets/" + code + "\">" + code + "</a>");
 
         // Shared set proposal decided on /rule-sets/{code}
         String proposer = "codex:wr-shr-" + SEQ.incrementAndGet();

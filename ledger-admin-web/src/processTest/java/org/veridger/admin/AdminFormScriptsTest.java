@@ -312,12 +312,17 @@ class AdminFormScriptsTest {
                 box.click();
                 const one = press();
                 box.click();
-                return { none, one, again: press() };
+                const again = press();
+                // a page that the browser shows again from its back/forward cache: the box is ticked, and no change tells it
+                box.checked = true;
+                window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+                return { none, one, again, shownAgain: press() };
                 """);
 
         assertThat(result.get("none").asBoolean()).as("nothing selected").isFalse();
         assertThat(result.get("one").asBoolean()).as("one selected").isTrue();
         assertThat(result.get("again").asBoolean()).as("the selection taken back").isFalse();
+        assertThat(result.get("shownAgain").asBoolean()).as("shown again with a ticked box").isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1529")
@@ -382,18 +387,22 @@ class AdminFormScriptsTest {
         JsonNode result = run("""
                 <div id="navigation-status" data-write-failed="Failed." hidden></div><div class="global-alerts"></div>
                 <main id="main"><h1>Waivers</h1><form id="decide" method="post" action="page.html" data-spa-preserve-scroll>
-                  <button type="submit">Approve</button></form></main>
+                  <button type="submit">Approve</button></form><div style="height: 3000px"></div></main>
                 """, """
+                window.scrollTo(0, 200);
                 const next = document.documentElement.outerHTML.replace('<div class="global-alerts">',
                   '<div class="global-alerts"><p class="alert alert-success" role="status">Waiver approved.</p>');
                 window.fetch = async () => ({ ok: true, status: 200, redirected: true, url: window.location.href,
                   headers: new Headers({ "content-type": "text/html" }), text: async () => next });
                 document.querySelector("#decide button").click();
                 await window.t.until(() => document.querySelector(".global-alerts .alert-success"));
-                return { toast: document.getElementById("ui-toast").textContent.trim() };
+                const region = document.getElementById("ui-toast");
+                return { toast: region.textContent.trim(), shown: region.matches(":popover-open"), scroll: window.scrollY };
                 """);
 
         assertThat(result.get("toast").asString()).isEqualTo("Waiver approved.");
+        assertThat(result.get("shown").asBoolean()).as("the toast is on the screen").isTrue();
+        assertThat(result.get("scroll").asInt()).as("the reader stays where they were").isEqualTo(200);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1651")
