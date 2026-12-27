@@ -114,7 +114,6 @@
         <div class="form-field">
           <label for="status-reason" th:text="#{status.reason}">Reason</label>
           <textarea id="status-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
-                    aria-describedby="status-reason-hint"
                     th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'true'"
                     th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('reason')} ? 'status-reason-hint status-reason-error' : 'status-reason-hint'"
                     th:text="${statusForm != null ? statusForm.reason() : ''}"></textarea>

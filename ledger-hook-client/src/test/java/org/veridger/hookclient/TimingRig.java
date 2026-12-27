@@ -96,7 +96,7 @@ final class TimingRig implements AutoCloseable {
     final OwnerOnlyFiles files;
     final Processes processes = new Processes();
     final ResidentFinder finder;
-    final ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
+    final ResidentClient client;
     final ResidentLauncher launcher;
     /** The commands that the launcher started programs with, in order. */
     final List<List<String>> starts = new CopyOnWriteArrayList<>();
@@ -112,12 +112,13 @@ final class TimingRig implements AutoCloseable {
 
     TimingRig(Path dir) throws IOException {
         ClientSetup setup = ClientSetup.in(dir, ClientSetup.placeholderJars(dir));
-        agentProgram = new AgentProgram(setup.environment());
+        agentProgram = AgentProgram.of(setup.environment());
         state = setup.state();
         jar = setup.jar();
         addressFile = setup.addressFile();
         files = setup.files();
         finder = new ResidentFinder(addressFile, processes, false);
+        client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS, finder);
         launcher = new ResidentLauncher(state, setup.environment(), jar, finder, client, processes, addressFile,
                 ResidentLauncher.GONE_WAIT_MILLIS, ticker, command -> {
                     starts.add(List.copyOf(command));

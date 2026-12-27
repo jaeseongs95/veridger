@@ -296,7 +296,9 @@ class ProjectAttributesPageTest {
                 "defaultValue", "east"), status().isConflict());
 
         assertThat(refused).contains("data-open-on-load=\"true\"", "data-attr-def-action=\"add\"",
-                "value=\"" + name + "\"", "value=\"구역\"", "value=\"Zone\"", "value=\"east\"", name + " already exists.");
+                "value=\"" + name + "\"", "value=\"구역\"", "value=\"Zone\"", "value=\"east\"",
+                "The same name, code or ID exists already, so nothing was saved. Enter another one.")
+                .doesNotContain(name + " already exists.");
         assertThat(RefusedInput.of(refused)).extracting(RefusedInput::id).containsExactly("attr-def-name");
         assertThat(textsOf(name)).isEqualTo("영역/Area/none");
         assertThat(versionOf(name)).isEqualTo(version);

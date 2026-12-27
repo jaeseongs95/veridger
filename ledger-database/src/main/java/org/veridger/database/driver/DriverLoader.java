@@ -4,6 +4,7 @@ package org.veridger.database.driver;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.net.MalformedURLException;
@@ -29,6 +30,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
 import org.springframework.stereotype.Component;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * The driver boundary: the only place of the product that loads classes from a path and uses reflection. It checks
@@ -42,12 +44,11 @@ import org.springframework.stereotype.Component;
  * placeholder, a regular file (the target of a link) that is readable, an archive that opens, the bytes of one open
  * channel, and the digest of the registration.
  *
- * <p>The jar is opened once and read once into memory from that open channel. The digest is taken of exactly those bytes,
- * the bytes are written to a private
+ * <p>The jar is opened once and copied piece by piece, whatever its size, from that open channel to a private
  * copy (a temporary file; on a file system with POSIX permissions it is created with {@code rw-------} through
  * {@link FileModes#creation} of {@code ledger-files}, elsewhere with the default of {@link Files#createTempFile}, which the
- * documentation says may be more restrictive than {@code File.createTempFile} but does not fix), and the class loader
- * opens the copy. A swap of the
+ * documentation says may be more restrictive than {@code File.createTempFile} but does not fix). The digest is taken of the
+ * copy, and the class loader opens the copy only after the digest is the registered one. A swap of the
  * registered file between the check and the load (a time-of-check to time-of-use race) therefore cannot change what
  * runs. The copy is deleted when the {@link RegisteredDriver} is closed, and only then: it is not handed to
  * {@link java.io.File#deleteOnExit}, whose list the JDK keeps until the JVM ends and offers no way to shorten, so a process
@@ -136,21 +137,20 @@ public class DriverLoader {
     }
 
     /**
-     * The one way a jar is opened: path checks, a private copy made first, the jar opened once and read ({@link #readJar}),
-     * digest (against {@code expectedDigest} when it is given), load. Whatever fails after the copy was made removes it.
+     * The one way a jar is opened: path checks, a private copy made first, the jar opened once and copied ({@link #copyJar}),
+     * digest of the copy (against {@code expectedDigest} when it is given), load. Whatever fails after the copy was made removes it.
      */
     private Opened open(Path jar, String className, @Nullable String expectedDigest) {
         requireUsablePath(jar);
         Path copy = createPrivateCopy();
         boolean handedOver = false;
         try {
-            byte[] bytes = readJar(jar);
-            Sha256 actual = Sha256.ofBytes(bytes);
+            copyJar(jar, copy);
+            Sha256 actual = digestOf(copy);
             if (expectedDigest != null && !Objects.equals(actual.hex(), expectedDigest)) {
                 throw invalid("digest mismatch for " + jar + ": registered " + expectedDigest + " but the file is "
                         + actual.hex());
             }
-            writeBytes(copy, bytes);
             RegisteredDriver driver = instantiate(copy, jar, className);
             handedOver = true;
             return new Opened(driver, actual);
@@ -184,7 +184,7 @@ public class DriverLoader {
     }
 
     /**
-     * Opens the jar once (a link is followed to the file it points at) and reads the bytes from that open channel
+     * Opens the jar once (a link is followed to the file it points at) and copies the bytes from that open channel
      * ({@link Files#newByteChannel(Path, Set, java.nio.file.attribute.FileAttribute[])}, {@link Channels#newInputStream}).
      * There is no second open of the path, so a file that is swapped for another after the open is not the one that is read.
      * Who may write the jar or its directory, and who owns them, is not looked at (see the class comment).
@@ -193,23 +193,26 @@ public class DriverLoader {
      * before a byte is read, and again after the read: the file must still be the same one (the file key where the file
      * system has one, the size and the modification time), or the jar is refused as changed while it was read.
      */
-    private static byte[] readJar(Path jar) {
+    private static void copyJar(Path jar, Path copy) {
         try (SeekableByteChannel channel = Files.newByteChannel(jar, StandardOpenOption.READ)) {
             BasicFileAttributes opened = Files.readAttributes(jar, BasicFileAttributes.class);
             if (!opened.isRegularFile()) {
                 throw invalid("the jar is not a regular file: " + jar);
             }
-            byte[] bytes;
-            try (InputStream in = Channels.newInputStream(channel)) {
-                bytes = in.readAllBytes();
+            long length = 0;
+            byte[] piece = new byte[8192];
+            try (InputStream in = Channels.newInputStream(channel); OutputStream out = openCopy(copy)) {
+                for (int read = in.read(piece); read >= 0; read = in.read(piece)) {
+                    write(out, piece, read);
+                    length += read;
+                }
             }
             BasicFileAttributes after = Files.readAttributes(jar, BasicFileAttributes.class);
             boolean same = Objects.equals(opened.fileKey(), after.fileKey()) && opened.size() == after.size()
-                    && bytes.length == after.size() && Objects.equals(opened.lastModifiedTime(), after.lastModifiedTime());
+                    && length == after.size() && Objects.equals(opened.lastModifiedTime(), after.lastModifiedTime());
             if (!same) {
                 throw invalid("the jar changed while it was read: " + jar);
             }
-            return bytes;
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of("cannot read " + jar), e);
         }
@@ -223,11 +226,13 @@ public class DriverLoader {
     private Path createPrivateCopy() {
         Path copyDirectory = copyDirectory();
         try {
-            return copyDirectory == null
+            Path copy = copyDirectory == null
                     ? Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(defaultTempDirectory(), FileModes.PRIVATE))
                     : Files.createTempFile(copyDirectory, COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(copyDirectory, FileModes.PRIVATE));
+            // by its real path, so that a link that takes the place of a folder of it later is not followed when it is deleted
+            return PinnedDirectory.real(copy);
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
                     List.of("cannot make a private copy of the jar"), e);
@@ -239,12 +244,33 @@ public class DriverLoader {
         return Path.of(configured == null || configured.isBlank() ? "." : configured);
     }
 
-    private static void writeBytes(Path copy, byte[] bytes) {
+    private static OutputStream openCopy(Path copy) {
         try {
-            Files.write(copy, bytes);
+            return Files.newOutputStream(copy);
+        } catch (IOException e) {
+            throw notWritten(e);
+        }
+    }
+
+    private static void write(OutputStream copy, byte[] piece, int length) {
+        try {
+            copy.write(piece, 0, length);
+        } catch (IOException e) {
+            throw notWritten(e);
+        }
+    }
+
+    private static InfrastructureException notWritten(IOException cause) {
+        return new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
+                List.of("cannot write the private copy of the jar"), cause);
+    }
+
+    private static Sha256 digestOf(Path copy) {
+        try (InputStream in = Files.newInputStream(copy)) {
+            return Sha256.ofStream(in);
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
-                    List.of("cannot write the private copy of the jar"), e);
+                    List.of("cannot read the private copy of the jar"), e);
         }
     }
 
@@ -295,7 +321,7 @@ public class DriverLoader {
     /** Deletes the private copy of a jar (the class loader that opened it must be closed first: Windows holds it). */
     static void deleteCopy(Path copy) {
         try {
-            Files.deleteIfExists(copy);
+            PinnedDirectory.discard(copy);
         } catch (IOException e) {
             LOG.warn("cannot delete the private copy {} of a driver jar; it is left in the temporary-file directory", copy,
                     e);

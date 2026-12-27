@@ -16,6 +16,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
@@ -38,6 +39,7 @@ import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.admin.RefusedPages;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -66,6 +68,8 @@ class HttpErrorAndExceptionAdviceTest {
         messages.addMessage("form.error.family_ids.REQUIRED", Locale.ENGLISH, "Select a connection.");
         messages.addMessage("form.error.sentValue", Locale.ENGLISH, "Load the page again ({0}).");
         messages.addMessage("form.outdated", Locale.ENGLISH, "The content changed.");
+        messages.addMessage("form.taken", Locale.ENGLISH, "Enter another one.");
+        messages.addMessage("form.notFound", Locale.ENGLISH, "{0} is not there.");
         messages.addMessage("projects.attributes", Locale.ENGLISH, "Attributes");
         messages.addMessage("col.title", Locale.ENGLISH, "Title");
         messages.addMessage("error.DUPLICATE_KEY", Locale.ENGLISH, "{0} is taken.");
@@ -73,7 +77,8 @@ class HttpErrorAndExceptionAdviceTest {
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         locales.setDefaultLocale(Locale.ENGLISH);
         return new AdminHttpExceptionAdvice(problems, locales,
-                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales));
+                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales),
+                new StaticListableBeanFactory(Map.of("refusedPages", new RefusedPages())).getBeanProvider(RefusedPages.class));
     }
 
     private static MockHttpServletRequest dispatcherRequest(String accept) {
@@ -261,7 +266,7 @@ class HttpErrorAndExceptionAdviceTest {
         assertThat(lookupRecovery.getViewName()).isEqualTo("projects");
         assertThat(lookupRecovery.getStatus()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(lookupRecovery.getModel()).containsEntry("draft", "demo")
-                .containsEntry("formErrorCode", "NOT_FOUND")
+                .containsEntry("formErrorCode", "NOT_FOUND").containsEntry("formErrorDetail", "demo is not there.")
                 .doesNotContainKey("fieldErrors");
 
         MockHttpServletRequest validationNoInputsReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
@@ -307,12 +312,23 @@ class HttpErrorAndExceptionAdviceTest {
                 new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("demo")), takenReq);
         assertThat(takenView.getStatus()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(takenView.getModel()).containsEntry("firstErrorField", "projectCode")
-                .containsEntry("fieldErrors", Map.of("projectCode", "demo is taken."))
+                .containsEntry("fieldErrors", Map.of("projectCode", "Enter another one."))
                 .containsEntry("formErrorDetail", "Check the highlighted fields.");
         ModelAndView staleView = (ModelAndView) advice.ledger(
                 new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("project", "demo", "1", "2")), takenReq);
         assertThat(staleView.getModel()).doesNotContainKey("fieldErrors")
                 .containsEntry("formErrorDetail", "The content changed.");
+
+        // a page without a form says the same, and a client that is no browser still gets the names of the entity
+        ModelAndView errorPage = (ModelAndView) advice.ledger(
+                new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("project", "demo", "1", "2")),
+                dispatcherRequest(MediaType.TEXT_HTML_VALUE));
+        assertThat(errorPage.getModel()).containsEntry("detail", "The content changed.");
+        ResponseEntity<?> forClient = (ResponseEntity<?>) advice.ledger(
+                new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("demo")),
+                dispatcherRequest(MediaType.APPLICATION_JSON_VALUE));
+        assertThat(forClient.getBody()).isInstanceOfSatisfying(ProblemDetail.class,
+                problem -> assertThat(problem.getDetail()).isEqualTo("demo is taken."));
 
         // 5xx failure ignores registered 4xx HTML recovery and renders error view
         MockHttpServletRequest serverErrorWithRecovery = dispatcherRequest(MediaType.TEXT_HTML_VALUE);

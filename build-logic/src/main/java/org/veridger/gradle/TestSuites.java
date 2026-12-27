@@ -4,12 +4,14 @@ package org.veridger.gradle;
 
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
+import org.gradle.api.Project;
 
 /**
  * The test suites by size (ADR "target test structure"). The built-in suite {@code test} holds the small tests: one JVM, files only
  * under a temporary directory, no database, no child process, no network, no Spring context.
  */
-final class TestSuites {
+public final class TestSuites {
 
     /** Medium tests: the real test PostgreSQL instance, the Spring context catalog, loopback HTTP. */
     static final String INTEGRATION = "integrationTest";
@@ -30,5 +32,14 @@ final class TestSuites {
     static final Set<String> DATABASE_FREE = Set.of(PROCESS, REPOSITORY_SCAN);
 
     private TestSuites() {
+    }
+
+    /**
+     * The paths of the test tasks that every module of the build has, for a task that runs after them. Only the names of the modules
+     * are read: a project that looks into the tasks of another one could not be configured beside it.
+     */
+    public static List<String> ofEveryModule(Project project) {
+        return project.getRootProject().getChildProjects().keySet().stream()
+                .flatMap(module -> Stream.concat(Stream.of("test"), NAMES.stream()).map(suite -> ":" + module + ":" + suite)).toList();
     }
 }

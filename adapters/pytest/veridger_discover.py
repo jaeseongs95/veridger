@@ -23,7 +23,6 @@ import os
 import re
 import stat
 import sys
-from collections import Counter
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -142,33 +141,109 @@ def _unittest_skips(callee: str, call: ast.Call | None) -> bool:
     return condition is not _UNKNOWN and bool(condition) == (name == "skipIf")
 
 
-def mark_aliases(tree: ast.Module) -> dict[str, ast.expr]:
-    """The marks that a module gives a name of its own (``slow = pytest.mark.slow``): bound once, at its top level."""
-    bound = Counter(node.id for node in ast.walk(tree)
-                    if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load))
-    bound.update(node.name for node in ast.walk(tree)
-                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)))
-    return {stmt.targets[0].id: stmt.value for stmt in tree.body
+def _bound_name(node: ast.AST) -> str | None:
+    """The name that a node gives a value or deletes, or None. The one of a definition, of an import, of ``except ... as`` and of
+    a pattern is a plain text of its node."""
+    if isinstance(node, ast.Name):
+        return None if isinstance(node.ctx, ast.Load) else node.id
+    name = getattr(node, "asname", None) or getattr(node, "name", None) or getattr(node, "rest", None)
+    # "import a.b" binds a
+    return name.partition(".")[0] if isinstance(name, str) else None
+
+
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+
+
+def _nodes_of(scope: ast.Module | ast.ClassDef) -> list[ast.AST]:
+    """The nodes that a module or the body of a class evaluates in its own scope. The names inside a function or a class that
+    stands there are of that one, and so are its type parameters and what a comprehension runs over; the decorators, the bases,
+    the defaults and the annotations are evaluated where it stands."""
+    nodes: list[ast.AST] = []
+    pending: list[ast.AST] = list(scope.body)
+    while pending:
+        node = pending.pop()
+        nodes.append(node)
+        if isinstance(node, _SCOPES):
+            around = (getattr(node, "args", None), getattr(node, "returns", None), *getattr(node, "decorator_list", ()),
+                      *getattr(node, "bases", ()), *getattr(node, "keywords", ()))
+            pending.extend(part for part in around if part is not None)
+        elif isinstance(node, ast.comprehension):
+            pending.extend((node.iter, *node.ifs))
+        else:
+            own = getattr(node, "type_params", ())
+            pending.extend(child for child in ast.iter_child_nodes(node) if child not in own)
+    return nodes
+
+
+def _bindings(scope: ast.Module | ast.ClassDef, nodes: list[ast.AST]) -> dict[str, list[ast.AST]]:
+    """The nodes that give each name of a scope a value or delete it. The names that a function or a class declares global are
+    those of the module."""
+    bindings: dict[str, list[ast.AST]] = {}
+    for node in nodes:
+        name = _bound_name(node)
+        if name is not None:
+            bindings.setdefault(name, []).append(node)
+    declared = [node for top in nodes if isinstance(top, _SCOPES) for node in ast.walk(top)] if isinstance(scope, ast.Module) else nodes
+    for node in declared:
+        for name in node.names if isinstance(node, ast.Global) else ():
+            if isinstance(scope, ast.Module):
+                bindings.setdefault(name, []).append(node)
+            else:
+                bindings.pop(name, None)
+    return bindings
+
+
+def _named_marks(scope: ast.Module | ast.ClassDef, bindings: dict[str, list[ast.AST]]) -> dict[str, ast.expr]:
+    """The marks that a scope gives a name of its own (``slow = pytest.mark.slow``): bound once, at its top level."""
+    return {stmt.targets[0].id: stmt.value for stmt in scope.body
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
-            and stmt.targets[0].id != "pytestmark" and bound[stmt.targets[0].id] == 1 and is_mark(stmt.value)}
+            and stmt.targets[0].id != "pytestmark" and len(bindings.get(stmt.targets[0].id, ())) == 1 and is_mark(stmt.value)}
+
+
+def _position(node: Any) -> tuple[int, int]:
+    return node.lineno, node.col_offset
+
+
+def mark_aliases(tree: ast.Module) -> dict[ast.AST, ast.expr]:
+    """The mark that each name stands for where a module or the body of a class reads it. A name that the class has given a value
+    above that place is its own; any other one is that of the module, and never that of a class around it."""
+    aliases: dict[ast.AST, ast.expr] = {}
+    of_module: dict[str, ast.expr] = {}
+    pending: list[ast.Module | ast.ClassDef] = [tree]
+    while pending:
+        scope = pending.pop()
+        nodes = _nodes_of(scope)
+        bindings = _bindings(scope, nodes)
+        named = _named_marks(scope, bindings)
+        if scope is tree:
+            of_module = named
+        for node in nodes:
+            if isinstance(node, ast.ClassDef):
+                pending.append(node)
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                is_own = any(_position(bound) < _position(node) for bound in bindings.get(node.id, ()))
+                mark = (named if is_own else of_module).get(node.id)
+                if mark is not None:
+                    aliases[node] = mark
+    return aliases
 
 
 class MarkReader:
     """Reads the decorators and the marks of one file, and remembers which calls of the SDK it has read."""
 
-    def __init__(self, rel: str, aliases: dict[str, ast.expr]):
+    def __init__(self, rel: str, aliases: dict[ast.AST, ast.expr]):
         self.rel = rel
         self.aliases = aliases
         # the names of the SDK in the calls that were read; any other one would be lost without a word
         self.read_names: set[ast.expr] = set()
 
     def named_mark(self, node: ast.expr) -> ast.expr:
-        """The mark that a name of the module stands for, or the node itself. The marks that are read are all evaluated while
+        """The mark that a name stands for (``mark_aliases``), or the node itself. The marks that are read are all evaluated while
         the module is loaded, from its top to its end, so a name has no value above the statement that gives it one."""
-        mark = self.aliases.get(node.id) if isinstance(node, ast.Name) else None
+        mark = self.aliases.get(node)
         if mark is None:
             return node
-        if (node.lineno, node.col_offset) < (mark.lineno, mark.col_offset):
+        if _position(node) < _position(mark):
             raise DiscoveryError(f"{self.rel}:{node.lineno}: {ast.unparse(node)} is used before line {mark.lineno} defines it")
         return mark
 
@@ -261,9 +336,6 @@ def _is_pytestmark(target: ast.AST) -> bool:
     return isinstance(target, ast.Name) and target.id == "pytestmark"
 
 
-_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
-
-
 def touches_pytestmark(stmt: ast.AST) -> bool:
     """Whether a statement names ``pytestmark`` of the scope it stands in, in whatever way."""
     pending: list[ast.AST] = [stmt]
@@ -275,9 +347,7 @@ def touches_pytestmark(stmt: ast.AST) -> bool:
                     isinstance(inner, ast.Global) and "pytestmark" in inner.names for inner in ast.walk(node)):
                 return True
             continue
-        # the name of an import, of `except ... as`, and of a pattern is a plain text of its node
-        if _is_pytestmark(node) or "pytestmark" in (
-                getattr(node, "asname", None) or getattr(node, "name", None), getattr(node, "rest", None)):
+        if _is_pytestmark(node) or _bound_name(node) == "pytestmark":
             return True
         pending.extend(ast.iter_child_nodes(node))
     return False
@@ -377,7 +447,8 @@ class PytestmarkReader:
 class ClassScope:
     """One enclosing class with what it gives to the tests inside; ``kind`` is the one it declares or inherits."""
 
-    def __init__(self, name: str, marks: _Marks, kind: str | None, *, unittest: bool):
+    def __init__(self, node: ast.ClassDef, name: str, marks: _Marks, kind: str | None, *, unittest: bool):
+        self.node = node
         self.name = name
         self.marks = marks
         self.kind = kind
@@ -416,18 +487,22 @@ class _Classes:
         self._by_name: dict[str, list[tuple[int, ast.ClassDef]]] = {}
         self.position: dict[ast.ClassDef, int] = {}
         self.qualname: dict[ast.ClassDef, str] = {}
+        # each class with the ones that it stands in, the outermost first and itself last; a name may be of several classes
+        self.around: dict[ast.ClassDef, tuple[ast.ClassDef, ...]] = {}
         self._lineages: dict[ast.ClassDef, list[ast.ClassDef]] = {}
         for position, stmt in enumerate(tree.body):
             if isinstance(stmt, ast.ClassDef):
                 self._by_name.setdefault(stmt.name, []).append((position, stmt))
-                self._place(stmt, position, "")
+                self._place(stmt, position, ())
 
-    def _place(self, cls: ast.ClassDef, position: int, prefix: str) -> None:
+    def _place(self, cls: ast.ClassDef, position: int, outer: tuple[ast.ClassDef, ...]) -> None:
+        around = (*outer, cls)
         self.position[cls] = position
-        self.qualname[cls] = prefix + cls.name
+        self.around[cls] = around
+        self.qualname[cls] = ".".join(c.name for c in around)
         for stmt in cls.body:
             if isinstance(stmt, ast.ClassDef):
-                self._place(stmt, position, f"{prefix}{cls.name}.")
+                self._place(stmt, position, around)
 
     def lineage(self, cls: ast.ClassDef) -> list[ast.ClassDef]:
         """The class and its bases, the nearest first, in the method resolution order of Python."""
@@ -508,7 +583,7 @@ class FileDiscovery:
         inherited = [self._marks_of(c) for c in self.classes.lineage(cls)]
         marks = _Marks(skipped=any(m.skipped for m in inherited), unittest_skipped=any(m.unittest_skipped for m in inherited))
         kind = next((m.kinds[0] for m in inherited if m.kinds), None)
-        return ClassScope(self.classes.qualname[cls], marks, kind, unittest=unittest)
+        return ClassScope(cls, self.classes.qualname[cls], marks, kind, unittest=unittest)
 
     def _uncollected_contracts(self) -> None:
         """Lists the tests with a number in the classes that pytest does not collect here, because classes of other modules
@@ -519,10 +594,7 @@ class FileDiscovery:
                     continue
                 case_ids = self.reader.on_function(method).case_ids
                 if case_ids:
-                    around = [c for c, name in self.classes.qualname.items()
-                              if f"{self.classes.qualname[cls]}.".startswith(f"{name}.")
-                              and self.classes.position[c] == self.classes.position[cls]]
-                    scopes = [self._scope(c, unittest=_is_unittest(c)) for c in around]
+                    scopes = [self._scope(c, unittest=_is_unittest(c)) for c in self.classes.around[cls]]
                     if scopes[0].kind is None and not self.module_marks.kinds:
                         scopes[0].kind = veridger_sdk.kind_of_case_id(case_ids[0])
                     self._add(method, cls, scopes)

@@ -78,10 +78,10 @@ export function connectOAuth(signal) {
   if (secretPanel) {
     const saved = secretPanel.querySelector("[data-secret-saved]");
     const close = secretPanel.querySelector("[data-secret-close]");
-    if (saved) {
+    if (saved && close) {
       saved.addEventListener("change", () => { close.disabled = !saved.checked; }, { signal });
     }
-    close.addEventListener("click", () => {
+    close?.addEventListener("click", () => {
       if (close.disabled) { return; }
       secretPanel.remove();
       document.getElementById("oauth-clients-heading")?.focus();
@@ -93,7 +93,8 @@ export function connectOAuth(signal) {
   const revokeSelected = document.getElementById("oauth-revoke-selected-form");
   if (revokeSelected) {
     const syncSelected = () => {
-      revokeSelected.querySelector('button[type="submit"]').disabled = !new FormData(revokeSelected).has("familyIds");
+      const submit = revokeSelected.querySelector('button[type="submit"]');
+      if (submit) { submit.disabled = !new FormData(revokeSelected).has("familyIds"); }
     };
     document.addEventListener("change", syncSelected, { signal });
     document.addEventListener("veridger:grids-ready", syncSelected, { signal });

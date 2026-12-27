@@ -85,7 +85,7 @@ class WorkRuleLifecycleTest {
     @DisplayName("Namespace uniqueness, draft isolation before publish, NO_CHANGE vs source_quote change, and revive ver_no")
     void lifecycleDraftsPublishNoChangeSourceQuoteAndRevive(Scenario s) {
         // New project starts at rev 0, sha256 null, 0 rules, NONE enforce
-        RulesSnapshot initial = read.readRules(s.projectId(), null, null, true, null, "json", null, null);
+        RulesSnapshot initial = read.readRules(s.projectId(), null, null, true, null, "json", null);
         assertThat(initial.rulesRev()).isZero();
         assertThat(initial.rulesSha256()).isNull();
         assertThat(initial.rulesEnforce()).isEqualTo(RulesEnforce.NONE);
@@ -113,7 +113,7 @@ class WorkRuleLifecycleTest {
                 addDraft("Test first", "Run full tests before completing.", "MUST",
                         List.of("BEFORE_COMPLETE", "GENERAL"), null, null, 1));
         assertThat(d1.ruleId()).isEqualTo(s.code() + "-R-0001");
-        RulesSnapshot beforePub = read.readRules(s.projectId(), null, null, true, null, "json", null, null);
+        RulesSnapshot beforePub = read.readRules(s.projectId(), null, null, true, null, "json", null);
         assertThat(beforePub.rulesRev()).isZero();
         assertThat(beforePub.rules()).isEmpty();
 
@@ -153,7 +153,7 @@ class WorkRuleLifecycleTest {
         s.stageDraft(s.code(), retireDraft(d1.ruleId()));
         PublishResult pub3 = publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
         assertThat(pub3.setRevNo()).isEqualTo(3L);
-        RulesSnapshot afterRetire = read.readRules(s.projectId(), null, null, true, null, "json", null, null);
+        RulesSnapshot afterRetire = read.readRules(s.projectId(), null, null, true, null, "json", null);
         assertThat(afterRetire.rulesRev()).isEqualTo(3L);
         assertThat(afterRetire.rules()).isEmpty();
 
@@ -163,7 +163,7 @@ class WorkRuleLifecycleTest {
                         List.of("BEFORE_COMPLETE", "GENERAL"), null, "User quote 1", null, 1));
         PublishResult pub4 = publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
         assertThat(pub4.setRevNo()).isEqualTo(4L);
-        RulesSnapshot afterRevive = read.readRules(s.projectId(), null, null, true, null, "json", null, null);
+        RulesSnapshot afterRevive = read.readRules(s.projectId(), null, null, true, null, "json", null);
         assertThat(afterRevive.rules()).singleElement().satisfies(r -> {
             assertThat(r.ruleId()).isEqualTo(d1.ruleId());
             assertThat(r.verNo()).isEqualTo(3L);
@@ -186,19 +186,19 @@ class WorkRuleLifecycleTest {
 
         // Linking unpublished set does NOT advance head
         assertThat(sets.linkSharedSet(betaId, demo, null, TestOwners.OWNER)).isEmpty();
-        assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).rulesRev()).isZero();
+        assertThat(read.readRules(betaId, null, null, false, null, "json", null).rulesRev()).isZero();
 
         // First publish (even with 0 drafts -> empty set rev 1) advances linked project head to rev 1
         s.stageDraft(demo, addDraft("Shared rule", "Shared body", "MUST", List.of("GENERAL"),
                 null, null, 10));
         PublishResult demoPub = publish.publishAsOwner(demo, PUBLISH_REASON, null, TestOwners.OWNER);
         assertThat(demoPub.setRevNo()).isEqualTo(1L);
-        assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).rulesRev()).isEqualTo(1L);
+        assertThat(read.readRules(betaId, null, null, false, null, "json", null).rulesRev()).isEqualTo(1L);
 
         // Unlinking DEMO from BETA advances head to rev 2 with empty composition hash 'VWP14:BETA[0]'
         var unlinked = sets.unlinkSharedSet(betaId, demo, TestOwners.OWNER);
         assertThat(unlinked).isPresent();
-        RulesSnapshot emptyRev2 = read.readRules(betaId, null, null, false, null, "json", null, null);
+        RulesSnapshot emptyRev2 = read.readRules(betaId, null, null, false, null, "json", null);
         assertThat(emptyRev2.rulesRev()).isEqualTo(2L);
         assertThat(emptyRev2.composition()).isEmpty();
         assertThat(emptyRev2.rulesSha256())
@@ -207,18 +207,18 @@ class WorkRuleLifecycleTest {
         // Relinking DEMO advances head to rev 3 with no PK collision
         var relinked = sets.linkSharedSet(betaId, demo, 10, TestOwners.OWNER);
         assertThat(relinked).isPresent();
-        assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).rulesRev()).isEqualTo(3L);
+        assertThat(read.readRules(betaId, null, null, false, null, "json", null).rulesRev()).isEqualTo(3L);
 
         // Publish extra set, link it, then reorder -> advances head +1 and flips composition order
         s.stageDraft(extra, addDraft("Extra rule", "Extra body", "SHOULD", List.of("GENERAL"),
                 null, null, 10));
         publish.publishAsOwner(extra, PUBLISH_REASON, null, TestOwners.OWNER);
         sets.linkSharedSet(betaId, extra, 20, TestOwners.OWNER);
-        assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).composition())
+        assertThat(read.readRules(betaId, null, null, false, null, "json", null).composition())
                 .extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo, extra);
         var reordered = sets.reorderLinkedSets(betaId, List.of(extra, demo), LinkedSetOrder.shown(read, betaId), TestOwners.OWNER);
         assertThat(reordered).isPresent();
-        assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).composition())
+        assertThat(read.readRules(betaId, null, null, false, null, "json", null).composition())
                 .extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(extra, demo);
 
         // Retiring a linked set -> VALIDATION_FAILED; linking PROJECT set -> VALIDATION_FAILED
@@ -229,7 +229,7 @@ class WorkRuleLifecycleTest {
 
         // Switching linked set to all_projects=true removes explicit link so it enters composition once
         sets.setAllProjects(demo, true, "apply globally for test", TestOwners.OWNER);
-        assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).composition())
+        assertThat(read.readRules(betaId, null, null, false, null, "json", null).composition())
                 .extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo, extra);
 
         // Linking a global set -> VALIDATION_FAILED; retiring a global set -> VALIDATION_FAILED
@@ -242,7 +242,7 @@ class WorkRuleLifecycleTest {
         String gammaId = "gamma-" + s.code().toLowerCase();
         String gammaCode = "GAM" + s.code();
         projects.add(new ProjectCommand(gammaId, gammaCode, "Gamma"), TestOwners.OWNER);
-        RulesSnapshot gamma = read.readRules(gammaId, null, null, false, null, "json", null, null);
+        RulesSnapshot gamma = read.readRules(gammaId, null, null, false, null, "json", null);
         assertThat(gamma.rulesRev()).isEqualTo(1L);
         assertThat(gamma.composition()).extracting(WorkRuleModels.CompositionEntry::setCode).containsExactly(demo);
 
@@ -331,7 +331,7 @@ class WorkRuleLifecycleTest {
                 s.shownDraftRev(s.code()), TestOwners.OWNER);
         assertThat(reverted.deletedDrafts()).isEqualTo(1);
         PublishResult afterRevert = publish.publishAsOwner(s.code(), "revert to rev 1", null, TestOwners.OWNER);
-        RulesSnapshot snap = read.readRules(s.projectId(), null, null, true, null, "json", null, null);
+        RulesSnapshot snap = read.readRules(s.projectId(), null, null, true, null, "json", null);
         assertThat(snap.rules()).singleElement().satisfies(r -> {
             assertThat(r.ruleId()).isEqualTo(projR1.ruleId());
             assertThat(r.overridesRuleId()).isNull();
@@ -360,7 +360,7 @@ class WorkRuleLifecycleTest {
         // Markdown render matches WorkRuleMarkdown header & format rules
         String rendered = read.renderMarkdown(s.projectId(), "en");
         assertThat(WorkRuleMarkdown.hasHeader(rendered.getBytes(java.nio.charset.StandardCharsets.UTF_8))).isTrue();
-        assertThatThrownBy(() -> read.readRules(s.projectId(), "GENERAL", null, null, null, "markdown", "en", null))
+        assertThatThrownBy(() -> read.readRules(s.projectId(), "GENERAL", null, null, null, "markdown", "en"))
                 .satisfies(refusal("format", ValidationReason.WORK_RULES_MARKDOWN_CONFLICT));
         assertThat(rev1.setRevNo()).isEqualTo(1L);
     }

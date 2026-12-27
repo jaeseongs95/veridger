@@ -29,6 +29,7 @@ import org.veridger.application.read.ListService.TasksQuery;
 import org.veridger.application.read.Page;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -124,7 +125,7 @@ public class ListScreens {
             for (CriterionItem item : page.items()) {
                 linkCounts.put(item.id(), rawLinkCounts.getOrDefault(item.id(), CriterionLinkCounts.ZERO));
             }
-            boolean customMilestone = request.milestone() != null && !request.milestone().isBlank()
+            boolean customMilestone = !VisibleText.token(request.milestone()).isEmpty()
                     && rollups.stream().noneMatch(rollup -> Objects.equals(rollup.milestone(), request.milestone()));
             data.put("rollups", rollups);
             data.put("customMilestone", customMilestone);
@@ -166,7 +167,7 @@ public class ListScreens {
     public ListScreen<HistoryView> history(HistoryRequest request, DateRange dates) {
         MilestoneFilter milestoneFilter = choices.milestoneFilter(request.project(), request.milestone());
         // a milestone the project does not have (a stale link) shows an empty page with the filter marked, not an error
-        boolean unknownMilestone = !milestoneFilter.listed() && request.project() != null && !request.project().isBlank();
+        boolean unknownMilestone = !milestoneFilter.listed() && !VisibleText.token(request.project()).isEmpty();
         HistoryService.HistoryPage listed = unknownMilestone ? null : history.history(new HistoryQuery(null, null, null,
                 request.entity(), request.entityId(), request.project(), request.op(), request.authorId(), null, null,
                 null, request.limit(), request.cursor()), dates, true, request.milestone());

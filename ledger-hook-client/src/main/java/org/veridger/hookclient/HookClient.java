@@ -62,7 +62,7 @@ public final class HookClient {
         ResidentProcess processes = new ResidentProcess();
         AddressFile addressFile = AddressFile.of(state.addressFile());
         ResidentFinder finder = new ResidentFinder(addressFile, processes, false);
-        ResidentClient client = new ResidentClient(new Wire(), ANSWER_TIMEOUT_MILLIS);
+        ResidentClient client = new ResidentClient(new Wire(), ANSWER_TIMEOUT_MILLIS, finder);
         ResidentLauncher launcher = ResidentLauncher.of(state, environment, jar, finder, client, processes, addressFile);
         return new HookClient(jar, finder, client, launcher, CALL_BUDGET_MILLIS, Ticker.SYSTEM);
     }

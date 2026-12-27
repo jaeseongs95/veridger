@@ -50,18 +50,27 @@ final class AttentionSql {
     }
 
     /**
+     * Whether a flag attribute is on in effect for the project that the rows {@code tm} of the test scope name: the value of the
+     * project, else the default of the definition, as {@code ProjectAttributes.flag} reads it. Each of the two is one row of a primary key.
+     */
+    private static String flagOn(String attribute) {
+        return "EXISTS (SELECT 1 FROM project_attr_def pd LEFT JOIN project_attr pa ON pa.project_id = tm.project_id "
+                + "AND pa.attr_name = pd.attr_name WHERE pd.attr_name = " + StateParameters.flag(attribute)
+                + " AND COALESCE(pa.val_text, pd.default_val) = " + StateParameters.ON + ")";
+    }
+
+    /**
      * A case of the test scope of the issue or task, active and enabled in the milestone and not waived by a reviewer,
      * failed or errored in a result published after the case was linked to the milestone and after the latest completion
      * of the issue or task: a failure that came after the completion, which the gate could not have seen. The latest result
      * of the case is read from its state row (with CI runs when the project's gate counts them, else its latest non-CI
-     * result), so the check costs one row a case whatever the number of runs.
+     * result), so the check costs one row a case whatever the number of runs. A project that has test cases off has no such
+     * failure, as {@code ProjectAttributes.testCiGate} has no gate there: nobody could give it a result that meets the case.
      */
     private static String failedAfterCompletion(String entity, String table, String completedState) {
         String completedAt = "(SELECT MAX(tc.occurred_at) FROM history tc WHERE tc.entity = " + entity
                 + " AND tc.entity_id = " + table + ".id AND tc.to_state = " + completedState + ")";
-        String ciGateOn = "EXISTS (SELECT 1 FROM project_attr pa WHERE pa.project_id = tm.project_id "
-                + "AND pa.attr_name = " + StateParameters.flag(ProjectAttrDef.TEST_CI_GATE) + " AND pa.val_text = "
-                + StateParameters.ON + ")";
+        String ciGateOn = flagOn(ProjectAttrDef.TEST_CI_GATE);
         return "EXISTS (SELECT 1 FROM test_scope_member tm "
                 + "JOIN test_case_milestone tcm ON tcm.project_id = tm.project_id "
                 + "AND tcm.milestone_id = tm.milestone_id AND tcm.case_id = tm.case_id AND tcm.disabled_flag = 0 "
@@ -70,7 +79,7 @@ final class AttentionSql {
                 + "JOIN test_case_state ts ON ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
                 + "AND ts.case_id = tm.case_id "
                 + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
-                + "AND ((" + ciGateOn + " AND ts.publish_seq > tcm.linked_seq "
+                + "AND " + flagOn(ProjectAttrDef.TEST_CASES) + " AND ((" + ciGateOn + " AND ts.publish_seq > tcm.linked_seq "
                 + "AND ts.outcome IN (" + FAILED + ") AND ts.result_at > " + completedAt + ") "
                 + "OR (NOT " + ciGateOn + " AND ts.non_ci_publish_seq > tcm.linked_seq "
                 + "AND ts.non_ci_outcome IN (" + FAILED + ") AND ts.non_ci_result_at > " + completedAt + ")))";

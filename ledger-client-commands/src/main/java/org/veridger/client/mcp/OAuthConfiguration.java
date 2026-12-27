@@ -2,13 +2,13 @@
 
 package org.veridger.client.mcp;
 
+import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.util.function.UnaryOperator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.veridger.client.HttpConnections;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.files.WellKnownAccounts;
 import tools.jackson.databind.json.JsonMapper;
@@ -31,9 +31,9 @@ class OAuthConfiguration {
 
     @Bean
     OAuthAccessTokenProvider oauthAccessTokenProvider(JsonMapper json, OAuthTokenCache tokenCache, OAuthCallbacks callbacks,
-            Clock clock, SecureRandom random, HttpConnections connections) {
+            Clock clock, SecureRandom random, HttpClient httpClient) {
         return new OAuthAccessTokenProvider(json, tokenCache, callbacks, OAuthAccessTokenProvider::openBrowser, clock, random,
-                OAuthAccessTokenProvider.HTTP_TIMEOUT, connections);
+                OAuthAccessTokenProvider.HTTP_TIMEOUT, httpClient);
     }
 
     private static Path userHomeDirectory() {

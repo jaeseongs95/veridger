@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestState;
 
@@ -28,10 +29,14 @@ class TestIdsTest {
     @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2213")
     void testIdentifiersValidateNullExtractProjectCodeAndExposeIngestStateTokens() {
-        assertThatThrownBy(() -> TestRunId.of(null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> TestRunId.of(null))
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("run_id", ValidationReason.TEST_ID_FORMAT, List.of("<PROJECT_CODE>-TR-<number>"))));
         assertThat(TestRunId.of(ProjectCode.of("ACME"), 7).projectCode()).isEqualTo("ACME");
 
-        assertThatThrownBy(() -> TestCaseId.of(null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> TestCaseId.of(null))
+                .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                        new ValidationIssue("case_id", ValidationReason.TEST_ID_FORMAT, List.of(TestCaseId.FORM))));
         assertThat(TestCaseId.of(ProjectCode.of("ACME"), "UNIT", 42).projectCode()).isEqualTo("ACME");
         assertThat(TestCaseId.of(ProjectCode.of("ACME"), "UNIT", 42).kindCode()).isEqualTo("UNIT");
 

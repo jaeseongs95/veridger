@@ -89,7 +89,7 @@ class SourceLinkTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7883")
     @ParameterizedTest
     @ValueSource(strings = {"javascript:alert(1)", "ftp://example.test/source", "example.test/source", "http:/source",
-        "https://user:secret-pw-0123@example.test/source", " ", "http://[::1/secret-pw-0123",
+        "https://user:secret-pw-0123@example.test/source", " ", "https://[::1/secret-pw-0123",
         "https://example.test:port/secret-pw-0123"})
     @DisplayName("an address that is no http or https address with a host and no user part stops the start, names the setting and prints no value")
     void anUnusableAddressStopsTheStart(String address) {

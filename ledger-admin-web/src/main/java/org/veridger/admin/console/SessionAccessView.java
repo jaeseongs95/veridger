@@ -38,10 +38,10 @@ public final class SessionAccessView {
             "adr", "verification", "test", "rule");
 
     /** The token of the project read permission. */
-    public static final String READ = "read";
+    public static final String READ = Scope.READ.token();
 
     /** The token of the verification permission. */
-    public static final String VERIFY = "verify";
+    public static final String VERIFY = Scope.VERIFY.token();
 
     /**
      * How many permissions of one group a project row holds.
@@ -135,8 +135,8 @@ public final class SessionAccessView {
             return projects.size();
         }
 
-        /** What the session holds on {@code project}, or null when it holds nothing there. */
-        public @Nullable ProjectGrantRow on(String project) {
+        /** What the session holds on {@code project}, or null when it holds nothing there or no project is named. */
+        public @Nullable ProjectGrantRow on(@Nullable String project) {
             for (ProjectGrantRow row : projects) {
                 if (Objects.equals(row.project(), project)) {
                     return row;

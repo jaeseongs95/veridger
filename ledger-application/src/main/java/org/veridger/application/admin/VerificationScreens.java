@@ -19,6 +19,7 @@ import org.veridger.application.write.ConsoleRetractionService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.VerificationShow;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -71,7 +72,7 @@ public class VerificationScreens {
     public ListScreens.ListScreen<VerificationReadService.Row> verifications(VerificationRequest request) {
         String since = null;
         if (!request.everything()) {
-            since = request.since() == null || request.since().isBlank()
+            since = VisibleText.token(request.since()).isEmpty()
                     ? clock.instant().minus(Duration.ofDays(DEFAULT_DAYS)).toString() : request.since();
         }
         VerificationReadService.ListPage listed = verifications.list(new VerificationReadService.Query(request.project(),

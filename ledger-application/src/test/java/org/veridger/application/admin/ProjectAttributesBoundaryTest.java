@@ -9,7 +9,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -27,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.dao.DuplicateKeyException;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -245,7 +248,7 @@ class ProjectAttributesBoundaryTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED));
 
-        // Clearing RULES_ENFORCE on existing project passes code=null to rulesPolicy.parseCandidate.
+        // Clearing RULES_ENFORCE on existing project passes code=null to RulesEnforce.parseStored.
         when(attrs.values("P1")).thenReturn(List.of(ProjectAttrValue.ofCode(ProjectAttrDef.RULES_ENFORCE,
                 CodeGroup.RULES_ENFORCEMENT, CodeValue.of("ACK"), false)));
         ValuesPlan cleared = service.plan("P1", List.of(
@@ -360,12 +363,16 @@ class ProjectAttributesBoundaryTest {
         assertThat(standings.refreshSummary("P1", "M1")).isEqualTo(TestTally.EMPTY);
         verify(runs).putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
 
-        // refreshAllForProject refreshes every milestone listed for project and persists summary
+        // refreshAllForProject refreshes every milestone of the project, in the order of the ids and not in that of the owner
+        when(runs.ensureSummary("P1", "M2")).thenReturn(new TestRunRepository.Summary("P1", "M2", 0, 0, 0, 0, 1L, 1L));
         when(milestones.list(List.of("P1"), true)).thenReturn(List.of(
+                new MilestoneRepository.Entry("P1", "M2", "2.0", null, MilestoneStatus.ACTIVE, 1L),
                 new MilestoneRepository.Entry("P1", "M1", "1.0", null, MilestoneStatus.ACTIVE, 1L)));
+        clearInvocations(runs);
         standings.refreshAllForProject("P1");
-        verify(runs, org.mockito.Mockito.times(2))
-                .putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
+        InOrder byMilestoneId = inOrder(runs);
+        byMilestoneId.verify(runs).putSummary(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 4L, 2L));
+        byMilestoneId.verify(runs).putSummary(new TestRunRepository.Summary("P1", "M2", 0, 0, 0, 0, 1L, 1L));
 
         // the counts of a milestone come from its summary row, and what is not met is every member that is not met
         when(runs.summary("P1", "M_COV")).thenReturn(Optional.of(

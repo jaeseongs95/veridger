@@ -11,7 +11,7 @@ import java.nio.file.Path;
  */
 public interface HostUpdateDatabaseOperations {
 
-    /** Schema update plan returned by {@link #plan(Path, Path, Path)}. */
+    /** What an update needs: a schema migration, or only the jars. */
     enum Plan {
         MIGRATE,
         JARS_ONLY
@@ -34,13 +34,11 @@ public interface HostUpdateDatabaseOperations {
         return new HostUpdateDatabaseOperations() {
             @Override
             public Plan plan(Path lib, Path candidate, Path etc) throws IOException {
-                return switch (HostDatabaseUpdate.plan(lib, candidate, etc)) {
-                    case MIGRATE -> {
-                        HostDatabaseUpdate.requireServer(lib);
-                        yield Plan.MIGRATE;
-                    }
-                    case JARS_ONLY -> Plan.JARS_ONLY;
-                };
+                Plan plan = HostDatabaseUpdate.plan(lib, candidate, etc);
+                if (plan == Plan.MIGRATE) {
+                    HostDatabaseUpdate.requireServer(lib);
+                }
+                return plan;
             }
 
             @Override

@@ -22,6 +22,10 @@ public record ListDateFilter(@Nullable String dateField,
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate dateTo, @Nullable String dateZone,
         @Nullable String sort, @Nullable String direction) {
 
+    /** The dates of a filter: the years that ISO 8601 writes with four digits, as the date input of a browser does. */
+    private static final LocalDate FIRST_DAY = LocalDate.of(1, 1, 1);
+    private static final LocalDate LAST_DAY = LocalDate.of(9999, 12, 31);
+
     public record SortLink(String href, @Nullable String ariaSort, String arrow) {
     }
 
@@ -30,9 +34,8 @@ public record ListDateFilter(@Nullable String dateField,
     }
 
     DateRange query(boolean history) {
-        if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) {
-            throw ValidationException.invalid("dateTo", ValidationReason.OUT_OF_RANGE, dateFrom.toString(), "9999-12-31");
-        }
+        requireWithin("dateFrom", dateFrom, FIRST_DAY);
+        requireWithin("dateTo", dateTo, dateFrom == null ? FIRST_DAY : dateFrom);
         Column rangeField = hasRange()
                 ? dateColumn(dateField == null ? ListDateColumn.CREATED.wireValue() : dateField, history, "dateField")
                 : null;
@@ -78,6 +81,12 @@ public record ListDateFilter(@Nullable String dateField,
         return new SortLink(Paging.firstHref(path, link, limit),
                 sorted ? currentDirection.ariaSort() : null,
                 sorted ? currentDirection.arrow() : "↕");
+    }
+
+    private static void requireWithin(String parameter, @Nullable LocalDate date, LocalDate first) {
+        if (date != null && (date.isBefore(first) || date.isAfter(LAST_DAY))) {
+            throw ValidationException.invalid(parameter, ValidationReason.OUT_OF_RANGE, first.toString(), LAST_DAY.toString());
+        }
     }
 
     private ZoneId zone() {

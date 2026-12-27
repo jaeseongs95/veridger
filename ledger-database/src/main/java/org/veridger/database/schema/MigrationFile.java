@@ -22,17 +22,20 @@ import org.springframework.core.io.support.ResourcePatternResolver;
  */
 public record MigrationFile(int version, String fileName, String text, Sha256 digest) {
 
-    private static final Pattern NAME = Pattern.compile("V([1-9][0-9]*)__([a-z0-9_]+)\\.sql");
+    /** The version has at most nine digits, so every one that matches is an {@code int}. */
+    private static final Pattern NAME = Pattern.compile("V([1-9][0-9]{0,8})__([a-z0-9_]+)\\.sql");
 
     /**
-     * All files at {@code location}, ordered by version. A file with another name is an error, not skipped.
+     * All files at {@code location}, a folder with or without the slash at its end, ordered by version. A file with another name is an
+     * error, not skipped.
      *
      * @throws InfrastructureException SCHEMA_FILE_NAME_INVALID, SCHEMA_VERSION_DUPLICATE or SCHEMA_FILES_UNREADABLE
      */
     public static List<MigrationFile> load(ResourcePatternResolver resolver, String location) {
+        String folder = location.endsWith("/") ? location : location + "/";
         try {
             Map<Integer, MigrationFile> byVersion = new TreeMap<>();
-            for (Resource resource : resolver.getResources(location + "*")) {
+            for (Resource resource : resolver.getResources(folder + "*")) {
                 String name = resource.getFilename();
                 if (name == null || !resource.isReadable() || resource.contentLength() == 0 && !name.contains(".")) {
                     continue;

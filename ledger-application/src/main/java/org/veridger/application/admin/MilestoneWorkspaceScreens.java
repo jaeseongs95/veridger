@@ -39,6 +39,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Screen application service for one milestone ({@code /milestones/workspace}): how far it is, and its issues, tasks,
@@ -355,7 +356,7 @@ public class MilestoneWorkspaceScreens {
                 request.runSource(), PAGE_SIZE, request.cursor()));
         model.put("runs", found.items());
         model.put("total", found.matchingCount());
-        model.put("startsOver", request.cursor() == null || request.cursor().isBlank());
+        model.put("startsOver", VisibleText.token(request.cursor()).isEmpty());
         model.put("next", found.nextCursor());
         model.put("runStates", List.of(TestRunState.values()));
         model.put("runSources", List.of(TestRunSource.values()));
@@ -372,7 +373,7 @@ public class MilestoneWorkspaceScreens {
     }
 
     private static HistoryEntity kind(@Nullable String token) {
-        return token == null || token.isBlank() ? KINDS.getFirst()
+        return VisibleText.token(token).isEmpty() ? KINDS.getFirst()
                 : Tokens.parse("kind", token, KINDS.toArray(HistoryEntity[]::new));
     }
 
@@ -382,6 +383,6 @@ public class MilestoneWorkspaceScreens {
     }
 
     private static <T extends Enum<T> & Token> T view(@Nullable String token, T usual, T[] values) {
-        return token == null || token.isBlank() ? usual : Tokens.parse("view", token, values);
+        return VisibleText.token(token).isEmpty() ? usual : Tokens.parse("view", token, values);
     }
 }

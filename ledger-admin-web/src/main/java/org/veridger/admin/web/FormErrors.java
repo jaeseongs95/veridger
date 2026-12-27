@@ -15,6 +15,7 @@ import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Token;
 import org.springframework.stereotype.Component;
+import org.springframework.util.ClassUtils;
 import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.veridger.database.validation.ViolationTranslator;
@@ -70,6 +71,9 @@ public class FormErrors {
                     .toList();
             return new ValidationIssue(path, ValidationReason.UNKNOWN_VALUE, List.of(given), allowed);
         }
-        return new ValidationIssue(path, ValidationReason.NOT_AN_INTEGER, List.of());
+        if (type != null && Number.class.isAssignableFrom(ClassUtils.resolvePrimitiveIfNecessary(type))) {
+            return new ValidationIssue(path, ValidationReason.NOT_AN_INTEGER, List.of());
+        }
+        return new ValidationIssue(path, ValidationReason.UNKNOWN_VALUE, List.of(given));
     }
 }

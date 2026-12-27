@@ -119,7 +119,7 @@ class HostDatabaseUpdateTest {
         assertThat(privateDirectory.resolve("postgresql.jar")).hasSameBinaryContentAs(PostgresDriverJar.path());
         assertThat(privateDirectory.resolve("settings.properties")).content()
                 .contains("appAccount=overridden_app", "owner=" + OWNER, "driverHash=").doesNotContain(secret);
-        assertThat(Files.readString(privateDirectory.resolve("owner-password")).equals(secret + "\n")).isTrue();
+        assertThat((secret + "\n").equals(Files.readString(privateDirectory.resolve("owner-password")))).isTrue();
         assertThat(output.getAll().contains(secret)).isFalse();
     }
 

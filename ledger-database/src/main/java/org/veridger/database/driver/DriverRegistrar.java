@@ -115,7 +115,8 @@ public final class DriverRegistrar {
                 throw refused();
             }
             Path normalized = path.normalize();
-            if (containsReservedDeviceName(normalized)) {
+            // the path as it was given: normalizing it would drop a name that a ".." follows
+            if (containsReservedDeviceName(path)) {
                 LOG.warn("the driver registration of {} was refused: reserved Windows device name",
                         printable(jar));
                 throw refused();
@@ -154,8 +155,8 @@ public final class DriverRegistrar {
         return ch == '\\' || ch == '/';
     }
 
-    static boolean containsReservedDeviceName(Path normalized) {
-        for (Path segment : normalized) {
+    static boolean containsReservedDeviceName(Path path) {
+        for (Path segment : path) {
             String name = segment.toString();
             int dot = name.indexOf('.');
             String base = (dot >= 0 ? name.substring(0, dot) : name).stripTrailing().toUpperCase(Locale.ROOT);

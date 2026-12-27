@@ -93,8 +93,8 @@ class SeedTest {
         assertThat(codes.stream().map(SeedCode::code)).containsExactlyElementsOf(CATEGORIES);
         for (SeedCode code : codes) {
             // the constructors of the ledger check the format of the code and the length of the texts
-            CommonCode ledgerCode = new CommonCode(CodeGroup.valueOf(code.group()), CodeValue.of(code.code()), code.nameKo(),
-                    code.nameEn(), code.descriptionKo(), code.descriptionEn(), code.sortOrder(), CodeState.valueOf(code.state()),
+            CommonCode ledgerCode = new CommonCode(code.group(), CodeValue.of(code.code()), code.nameKo(),
+                    code.nameEn(), code.descriptionKo(), code.descriptionEn(), code.sortOrder(), code.state(),
                     null, AuthorId.OWNER);
             assertThat(ledgerCode.nameKo()).isEqualTo(code.nameKo());
             assertThat(ledgerCode.descriptionEn()).isEqualTo(code.descriptionEn());
@@ -114,8 +114,8 @@ class SeedTest {
 
         assertThat(bundle.codes()).isEqualTo(text);
         assertThat(bundle.codes()).extracting(SeedCode::sortOrder).isSorted();
-        assertThat(bundle.codes()).extracting(SeedCode::state).containsOnly("ACTIVE");
-        assertThat(bundle.codes()).extracting(SeedCode::group).containsOnly(CodeGroup.ISSUE_CATEGORY.name());
+        assertThat(bundle.codes()).extracting(SeedCode::state).containsOnly(CodeState.ACTIVE);
+        assertThat(bundle.codes()).extracting(SeedCode::group).containsOnly(CodeGroup.ISSUE_CATEGORY);
         assertThat(bundle.digest()).isEqualTo(SeedDigest.of(text));
     }
 
@@ -139,8 +139,8 @@ class SeedTest {
         List<String> texts = new ArrayList<>(bundle.installDefaults().keySet());
         texts.addAll(bundle.installDefaults().values());
         for (SeedCode code : bundle.codes()) {
-            texts.addAll(List.of(code.group(), code.code(), code.nameKo(), code.nameEn(), code.descriptionKo(), code.descriptionEn(),
-                    code.state()));
+            texts.addAll(List.of(code.group().name(), code.code(), code.nameKo(), code.nameEn(), code.descriptionKo(), code.descriptionEn(),
+                    code.state().name()));
         }
         return texts;
     }
@@ -185,7 +185,7 @@ class SeedTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6211")
     @Test
     @DisplayName("SET-015 the product SQL has no statement that lets an account use a schema and names no DBMS, and the guidance of setup is generic in both languages")
-    void set015_noDbmsSpecificSql() throws IOException {
+    void set015_noDbmsSpecificSql() {
         List<Path> sql = new ArrayList<>(Repository.files("ledger-database/src/main/resources", ".sql"));
         assertThat(sql).isNotEmpty();
         Pattern schemaUsage = Pattern.compile("(?i)GRANT\\s+USAGE|USAGE\\s+ON\\s+SCHEMA");

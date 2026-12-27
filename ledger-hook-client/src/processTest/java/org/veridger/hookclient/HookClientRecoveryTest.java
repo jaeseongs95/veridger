@@ -175,7 +175,7 @@ class HookClientRecoveryTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         int exit = new ClientCommand(clientOfAnUnkillableProgram(setup, destroyCalls),
-                new AgentProgram(setup.environment()), Wire.MAX_STDIN_BYTES, System::nanoTime).run(
+                AgentProgram.of(setup.environment()), Wire.MAX_STDIN_BYTES, System::nanoTime).run(
                 new String[] { "stop" },
                 new ByteArrayInputStream(new byte[0]),
                 new PrintStream(out, true, StandardCharsets.UTF_8),

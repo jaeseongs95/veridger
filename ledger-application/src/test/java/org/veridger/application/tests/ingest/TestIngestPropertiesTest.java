@@ -15,6 +15,9 @@ import org.springframework.util.unit.DataSize;
 @VeridgerKind("UNIT")
 class TestIngestPropertiesTest {
 
+    private static final String LIMITS = "ledger.tests.ingest: retention may not be negative, every other limit must be positive, "
+            + "and shard-rows is at most 100000";
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1101")
     @Test
     void testIngestPropertiesValidatesEveryBoundaryAndProvidesDefaults() {
@@ -25,26 +28,27 @@ class TestIngestPropertiesTest {
         DataSize one = DataSize.ofBytes(1);
         Duration zero = Duration.ZERO;
         Duration oneHour = Duration.ofHours(1);
+        assertThat(new TestIngestProperties(one, zero, oneHour, 1, 1, 100_000).retention()).isZero();
         assertThatThrownBy(() -> new TestIngestProperties(DataSize.ofBytes(0), zero, oneHour, 1, 1, 1))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
+                .hasMessage(LIMITS);
         assertThatThrownBy(() -> new TestIngestProperties(one, Duration.ofSeconds(-1), oneHour, 1, 1, 1))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
+                .hasMessage(LIMITS);
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, zero, 1, 1, 1))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
+                .hasMessage(LIMITS);
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 0, 1, 1))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
+                .hasMessage(LIMITS);
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 0, 1))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
+                .hasMessage(LIMITS);
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 1, 0))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
+                .hasMessage(LIMITS);
         assertThatThrownBy(() -> new TestIngestProperties(one, zero, oneHour, 1, 1, 100_001))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("ledger.tests.ingest: every limit must be positive");
+                .hasMessage(LIMITS);
     }
 }

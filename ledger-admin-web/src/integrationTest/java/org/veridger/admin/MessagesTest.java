@@ -29,7 +29,6 @@ import org.veridger.admin.console.McpStatus;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.update.UpdateService;
-import org.veridger.admin.update.UpdateStatus;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.domain.rule.AdrStatus;
@@ -68,6 +67,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.release.UpdateState;
 
 /**
  * ADM-047: every sentence the owner sees comes from the message bundles, in Korean or English by the one locale resolver
@@ -138,7 +138,7 @@ class MessagesTest {
         for (UpdateService.Availability availability : UpdateService.Availability.values()) {
             names.add("updates.availability." + availability);
         }
-        for (UpdateStatus.State state : UpdateStatus.State.values()) {
+        for (UpdateState state : UpdateState.values()) {
             names.add("updates.queue." + state);
         }
         for (IssueStatus status : IssueStatus.values()) {

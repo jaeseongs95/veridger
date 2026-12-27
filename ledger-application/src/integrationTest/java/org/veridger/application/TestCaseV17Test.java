@@ -54,10 +54,13 @@ import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TestStanding;
@@ -144,6 +147,12 @@ class TestCaseV17Test {
                 "case", id, null, null, null, null)).testCase());
     }
 
+    /** The call is refused with this one issue. */
+    private static void assertRefused(LedgerException failure, String path, ValidationReason reason, String... reasonArgs) {
+        assertThat(failure).isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues()).containsExactly(
+                new ValidationIssue(path, reason, List.of(reasonArgs))));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7387")
     @Test
     @DisplayName("V17-01: TestCaseSaveOperation creates cases with every text field, enforces optimistic lock and immutable kind, clears optional fields, and preserves ledger IDs in QA prose")
@@ -190,20 +199,17 @@ class TestCaseV17Test {
         assertThat(first.milestoneIds()).isEmpty();
 
         // 3. Edit guards: missing expected_version, wrong expected_version, immutable kind, blank title
-        var missingVer = Expect.failure(() -> save(s, edit(s, manual.id(), null, null, "New title", null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(missingVer).reason()).isEqualTo(ValidationReason.REQUIRED);
+        Expect.refused(() -> save(s, edit(s, manual.id(), null, null, "New title", null)), "expected_version",
+                ValidationReason.REQUIRED);
 
         Expect.fails(() -> save(s, edit(s, manual.id(), 99L, null, "New title", null)), ConflictCode.VERSION_CONFLICT);
 
-        var immutableKind = Expect.failure(() -> save(s, edit(s, manual.id(), 0L, "UNIT", null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(immutableKind).reason()).isEqualTo(ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
+        Expect.refused(() -> save(s, edit(s, manual.id(), 0L, "UNIT", null, null)), "kind",
+                ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
 
         // An edit checks the form of a given kind before it compares it, as a create does
-        var lowerKind = Expect.failure(() -> save(s, edit(s, manual.id(), 0L, "manual", null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(lowerKind).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        Expect.refused(() -> save(s, edit(s, manual.id(), 0L, "manual", null, null)), "kind",
+                ValidationReason.TEST_CASE_KIND_FORMAT);
 
         var blankTitle = Expect.failure(() -> save(s, edit(s, manual.id(), 0L, null, "   ", null)),
                 ValidationCode.VALIDATION_FAILED);
@@ -326,22 +332,22 @@ class TestCaseV17Test {
         // Lowercase and non-matching TEST_CASE_KIND codes are refused with the unified TEST_CASE_KIND_FORMAT reason
         var lower = Expect.failure(() -> codes.set(new CodeCommand("TEST_CASE_KIND", "perf", "성능", "Performance",
                 null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(lower).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        assertRefused(lower, "code", ValidationReason.TEST_CASE_KIND_FORMAT);
 
         var hyphen = Expect.failure(() -> codes.set(new CodeCommand("TEST_CASE_KIND", "PERF-TEST", "성능",
                 "Performance", null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(hyphen).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        assertRefused(hyphen, "code", ValidationReason.TEST_CASE_KIND_FORMAT);
 
         var saveLower = Expect.failure(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null,
                 "perf", "Lowercase kind", "Verify unified format error", null, null, null, null, null, null, null, null,
                 null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(saveLower).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        assertRefused(saveLower, "kind", ValidationReason.TEST_CASE_KIND_FORMAT);
 
         // The tokens of the structural links of a case are refused in RELATION_KIND
         for (String token : List.of("test_case_milestone", "test_case_spec")) {
             var reserved = Expect.failure(() -> codes.set(new CodeCommand("RELATION_KIND", token,
                     "예약 토큰", "Reserved", null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(reserved).reason()).isEqualTo(ValidationReason.RESERVED_LINK_TOKEN);
+            assertRefused(reserved, "code", ValidationReason.RESERVED_LINK_TOKEN, token);
         }
 
         // Valid uppercase TEST_CASE_KIND code is accepted and usable for new test case creation
@@ -373,40 +379,29 @@ class TestCaseV17Test {
         assertThat(TestRuns.dropped(s, "TASK", task)).containsExactly(failing.id());
 
         // 2. Control/Bidi characters in the framework or the path of a test are refused
-        for (TestInput bad : List.of(
-                new TestInput("critical::fail", "UNIT", List.of(failing.id()), "junit\u202Ebad", null, null),
-                new TestInput("critical::fail", "UNIT", List.of(failing.id()), null, "src/test/Bad\u0007Path.java", null))) {
-            var refused = Expect.failure(() -> TestRuns.sync(s, MS1, List.of(bad)), ValidationCode.VALIDATION_FAILED);
-            assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
-        }
+        Expect.refused(() -> TestRuns.sync(s, MS1, List.of(
+                new TestInput("critical::fail", "UNIT", List.of(failing.id()), "junit\u202Ebad", null, null))),
+                "tests[0].framework", ValidationReason.CONTAINS_CONTROL_CHAR, "U+202E");
+        Expect.refused(() -> TestRuns.sync(s, MS1, List.of(
+                new TestInput("critical::fail", "UNIT", List.of(failing.id()), null, "src/test/Bad\u0007Path.java", null))),
+                "tests[0].path", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0007");
 
         // 3. TestCaseSaveOperation validation boundaries: expected_version/state/milestone_ids/tags
-        var versionOnCreate = Expect.failure(() -> save(s, unitCase(s, 1L, null, null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(versionOnCreate).path()).isEqualTo("expected_version");
-
-        var stateOnCreate = Expect.failure(() -> save(s, unitCase(s, null, null, "RETIRED", null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(stateOnCreate).path()).isEqualTo("state");
-
-        var negVersionOnEdit = Expect.failure(() -> save(s, edit(s, failing.id(), -1L, null, "T", "P")),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(negVersionOnEdit).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_NEGATIVE);
-
-        var msOnEdit = Expect.failure(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), failing.id(),
+        Expect.refused(() -> save(s, unitCase(s, 1L, null, null, null)), "expected_version", ValidationReason.EXISTS_ONLY_FOR,
+                "edit");
+        Expect.refused(() -> save(s, unitCase(s, null, null, "RETIRED", null)), "state", ValidationReason.EXISTS_ONLY_FOR, "edit");
+        Expect.refused(() -> save(s, edit(s, failing.id(), -1L, null, "T", "P")), "expected_version",
+                ValidationReason.MUST_NOT_BE_NEGATIVE);
+        Expect.refused(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), failing.id(),
                 0L, null, "T", "P", null, null, null, null, null, null, null, null, null, List.of(ms1Id), null, null,
-                Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(msOnEdit).path()).isEqualTo("milestone_ids");
-
-        var tooManyMs = Expect.failure(() -> save(s, unitCase(s, null, null, null,
-                Collections.nCopies(TestCaseSaveCommand.MAX_MILESTONES + 1, ms1Id))), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(tooManyMs).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
+                Scenario.REASON)), "milestone_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
+        Expect.refused(() -> save(s, unitCase(s, null, null, null,
+                Collections.nCopies(TestCaseSaveCommand.MAX_MILESTONES + 1, ms1Id))), "milestone_ids",
+                ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestCaseSaveCommand.MAX_MILESTONES));
 
         // A blank tag is refused, never skipped
-        var blankTag = Expect.failure(() -> save(s, unitCase(s, null, Arrays.asList(" ", "", null), null, null)),
-                ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blankTag).path()).isEqualTo("tags[0]");
-        assertThat(Expect.firstIssue(blankTag).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+        Expect.refused(() -> save(s, unitCase(s, null, Arrays.asList(" ", "", null), null, null)), "tags[0]",
+                ValidationReason.MUST_NOT_BE_BLANK);
         TestCaseSaveResult noTags = save(s, unitCase(s, null, List.of(), null, null));
         assertThat(TestRuns.tagsOf(s, noTags.id())).isEmpty();
 
@@ -475,7 +470,7 @@ class TestCaseV17Test {
         var retired = save(s, change(s, c1.id(), c1.version(), "RETIRED", null));
         // a retired case is written back by a person, never by a sync
         var syncOfRetired = Expect.failure(() -> TestRuns.sync(s, MS1, suite), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(syncOfRetired).reason()).isEqualTo(ValidationReason.TEST_CASES_RETIRED);
+        assertRefused(syncOfRetired, "tests", ValidationReason.TEST_CASES_RETIRED, c1.id() + " (core::alpha)", "0");
         save(s, change(s, c1.id(), retired.version(), "ACTIVE", null));
         assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.NOT_RUN);
 
@@ -685,7 +680,7 @@ class TestCaseV17Test {
         var synced = Expect.failure(() -> s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(
                 Scenario.uuid(), s.projectId(), null, null, null, null, "backend", disabled, null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(synced).reason()).isEqualTo(ValidationReason.TEST_CASES_RETIRED);
+        assertRefused(synced, "tests", ValidationReason.TEST_CASES_RETIRED, id + " (t::one)", "0");
         assertThat(stored(s, id)).isEqualTo(before);
 
         // while the case stays retired, the milestone neither counts it nor gets it back

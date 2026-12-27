@@ -14,7 +14,7 @@ import lombok.RequiredArgsConstructor;
  * The caller learns whether what runs is of its own build.
  */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-public final class ResidentFinder {
+public final class ResidentFinder implements ResidentClient.Listener {
 
     /** What a look at the state folder found. */
     public sealed interface Lookup permits Lookup.Usable, Lookup.OtherBuild, Lookup.Nothing {
@@ -48,6 +48,12 @@ public final class ResidentFinder {
         }
         ResidentAddress address = read.orElseThrow();
         return processes.isLive(address) ? read : Optional.empty();
+    }
+
+    @Override
+    public boolean isAt(ResidentAddress address) throws IOException {
+        Optional<ResidentAddress> live = live();
+        return live.isPresent() && Objects.equals(address, live.orElseThrow());
     }
 
     /** The live program of the state folder, told apart by its build. */

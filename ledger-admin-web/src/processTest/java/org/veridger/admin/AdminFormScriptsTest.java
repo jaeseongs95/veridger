@@ -443,7 +443,8 @@ class AdminFormScriptsTest {
         assertThat(result.get("dark").asString()).as(cause).isEqualTo("dark Dark");
         assertThat(result.get("title").asString()).as(cause).isEmpty();
         assertThat(result.get("hash").asString()).as(cause).isEqualTo("#switched");
-        assertThat(texts(result.get("logged"))).as(cause).hasSize(logged);
+        assertThat(texts(result.get("logged"))).as(cause).hasSize(logged)
+                .allSatisfy(message -> assertThat(message).contains("Failed to parse the JSON of a form draft"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1653")

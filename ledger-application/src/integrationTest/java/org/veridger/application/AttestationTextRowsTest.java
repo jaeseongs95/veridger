@@ -60,7 +60,7 @@ class AttestationTextRowsTest {
         for (String noAuthor : List.of("claude", "user:someone", "claude:bad id", "no-colon", "Claude:abc")) {
             requireRefusedWithoutEcho(verifier, noAuthor, TrustCode.AUTHOR_ID_FORMAT);
         }
-        for (@Nullable String missing : new @Nullable String[] {null, "", "   ", "\t"}) {
+        for (@Nullable String missing : new @Nullable String[] {null, "", "   ", "\t", Character.toString(0x3164)}) {
             Expect.fails(() -> verifier.verifyForWrite(missing, CALL, KEY), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
     }

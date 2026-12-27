@@ -136,7 +136,7 @@ class RewriteTest(unittest.TestCase):
         self.assertEqual(fixed(once), once)
 
     def test_the_borders_of_the_link_patterns(self):
-        # the target runs to the first blank or parenthesis; what follows it up to the closing parenthesis is the tail
+        # the target runs to the first blank or to the parenthesis that closes the link; what follows it up to the closing parenthesis is the tail
         self.assertEqual(fixed("[a](../a.md \"t (x\")"), f"[a]({BASE}/docs/a.md \"t (x\")")
         self.assertEqual(fixed("[a](  ../a.md  )"), f"[a](  {BASE}/docs/a.md  )")
         self.assertEqual(fixed("[a](../a.md<b)"), f"[a]({BASE}/docs/a.md<b)")
@@ -152,6 +152,13 @@ class RewriteTest(unittest.TestCase):
         self.assertEqual(fixed("[1]: ../a.md \"t\" more"), f"[1]: {BASE}/docs/a.md \"t\" more")
         for text in ("    [1]: ../a.md", "[1]:", "[1]:   ", "[]: ../a.md"):
             self.assertEqual(fixed(text), text, text)
+
+    def test_parentheses_in_pairs_belong_to_the_target(self):
+        self.assertEqual(fixed("[guide](../a(1).md) and [b](../b.md)"),
+                         f"[guide]({BASE}/docs/a%281%29.md) and [b]({BASE}/docs/b.md)")
+        self.assertEqual(fixed("([a](../a((x)y).md#z))"), f"([a]({BASE}/docs/a%28%28x%29y%29.md#z))")
+        # a parenthesis without its partner leaves the link open, so it is no link
+        self.assertEqual(fixed("[a](../a(1.md)"), "[a](../a(1.md)")
 
     def test_long_lines_with_no_closing_parenthesis_are_read_in_one_pass(self):
         run = "x" * 200_000

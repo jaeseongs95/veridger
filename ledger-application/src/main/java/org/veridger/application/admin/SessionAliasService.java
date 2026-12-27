@@ -15,6 +15,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,7 +42,7 @@ public class SessionAliasService {
      */
     public void grant(GrantCommand command, @Nullable String name, @Nullable String shown, OwnerIdentity owner) {
         AuthorId author = Authors.of(command.author());
-        if ((name == null || name.isBlank()) && named(author.value())) {
+        if (VisibleText.token(name).isEmpty() && named(author.value())) {
             grants.grantFirst(command, owner);
             return;
         }

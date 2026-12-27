@@ -15,7 +15,7 @@ import org.veridger.files.ServiceFileText;
  * (<a href="https://github.com/winsw/winsw/blob/v2.12.0/docs/xml-config-file.md">WinSW XML config</a>): {@code id}, {@code name}, {@code description},
  * {@code executable}, {@code arguments}, {@code logpath}, {@code log}, {@code onfailure}, {@code resetfailure},
  * {@code startmode}. Restarting after a failure is WinSW's {@code onfailure}; the account the service runs as is not set
- * here but by {@code sc.exe config} in {@code deploy/install.cmd}, because it is the one account of the installation
+ * here but with {@code sc.exe config} by the command {@code install}, because it is the one account of the installation
  * ({@link DeployLayout#serviceAccount()}). WinSW itself is obtained by the operator and passed to the installer, like
  * the JDBC driver: the product bundles and downloads nothing.
  *

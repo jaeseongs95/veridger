@@ -61,10 +61,6 @@
   }
 
   /* Table cell semantic helpers */
-  .cell-nowrap {
-    white-space: normal;
-  }
-
   .cell-id {
     font-family: var(--font-mono), monospace;
     overflow-wrap: anywhere;

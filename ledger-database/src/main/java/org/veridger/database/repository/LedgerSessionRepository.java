@@ -35,37 +35,6 @@ public class LedgerSessionRepository {
     private static final String LISTED = "FROM ledger_session s WHERE s.del_yn = 'N' "
             + "AND NOT EXISTS (SELECT 1 FROM ledger_session m WHERE m.author_id = s.author_id "
             + "AND m.session_no > s.session_no)";
-    private static final String LIVE_GRANT_BASE = "SELECT 1 FROM session_grant l WHERE l.author_id = s.author_id "
-            + "AND l.revoked_at IS NULL AND (l.expires_at IS NULL OR l.expires_at > :now)";
-    private static final String COUNT_SCALARS =
-            " AND (CAST(:search AS VARCHAR) IS NULL OR LOWER(s.author_id) LIKE LOWER(:search) ESCAPE '\\' "
-                    + "OR LOWER(s.alias) LIKE LOWER(:search) ESCAPE '\\')"
-                    + " AND (CAST(:host AS VARCHAR) IS NULL OR s.author_id LIKE :host ESCAPE '\\')"
-                    + " AND (CAST(:statusMode AS VARCHAR) = 'ALL'"
-                    + " OR (CAST(:statusMode AS VARCHAR) = 'GRANTED' AND EXISTS (" + LIVE_GRANT_BASE + "))"
-                    + " OR (CAST(:statusMode AS VARCHAR) = 'NONE' AND NOT EXISTS (" + LIVE_GRANT_BASE + "))"
-                    + " OR (CAST(:statusMode AS VARCHAR) = 'EXPIRING' AND EXISTS (" + LIVE_GRANT_BASE
-                    + " AND l.expires_at <= :soon)))"
-                    + " AND (CAST(:author AS VARCHAR) IS NULL OR s.author_id = :author)";
-    private static final String GRANT_FILTER_BASE =
-            " AND EXISTS (SELECT 1 FROM session_grant g WHERE g.author_id = s.author_id "
-                    + "AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > :now)";
-    private static final String COUNT_SINGLE_BASE = "SELECT COUNT(*) " + LISTED + COUNT_SCALARS;
-    private static final String COUNT_SINGLE_PROJECTS =
-            "SELECT COUNT(*) " + LISTED + GRANT_FILTER_BASE + " AND g.project_id IN (:projects))" + COUNT_SCALARS;
-    private static final String COUNT_SINGLE_SCOPES =
-            "SELECT COUNT(*) " + LISTED + GRANT_FILTER_BASE + " AND g.grant_scope IN (:scopes))" + COUNT_SCALARS;
-    private static final String COUNT_SINGLE_PROJECTS_SCOPES =
-            "SELECT COUNT(*) " + LISTED + GRANT_FILTER_BASE
-                    + " AND g.project_id IN (:projects) AND g.grant_scope IN (:scopes))" + COUNT_SCALARS;
-    private static final String COUNT_AUTHORS_BASE = "SELECT s.author_id " + LISTED + COUNT_SCALARS;
-    private static final String COUNT_AUTHORS_PROJECTS =
-            "SELECT s.author_id " + LISTED + GRANT_FILTER_BASE + " AND g.project_id IN (:projects))" + COUNT_SCALARS;
-    private static final String COUNT_AUTHORS_SCOPES =
-            "SELECT s.author_id " + LISTED + GRANT_FILTER_BASE + " AND g.grant_scope IN (:scopes))" + COUNT_SCALARS;
-    private static final String COUNT_AUTHORS_PROJECTS_SCOPES =
-            "SELECT s.author_id " + LISTED + GRANT_FILTER_BASE
-                    + " AND g.project_id IN (:projects) AND g.grant_scope IN (:scopes))" + COUNT_SCALARS;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -227,56 +196,24 @@ public class LedgerSessionRepository {
         }
         List<SessionFilter> chunks = filterChunks(filter);
         if (chunks.size() == 1) {
-            SessionFilter chunk = chunks.getFirst();
-            String sql = switch (grantMask(chunk)) {
-                case 0 -> COUNT_SINGLE_BASE;
-                case 1 -> COUNT_SINGLE_PROJECTS;
-                case 2 -> COUNT_SINGLE_SCOPES;
-                case 3 -> COUNT_SINGLE_PROJECTS_SCOPES;
-                default -> throw new IllegalStateException("unreachable grant mask");
-            };
-            return bindCountNarrowing(jdbc.sql(sql), chunk, now).query(Integer.class).single();
+            return listed("COUNT(*)", chunks.getFirst(), now).query(Integer.class).single();
         }
         Set<String> matchedAuthors = new HashSet<>();
         for (SessionFilter chunk : chunks) {
-            String sql = switch (grantMask(chunk)) {
-                case 0 -> COUNT_AUTHORS_BASE;
-                case 1 -> COUNT_AUTHORS_PROJECTS;
-                case 2 -> COUNT_AUTHORS_SCOPES;
-                case 3 -> COUNT_AUTHORS_PROJECTS_SCOPES;
-                default -> throw new IllegalStateException("unreachable grant mask");
-            };
-            matchedAuthors.addAll(bindCountNarrowing(jdbc.sql(sql), chunk, now)
-                    .query((rs, _) -> rs.getString(1)).list());
+            matchedAuthors.addAll(listed("s.author_id", chunk, now).query((rs, _) -> rs.getString(1)).list());
         }
         return matchedAuthors.size();
     }
 
-    private static int grantMask(SessionFilter filter) {
-        return (filter.projects() == null ? 0 : 1) | (filter.grantScopes() == null ? 0 : 2);
+    /** What {@code selected} tells of the listed sessions that {@code filter} lets through, by the conditions of the list. */
+    private JdbcClient.StatementSpec listed(String selected, SessionFilter filter, Instant now) {
+        StringBuilder statement = new StringBuilder("SELECT ").append(selected).append(' ').append(LISTED);
+        appendNarrowing(statement, filter);
+        return narrowed(statement.toString(), filter, now);
     }
 
-    private static JdbcClient.StatementSpec bindCountNarrowing(JdbcClient.StatementSpec spec, SessionFilter filter,
-            Instant now) {
-        String statusMode = filter.status() == null || filter.status() == SessionStatus.ANY ? "ALL"
-                : filter.status().name();
-        String search = filter.search();
-        String host = filter.host();
-        JdbcClient.StatementSpec bound = spec
-                .param("search", search == null ? null : LikePattern.contains(search), Types.VARCHAR)
-                .param("host", host == null ? null : LikePattern.startsWith(host + ":"), Types.VARCHAR)
-                .param("statusMode", statusMode, Types.VARCHAR)
-                .param("now", UtcTime.toDb(now), Types.TIMESTAMP)
-                .param("soon", UtcTime.toDb(now.plus(SessionStatus.EXPIRING_WINDOW)),
-                        Types.TIMESTAMP)
-                .param("author", filter.author(), Types.VARCHAR);
-        if (filter.projects() != null) {
-            bound = bound.param("projects", filter.projects());
-        }
-        if (filter.grantScopes() != null) {
-            bound = bound.param("scopes", filter.grantScopes());
-        }
-        return bound;
+    private JdbcClient.StatementSpec narrowed(String sql, SessionFilter filter, Instant now) {
+        return bindNarrowing(jdbc.sql(sql).param("now", UtcTime.toDb(now)), filter, now);
     }
 
     /** The number of listed sessions of each host (the text before the colon of the author), by host name. */

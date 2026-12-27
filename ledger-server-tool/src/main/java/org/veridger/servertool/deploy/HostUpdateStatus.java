@@ -15,6 +15,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.Properties;
 import org.jspecify.annotations.Nullable;
+import org.veridger.release.UpdateState;
 
 /**
  * Serialized state written to {@code status.properties} inside {@code <etc>/update}, matching the exact keys and state
@@ -25,31 +26,7 @@ import org.jspecify.annotations.Nullable;
  * @param updatedAt UTC ISO-8601 timestamp ({@code yyyy-MM-ddTHH:mm:ssZ})
  * @param detail sanitized single-line status detail
  */
-public record HostUpdateStatus(State state, String targetVersion, String updatedAt, String detail) {
-
-    /** State tokens persisted in {@code status.properties} (mirrors the admin web {@code UpdateStatus.State}). */
-    public enum State {
-        IDLE,
-        STAGING,
-        PENDING,
-        SUCCEEDED,
-        ROLLED_BACK,
-        RECOVERY_REQUIRED,
-        FAILED,
-        UNKNOWN;
-
-        /** Parses a persisted state token, returning {@link #UNKNOWN} for missing or unrecognized values. */
-        public static State parse(@Nullable String raw) {
-            if (raw != null) {
-                for (State candidate : values()) {
-                    if (Objects.equals(candidate.name(), raw)) {
-                        return candidate;
-                    }
-                }
-            }
-            return UNKNOWN;
-        }
-    }
+public record HostUpdateStatus(UpdateState state, String targetVersion, String updatedAt, String detail) {
 
     private static final int MAX_DETAIL_CHARS = 512;
 
@@ -61,7 +38,7 @@ public record HostUpdateStatus(State state, String targetVersion, String updated
     }
 
     /** Creates a status record stamped at {@code timestamp} truncated to whole seconds in UTC. */
-    public static HostUpdateStatus of(State state, String targetVersion, Instant timestamp, String detail) {
+    public static HostUpdateStatus of(UpdateState state, String targetVersion, Instant timestamp, String detail) {
         Objects.requireNonNull(timestamp, "timestamp");
         String formattedTime = DateTimeFormatter.ISO_INSTANT.format(timestamp.truncatedTo(ChronoUnit.SECONDS));
         return new HostUpdateStatus(state, targetVersion, formattedTime, sanitizeDetail(detail));
@@ -106,7 +83,7 @@ public record HostUpdateStatus(State state, String targetVersion, String updated
             throw new IllegalArgumentException("malformed status.properties", malformed);
         }
         return new HostUpdateStatus(
-                State.parse(parsed.getProperty("state", "")),
+                UpdateState.parse(parsed.getProperty("state", "")),
                 parsed.getProperty("targetVersion", ""),
                 parsed.getProperty("updatedAt", ""),
                 parsed.getProperty("detail", ""));

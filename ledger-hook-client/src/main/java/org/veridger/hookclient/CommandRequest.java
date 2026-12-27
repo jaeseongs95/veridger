@@ -55,11 +55,16 @@ public record CommandRequest(List<String> arguments, String folder, String langu
         return bytes.toByteArray();
     }
 
-    /** The request in this body. */
+    /**
+     * The request in this body. A text is allocated as its bytes arrive ({@link InputStream#readNBytes(int)}), so a length that is
+     * larger than what follows takes no memory; how much may follow is the matter of who hands the body over.
+     *
+     * @throws IOException when the body ends too early, or a count or a length in it is negative
+     */
     public static CommandRequest decode(InputStream body) throws IOException {
         DataInputStream in = new DataInputStream(body);
         List<String> arguments = new ArrayList<>();
-        for (int left = in.readInt(); left > 0; left--) {
+        for (int left = count(in); left > 0; left--) {
             arguments.add(text(in));
         }
         return new CommandRequest(arguments, text(in), text(in), texts(in), texts(in), text(in));
@@ -81,17 +86,22 @@ public record CommandRequest(List<String> arguments, String folder, String langu
 
     private static Map<String, String> texts(DataInputStream in) throws IOException {
         Map<String, String> texts = new LinkedHashMap<>();
-        for (int left = in.readInt(); left > 0; left--) {
+        for (int left = count(in); left > 0; left--) {
             texts.put(text(in), text(in));
         }
         return texts;
     }
 
-    static String text(DataInputStream in) throws IOException {
-        int length = in.readInt();
-        if (length < 0) {
-            throw new IOException("a length in the message is negative");
+    private static int count(DataInputStream in) throws IOException {
+        int count = in.readInt();
+        if (count < 0) {
+            throw new IOException("a count or a length in the message is negative");
         }
+        return count;
+    }
+
+    static String text(DataInputStream in) throws IOException {
+        int length = count(in);
         byte[] bytes = in.readNBytes(length);
         if (bytes.length != length) {
             throw new EOFException("the message ends before its content");

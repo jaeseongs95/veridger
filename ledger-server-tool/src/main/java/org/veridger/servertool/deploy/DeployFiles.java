@@ -4,8 +4,8 @@ package org.veridger.servertool.deploy;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.Serial;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -13,8 +13,8 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -45,6 +45,9 @@ public final class DeployFiles {
 
     /** Everybody can read it whatever the umask is, and a link in its place is replaced, not what it points at. */
     private static final NewFile NEW_FILE = NewFile.of(NewFileMode.WORLD_READABLE).over(NewFile.Existing.ANY_FILE);
+
+    /** Far more than a rendered file has: a unit, a service configuration or settings of a few thousand bytes. */
+    private static final int MAX_RENDERED_BYTES = 1024 * 1024;
 
     /** What a file that this command did not render and that is replaced is kept as. */
     public static final String BACKUP_SUFFIX = ".backup";
@@ -108,7 +111,7 @@ public final class DeployFiles {
      * else wrote it.
      */
     List<String> renderedLines(Path file) throws IOException {
-        if (!Files.isRegularFile(file)) {
+        if (!Files.isRegularFile(file) || Files.size(file) > MAX_RENDERED_BYTES) {
             return List.of();
         }
         List<String> lines = Files.readAllLines(file, StandardCharsets.ISO_8859_1);
@@ -164,9 +167,7 @@ public final class DeployFiles {
         if (!folder.isRegularFile(name)) {
             return;
         }
-        byte[] foreign = folder.readAllBytes(name, Integer.MAX_VALUE);
-        // the marker is ASCII: a one-byte decoding finds it in any text and never fails on a file of another encoding
-        if (StandardCharsets.ISO_8859_1.decode(ByteBuffer.wrap(foreign)).toString().contains(Text.MARKER)) {
+        if (isRendered(folder, name)) {
             return;
         }
         String backupName = name + BACKUP_SUFFIX;
@@ -174,7 +175,7 @@ public final class DeployFiles {
         Backup how;
         if (Files.exists(folder.path().resolve(backupName), LinkOption.NOFOLLOW_LINKS)) {
             if (!folder.isRegularFile(backupName)
-                    || !Arrays.equals(foreign, folder.readAllBytes(backupName, Integer.MAX_VALUE))) {
+                    || !Objects.equals(digest(folder, name), digest(folder, backupName))) {
                 throw new BackupDiffersException(target, backup);
             }
             how = Backup.KEPT;
@@ -183,6 +184,22 @@ public final class DeployFiles {
             how = Backup.MOVED;
         }
         backups.accept(backup, how);
+    }
+
+    /** Whether this command rendered the file: it says so, and it is not larger than a rendered file can be. */
+    private static boolean isRendered(PinnedDirectory folder, String name) throws IOException {
+        if (Files.size(folder.path().resolve(name)) > MAX_RENDERED_BYTES) {
+            return false;
+        }
+        // the marker is ASCII: a one-byte decoding finds it in any text and never fails on a file of another encoding
+        return new String(folder.readAllBytes(name, MAX_RENDERED_BYTES), StandardCharsets.ISO_8859_1).contains(Text.MARKER);
+    }
+
+    /** The digest of a file as large as a JAR may be, which is read in pieces. */
+    private static String digest(PinnedDirectory folder, String name) throws IOException {
+        DigestedCopy copy = new DigestedCopy(OutputStream.nullOutputStream());
+        copy.copy(folder, name);
+        return copy.digest();
     }
 
     /**

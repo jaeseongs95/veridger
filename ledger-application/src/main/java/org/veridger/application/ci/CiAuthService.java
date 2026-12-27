@@ -114,7 +114,7 @@ public class CiAuthService {
                         List.of(requiredScope.token(), projectId));
             }
             boolean allowSync = policy.allowSyncFlag() == 1;
-            if (credentialId != null && VisibleText.hasVisibleGlyph(credentialId)) {
+            if (VisibleText.hasVisibleGlyph(credentialId)) {
                 CiExchangeToken exchange = ciExchanges.findById(credentialId)
                         .filter(ex -> Objects.equals(ex.trustId(), trustId) && ex.isLive(now))
                         .orElseThrow(() -> new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of()));

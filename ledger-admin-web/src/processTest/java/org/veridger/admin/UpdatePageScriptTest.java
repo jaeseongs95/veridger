@@ -376,6 +376,69 @@ class UpdatePageScriptTest {
                 .containsExactly("Downloading and verifying...", told, told, told, told, told, "Downloading and verifying...", told);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1676")
+    @Test
+    @DisplayName("/updates live polling ends with its page: the page that replaces it asks for no state of the update")
+    void livePollingEndsWithItsPage() throws Exception {
+        String html = """
+                <!DOCTYPE html>
+                <html lang="en">
+                <head><meta charset="UTF-8"><title>Updates</title></head>
+                <body>
+                <div id="navigation-status" hidden></div>
+                <main id="main">
+                  <section class="card" data-update-status-url="updates/status" data-update-state="STAGING" data-update-version="15.0.2">
+                    <div class="alert alert-info" data-update-progress><p>Downloading and verifying...</p></div>
+                  </section>
+                </main>
+                <pre id="upd-results"></pre>
+                <script src="js/before.js"></script>
+                <script type="module" src="js/admin/main.js"></script>
+                <script src="js/scenario.js" defer></script>
+                </body>
+                </html>
+                """;
+        String before = """
+                "use strict";
+                window.upd = { errors: [], calls: 0, aborted: false };
+                window.addEventListener("error", (e) => window.upd.errors.push(String(e.message)));
+                window.addEventListener("unhandledrejection", (e) => window.upd.errors.push(String(e.reason)));
+                const timers = [];
+                const realSetTimeout = window.setTimeout.bind(window);
+                const realClearTimeout = window.clearTimeout.bind(window);
+                // the timer of the poll runs when the test says so
+                window.setTimeout = (fn, delay, ...args) => delay < 1000 ? realSetTimeout(fn, delay, ...args) : -timers.push(fn);
+                window.clearTimeout = (id) => { if (id < 0) { timers[-id - 1] = null; } else { realClearTimeout(id); } };
+                window.upd.tick = () => timers.splice(0, timers.length, ...timers.map(() => null)).forEach((fn) => fn?.());
+                window.fetch = (_, { signal }) => {
+                  window.upd.calls += 1;
+                  return new Promise((_, reject) => signal.addEventListener("abort", () => {
+                    window.upd.aborted = true;
+                    reject(signal.reason);
+                  }));
+                };
+                """;
+        String scenario = """
+                "use strict";
+                window.addEventListener("load", async () => {
+                  window.upd.tick();
+                  const asked = window.upd.calls;
+                  document.dispatchEvent(new Event("veridger:before-page"));
+                  document.getElementById("main").replaceChildren();
+                  document.dispatchEvent(new Event("veridger:page"));
+                  await new Promise((done) => setTimeout(done, 0));
+                  window.upd.tick();
+                  document.getElementById("upd-results").textContent = JSON.stringify({ ...window.upd, asked });
+                });
+                """;
+
+        JsonNode result = runBrowserScenario(html, before, scenario);
+        assertThat(result.get("errors").size()).as("%s", result.get("errors")).isZero();
+        assertThat(result.get("asked").asInt()).as("the page asks").isEqualTo(1);
+        assertThat(result.get("aborted").asBoolean()).as("the request that was on its way").isTrue();
+        assertThat(result.get("calls").asInt()).as("requests after the page is gone").isEqualTo(1);
+    }
+
     private JsonNode runBrowserScenario(String html, String beforeJs, String scenarioJs) throws Exception {
         Files.writeString(work.resolve("js").resolve("before.js"), beforeJs, StandardCharsets.UTF_8);
         Files.writeString(work.resolve("js").resolve("scenario.js"), scenarioJs, StandardCharsets.UTF_8);

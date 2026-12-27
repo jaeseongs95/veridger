@@ -6,10 +6,13 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Objects;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentStore;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.StorageKeys;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.springframework.stereotype.Component;
@@ -41,13 +44,27 @@ public class TestIngestStore {
         this.storageKeys = storageKeys;
     }
 
-    /** Stores one chunk as a closed file of its own. */
+    /** Stores one chunk as a closed file of its own, or leaves no file when it cannot be written whole. */
     public Stored write(byte[] plain, Sha256 sha256) {
         StorageKey key = storageKeys.next();
         String keyId = keys.active().id();
-        long stored = store.append(key, keyId, 0, 0, plain, sha256);
-        store.finish(key, keyId, stored, 1, plain.length, sha256);
+        try {
+            long stored = store.append(key, keyId, 0, 0, plain, sha256);
+            store.finish(key, keyId, stored, 1, plain.length, sha256);
+        } catch (LedgerException notStored) {
+            discard(key, notStored);
+            throw notStored;
+        }
         return new Stored(key.hex(), keyId);
+    }
+
+    /** Deletes what is there of a chunk that no row names. The reaper finds by its age what could not be deleted here. */
+    private void discard(StorageKey key, LedgerException notStored) {
+        try {
+            store.remove(key);
+        } catch (InfrastructureException notRemoved) {
+            notStored.addSuppressed(notRemoved);
+        }
     }
 
     /** Deletes the file of a chunk; false when it was gone already. */
@@ -97,6 +114,7 @@ public class TestIngestStore {
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
+            Objects.checkFromIndexSize(offset, length, buffer.length);
             if (length == 0) {
                 return 0;
             }

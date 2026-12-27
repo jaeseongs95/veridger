@@ -2,25 +2,19 @@
 
 package org.veridger.admin.console;
 
-import java.net.http.HttpClient;
-import java.time.Duration;
 import org.veridger.admin.api.CodesApiController;
-import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.passkey.PasskeyConfiguration;
 import org.veridger.admin.update.UpdateController;
 import org.veridger.application.LedgerApplicationConfiguration;
 import org.veridger.database.driver.DriverRegisteredCondition;
 import org.springframework.boot.context.TypeExcludeFilter;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.web.client.RestClient;
 
 /**
  * The console: the ledger services, and the pages and the administration API that read and change the ledger. It exists only when
@@ -38,28 +32,4 @@ import org.springframework.web.client.RestClient;
 @ComponentScan(basePackageClasses = {ConsoleConfiguration.class, CodesApiController.class, UpdateController.class},
         excludeFilters = @ComponentScan.Filter(type = FilterType.CUSTOM, classes = TypeExcludeFilter.class))
 public class ConsoleConfiguration {
-
-    /**
-     * Shared {@link RestClient} bean for {@link McpHealthClient}, configured once with the configured connect and read
-     * timeouts over HTTP/1.1.
-     */
-    @Bean("mcpHealthRestClient")
-    public static RestClient mcpHealthRestClient(LedgerAdminProperties properties, RestClient.Builder builder) {
-        Duration timeout = properties.mcp().timeout();
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(timeout).build());
-        factory.setReadTimeout(timeout);
-        return builder.requestFactory(factory).build();
-    }
-
-    /**
-     * The {@link HttpClient} of release checks and artifact downloads. It follows no redirect, so that the release
-     * downloader validates every redirect target before it is contacted. A download that runs when the application stops is
-     * ended, not waited for.
-     */
-    @Bean(name = "updateHttpClient", destroyMethod = "shutdownNow")
-    public static HttpClient updateHttpClient(LedgerAdminProperties properties) {
-        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(properties.update().timeout()).build();
-    }
 }

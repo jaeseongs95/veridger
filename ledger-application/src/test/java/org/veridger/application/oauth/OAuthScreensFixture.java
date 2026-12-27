@@ -64,11 +64,9 @@ final class OAuthScreensFixture {
         when(settings.readStored()).thenReturn(OAuthSetting.defaults());
         when(settings.resolveEffective(any())).thenReturn(new EffectiveSetting(OAuthOperationalState.ON, true, 100,
                 Duration.ofDays(7), List.of(), null, null));
-        // as the services do, a change runs the check it is given
+        // as the services do, a change runs the check it is given; which settings need it is what the tests of the service check
         when(settings.update(any(), any(), any(), any(), any())).thenAnswer(change -> {
-            if (OAuthSettingService.changesDcrSettings(settings.readStored(), change.getArgument(0))) {
-                change.getArgument(4, Runnable.class).run();
-            }
+            change.getArgument(4, Runnable.class).run();
             return settings.readStored();
         });
         when(admin.revokeAllFamilies(any(), any(), any())).thenAnswer(change -> {

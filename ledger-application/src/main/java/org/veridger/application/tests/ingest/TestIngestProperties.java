@@ -28,7 +28,8 @@ public record TestIngestProperties(@DefaultValue("2GB") DataSize budgetBytes, @D
     public TestIngestProperties {
         if (budgetBytes.toBytes() < 1 || retention.isNegative() || !abandonAfter.isPositive() || stagedPerProject < 1
                 || stagedPerAuthor < 1 || shardRows < 1 || shardRows > 100_000) {
-            throw new IllegalArgumentException("ledger.tests.ingest: every limit must be positive and shard-rows at most 100000");
+            throw new IllegalArgumentException("ledger.tests.ingest: retention may not be negative, every other limit must be positive, "
+                    + "and shard-rows is at most 100000");
         }
     }
 

@@ -29,7 +29,7 @@
   <div class="auth-card">
     <div>
       <span class="badge badge-FAIL" th:text="${status}">403</span>
-      <span th:if="${code != null and code != ''}" class="badge" th:text="${code}">CSRF_REJECTED</span>
+      <span th:if="${code != null and code != ''}" class="badge" th:data-error-code="${code}" th:text="${code}">CSRF_REJECTED</span>
     </div>
     <h1 th:text="${title}">Something went wrong</h1>
     <p class="alert alert-danger error" role="alert" th:text="${detail}">Detail</p>

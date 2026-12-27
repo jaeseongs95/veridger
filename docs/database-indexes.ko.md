@@ -50,7 +50,7 @@
 | `oauth_token_family` | `ix_oauth_tfam_rev_exp` | 클라이언트의 살아 있는 로그인과 정리할 종료된 로그인 | `OAuthTokenRepository.findLiveFamilies`, `OAuthTokenRepository.revokeAllLiveFamilies` | `revoked_at` | `expires_at` |
 | `owner_audit` | `ix_owner_audit_subject` | 한 대상의 감사 기록 | `OwnerAuditRepository.findBySubjectOrderById`, `CriterionVersionArchiveRepository.audited` | `subject` | `id` (순서) |
 | `session_grant` | `ix_session_grant_author` | 한 세션의 권한 | `GrantStateRepository.findLive`, `GrantStateRepository.liveReadProjectIds`, `LedgerSessionRepository.listedPage` | `author_id`, `project_id`, `grant_scope` | - |
-| `session_grant` | `ix_session_grant_live` | 프로젝트 또는 전체 세션의 살아 있는 권한 | `GrantStateRepository.liveAuthorsOfProject`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (거름) |
+| `session_grant` | `ix_session_grant_live` | 프로젝트 또는 전체 세션의 살아 있는 권한 | `WorkRuleReadRepository.unackedAuthorCounts`, `GrantStateRepository.hasLiveScopeOnProject` | `revoked_at` | `project_id` (거름) |
 | `session_key` | `ix_session_key_author` | 한 세션이 가졌던 키 | `SessionKeyStateRepository.findHistory` | `author_id` | `id` (순서) |
 | `session_token` | `ix_session_token_author` | 한 세션의 토큰 | `SessionTokenStateRepository.findLiveByAuthor` | `author_id` | `id` (순서) |
 | `spec` | `ix_spec_created` | 모든 프로젝트의 날짜별 명세 등록 수: 테이블 대신 인덱스 전체를 읽는다 | `StatsQueryRepository.specsCreatedPerDay` | - | - |

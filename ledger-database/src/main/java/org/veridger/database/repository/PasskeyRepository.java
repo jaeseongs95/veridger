@@ -66,32 +66,22 @@ public class PasskeyRepository {
      * missing/revoked or the counter failed to advance (possible cloned authenticator or concurrent replay).
      *
      * <p>Every credential has a pre-seeded {@code owner_passkey_counter} row (backfilled by V13 for existing rows and
-     * inserted atomically in {@link #insert(OwnerPasskey)} for new registrations), so concurrent logins serialize on a
-     * single conditional {@code UPDATE} with zero {@code INSERT} race or PostgreSQL {@code 25P02} transaction abort.
+     * inserted atomically in {@link #insert(OwnerPasskey)} for new registrations), so concurrent logins wait for each other on the
+     * one conditional {@code UPDATE} that decides, and the later one is judged by the count that the earlier one left. A login
+     * without a counter writes its row too, so that it is ordered with the others.
      */
     public boolean advanceSignatureCount(String credentialId, long signatureCount, Instant now) {
         if (signatureCount < 0L) {
             return false;
         }
-        Optional<OwnerPasskey> live = findLive(credentialId);
-        if (live.isEmpty()) {
-            return false;
-        }
-        long previous = live.orElseThrow().signatureCount();
-        if (signatureCount == 0L && previous == 0L) {
-            return true;
-        }
-        if (signatureCount <= previous) {
-            return false;
-        }
-        String exactId = live.orElseThrow().credentialId();
-        int updated = jdbc.sql("UPDATE owner_passkey_counter SET signature_count = :count, updated_at = :at "
-                + "WHERE credential_id = :id AND signature_count < :count")
+        return jdbc.sql("UPDATE owner_passkey_counter SET signature_count = :count, updated_at = :at "
+                + "WHERE credential_id = :id AND (signature_count < :count OR (signature_count = 0 AND :count = 0)) "
+                + "AND NOT EXISTS (SELECT 1 FROM owner_passkey_revocation r "
+                + "WHERE r.credential_id = owner_passkey_counter.credential_id)")
                 .param("count", signatureCount)
                 .param("at", UtcTime.toDb(now))
-                .param("id", exactId)
-                .update();
-        return updated > 0;
+                .param("id", credentialId)
+                .update() == 1;
     }
 
     /** Whether a passkey row (live or closed) has this exact credential id: a credential id is never registered twice. */

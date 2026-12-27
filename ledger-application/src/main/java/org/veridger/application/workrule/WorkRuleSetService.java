@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
 import java.util.TreeSet;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ import org.veridger.application.admin.StepUpState;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.ProjectLimitStatus;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
+import org.veridger.application.workrule.WorkRulePlanner.Limits;
 import org.veridger.application.workrule.WorkRulePlanner.ProjectComposition;
 import org.veridger.application.workrule.WorkRulePlanner.SetSnapshot;
 import org.veridger.database.repository.ProjectRepository;
@@ -305,32 +307,11 @@ public class WorkRuleSetService {
         if (set.kind() != WorkRuleSetKind.SHARED || set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
-        List<String> allProjects = read.allProjectIds();
-        Map<String, @Nullable SetSnapshot> cache = new HashMap<>();
-        Set<String> addGlobal = targetAllProjects ? Set.of(code.value()) : Set.of();
-        Set<String> removeGlobal = targetAllProjects ? Set.of() : Set.of(code.value());
-
-        int maxBytes = 0;
-        List<String> exceeded = new ArrayList<>();
-        if (targetAllProjects) {
-            int globalBytes = planner.computeGlobalOnlyBytes(cache, addGlobal, removeGlobal);
-            maxBytes = Math.max(maxBytes, globalBytes);
-            if (globalBytes > WorkRuleText.MAX_CANONICAL_BYTES) {
-                exceeded.add("ALL_PROJECTS");
-            }
-        }
-        List<ProjectLimitStatus> statuses = new ArrayList<>(allProjects.size());
-        for (String pid : allProjects) {
-            ProjectComposition comp = planner.computeProjectComposition(pid, cache, addGlobal, removeGlobal);
-            boolean over = comp.totalCanonicalBytes() > WorkRuleText.MAX_CANONICAL_BYTES;
-            maxBytes = Math.max(maxBytes, comp.totalCanonicalBytes());
-            statuses.add(new ProjectLimitStatus(pid, comp.sets().size(), comp.totalCanonicalBytes(), over));
-            if (over) {
-                exceeded.add(pid);
-            }
-        }
-        return new TogglePreview(code.value(), targetAllProjects, allProjects.size(), !exceeded.isEmpty(), maxBytes,
-                exceeded, statuses);
+        List<String> projectIds = read.allProjectIds();
+        Limits limits = planner.limitsOf(projectIds, planner.globalSetsAfter(code.value(), targetAllProjects),
+                targetAllProjects, new HashMap<>());
+        return new TogglePreview(code.value(), targetAllProjects, projectIds.size(), !limits.exceeded().isEmpty(),
+                limits.maxObservedBytes(), limits.exceeded(), limits.statuses());
     }
 
     /**
@@ -346,7 +327,8 @@ public class WorkRuleSetService {
     /**
      * {@link #setAllProjects(String, boolean, String, OwnerIdentity)} for an owner who is not at the shell of the server.
      * {@code reauthentication} runs as the last check before the change: it spends the owner's proof, or throws when there is none,
-     * and a request that is refused for what it says or for the state of the set keeps the proof.
+     * and a request that is refused for what it says or for the state of the set keeps the proof. So does one that asks for what
+     * the set is already: it changes nothing, and every administrator reads what the set is.
      */
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor, Runnable reauthentication) {
@@ -358,40 +340,39 @@ public class WorkRuleSetService {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
         if (set.allProjects() == allProjects) {
-            reauthentication.run();
             return List.of();
         }
         boolean published = read.latestSetRev(code.value()).isPresent();
         List<String> projectIds = read.allProjectIds();
-        Map<String, @Nullable SetSnapshot> cache = new HashMap<>();
-
+        SortedSet<String> globalSets = planner.globalSetsAfter(code.value(), allProjects);
+        Map<String, Optional<SetSnapshot>> snapshots = new HashMap<>();
         if (allProjects) {
-            int globalBytes = planner.computeGlobalOnlyBytes(cache, Set.of(code.value()), Set.of());
+            int globalBytes = planner.globalBytes(globalSets, snapshots);
             if (globalBytes > WorkRuleText.MAX_CANONICAL_BYTES) {
                 throw new ConflictException(ConflictCode.RULES_LIMIT,
                         List.of(code.value(), Integer.toString(globalBytes),
                                 Integer.toString(WorkRuleText.MAX_CANONICAL_BYTES)));
             }
-            for (String pid : projectIds) {
-                ProjectComposition candidate = planner.computeProjectComposition(pid, cache, Set.of(code.value()),
-                        Set.of());
-                planner.requireCompositionWithinLimit(candidate);
-            }
-            mut.deleteAllLinksOfSet(code.value());
+        }
+        List<ProjectComposition> after = planner.compositionsOf(projectIds, globalSets, snapshots);
+        if (allProjects) {
+            after.forEach(planner::requireCompositionWithinLimit);
         }
 
         reauthentication.run();
+        if (allProjects) {
+            mut.deleteAllLinksOfSet(code.value());
+        }
         mut.updateSetAllProjects(code.value(), allProjects);
 
         List<AffectedProjectRev> bumped = new ArrayList<>();
         if (published) {
             Instant now = clock.instant();
-            for (String pid : projectIds) {
-                mut.lockHead(pid);
-                HeadRow head = read.findHead(pid).orElseThrow();
-                ProjectComposition after = planner.computeProjectComposition(pid, cache, Set.of(), Set.of());
-                if (head.revNo() == 0 || !Objects.equals(head.sha256(), after.sha256())) {
-                    bumped.add(advanceHead(pid, after, now));
+            for (ProjectComposition composition : after) {
+                mut.lockHead(composition.projectId());
+                HeadRow head = read.findHead(composition.projectId()).orElseThrow();
+                if (head.revNo() == 0 || !Objects.equals(head.sha256(), composition.sha256())) {
+                    bumped.add(advanceHead(composition.projectId(), composition, now));
                 }
             }
         }

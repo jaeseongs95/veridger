@@ -276,7 +276,7 @@
                 data-dirty-message=#{modal.dirtyMessage},data-dirty-discard=#{modal.dirtyDiscard},data-dirty-keep=#{modal.dirtyKeep},
                 data-preset-applied=#{grants.presets.applied('{0}')},
                 data-preview-show-all=#{code.previewShowAll('{0}')},data-preview-collapse=#{code.previewCollapse},
-                data-sort-scope-notice=#{grid.sortScopeNotice}"></div>
+                data-sort-scope-notice=#{grid.sortScopeNotice},data-grid-empty=#{common.noMatch}"></div>
   <p id="navigation-status" class="sr-only" role="status"
      th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
      th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed},
@@ -357,7 +357,7 @@
       <button th:if="${@ui.viewModeOverridden()}" type="submit" name="mode" value="auto"
               class="ghost btn-sm" th:text="#{viewMode.auto}">Auto</button>
     </form>
-    <a th:href="${source}" rel="noopener noreferrer" th:text="#{footer.source}">Source code</a>
+    <a class="link-target" th:href="${source}" rel="noopener noreferrer" th:text="#{footer.source}">Source code</a>
   </footer>
   <script th:src="@{/js/vendor/tabulator.min.js}" defer></script>
   <script type="module" th:src="@{/js/admin/main.js}"></script>
@@ -384,7 +384,7 @@
   <span th:if="${names == null or names.isEmpty()}" class="muted" th:text="#{common.noneValue}">—</span>
   <span th:unless="${names == null or names.isEmpty()}" class="version-tags">
     <th:block th:each="name : ${names}">
-      <a th:if="${path != null}" class="version-tag" th:href="@{${path}(project=${project},milestone=${name})}"
+      <a th:if="${path != null}" class="version-tag link-target" th:href="@{${path}(project=${project},milestone=${name})}"
          th:text="${name}">Milestone</a>
       <span th:if="${path == null}" class="version-tag" th:text="${name}">Milestone</span>
     </th:block>
@@ -399,7 +399,9 @@
     <a class="button secondary btn-sm" th:href="@{/milestones(project=${projectId})}"
        th:text="#{milestones.title}">Milestones</a>
   </div>
-  <p th:if="${formErrorDetail != null and statusFormFailed == null}" class="alert alert-danger" role="alert" th:text="${formErrorDetail}">Could not save the relationship.</p>
+  <th:block th:if="${formErrorDetail != null and statusFormFailed == null}">
+    <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
+  </th:block>
   <ul th:unless="${linkedMilestones.isEmpty()}" class="version-links">
     <li th:each="m : ${linkedMilestones}">
       <span>
@@ -472,7 +474,7 @@
            th:attr="data-min-hook=${minWorkRuleHookVersion},data-msg-pattern=#{projects.rulesEnforce.info('{0}', '{1}')}">
         <p data-rules-enforce-summary th:text="#{projects.rulesEnforce.info(${minWorkRuleHookVersion}, ${0})}">Minimum hook version.</p>
         <p class="hint" data-rules-check-guard hidden th:text="#{projects.rulesEnforce.checkRequiresVerify}">
-          CHECK mode requires verification records to be enabled on this project.
+          “Check” requires verification records to be enabled on this project.
         </p>
       </div>
     </th:block>
@@ -535,7 +537,7 @@
 
 <!-- a link for an evidence address: only http and https become links, anything else stays plain text -->
 <th:block th:fragment="evidence(address)">
-  <a th:if="${@links.isHttp(address)}" th:href="${address}" th:title="${address}"
+  <a class="link-target" th:if="${@links.isHttp(address)}" th:href="${address}" th:title="${address}"
      rel="noopener noreferrer" th:text="${address}">https://example.invalid</a>
   <span th:if="${address != null and !@links.isHttp(address)}" th:text="${address}">text</span>
 </th:block>

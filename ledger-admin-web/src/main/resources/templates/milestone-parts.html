@@ -28,9 +28,11 @@
   </svg>
 </button>
 
-<!-- a change of the status of the milestone that holds the form; the script asks first when something would be left -->
+<!-- a change of the status of the milestone that holds the form; the script asks first when something would be left. In a menu
+     (role menuitem) the entry is the button: the form around it says nothing of its own -->
 <form th:fragment="statusForm(action, parameters, milestoneId, version, target, label, look, role)" method="post" th:action="${action}"
-      data-spa-preserve-scroll data-milestone-single-form th:attr="data-target-status=${target}">
+      data-spa-preserve-scroll data-milestone-single-form
+      th:attr="data-target-status=${target},role=${role == 'menuitem'} ? 'none'">
   <th:block th:replace="~{milestone-parts :: sentAlong(${parameters})}"></th:block>
   <input th:unless="${#maps.containsKey(parameters, 'milestoneId')}" type="hidden" name="milestoneId" th:value="${milestoneId}">
   <input type="hidden" name="version" th:value="${version}">

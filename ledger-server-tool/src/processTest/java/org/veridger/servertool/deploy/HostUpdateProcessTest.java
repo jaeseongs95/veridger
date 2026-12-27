@@ -32,9 +32,9 @@ import org.veridger.testing.Waits;
 class HostUpdateProcessTest {
 
     /**
-     * The child: {@code ok} and {@code fail} end at once, {@code hang} waits, {@code parent} starts a {@code hang} child of its
-     * own and waits, {@code stubborn} waits and, asked to end, takes long to do so (its shutdown hook waits). Every child prints
-     * its mode and its pid first.
+     * The child: {@code ok} and {@code fail} end at once, {@code reads} ends with its standard input, {@code hang} waits,
+     * {@code parent} starts a {@code hang} child of its own and waits, {@code stubborn} waits and, asked to end, takes long to do
+     * so (its shutdown hook waits). Every child prints its mode and its pid first.
      */
     private static final String CHILD = """
             public class Child {
@@ -53,6 +53,10 @@ class HostUpdateProcessTest {
                     if (args[0].equals("parent")) {
                         new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(), "-cp",
                                 System.getProperty("java.class.path"), "Child", "hang").inheritIO().start();
+                    }
+                    if (args[0].equals("reads")) {
+                        System.in.readAllBytes();
+                        System.exit(0);
                     }
                     if (!args[0].equals("ok") && !args[0].equals("fail")) {
                         Thread.sleep(600_000);
@@ -95,6 +99,15 @@ class HostUpdateProcessTest {
         Path failed = dir.resolve("migration.log");
         assertThatThrownBy(() -> HostUpdateProcess.migrate(child("fail"), dir, classes.resolve("Child.java"), failed,
                 Duration.ofMinutes(2))).isInstanceOf(IOException.class).hasMessage("Database migration failed (see " + failed + ")");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1683")
+    @Test
+    @DisplayName("a backup program that asks for something finds the end of its standard input at once, instead of waiting for its limit")
+    void aBackupHasNoStandardInput() throws Exception {
+        Path log = dir.resolve("backup.log");
+        HostUpdateProcess.backup(child("reads"), Map.of(), log, Duration.ofMinutes(1));
+        assertThat(Files.readString(log)).contains("child reads");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1520")

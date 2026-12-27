@@ -31,7 +31,6 @@ import org.veridger.client.ClientCommand;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliOptions;
-import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.Command;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
@@ -81,7 +80,6 @@ public class McpCheckCommand implements Command {
     private final McpJsonMapper json;
     private final OAuthAccessTokenProvider tokens;
     private final SavedConnection connection;
-    private final HttpConnections connections;
 
     /** The {@code JsonMapper} bean of Spring Boot, as the MCP client of this command writes its JSON with it. */
     @Bean
@@ -113,9 +111,9 @@ public class McpCheckCommand implements Command {
         String token = CliOptions.flag(arguments, OAUTH) ? tokens.login(call, uri) : storedToken(call, uri);
         String shown = uri.getScheme() + "://" + uri.getRawAuthority() + path(uri);
         McpToolNamespace namespace;
-        try (McpSyncClient client = openClient(uri, token, TIMEOUT, call.output())) {
+        try (McpSyncClient client = openClient(uri, token, TIMEOUT, call)) {
             requireSameMajor(versionOf(client.getServerInfo()).orElse(""), shown);
-            namespace = requireTools(client, shown, ToolContract.all(), call.output());
+            namespace = requireTools(client, shown, ToolContract.all(), call);
         }
         call.output().info(call.messages().get("mcp-check.ok", shown, String.valueOf(namespace.listed().size()),
                 String.valueOf(ToolContract.all().size())));
@@ -169,8 +167,8 @@ public class McpCheckCommand implements Command {
     }
 
     /** Lists tools once and resolves the direct or portal-prefixed namespace containing every required name. */
-    public McpToolNamespace requireTools(McpSyncClient client, String shown, List<String> required, CliOutput output) {
-        List<String> names = callTool(shown, output, () -> {
+    public McpToolNamespace requireTools(McpSyncClient client, String shown, List<String> required, CommandCall call) {
+        List<String> names = callTool(shown, call, () -> {
             ListToolsResult page = client.listTools();
             List<String> listed = new ArrayList<>(page.tools().stream().map(Tool::name).toList());
             while (page.nextCursor() != null) {
@@ -203,14 +201,14 @@ public class McpCheckCommand implements Command {
     }
 
     /** Opens and initializes an authenticated {@link McpSyncClient} against {@code uri}. */
-    public McpSyncClient openClient(URI uri, String token, Duration timeout, CliOutput output) {
+    public McpSyncClient openClient(URI uri, String token, Duration timeout, CommandCall call) {
         String base = uri.getScheme() + "://" + uri.getRawAuthority();
         String shown = shown(uri);
         HttpClientStreamableHttpTransport transport = HttpClientStreamableHttpTransport.builder(base)
                 .endpoint(path(uri))
                 .jsonMapper(json)
                 .connectTimeout(timeout)
-                .customizeClient(connections::applyTo)
+                .customizeClient(HttpConnections::applyTo)
                 .addHttpRequestCustomizer((request, _, _, _, _) ->
                         request.header("Authorization", "Bearer " + token))
                 .build();
@@ -220,21 +218,21 @@ public class McpCheckCommand implements Command {
             client.initialize();
             return client;
         } catch (RuntimeException failure) {
-            throw translate(failure, shown, output);
+            throw translate(failure, shown, call);
         }
     }
 
     /** Executes an MCP client call and translates any SDK/transport failure to a safe {@link FailureException}. */
-    public <T> T callTool(String shown, CliOutput output, Supplier<T> action) {
+    public <T> T callTool(String shown, CommandCall call, Supplier<T> action) {
         try {
             return action.get();
         } catch (RuntimeException failure) {
-            throw translate(failure, shown, output);
+            throw translate(failure, shown, call);
         }
     }
 
     /** Sorts the failure of the client by the type found in its cause chain; no text of an exception is passed on. */
-    private static FailureException translate(RuntimeException failure, String shown, CliOutput output) {
+    private static FailureException translate(RuntimeException failure, String shown, CommandCall call) {
         List<String> chain = new ArrayList<>();
         boolean refused = false;
         boolean unreachable = false;
@@ -243,15 +241,14 @@ public class McpCheckCommand implements Command {
             refused |= cause instanceof McpHttpClientTransportAuthorizationException;
             unreachable |= cause instanceof IOException || cause instanceof UnresolvedAddressException;
         }
-        output.warn("the MCP check of " + shown + " failed; exception chain (class names only, the messages can hold the request): "
-                + String.join(" <- ", chain));
+        String names = String.join(" <- ", chain);
+        call.output().warn(call.messages().get("mcp-check.warn.failed", shown, names));
         if (refused) {
             return new FailureException(ClientErrorCode.MCP_AUTHORIZATION_REFUSED, shown);
         }
         if (unreachable) {
             return new FailureException(ClientErrorCode.MCP_UNREACHABLE, shown);
         }
-        return new FailureException(ClientErrorCode.MCP_FAILED, shown,
-                String.join(" <- ", chain));
+        return new FailureException(ClientErrorCode.MCP_FAILED, shown, names);
     }
 }

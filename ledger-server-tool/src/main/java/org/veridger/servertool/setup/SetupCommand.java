@@ -23,7 +23,6 @@ import org.veridger.commandline.UsageException;
 import org.veridger.database.schema.ApplicationAccountAccess;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.rule.CodeGroup;
-import org.veridger.domain.value.Tokens;
 import org.veridger.seed.SeedCode;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.ServerErrorCode;
@@ -88,8 +87,8 @@ public class SetupCommand implements Command {
         appAccount.ifPresent(migration::grant);
         requireApplicationAccount();
         CliLedger target = DatabaseBeans.require(ledger);
-        List<CodeCommand> commands = wanted.stream().map(code -> new CodeCommand(code.group(), code.code(), code.nameKo(),
-                code.nameEn(), code.descriptionKo(), code.descriptionEn(), code.sortOrder(), code.state())).toList();
+        List<CodeCommand> commands = wanted.stream().map(code -> new CodeCommand(code.group().name(), code.code(),
+                code.nameKo(), code.nameEn(), code.descriptionKo(), code.descriptionEn(), code.sortOrder(), code.state().name())).toList();
         // one use case, one service method, one transaction: a seed that fails half way leaves no part of it behind
         int added = target.call(() -> target.codes().seed(commands, target.actor()));
         output.info(messages.get("setup.seeded", String.valueOf(added)));
@@ -111,8 +110,7 @@ public class SetupCommand implements Command {
     /** The codes of the database in the groups the seed names. */
     private static List<SeedCode> current(CliLedger target, List<SeedCode> wanted) {
         List<SeedCode> database = new ArrayList<>();
-        for (String name : wanted.stream().map(SeedCode::group).distinct().toList()) {
-            CodeGroup group = target.call(() -> Tokens.parse("group", name, CodeGroup.values()));
+        for (CodeGroup group : wanted.stream().map(SeedCode::group).distinct().toList()) {
             for (CommonCode code : target.call(() -> target.codes().list(group))) {
                 database.add(SeedReport.of(code));
             }

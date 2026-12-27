@@ -9,6 +9,7 @@ import java.util.function.Supplier;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliException;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
@@ -31,7 +32,7 @@ public final class AttachmentTransfers {
     /** Makes the transfers with an HTTP client of their own, which lasts as long as they do. */
     public static AttachmentTransfers create(JsonMapper json) {
         TransferEndpoint endpoint = new TransferEndpoint(new InstallDefaults(new PackagedSeed()));
-        TransferHttp http = TransferHttp.create(json, TransferHttp.client());
+        TransferHttp http = TransferHttp.create(json, HttpConnections.clientOfThisProcess());
         return new AttachmentTransfers(json, new UploadClient(endpoint, http),
                 new DownloadClient(endpoint, http, DownloadClient.IDLE));
     }

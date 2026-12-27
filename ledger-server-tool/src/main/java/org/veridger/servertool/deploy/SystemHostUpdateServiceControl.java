@@ -12,7 +12,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PathGuards;
@@ -185,7 +184,7 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
     private HostCommands.CommandResult run(List<String> arguments, Duration timeout)
             throws IOException, InterruptedException {
         HostCommands.CommandSpec spec = new HostCommands.CommandSpec(
-                arguments, lib, Map.of(), Set.of(), timeout, MAX_OUTPUT_BYTES, null, null);
+                arguments, lib, Map.of(), HostCommands.CommandSpec.INJECTION_PREFIXES, timeout, MAX_OUTPUT_BYTES, null, null);
         return commands.run(spec);
     }
 

@@ -41,6 +41,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -215,7 +216,7 @@ class AdminReauthBoundaryTest {
                 .isInstanceOf(ValidationException.class);
 
         assertThatThrownBy(() -> service.verifyToken("wrong-secret-value-0000", "/rules", tokenActor, request))
-                .isInstanceOf(AdminException.class)
+                .isInstanceOf(AdminException.class).hasCauseInstanceOf(AuthenticationException.class)
                 .extracting(ex -> ((AdminException) ex).code())
                 .isEqualTo(AdminCode.UNAUTHORIZED);
 
@@ -364,10 +365,11 @@ class AdminReauthBoundaryTest {
         assertThat(service.verifyPasskey(otherAttachmentBody, passkeyActor, req)).containsEntry("verified", true);
 
         // WebAuthn / Authentication / IllegalArgument exceptions translate to PASSKEY_ASSERTION_INVALID
-        doThrow(new BadCredentialsException("bad")).when(ops).authenticate(any());
+        BadCredentialsException bad = new BadCredentialsException("bad");
+        doThrow(bad).when(ops).authenticate(any());
         session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, storedOptions);
         assertThatThrownBy(() -> service.verifyPasskey(platformBody, passkeyActor, req))
-                .isInstanceOf(AdminException.class)
+                .isInstanceOf(AdminException.class).hasCause(bad)
                 .extracting(ex -> ((AdminException) ex).code())
                 .isEqualTo(AdminCode.PASSKEY_ASSERTION_INVALID);
 
@@ -392,7 +394,7 @@ class AdminReauthBoundaryTest {
         // on a thread of its own, so the interrupt that the service restores does not reach the thread of the test
         FutureTask<Boolean> interrupted = new FutureTask<>(() -> {
             assertThatThrownBy(() -> interruptedService.verifyPasskey(platformBody, passkeyActor, req))
-                    .isInstanceOf(AdminException.class)
+                    .isInstanceOf(AdminException.class).hasCauseInstanceOf(InterruptedException.class)
                     .extracting(ex -> ((AdminException) ex).code())
                     .isEqualTo(AdminCode.TOO_MANY_AUTH_FAILURES);
             return Thread.currentThread().isInterrupted();

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.validation.annotation.Validated;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.validation.HasVisibleText;
 import org.veridger.domain.workrule.RulesRevision;
 
 /**
@@ -46,7 +47,8 @@ public class WorkRuleAckRepository {
 
     /** Inserts an immutable completion waiver row keyed by the transition history id. */
     public void insertWaiver(long historyId, String projectId, DeliverableTarget targetEntity, String targetId,
-            String toState, @Positive long rulesRev, String missingRules, String reason, String waivedBy, Instant waivedAt) {
+            String toState, @Positive long rulesRev, String missingRules,
+            @HasVisibleText(multiLine = true) String reason, String waivedBy, Instant waivedAt) {
         jdbc.sql("INSERT INTO work_rule_waiver (history_id, project_id, target_entity, target_id, to_state, "
                 + "rules_rev, missing_rules, reason, waived_by, waived_at) "
                 + "VALUES (:history, :project, :entity, :target, :state, :rev, :missing, :reason, :by, :at)")

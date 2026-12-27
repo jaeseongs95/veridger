@@ -25,6 +25,7 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.VisibleText;
 import org.veridger.domain.workrule.WorkRuleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -104,10 +105,10 @@ public class ProjectScreens {
         }
         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
         for (String name : names) {
-            if (name.isBlank() || !seen.add(name.strip())) {
+            String attr = VisibleText.token(name);
+            if (attr.isEmpty() || !seen.add(attr)) {
                 continue;
             }
-            String attr = name.strip();
             String[] values = parameters.get(VALUE_PARAM + attr);
             String[] main = parameters.get(MAIN_PARAM + attr);
             inputs.add(new ProjectAttrInput(attr, values == null ? List.of() : List.of(values),
@@ -215,9 +216,10 @@ public class ProjectScreens {
         Map<String, String> attrJson = new LinkedHashMap<>();
         stored.forEach((id, attrs) -> attrJson.put(id, json.writeValueAsString(storedValues(attrs))));
         model.put("projectAttrJson", attrJson);
+        Map<String, Integer> unacked = workRules.unackedAuthorCounts();
         Map<String, Integer> unackedCounts = new LinkedHashMap<>();
         for (ProjectView p : all) {
-            unackedCounts.put(p.id(), workRules.unackedAuthorCount(p.id()));
+            unackedCounts.put(p.id(), unacked.getOrDefault(p.id(), 0));
         }
         model.put("projectUnackedCounts", unackedCounts);
         model.put("minWorkRuleHookVersion", WorkRuleText.MIN_HOOK_VERSION);

@@ -36,6 +36,11 @@ public final class LockWaits {
 
     /** Blocks until another session is waiting on a lock held by {@code holderPid}, or fails at the deadline. */
     public static void awaitWaitingFor(JdbcClient jdbc, int holderPid) {
-        await().atMost(DEADLINE).pollInterval(POLL).until(() -> waitingFor(jdbc, holderPid) > 0);
+        awaitWaitingFor(jdbc, holderPid, 1);
+    }
+
+    /** Blocks until {@code sessions} other sessions are waiting on a lock held by {@code holderPid}, or fails at the deadline. */
+    public static void awaitWaitingFor(JdbcClient jdbc, int holderPid, int sessions) {
+        await().atMost(DEADLINE).pollInterval(POLL).until(() -> waitingFor(jdbc, holderPid) >= sessions);
     }
 }

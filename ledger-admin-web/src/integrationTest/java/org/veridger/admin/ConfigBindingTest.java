@@ -84,7 +84,7 @@ class ConfigBindingTest {
     static Stream<String> unusableHealthUrls() {
         return Stream.of("http://user:" + SECRET_IN_URL + "@127.0.0.1:1/health",
                 "https://:" + SECRET_IN_URL + "@example.test/healthz", "ftp://127.0.0.1/health", "127.0.0.1:1/health",
-                "http:/health", "http://[::1/" + SECRET_IN_URL, "http://127.0.0.1:port/" + SECRET_IN_URL,
+                "http:/health", "https://[::1/" + SECRET_IN_URL, "http://127.0.0.1:port/" + SECRET_IN_URL,
                 "http://127.0.0.1:1/healthz?token=" + SECRET_IN_URL + "&bad=%ZZ");
     }
 

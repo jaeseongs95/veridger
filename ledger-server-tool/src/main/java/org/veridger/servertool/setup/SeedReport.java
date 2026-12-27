@@ -49,9 +49,9 @@ record SeedReport(int seed, int present, int same, int changed, String seedDiges
 
     /** A code of the ledger in the form of the seed, where an absent description is the empty text ({@link SeedDigest}). */
     static SeedCode of(CommonCode code) {
-        return new SeedCode(code.group().name(), code.code().value(), code.nameKo(), code.nameEn(),
+        return new SeedCode(code.group(), code.code().value(), code.nameKo(), code.nameEn(),
                 Objects.requireNonNullElse(code.descriptionKo(), ""), Objects.requireNonNullElse(code.descriptionEn(), ""),
-                code.sortOrder(), code.state().name());
+                code.sortOrder(), code.state());
     }
 
     private static String key(SeedCode code) {

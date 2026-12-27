@@ -496,7 +496,10 @@ public class HistoryMilestoneFillRepository {
                 .query((rs, _) -> new Milestone(rs.getString(1), rs.getString(2), rs.getString(3))).list();
     }
 
-    /** The renames that only the owner's audit trail holds, oldest first. */
+    /**
+     * The renames that only the owner's audit trail holds, oldest first. A detail that can be parted into the two names in more than
+     * one way (a name holds the text that stands between them) tells no rename.
+     */
     private List<Rename> auditedRenames() {
         List<Rename> renames = new ArrayList<>();
         jdbc.sql("SELECT occurred_at, detail FROM owner_audit WHERE operation = :operation AND detail IS NOT NULL ORDER BY id")
@@ -504,10 +507,11 @@ public class HistoryMilestoneFillRepository {
                 .query(rs -> {
                     String detail = rs.getString("detail");
                     int from = detail.indexOf(RENAMED_FROM);
-                    int to = detail.lastIndexOf(RENAMED_TO);
+                    int to = detail.indexOf(RENAMED_TO);
                     int before = from + RENAMED_FROM.length();
                     int after = to + RENAMED_TO.length();
-                    if (detail.startsWith(RENAMED_ID) && from > 0 && before <= to && after < detail.length() && detail.endsWith("\"")) {
+                    if (detail.startsWith(RENAMED_ID) && from > 0 && before <= to && to == detail.lastIndexOf(RENAMED_TO)
+                            && after < detail.length() && detail.endsWith("\"")) {
                         renames.add(new Rename(detail.substring(RENAMED_ID.length(), from), UtcTime.readPresent(rs, "occurred_at"),
                                 detail.substring(before, to), detail.substring(after, detail.length() - 1)));
                     }

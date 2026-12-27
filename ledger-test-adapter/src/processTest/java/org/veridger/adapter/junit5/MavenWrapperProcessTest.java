@@ -5,6 +5,7 @@ package org.veridger.adapter.junit5;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -25,6 +26,7 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -201,6 +203,59 @@ class MavenWrapperProcessTest {
                 assertThat(manifest).hasContent(STALE);
             }
         }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1685")
+    @ParameterizedTest
+    @EnumSource(MavenWrapper.class)
+    @DisplayName("an output that names no drive is the file on the drive of the run: the one of an earlier run goes, and one behind a link stays")
+    void anOutputWithoutADriveIsOnTheDriveOfTheRun(MavenWrapper wrapper) throws Exception {
+        Path folder = Files.createDirectory(tmp.resolve("kept"));
+        Path kept = Files.writeString(folder.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
+        Path stale = Files.writeString(tmp.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
+        String results = wrapper.text(tmp.resolve("results.ndjson"));
+
+        for (Path link : links(folder)) {
+            Run refused = run(wrapper, tmp, withoutDrive(link.resolve("manifest.ndjson")), results, true, 0);
+
+            assertThat(refused.exit()).as("exit of the wrapper for %s:%n%s", link, refused.output()).isNotZero();
+            assertThat(refused.output()).contains("goes through a link");
+            assertThat(refused.mavenRan()).isFalse();
+            assertThat(kept).hasContent(STALE);
+        }
+        assertThat(run(wrapper, tmp, withoutDrive(stale), results, false, 0).exit()).isNotZero();
+        assertThat(stale).doesNotExist();
+    }
+
+    /** PowerShell keeps a location of its own, beside the folder that its process was started in. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1686")
+    @Test
+    @DisplayName("an output that names no drive is on the drive of the location of PowerShell, also when its process was started on another")
+    void theLocationOfPowerShellNamesTheDrive() throws Exception {
+        List<Path> others = Stream.of(File.listRoots()).map(File::toPath)
+                .filter(root -> !Objects.equals(root, tmp.toAbsolutePath().getRoot()) && Files.isReadable(root)).toList();
+        assumeTrue(!others.isEmpty(), "this host has one drive");
+        Path stale = Files.writeString(tmp.resolve("manifest.ndjson"), STALE, StandardCharsets.UTF_8);
+        Path script = Files.writeString(tmp.resolve("elsewhere.ps1"), """
+                param([string]$Wrapper, [string]$Location, [string]$Manifest)
+                function Skip-Maven { $global:LASTEXITCODE = 0 }
+                Set-Location -LiteralPath $Location
+                & $Wrapper -ManifestOut $Manifest -Maven Skip-Maven
+                exit $LASTEXITCODE
+                """, StandardCharsets.UTF_8);
+        MavenWrapper wrapper = MavenWrapper.POWERSHELL;
+
+        MavenWrapper.Run run = wrapper.start(others.getFirst(), tmp.resolve("elsewhere.out"), Stream.concat(wrapper.shell().stream(),
+                Stream.of(script.toString(), wrapper.script().toString(), tmp.toString(), withoutDrive(stale))).toList(), Map.of());
+
+        assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isNotZero();
+        assertThat(run.output()).contains("expected manifest output was not created");
+        assertThat(stale).doesNotExist();
+    }
+
+    /** The absolute path from the separator of its root on. */
+    private static String withoutDrive(Path path) {
+        return path.toString().substring(path.getRoot().toString().length() - 1);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1612")

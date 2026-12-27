@@ -74,7 +74,7 @@ class PrivateFilesReadTest {
                 .as("the test really made them reachable").allMatch(BroadAccess::reachedByOthers);
 
         Key key = fixture.keys().byId(fixture.keyId());
-        fixture.keys().requirePresent(List.of(fixture.keyId()));
+        fixture.keys().requirePresent(List.of(fixture.keyId()), List.of());
         Written second = fixture.write(fixture.keyId(), "after".getBytes());
 
         assertThat(key.id()).isEqualTo(fixture.keyId());
@@ -99,7 +99,7 @@ class PrivateFilesReadTest {
         DirectoryLinks.createDirectoryLink(fixture.properties().directory(), realStorage);
 
         assertThat(fixture.keys().byId(fixture.keyId()).id()).as("the key folder is a link").isEqualTo(fixture.keyId());
-        fixture.keys().requirePresent(List.of(fixture.keyId()));
+        fixture.keys().requirePresent(List.of(fixture.keyId()), List.of());
         Written written = fixture.write(fixture.keyId(), "through a link".getBytes());
         fixture.store().requireDiskSpace(600);
         assertThat(Files.size(fixture.fileOf(written.key()))).as("the storage folder is a link").isPositive();
@@ -117,7 +117,7 @@ class PrivateFilesReadTest {
         assumeTrue(BroadAccess.link(keyDirectory.resolve(second), realKeyFile), "this process may not make symbolic links");
 
         assertThat(fixture.keys().byId(second).id()).isEqualTo(second);
-        fixture.keys().requirePresent(List.of(fixture.keyId(), second));
+        fixture.keys().requirePresent(List.of(fixture.keyId(), second), List.of());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7097")
@@ -206,7 +206,7 @@ class PrivateFilesReadTest {
         AttachmentProperties keyFolderIsFile = AttachmentSettings.properties(fixture.properties().directory(), fileAsKeyFolder,
                 fixture.keyId());
         assertThatThrownBy(() -> new AttachmentKeys(keyFolderIsFile, fixture.files(), new SecureRandom())
-                .requirePresent(List.of())).isInstanceOfSatisfying(InfrastructureException.class,
+                .requirePresent(List.of(), List.of())).isInstanceOfSatisfying(InfrastructureException.class,
                         failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
 
         // a key folder that is not there at the start (prepare-host or setup has not made it): no usable key, never a raw IOException
@@ -214,7 +214,7 @@ class PrivateFilesReadTest {
         AttachmentProperties keyFolderMissing = AttachmentSettings.properties(fixture.properties().directory(), missingFolder,
                 fixture.keyId());
         assertThatThrownBy(() -> new AttachmentKeys(keyFolderMissing, fixture.files(), new SecureRandom())
-                .requirePresent(List.of())).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+                .requirePresent(List.of(), List.of())).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
                     assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING);
                     assertThat(failure.args()).containsExactly(fixture.keyId());
                 });

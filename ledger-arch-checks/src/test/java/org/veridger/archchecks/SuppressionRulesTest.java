@@ -14,6 +14,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.CodingScan;
 
 /**
  * Nothing in the repository switches an analysis off. A finding is repaired at its cause, never hidden: no
@@ -38,7 +40,7 @@ class SuppressionRulesTest {
             "__pycache__", "build", "node_modules", "out");
     private static final Set<String> TEXT_EXTENSIONS = Set.of("java", "kt", "kts", "gradle", "properties", "yml", "yaml", "py",
             "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "css", "md", "html", "sh", "bash", "cmd", "bat", "ps1", "psm1", "sql",
-            "xml", "toml", "c", "h", "cc", "cpp", "hpp", "cs", "dockerfile");
+            "xml", "toml", "json", "groovy", "env", "c", "h", "cc", "cpp", "hpp", "cs", "dockerfile");
     /** Files that are known by their name or their folder: container builds and the Git hooks, which have no extension. */
     private static final Pattern NAMED_TEXT_FILE = Pattern.compile("(?:.*/)?(?:Dockerfile|Containerfile)(?:\\.[^/]+)?|\\.githooks/.+");
 
@@ -58,8 +60,8 @@ class SuppressionRulesTest {
 
     private static final List<String> LINT_SWITCHES = List.of("-Xlint:-", "-Xlint:none", "-nowarn");
 
-    /** Block comments, line comments and literals, which hold text but are not code (text blocks first). */
-    private static final Pattern NOT_CODE = Pattern.compile(
+    /** Block comments, line comments and literals of Kotlin, which hold text but are not code; its raw strings have no escapes. */
+    private static final Pattern NOT_CODE_OF_KOTLIN = Pattern.compile(
             "\"\"\"[\\s\\S]*?\"\"\"|/\\*[\\s\\S]*?\\*/|//[^\\n]*|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])+'");
     private static final Pattern SUPPRESSING_ANNOTATION = Pattern.compile(
             "@\\s*(?:[A-Za-z_$][\\w$]*\\s*\\.\\s*)*Suppress\\w*");
@@ -86,7 +88,7 @@ class SuppressionRulesTest {
      * ({@code gradlew}) is not among them: the {@code wrapper} task of Gradle writes it, the repository does not.
      */
     static boolean isRuleText(String relativePath) {
-        String name = relativePath.substring(relativePath.lastIndexOf('/') + 1);
+        String name = relativePath.substring(relativePath.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
         int dot = name.lastIndexOf('.');
         return dot >= 0 && TEXT_EXTENSIONS.contains(name.substring(dot + 1)) || NAMED_TEXT_FILE.matcher(relativePath).matches();
     }
@@ -120,11 +122,11 @@ class SuppressionRulesTest {
             Findings found = new Findings(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>(),
                     new ArrayList<>());
             for (Path file : TEXT_FILES) {
-                String name = file.getFileName().toString();
+                String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
                 String path = relative(root, file);
                 String text = SuppressionRulesTest.read(file);
                 if (name.endsWith(".java") || name.endsWith(".kt") || name.endsWith(".kts")) {
-                    String code = code(text);
+                    String code = name.endsWith(".java") ? code(text) : blanked(NOT_CODE_OF_KOTLIN, text);
                     suppressingAnnotationsIn(code)
                             .forEach(annotation -> found.suppressingAnnotations().add(path + ": " + annotation));
                     restrictedCallsIn(code).forEach(call -> found.restrictedCalls().add(path + ": " + call));
@@ -195,9 +197,13 @@ class SuppressionRulesTest {
         }
     }
 
-    /** The text with comments and literals blanked, so that only code is left to be read. */
+    /** A Java source with comments and literals blanked, so that only code is left to be read. */
     static String code(String source) {
-        return NOT_CODE.matcher(source).replaceAll(match -> " ".repeat(match.group().length()));
+        return blanked(CodingScan.LEXEME, source);
+    }
+
+    private static String blanked(Pattern notCode, String source) {
+        return notCode.matcher(source).replaceAll(match -> " ".repeat(match.group().length()));
     }
 
     /** The suppressing annotations ({@code @SuppressWarnings}, {@code @SuppressFBWarnings}, {@code @Suppress}) in the code. */
@@ -268,7 +274,8 @@ class SuppressionRulesTest {
             assertThat(inlineMarkersIn(line)).as(line).hasSize(1);
         }
         assertThat(List.of("Dockerfile", "deploy/docker/Dockerfile.dev", "tools/web.dockerfile", ".githooks/commit-msg",
-                "deploy/docker/entrypoint.sh", "native/a.cs", "native/a.c")).allMatch(SuppressionRulesTest::isRuleText);
+                "deploy/docker/entrypoint.sh", "native/a.cs", "native/a.c", "adapters/gradle/a.groovy", "tsconfig.json",
+                "deploy/server.env", "docs/OLD.MD")).allMatch(SuppressionRulesTest::isRuleText);
         assertThat(List.of("LICENSE", "docs/images/a.png", "gradle/wrapper/gradle-wrapper.jar"))
                 .noneMatch(SuppressionRulesTest::isRuleText);
         Path root = BuildScriptRulesTest.repoRoot();
@@ -281,7 +288,7 @@ class SuppressionRulesTest {
     @DisplayName("The test task has every file of the repository as input but the folders the scan skips, so a cached result is never reused after a change of a scanned file")
     void theInputsOfTheTaskAreTheScannedFiles() {
         String script = read(BuildScriptRulesTest.repoRoot().resolve("ledger-arch-checks/build.gradle.kts"));
-        int start = script.indexOf("rootProject.fileTree(");
+        int start = script.indexOf("fileTree(rootDir)");
         assertThat(start).as("the input tree of the repository").isNotNegative();
         String tree = script.substring(start, script.indexOf("withPropertyName(\"repoWideArchInputs\")", start));
 
@@ -344,6 +351,8 @@ class SuppressionRulesTest {
                 "class A {\n@SuppressWarnings(\"restricted\")\nprivate static final class Functions {}\n}"))
                 .containsExactly("@SuppressWarnings");
         assertThat(code("String url = \"http://x\"; // @Suppress")).doesNotContain("Suppress");
+        assertThat(suppressingAnnotations("class C { String t = \"\"\"\n\\\"\"\" // a \"\"\"; @SuppressWarnings(\"x\") int a; }"))
+                .containsExactly("@SuppressWarnings");
         assertThat(suppressingAnnotations("class B { @Override void m() {} }")).isEmpty();
         assertThat(suppressingAnnotations("@java.lang.SuppressWarnings(\"unchecked\")\nclass Q {}"))
                 .containsExactly("@java.lang.SuppressWarnings");

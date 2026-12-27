@@ -60,11 +60,11 @@
 | `ledger.admin.oidc.issuer` | 관리 웹 | `ledger.admin.sign-in=oidc`일 때 그 주소가 유효한 발급자(`iss`): 주소는 그것을 확인한 발급자 안에서만 의미가 있습니다 |
 | `ledger.admin.passkey.rp-id` | 관리 웹 | 패스키가 묶이는 호스트 이름. 기본값은 `ledger.admin.allowed-hosts`의 루프백이 아닌 호스트 하나이고, 없으면 `localhost`입니다 |
 | `ledger.admin.passkey.origins` | 관리 웹 | 브라우저가 보이는 origin(스킴, 호스트, 포트): `http://localhost`를 뺀 모든 origin은 `https`입니다. 기본값은 `https://<rp-id>`이고 `localhost`는 `http://localhost:<server.port>`입니다 |
-| `ledger.admin.lockout.window` | 관리 웹 | 자격 증명 확인(관리 토큰, 패스키 로그인, 일회용 코드)을 세는 기간, 기본 60s |
+| `ledger.admin.lockout.window` | 관리 웹 | 자격 증명 확인(관리 토큰, 패스키 로그인, 일회용 코드)을 세는 기간. 0보다 커야 합니다. 기본 60s |
 | `ledger.admin.lockout.global-max-failures` | 관리 웹 | 기간 안에 모든 호출자의 자격 증명 확인이 이 횟수를 넘으면 지연이 시작되는 한도, 기본 50 |
 | `ledger.admin.lockout.global-delay` | 관리 웹 | 한도를 넘은 뒤 자격 증명을 비교하기 전에 기다리는 시간, 기본 1s. 늦출 뿐 잠그거나 거절하지 않으며, 맞는 자격 증명은 언제나 로그인됩니다 |
 | `ledger.admin.mcp.health-url` | 관리 웹 | 개요 화면에 보여 줄 MCP 서버의 `/healthz` URL. 없으면 설정하지 않은 것입니다 |
-| `ledger.admin.mcp.timeout` | 관리 웹 | 그 확인의 제한 시간, 기본 2s |
+| `ledger.admin.mcp.timeout` | 관리 웹 | 그 확인의 제한 시간. 0보다 커야 합니다. 기본 2s |
 | `ledger.admin.update.enabled` | 관리 웹 | `/updates` 릴리스 확인 및 업데이트 예약 버튼 활성화 여부, 기본 true |
 | `ledger.admin.update.repository` | 관리 웹 | 릴리스를 조회할 GitHub 저장소(`owner/repo`), 기본 `jaeseongs95/veridger` |
 | `ledger.admin.update.directory` | 관리 웹 | 검증된 업데이트 JAR와 `request.properties`를 호스트 업데이터용으로 스테이징하는 디렉터리, 기본 `/etc/veridger/update` |
@@ -73,7 +73,7 @@
 | `ledger.admin.oauth.mcp-resource-url` | 관리 웹 | 토큰을 발급하는 대상인 `/mcp`의 주소로, `ledger.mcp.oauth.public-url`과 같은 주소이며 기본 `http://127.0.0.1:8765/mcp`입니다. `https`를 쓰며 평문 `http`는 루프백 호스트에만 허용하고, 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없습니다. 다른 리소스를 요청하면 거부합니다 |
 | `ledger.attachments.directory` | 서버, CLI | 첨부 파일을 두는 위치입니다(설치 프로그램이 `<data folder>/attachments`로 정합니다). 정하지 않으면 첨부 도구는 등록되지 않습니다 |
 | `ledger.attachments.allowed-directories` | 관리 웹 | 첨부 화면에서 새 업로드용으로 선택할 수 있는 서버 절대 경로 목록 |
-| `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory` 밖이어야 합니다(안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
+| `ledger.attachments.key-directory` | 서버, CLI | 키 파일을 두는 위치로 `directory`, `allowed-directories`의 모든 폴더, 업로드를 보낸 적이 있는 모든 폴더의 밖이어야 합니다(그 가운데 하나의 안이면 시작이 실패합니다). 설치 프로그램이 비밀 디렉터리 안이 아니라 그 옆인 `<settings folder>/attachment-keys`로 정합니다 |
 | `ledger.attachments.active-key-id` | 서버, CLI | 새 업로드를 쓰는 키입니다. `setup`이 `local.yaml`에 적습니다. 키 파일이 없으면 서버가 시작하지 않습니다 |
 | `ledger.service.account` | 서버, CLI | Windows에서 비공개 파일(비밀, 첨부 키, OAuth 서명 키)을 읽을 수 있게 할 계정입니다. `LOCAL_SERVICE`(기본), `NETWORK_SERVICE`, `LOCAL_SYSTEM` 가운데 하나입니다. 설치기가 `--service-account`에 따라 `application.yaml`에 적으므로 직접 정하지 않습니다 |
 | `ledger.attachments.max-file-bytes` | 서버, CLI | 파일 하나의 최대 크기, 기본 64MB |

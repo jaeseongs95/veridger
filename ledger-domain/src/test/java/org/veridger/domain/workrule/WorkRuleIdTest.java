@@ -61,7 +61,8 @@ class WorkRuleIdTest {
         assertThat(WorkRuleSetCode.of(ProjectCode.of("ALPHA_1")).value()).isEqualTo("ALPHA_1");
         assertThat(WorkRuleSetCode.parse("BAD-CODE")).isEmpty();
         assertThatThrownBy(() -> WorkRuleSetCode.of("BAD-CODE"))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertSingleReason(e, "set_code", ValidationReason.MUST_MATCH));
 
         WorkRuleId ruleId = WorkRuleId.of(WorkRuleSetCode.of("DEMO"), 1L);
         assertThat(ruleId.value()).isEqualTo("DEMO-R-0001");
@@ -69,13 +70,17 @@ class WorkRuleIdTest {
         assertThat(ruleId.number()).isEqualTo(1L);
         assertThat(WorkRuleId.parse("DEMO-R-0001")).contains(ruleId);
         assertThat(WorkRuleId.parse("bad")).isEmpty();
-        assertThatThrownBy(() -> WorkRuleId.of("bad")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleId.of("bad"))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertSingleReason(e, "rule_id", ValidationReason.WORK_RULE_ID_FORMAT));
 
         WorkRuleProposalId propId = WorkRuleProposalId.of(WorkRuleSetCode.of("DEMO"), 12L);
         assertThat(propId.value()).isEqualTo("DEMO-P-0012");
         assertThat(propId.setCode().value()).isEqualTo("DEMO");
         assertThat(propId.number()).isEqualTo(12L);
         assertThat(WorkRuleProposalId.parse("DEMO-P-0012")).contains(propId);
-        assertThatThrownBy(() -> WorkRuleProposalId.of("DEMO-R-0012")).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> WorkRuleProposalId.of("DEMO-R-0012"))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertSingleReason(e, "proposal_id", ValidationReason.WORK_RULE_PROPOSAL_ID_FORMAT));
     }
 }

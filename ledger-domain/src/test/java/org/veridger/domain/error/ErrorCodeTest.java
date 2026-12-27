@@ -125,6 +125,7 @@ class ErrorCodeTest {
                         java.util.Map.of(), cause),
                 new TransitionException(TransitionCode.TRANSITION_INVALID, List.of("a", "b"), cause),
                 new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("x"), cause),
+                new AdminException(AdminCode.UNAUTHORIZED, List.of(), cause),
                 new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), cause));
         for (LedgerException original : withCause) {
             assertThat(original.getCause()).as(original.getClass().getSimpleName()).isSameAs(cause);
@@ -132,7 +133,7 @@ class ErrorCodeTest {
             assertThat(wrapped.getCause()).as(original.getClass().getSimpleName()).isSameAs(cause);
             assertThat(wrapped.withDetails(java.util.Map.of("op", List.of("save"))).getCause()).isSameAs(cause);
         }
-        // the admin and lookup failures are made without a cause, and stay without one
+        // a lookup failure never has a cause, and an admin failure need not have one: they stay without one
         for (LedgerException original : List.of(new AdminException(AdminCode.UNAUTHORIZED, List.of()),
                 new LookupException(LookupCode.NOT_FOUND, List.of("a", "b")))) {
             assertThat(original.withDetails(extra).getCause()).isNull();

@@ -4,7 +4,19 @@
 // with fetch and swaps its content in place ("veridger:before-page", then "veridger:page"), with the history, the scroll
 // position and the focus of a full page load. Anything else (another origin, a file upload, a download) is left to the browser.
 
-import { appBase, showToast, removeToast } from "./dom.js";
+import { addressOf, appBase, parseJsonObject, showToast, removeToast } from "./dom.js";
+
+// The code of the server's refusal of a form whose token is gone (AdminCode).
+const CSRF_REJECTED = "CSRF_REJECTED";
+
+/** The code of a refusal that the server answered with, as a problem (JSON) or as its error page. */
+function refusalCode(response, text) {
+  if (/\bjson\b/.test(response.headers.get("content-type") || "")) {
+    const problem = parseJsonObject(text, "a refusal of the server");
+    return problem.ok ? problem.value.code : undefined;
+  }
+  return new DOMParser().parseFromString(text, "text/html").querySelector("[data-error-code]")?.dataset.errorCode;
+}
 
 /** Starts the navigation once for the document; a page without the navigation status (sign-in, setup) has none. */
 export function startNavigation() {
@@ -16,7 +28,7 @@ export function startNavigation() {
   const base = appBase();
   const detailPaths = ["specs/detail", "tasks/detail", "criteria/detail", "codes", "project-attributes",
     "tests/new"];
-  const pages = new Set([...navLinks.map((link) => new URL(link.href).pathname),
+  const pages = new Set([...navLinks.map((link) => addressOf(link.href)?.pathname),
     ...detailPaths.map((path) => new URL(path, base).pathname)]);
   const detailPrefixes = ["issues/", "milestones/", "deliverables/", "adrs/", "verifications/",
     "tests/", "tests/runs/"]
@@ -41,6 +53,15 @@ export function startNavigation() {
     return url.origin === base.origin && (pages.has(url.pathname)
       || detailPrefixes.some((prefix) => url.pathname.startsWith(prefix)
         && /^[^/]+$/.test(url.pathname.slice(prefix.length))));
+  }
+
+  // Numbers the entry that follows the current one in the history. The browser drops the entries that were ahead, so no way
+  // leads back to them and their scroll positions are dropped too.
+  function followingEntry() {
+    for (const entry of scrollPositions.keys()) {
+      if (entry > currentEntry) { scrollPositions.delete(entry); }
+    }
+    return ++nextEntry;
   }
 
   function clearNavError() {
@@ -239,7 +260,7 @@ export function startNavigation() {
       destination.hash = (body && response.redirected && form.dataset.spaAnchor) || url.hash;
       replacePage(incoming);
       if (entry === undefined && destination.href !== displayed.href) {
-        currentEntry = ++nextEntry;
+        currentEntry = followingEntry();
         window.history.pushState({ veridgerEntry: currentEntry }, "", destination);
       } else if (entry !== undefined) {
         currentEntry = entry;
@@ -299,7 +320,7 @@ export function startNavigation() {
         reportFailure(status.dataset.sessionExpired);
         return;
       }
-      if (response.status === 403 && text.includes("CSRF_REJECTED")) {
+      if (response.status === 403 && refusalCode(response, text) === CSRF_REJECTED) {
         reportFailure(status.dataset.csrfExpired);
         return;
       }
@@ -338,8 +359,8 @@ export function startNavigation() {
     if (!link || link.dataset.spaBypass === "true" || (link.target && link.target !== "_self") || link.hasAttribute("download")) {
       return;
     }
-    const url = new URL(link.href, window.location.href);
-    if (!isPage(url) || (url.hash && url.pathname === displayed.pathname && url.search === displayed.search)) { return; }
+    const url = addressOf(link.href);
+    if (!url || !isPage(url) || (url.hash && url.pathname === displayed.pathname && url.search === displayed.search)) { return; }
     event.preventDefault();
     if (!refusedWhileWriting()) { void navigate(url); }
   });
@@ -349,10 +370,10 @@ export function startNavigation() {
     if (event.defaultPrevented || !form.closest("#main")) { return; }
     const button = event.submitter;
     const method = (button?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase();
-    const action = new URL(button?.getAttribute("formaction") || form.getAttribute("action") || window.location.href, window.location.href);
+    const action = addressOf(button?.getAttribute("formaction") || form.getAttribute("action") || window.location.href);
     const target = button?.getAttribute("formtarget") || form.getAttribute("target") || "";
     const encoding = (button?.getAttribute("formenctype") || form.getAttribute("enctype") || "application/x-www-form-urlencoded").toLowerCase();
-    if ((target && target !== "_self") || action.origin !== base.origin
+    if (!action || (target && target !== "_self") || action.origin !== base.origin
         || !["get", "post"].includes(method) || encoding !== "application/x-www-form-urlencoded"
         || form.querySelector('input[type="file"]') || (method === "get" && !isPage(action))) { return; }
     event.preventDefault();
@@ -378,7 +399,7 @@ export function startNavigation() {
     if (!isPage(url)) { window.location.reload(); return; }
     let entry = event.state?.veridgerEntry;
     if (entry === undefined) {
-      entry = ++nextEntry;
+      entry = followingEntry();
       window.history.replaceState({ veridgerEntry: entry }, "", url);
     }
     if (url.pathname === displayed.pathname && url.search === displayed.search && displayed.hash !== url.hash) {

@@ -18,6 +18,7 @@
 <!--/*@thymesVar id="levels" type="java.util.List<org.veridger.domain.workrule.WorkRuleLevel>"*/-->
 <!--/*@thymesVar id="linkedProjects" type="java.util.List<java.lang.String>"*/-->
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="maxCanonicalBytes" type="java.lang.Integer"*/-->
 <!--/*@thymesVar id="pendingProposals" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.ProposalView>"*/-->
 <!--/*@thymesVar id="phases" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
 <!--/*@thymesVar id="preview" type="org.veridger.application.workrule.WorkRuleModels.PublishPreview"*/-->
@@ -34,6 +35,7 @@
 <!--/*@thymesVar id="renameSetForm" type="org.veridger.application.admin.WorkRuleScreens.RenameSetForm"*/-->
 <!--/*@thymesVar id="ruleSet" type="org.veridger.application.workrule.WorkRuleModels.RuleSetView"*/-->
 <!--/*@thymesVar id="rules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
+<!--/*@thymesVar id="settingsRefused" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="toRev" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="togglePreview" type="org.veridger.application.workrule.WorkRuleSetService.TogglePreview"*/-->
 <head th:replace="~{fragments :: head(${ruleSet.setCode() + ' — ' + ruleSet.name()})}"><title>Ledger admin</title></head>
@@ -64,7 +66,7 @@
 
   <!-- Shared set settings: Rename, Linked Projects, and All-Projects Global Toggle (with preview + re-auth) -->
   <section class="card" th:if="${ruleSet.state().name() == 'ACTIVE'}">
-    <details class="disclosure" th:open="${formErrorCode == 'REAUTH_REQUIRED' or formErrorCode == 'UNAUTHORIZED' or formErrorCode == 'RULES_LIMIT' or formErrorCode == 'CHANGED_SINCE_READ'}">
+    <details class="disclosure" th:open="${#bools.isTrue(settingsRefused)}">
       <summary th:text="#{rules.sets.settings}">Set settings &amp; global scope</summary>
 
       <form method="post" th:action="@{/rule-sets/{code}/rename(code=${ruleSet.setCode()})}" class="form-wide">
@@ -94,7 +96,7 @@
           <dt th:text="#{rules.publish.affectedCount}">Affected projects</dt>
           <dd class="num" th:text="${togglePreview.affectedProjectCount()}">0</dd>
           <dt th:text="#{rules.publish.byteUsage}">Max canonical bytes</dt>
-          <dd class="num" th:text="${togglePreview.maxObservedBytes()} + ' / 65536 B'">0 / 65536 B</dd>
+          <dd class="num" th:text="${togglePreview.maxObservedBytes()} + ' / ' + ${maxCanonicalBytes} + ' B'">0 / 65536 B</dd>
         </dl>
         <p th:if="${togglePreview.limitExceeded()}" class="alert alert-danger"
            th:text="#{rules.publish.limitExceeded(${#strings.listJoin(togglePreview.exceededProjects(), ', ')})}">

@@ -4,6 +4,7 @@
 // data-attrs (JSON: name -> values, and "<name>.main" -> main code); an attribute without stored values shows its default.
 // Attributes shown only while a flag is on (data-show-when), and the work rules enforcement with its guard.
 
+import { RULES_ENFORCEMENT, SWITCH } from "./states.js";
 import { parseJsonObject, setField } from "./dom.js";
 import { onModalOpen, setUnreadable } from "./modal.js";
 
@@ -20,7 +21,7 @@ function fillProjectAttributes(dialog, attrsJson) {
     field.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked = list.includes(box.value); });
     field.querySelectorAll("select:not([data-attr-main]), input:not([type=checkbox]):not([type=hidden])").forEach((input) => {
       if (parsed.ok && input.tagName === "SELECT" && input.hasAttribute("data-attr-flag")) {
-        input.value = list.includes("Y") ? "Y" : "N";
+        input.value = list.includes(SWITCH.ON) ? SWITCH.ON : SWITCH.OFF;
       } else {
         input.value = list.length > 0 ? list[0] : "";
       }
@@ -40,10 +41,10 @@ function syncRulesEnforceInfo(set) {
   const dialog = set.closest("dialog");
   const verifyRequired = !dialog || dialog.dataset.verifyRequired !== "false";
   const unacked = (dialog && dialog.dataset.unackedCount) || "0";
-  const checkOption = select.querySelector("option[value='CHECK']");
+  const checkOption = select.querySelector(`option[value='${RULES_ENFORCEMENT.CHECK}']`);
   if (checkOption) {
     checkOption.disabled = !verifyRequired;
-    if (!verifyRequired && select.value === "CHECK") { select.value = "NONE"; }
+    if (!verifyRequired && select.value === RULES_ENFORCEMENT.CHECK) { select.value = RULES_ENFORCEMENT.NONE; }
   }
   const guard = info.querySelector("[data-rules-check-guard]");
   if (guard) { guard.hidden = verifyRequired; }
@@ -54,15 +55,15 @@ function syncRulesEnforceInfo(set) {
       .replace("{0}", info.dataset.minHook)
       .replace("{1}", unacked);
   }
-  info.hidden = select.value !== "ACK" && select.value !== "CHECK" && verifyRequired;
+  info.hidden = select.value !== RULES_ENFORCEMENT.ACK && select.value !== RULES_ENFORCEMENT.CHECK && verifyRequired;
 }
 
 // An attribute shown only while a flag is on (data-show-when) is hidden while that flag is off.
 function syncProjectAttributes(root) {
   root.querySelectorAll("[data-project-attributes]").forEach((set) => {
     set.querySelectorAll("[data-show-when]").forEach((field) => {
-      const flag = set.querySelector("[data-attr-name='" + field.dataset.showWhen + "'] [data-attr-flag]");
-      field.hidden = flag ? flag.value !== "Y" : false;
+      const flag = set.querySelector(`[data-attr-name="${CSS.escape(field.dataset.showWhen)}"] [data-attr-flag]`);
+      field.hidden = flag ? flag.value !== SWITCH.ON : false;
     });
     syncRulesEnforceInfo(set);
   });
@@ -89,7 +90,7 @@ export function connectProjectAttributes(signal) {
     // A kind whose code suggests test cases turns them on when it is checked (the owner can still turn them off).
     if (target.matches("input[type=checkbox][data-suggest-tests='true']") && target.checked) {
       const flag = set.querySelector("[data-attr-name='test_cases'] [data-attr-flag]");
-      if (flag && flag.value !== "Y") { flag.value = "Y"; }
+      if (flag) { flag.value = SWITCH.ON; }
     }
     syncProjectAttributes(set.parentElement || set);
   }, { signal });

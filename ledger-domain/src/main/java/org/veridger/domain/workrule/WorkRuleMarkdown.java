@@ -14,7 +14,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
 
 /**
@@ -29,8 +29,6 @@ import org.veridger.domain.value.VisibleText;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class WorkRuleMarkdown {
 
-    public static final String LANG_EN = "en";
-    public static final String LANG_KO = "ko";
     public static final String HEADER_PREFIX = "<!-- veridger:work-rules ";
     static final String ADR = "ADR";
     static final String HEADER_SUFFIX = " -->";
@@ -46,8 +44,11 @@ public final class WorkRuleMarkdown {
         private static final Words KO = new Words("작업 규칙", "판(rules_rev)", "해시(rules_sha256)",
                 "적용 중인 작업 규칙이 없습니다.", "강도", "시점", "역할", "분류", "대체(overrides)", "출처 인용");
 
-        static Words of(String lang) {
-            return Objects.equals(LANG_KO, lang) ? KO : EN;
+        static Words of(ExportLanguage language) {
+            return switch (language) {
+                case EN -> EN;
+                case KO -> KO;
+            };
         }
     }
 
@@ -69,18 +70,6 @@ public final class WorkRuleMarkdown {
             composition = List.copyOf(composition);
             rules = List.copyOf(rules);
         }
-    }
-
-    /** Validates and normalizes the export language ({@code en} default, or {@code ko}). */
-    public static String parseLang(@Nullable String raw) {
-        String trimmed = VisibleText.text("lang", raw, false, true);
-        if (trimmed == null) {
-            return LANG_EN;
-        }
-        if (LANG_EN.equals(trimmed) || LANG_KO.equals(trimmed)) {
-            return trimmed;
-        }
-        throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, List.of(LANG_EN, LANG_KO), trimmed);
     }
 
     /** A title on one line: a title stored before titles had to be one line keeps its line breaks out of the heading. */
@@ -111,16 +100,15 @@ public final class WorkRuleMarkdown {
     }
 
     /** Renders the effective rules snapshot to deterministic Markdown text (LF, single trailing newline). */
-    public static String render(Snapshot snapshot, @Nullable String lang) {
-        String resolvedLang = parseLang(lang);
-        Words words = Words.of(resolvedLang);
+    public static String render(Snapshot snapshot, ExportLanguage language) {
+        Words words = Words.of(language);
         String sha = snapshot.rulesSha256() == null ? "-" : snapshot.rulesSha256();
         StringBuilder out = new StringBuilder();
         out.append(HEADER_PREFIX)
                 .append("project=").append(snapshot.projectId())
                 .append(" rules_rev=").append(snapshot.rulesRev())
                 .append(" rules_sha256=").append(sha)
-                .append(" lang=").append(resolvedLang)
+                .append(" lang=").append(language.token())
                 .append(HEADER_SUFFIX).append('\n');
         out.append('\n');
         out.append("# ").append(words.document()).append(": ").append(snapshot.projectId()).append('\n');
@@ -165,33 +153,36 @@ public final class WorkRuleMarkdown {
     }
 
     /** Renders the deterministic UTF-8 byte sequence (no BOM). */
-    public static byte[] renderBytes(Snapshot snapshot, @Nullable String lang) {
-        return render(snapshot, lang).getBytes(StandardCharsets.UTF_8);
+    public static byte[] renderBytes(Snapshot snapshot, ExportLanguage language) {
+        return render(snapshot, language).getBytes(StandardCharsets.UTF_8);
     }
 
-    /** Whether the bytes begin with a Veridger work-rules export header comment. */
+    /**
+     * Whether the bytes begin with a Veridger work-rules export header comment. The line may end with CR LF, as a checkout of the
+     * document may have it; {@link #read} takes a text whose line ends were normalized.
+     */
     public static boolean hasHeader(byte @Nullable [] bytes) {
         return firstLine(bytes).map(line -> line.startsWith(HEADER_PREFIX) && line.endsWith(HEADER_SUFFIX))
                 .orElse(false);
     }
 
-    /** Extracts the {@code lang} token from an exported file's header comment, if present and valid. */
-    public static Optional<String> headerLang(byte @Nullable [] bytes) {
+    /** The language of an exported file by its header comment, if present and valid. */
+    public static Optional<ExportLanguage> headerLang(byte @Nullable [] bytes) {
         Optional<String> line = firstLine(bytes);
         return line.flatMap(WorkRuleMarkdown::langOf);
     }
 
     /** The language that the header line {@code text} names, if it is one. */
-    static Optional<String> langOf(String text) {
+    static Optional<ExportLanguage> langOf(String text) {
         if (!text.startsWith(HEADER_PREFIX) || !text.endsWith(HEADER_SUFFIX)) {
             return Optional.empty();
         }
         String inner = text.substring(HEADER_PREFIX.length(), text.length() - HEADER_SUFFIX.length());
         for (String part : inner.split(" ")) {
             if (part.startsWith("lang=")) {
-                String value = part.substring("lang=".length());
-                if (LANG_EN.equals(value) || LANG_KO.equals(value)) {
-                    return Optional.of(value);
+                Optional<ExportLanguage> named = Tokens.find(part.substring("lang=".length()), ExportLanguage.values());
+                if (named.isPresent()) {
+                    return named;
                 }
             }
         }

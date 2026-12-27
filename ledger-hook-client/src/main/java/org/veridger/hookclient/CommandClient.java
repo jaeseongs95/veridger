@@ -8,6 +8,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -42,6 +43,9 @@ public final class CommandClient {
             // the tokens of a pipeline, and the settings of mcp-check
             "VERIDGER_CI_TOKEN", "VERIDGER_OIDC_TOKEN", "LEDGER_MCP_TOKEN", "LEDGER_SECRETS_DIRECTORY", "LEDGER_SECRETS_HOME",
             "LEDGER_SECRETS_INSTANCE", "ProgramData",
+            // the settings files, and the parts of them that are in effect
+            "SPRING_CONFIG_NAME", "SPRING_CONFIG_LOCATION", "SPRING_CONFIG_ADDITIONAL_LOCATION", "SPRING_CONFIG_IMPORT",
+            "SPRING_PROFILES_ACTIVE", "SPRING_PROFILES_DEFAULT", "SPRING_PROFILES_INCLUDE",
             // where node and python are, and what they need to start
             "PATH", "PATHEXT", "SystemRoot", "SystemDrive", "windir", "ComSpec", "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE",
             "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "USER", "LOGNAME", "USERNAME",
@@ -55,20 +59,24 @@ public final class CommandClient {
 
     /**
      * The system properties that a command uses besides the settings of the product, the one list of them: the certificates and the
-     * proxy of the connections that Java makes for the process.
+     * proxy of the connections that Java makes for the process, and the profiles of the settings files.
      */
     static final List<String> PROPERTIES = List.of(
             "javax.net.ssl.trustStore", "javax.net.ssl.trustStoreType", "javax.net.ssl.trustStoreProvider",
             "javax.net.ssl.trustStorePassword", "javax.net.ssl.keyStore", "javax.net.ssl.keyStoreType",
             "javax.net.ssl.keyStoreProvider", "javax.net.ssl.keyStorePassword",
             "https.proxyHost", "https.proxyPort", "http.proxyHost", "http.proxyPort", "proxyHost", "proxyPort", "http.nonProxyHosts",
-            "java.net.useSystemProxies");
+            "java.net.useSystemProxies",
+            "spring.profiles.active", "spring.profiles.default", "spring.profiles.include");
+
+    /** How the settings begin that name the settings files of a command, as an option or a property and as a variable. */
+    static final String SETTINGS_FILES = "spring.config.";
+    static final String SETTINGS_FILES_VARIABLE = "SPRING_CONFIG_";
 
     private static final int EXIT_FAILED = 1;
 
     private final ClientEnvironment environment;
     private final ResidentProcess processes = new ResidentProcess();
-    private final ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
 
     /** Whether the resident program runs this command line of {@code ledger-cli}. A request for help is no command. */
     public static boolean takes(String... arguments) {
@@ -87,6 +95,25 @@ public final class CommandClient {
         }
         return !Objects.equals(operands.getFirst(), TESTS_MIGRATE) || operands.size() == 1
                 || !DATABASE_STEPS.contains(operands.get(1));
+    }
+
+    /**
+     * Whether a command line can hold a secret, which {@code ledger-cli} then looks for itself: its refusal lists the commands of
+     * both sides, and the resident program knows those of its own side alone. An option that names one has a dot or the word
+     * {@code token} in its name, or a JDBC URL as its value.
+     */
+    public static boolean mayHoldSecret(String... arguments) {
+        for (String argument : arguments) {
+            if (argument.startsWith("--")) {
+                String option = argument.toLowerCase(Locale.ROOT);
+                int value = option.indexOf('=');
+                String name = value < 0 ? option : option.substring(0, value);
+                if (name.contains(".") || name.contains("token") || option.contains("jdbc:")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Runs the command, prints what it says and returns the exit code of the process. */
@@ -109,7 +136,9 @@ public final class CommandClient {
 
     private int run(StateFolder state, boolean alone, CommandRequest request, PrintStream out, PrintStream err)
             throws ResidentException, IOException {
-        Optional<ResidentAddress> live = finder(state).live();
+        ResidentFinder finder = finder(state);
+        ResidentClient client = client(finder);
+        Optional<ResidentAddress> live = finder.live();
         ResidentAddress address = live.isPresent() ? live.orElseThrow() : started(state, alone, null);
         try {
             return client.command(address, request, out, err);
@@ -125,9 +154,10 @@ public final class CommandClient {
      */
     private ResidentAddress started(StateFolder state, boolean alone, @Nullable ResidentAddress refused)
             throws ResidentException, IOException {
+        ResidentFinder finder = finder(state);
         try (FileSystem packed = FileSystems.newFileSystem(environment.clientJar())) {
             ResidentLauncher launcher = ResidentLauncher.of(state, environment,
-                    ResidentJar.of(packed.getPath(ResidentJar.FILE_NAME)), finder(state), client, processes,
+                    ResidentJar.of(packed.getPath(ResidentJar.FILE_NAME)), finder, client(finder), processes,
                     AddressFile.of(state.addressFile()));
             if (refused != null) {
                 launcher.awaitEndOf(refused, Deadline.none());
@@ -141,12 +171,17 @@ public final class CommandClient {
         return ResidentFinder.ofAnyBuild(AddressFile.of(state.addressFile()), processes);
     }
 
+    private static ResidentClient client(ResidentFinder finder) {
+        return new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS, finder);
+    }
+
     /** Ends the program of the state folder if there is one. The command is done, so a program that stays is told and nothing more. */
     private void endProgramOf(StateFolder state, PrintStream err) {
         try {
-            Optional<ResidentAddress> left = finder(state).live();
+            ResidentFinder finder = finder(state);
+            Optional<ResidentAddress> left = finder.live();
             if (left.isPresent()) {
-                client.stop(left.orElseThrow());
+                client(finder).stop(left.orElseThrow());
             }
         } catch (ResidentException | IOException failure) {
             err.println("ledger: the program that ran the commands before this one did not end: " + failure.getMessage());

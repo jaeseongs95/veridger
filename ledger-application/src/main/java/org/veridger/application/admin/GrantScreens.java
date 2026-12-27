@@ -31,6 +31,7 @@ import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.GrantPresetService.DeleteCommand;
 import org.veridger.application.admin.GrantPresetService.UpdateCommand;
 import org.veridger.domain.model.GrantPreset;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The access screen of the console ({@code /grants}): one page of the sessions in the order asked for, with what the list shows
@@ -160,7 +161,7 @@ public class GrantScreens {
             OwnerIdentity actor, FailurePage<Access> failure) {
         failure.show(() -> access(shown, author));
         String name = nameOf(Authors.of(author).value());
-        if (confirmName == null || !Objects.equals(confirmName.strip(), name)) {
+        if (!Objects.equals(VisibleText.token(confirmName), name)) {
             throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH, name);
         }
         grants.deleteSession(author, sessionNo, actor);

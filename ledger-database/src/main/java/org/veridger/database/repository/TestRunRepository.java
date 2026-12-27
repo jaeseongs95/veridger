@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -107,10 +108,10 @@ public class TestRunRepository {
      * and not bound: they are the predicates of the partial indexes of {@code test_run}, and a plan made without the bound values
      * could not use an index whose predicate it cannot prove.
      */
-    private static final String COUNTED_RUN = "u.state = '%s' AND u.publish_seq > tcm.linked_seq"
-            .formatted(TestRunState.PUBLISHED.name());
-    private static final String COUNTED_NON_CI_RUN = "%s AND u.source <> '%s'"
-            .formatted(COUNTED_RUN, TestRunSource.CI.name());
+    private static final String PUBLISHED_RUN = "u.state = '%s'".formatted(TestRunState.PUBLISHED.name());
+    private static final String PUBLISHED_NON_CI_RUN = "%s AND u.source <> '%s'".formatted(PUBLISHED_RUN, TestRunSource.CI.name());
+    private static final String COUNTED_RUN = PUBLISHED_RUN + " AND u.publish_seq > tcm.linked_seq";
+    private static final String COUNTED_NON_CI_RUN = PUBLISHED_NON_CI_RUN + " AND u.publish_seq > tcm.linked_seq";
 
     /**
      * How many of the newest counted runs of the milestone the first read of the flaky window looks into for each case, and how many
@@ -145,6 +146,13 @@ public class TestRunRepository {
             + "ORDER BY r.run_id DESC";
     private static final String FLAKY_OWN_SUFFIX = ") o WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
             + "AND tcm.case_id IN (:ids)";
+
+    /** The newest results of each earlier number of a case in the milestone. A retired number gets no more of them. */
+    private static final String EARLIER_PREFIX = "SELECT c.id, o.flaky_flag, o.publish_seq FROM test_case c CROSS JOIN LATERAL (";
+    private static final String EARLIER_RESULTS = "SELECT r.flaky_flag, u.publish_seq FROM test_result r "
+            + "JOIN test_run u ON u.id = r.run_id WHERE r.case_id = c.id AND u.project_id = :project "
+            + "AND u.milestone_id = :milestone AND %s ORDER BY u.publish_seq DESC";
+    private static final String EARLIER_SUFFIX = ") o WHERE c.id IN (:ids)";
 
     private static final int BATCH = 1000;
 
@@ -550,6 +558,22 @@ public class TestRunRepository {
         ps.setObject(first + 4, when);
     }
 
+    /**
+     * Gives the latest state of each case in a milestone to the number that the case has from now on. The results keep the number
+     * they were reported for, and {@link #flakyInWindow} reads them from there.
+     *
+     * @param newIds the new number of each case by the one it had
+     */
+    public void renumberCaseStates(String project, String milestone, Map<String, String> newIds) {
+        batchJdbc.batchUpdate("UPDATE test_case_state SET case_id = ? WHERE project_id = ? AND milestone_id = ? AND case_id = ?",
+                List.copyOf(newIds.entrySet()), BATCH, (ps, ids) -> {
+                    ps.setString(1, ids.getValue());
+                    ps.setString(2, project);
+                    ps.setString(3, milestone);
+                    ps.setString(4, ids.getKey());
+                });
+    }
+
     /** Deletes the latest-state rows of cases that are unlinked from a milestone. */
     public void deleteCaseStates(String project, String milestone, Collection<String> caseIds) {
         for (List<String> chunk : InLists.chunks(caseIds)) {
@@ -745,6 +769,7 @@ public class TestRunRepository {
      * its own results when at most {@link #RECENT_RUNS} of them count, else from the runs backwards until its window is full. So
      * neither a case with few results in the milestone walks all its runs, nor one with a long history there reads all of it. A
      * milestone that never published more than the newest runs has no more to read, however long the history of a case elsewhere is.
+     * The results that a renumbered case had under its earlier numbers go on behind its own.
      */
     public Map<String, Integer> flakyInWindow(String project, String milestone, Collection<String> caseIds, int window,
             boolean includeCi) {
@@ -774,6 +799,7 @@ public class TestRunRepository {
                     flags.putAll(flagsFromRuns(fromRuns, Integer.MAX_VALUE, project, milestone, longHistory, window));
                 }
             }
+            addEarlierNumbers(flags, project, milestone, chunk, window, includeCi);
             flags.forEach((id, found) -> {
                 if (!found.isEmpty()) {
                     out.put(id, found.stream().mapToInt(Integer::intValue).sum());
@@ -809,6 +835,57 @@ public class TestRunRepository {
                 .param("ids", caseIds)
                 .query((rs, _) -> new OwnResult(rs.getString(1), rs.getInt(2), rs.getLong(3))).list().stream()
                 .collect(Collectors.groupingBy(OwnResult::caseId));
+    }
+
+    /** Fills the windows of the renumbered cases with the counted results of their earlier numbers, which are all older. */
+    private void addEarlierNumbers(Map<String, List<Integer>> flags, String project, String milestone, List<String> caseIds,
+            int window, boolean includeCi) {
+        Map<String, String> earlier = earlierNumbers(project, caseIds.stream()
+                .filter(id -> flags.getOrDefault(id, List.of()).size() < window).toList());
+        if (earlier.isEmpty()) {
+            return;
+        }
+        Map<String, Long> linkedSeqs = jdbc.sql("SELECT case_id, linked_seq FROM test_case_milestone WHERE project_id = :project "
+                + "AND milestone_id = :milestone AND case_id IN (:ids)")
+                .param("project", project).param("milestone", milestone).param("ids", Set.copyOf(earlier.values()))
+                .query((rs, _) -> Map.entry(rs.getString(1), rs.getLong(2))).list().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        Map<String, List<OwnResult>> results = new HashMap<>();
+        String sql = sqlBuilder.wrapLateralLimit(EARLIER_PREFIX,
+                EARLIER_RESULTS.formatted(includeCi ? PUBLISHED_RUN : PUBLISHED_NON_CI_RUN), ":window", EARLIER_SUFFIX);
+        for (List<String> chunk : InLists.chunks(earlier.keySet())) {
+            jdbc.sql(sql).param("project", project).param("milestone", milestone).param("window", window).param("ids", chunk)
+                    .query((rs, _) -> new OwnResult(Objects.requireNonNull(earlier.get(rs.getString(1))), rs.getInt(2), rs.getLong(3)))
+                    .list().stream().filter(r -> r.publishSeq() > linkedSeqs.getOrDefault(r.caseId(), Long.MAX_VALUE))
+                    .forEach(r -> results.computeIfAbsent(r.caseId(), _ -> new ArrayList<>()).add(r));
+        }
+        results.forEach((id, found) -> {
+            List<Integer> all = new ArrayList<>(flags.getOrDefault(id, List.of()));
+            all.addAll(newest(found, window - all.size()));
+            flags.put(id, all);
+        });
+    }
+
+    /** The earlier numbers of the cases, also of those that were renumbered more than once, each with the case it is of now. */
+    private Map<String, String> earlierNumbers(String project, List<String> caseIds) {
+        Map<String, String> out = new HashMap<>();
+        Map<String, String> last = caseIds.stream().collect(Collectors.toMap(id -> id, id -> id));
+        while (!last.isEmpty()) {
+            Map<String, String> before = new HashMap<>();
+            for (List<String> chunk : InLists.chunks(last.keySet())) {
+                Map<String, String> of = last;
+                jdbc.sql("SELECT old_case_id, new_case_id FROM test_case_alias WHERE project_id = :project "
+                        + "AND new_case_id IN (:ids)").param("project", project).param("ids", chunk)
+                        .query((rs, _) -> Map.entry(rs.getString(1), Objects.requireNonNull(of.get(rs.getString(2))))).list()
+                        .forEach(alias -> before.put(alias.getKey(), alias.getValue()));
+            }
+            // a name that was given back in version 16 leads to itself
+            before.keySet().removeAll(out.keySet());
+            caseIds.forEach(before.keySet()::remove);
+            out.putAll(before);
+            last = before;
+        }
+        return out;
     }
 
     private static List<Integer> newest(List<OwnResult> results, int window) {

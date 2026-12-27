@@ -25,7 +25,7 @@ public class ItemStatusService {
      * A record at the console: its row version, its state, the states it can move to and the state it reopens to; and, for an
      * issue or task whose completion is held by the verification gate or the test gate, the state of that completion
      * ({@code completion}), why verification is missing ({@code verificationGap}, a {@code VerificationGap} name), and
-     * whether the test gate holds completion ({@code testsBlocked}, with unmet/member counts and head plan revision).
+     * whether the test gate holds completion ({@code testsBlocked}, with the counts of unmet and of all its test cases and their milestone).
      */
     public record Choices(String entity, String id, String state, long version, List<String> targets,
             @Nullable String reopen, @Nullable String completion, @Nullable String verificationGap,

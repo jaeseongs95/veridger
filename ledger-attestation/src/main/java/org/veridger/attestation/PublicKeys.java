@@ -9,6 +9,7 @@ import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -27,18 +28,20 @@ public final class PublicKeys {
 
     /**
      * Reads a key. Only a canonical Ed25519 key is accepted: the JDK must read the DER as such a key and write the
-     * same bytes back.
+     * same bytes back, and the text must be the one form base64 has for these bytes (with padding, and with no bits that a
+     * decoder leaves out), so that one key has one text.
      *
      * @throws AttestationException with reason {@code KEY_INVALID} for anything else (another algorithm, a private key,
-     *         trailing bytes, text that is not base64)
+     *         trailing bytes, text that is not canonical base64)
      */
     public static PublicKey decode(@Nullable String base64) {
         if (base64 == null) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
+        String text = base64.strip();
         byte[] der;
         try {
-            der = Base64.getDecoder().decode(base64.strip());
+            der = Base64.getDecoder().decode(text);
         } catch (IllegalArgumentException failure) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID, failure);
         }
@@ -50,7 +53,7 @@ public final class PublicKeys {
         } catch (InvalidKeySpecException | IllegalArgumentException failure) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID, failure);
         }
-        if (!Arrays.equals(key.getEncoded(), der)) {
+        if (!Arrays.equals(key.getEncoded(), der) || !Objects.equals(encode(key), text)) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
         return key;

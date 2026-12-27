@@ -204,6 +204,53 @@ public final class BadSpringCode {
         }
     }
 
+    public static class MadeAsAnObject extends MadeInTheMethod {
+
+        public MadeAsAnObject(String text) {
+            super(text);
+        }
+
+        public MadeAsAnObject() {
+            this("o");
+        }
+
+        static Object made() {
+            return new MadeAsAnObject();
+        }
+    }
+
+    public static class MadeForAField extends MadeInTheMethod {
+
+        static final Object MADE = new MadeForAField();
+
+        public MadeForAField(String text) {
+            super(text);
+        }
+
+        public MadeForAField() {
+            this("f");
+        }
+    }
+
+    public static class MadeByAnObject extends MadeInTheMethod {
+
+        public MadeByAnObject(String text) {
+            super(text);
+        }
+
+        public MadeByAnObject() {
+            this("i");
+        }
+    }
+
+    /** The bean method knows only the interface of what makes its bean. */
+    public static class PortFactory implements Supplier<Object> {
+        @Override
+        public Object get() {
+            return new MadeByAnObject();
+        }
+    }
+
     public static class GoodPort implements Port {
         @Override
         public String apply(int times) {
@@ -233,6 +280,22 @@ public final class BadSpringCode {
         @Bean
         Port madeElsewhere() {
             return MadeByAFactory.made();
+        }
+
+        @Bean
+        Port madeAsAnObject() {
+            return (Port) MadeAsAnObject.made();
+        }
+
+        @Bean
+        Port madeForAField() {
+            return (Port) MadeForAField.MADE;
+        }
+
+        @Bean
+        Port madeByAnObject() {
+            Supplier<Object> factory = new PortFactory();
+            return (Port) factory.get();
         }
 
         @Bean

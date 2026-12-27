@@ -89,6 +89,9 @@ class GrantAndDeliverableEdgeTest {
 
         assertThatThrownBy(() -> screens.deleteSession(AUTHOR.value(), 1L, null, GrantScreens.Narrowing.NONE, OWNER, UNREAD))
                 .satisfies(refusal("confirmName", ValidationReason.MUST_MATCH, AUTHOR.value()));
+        assertThatThrownBy(() -> screens.deleteSession(AUTHOR.value(), 1L, AUTHOR.value() + "\u000B", GrantScreens.Narrowing.NONE,
+                OWNER, UNREAD)).as("a control character is not cleaned away")
+                .satisfies(refusal("confirmName", ValidationReason.MUST_MATCH, AUTHOR.value()));
         assertThatThrownBy(() -> screens.deleteSession(null, 1L, "anything", GrantScreens.Narrowing.NONE, OWNER, UNREAD))
                 .satisfies(refusal("author", ValidationReason.REQUIRED));
         verify(grants, never()).deleteSession(anyString(), anyLong(), any());

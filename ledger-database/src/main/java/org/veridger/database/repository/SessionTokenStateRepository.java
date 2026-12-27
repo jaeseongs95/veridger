@@ -53,7 +53,8 @@ public class SessionTokenStateRepository {
 
     /** Updates {@code last_used_at} when the token is still active. */
     public void touchLastUsed(long id, Instant now) {
-        jdbc.sql("UPDATE session_token SET last_used_at = :now WHERE id = :id AND revoked_at IS NULL")
+        jdbc.sql("UPDATE session_token SET last_used_at = :now WHERE id = :id AND revoked_at IS NULL "
+                + "AND (expires_at IS NULL OR expires_at > :now)")
                 .param("now", UtcTime.toDb(now))
                 .param("id", id)
                 .update();

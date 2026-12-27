@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.NewFile;
@@ -18,6 +19,8 @@ import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
@@ -63,7 +66,7 @@ public final class DriverRegistrationFile {
         record Jdbc(Driver driver) {
         }
 
-        record Driver(String jar, String className, String sha256, Instant registeredAt) {
+        record Driver(@Nullable String jar, @Nullable String className, @Nullable String sha256, @Nullable Instant registeredAt) {
         }
     }
 
@@ -117,13 +120,37 @@ public final class DriverRegistrationFile {
         return file;
     }
 
-    /** The registered driver, absent when nothing is registered yet. */
+    /**
+     * The registered driver, absent when nothing is registered yet.
+     *
+     * @throws InfrastructureException DRIVER_INVALID when the file cannot be read as a registration: it is no YAML text, or a value
+     *         of the driver is missing
+     */
     public Optional<Entry> read() {
         if (!Files.isRegularFile(file)) {
             return Optional.empty();
         }
-        Document.Driver driver = YAML.readValue(file, Document.class).ledger().jdbc().driver();
-        return Optional.of(new Entry(driver.jar(), driver.className(), driver.sha256(), driver.registeredAt()));
+        Optional<Document.Driver> driver;
+        try {
+            JsonNode values = YAML.readTree(file).at("/ledger/jdbc/driver");
+            driver = values.isObject() ? Optional.of(YAML.treeToValue(values, Document.Driver.class)) : Optional.empty();
+        } catch (JacksonException e) {
+            throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
+                    List.of("the registration file " + file + " cannot be read"), e);
+        }
+        return Optional.of(driver.flatMap(DriverRegistrationFile::entry)
+                .orElseThrow(() -> new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of("the registration file "
+                        + file + " does not name the jar, the class-name, the sha256 and the registered-at of a driver"))));
+    }
+
+    /** The values of the driver, or none when one of them is missing. */
+    private static Optional<Entry> entry(Document.Driver driver) {
+        String jar = driver.jar();
+        String className = driver.className();
+        String sha256 = driver.sha256();
+        Instant registeredAt = driver.registeredAt();
+        return jar == null || className == null || sha256 == null || registeredAt == null ? Optional.empty()
+                : Optional.of(new Entry(jar, className, sha256, registeredAt));
     }
 
     /**

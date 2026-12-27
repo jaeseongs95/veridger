@@ -5,12 +5,12 @@ package org.veridger.servertool;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Objects;
 import lombok.Getter;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * {@link AutoCloseable} guard for a temporary file created during an atomic write or external command step: deletes the
@@ -49,7 +49,7 @@ public final class TemporaryFile implements AutoCloseable {
     @Override
     public void close() throws IOException {
         if (!moved) {
-            Files.deleteIfExists(path);
+            PinnedDirectory.discard(path);
         }
     }
 }

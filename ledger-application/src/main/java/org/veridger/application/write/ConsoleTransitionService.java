@@ -36,6 +36,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.SpecId;
 import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -222,10 +223,10 @@ public class ConsoleTransitionService {
             @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
             @Nullable String rulesWaivedReason) {
         Objects.requireNonNull(owner);
-        if (to == null || to.isBlank()) {
+        if (VisibleText.isBlank("to", to)) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
         }
-        if (reason == null || reason.isBlank()) {
+        if (VisibleText.token(reason).isEmpty()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
         WriteOperation.Answer<TransitionResult> answer = operation.answerAsConsole(new TransitionCommand(operationKey, entity, id,

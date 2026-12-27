@@ -1,29 +1,30 @@
-import java.util.concurrent.Callable
 import org.veridger.gradle.ConcurrentClasses
+import org.veridger.gradle.JarPathProperty
+import org.veridger.gradle.TestSuites
 
 // The system test of the packaged product: test code only (the suite of large tests, src/systemTest/java), no main
 // code, and no module depends on this one. The tests start the built jars of ledger-cli and ledger-mcp-server and the hook jar
 // as separate Java processes and reach the server with the MCP Java SDK client, against the local PostgreSQL instance.
 
-// the bootJar tasks of the two applications are looked up here, so the projects are configured first
 plugins {
     // the tests use the test PostgreSQL instance
     id("veridger.database-tests")
 }
 
-evaluationDependsOn(":ledger-cli")
-evaluationDependsOn(":ledger-server-tool")
-evaluationDependsOn(":ledger-mcp-server")
-evaluationDependsOn(":ledger-admin-web")
-
-// The built client hook (the light client ledger-client-hook.jar with the resident program next to it); the same arrangement as
-// in ledger-mcp-server (the stageHookRuntime task of the hook module).
-evaluationDependsOn(":ledger-client-resident")
-
-// The test adapter that a user of the product puts on the class path of their JUnit tests: a test runs such tests with its jar.
-evaluationDependsOn(":ledger-test-adapter")
+// The jars that the tests start, each from the module that builds it: the programs, the client hook (the light client
+// ledger-client-hook.jar with the resident program next to it), and the test adapter that a user of the product puts on the class
+// path of their JUnit tests.
+val startedJars = configurations.register("startedJars") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
 
 dependencies {
+    for (program in listOf(":ledger-cli", ":ledger-server-tool", ":ledger-mcp-server", ":ledger-admin-web")) {
+        startedJars(project(path = program, configuration = "programJar"))
+    }
+    startedJars(project(path = ":ledger-client-resident", configuration = "hookRuntime"))
+    startedJars(project(":ledger-test-adapter"))
     // The test database support: the settings of the database and the passwords read from their files, the name of a test
     // schema, and the PostgreSQL JDBC driver (a test fixture dependency: the tests connect as the owner to read the rows).
     systemTestImplementation(testFixtures(project(":ledger-database")))
@@ -34,46 +35,29 @@ dependencies {
     systemTestImplementation("tools.jackson.core:jackson-databind")
 }
 
-val hookRuntime = project(":ledger-client-resident").tasks.named<Copy>("stageHookRuntime")
-val cliJar = project(":ledger-cli").tasks.named<Jar>("bootJar")
-val serverToolJar = project(":ledger-server-tool").tasks.named<Jar>("bootJar")
-val mcpJar = project(":ledger-mcp-server").tasks.named<Jar>("bootJar")
-val adminJar = project(":ledger-admin-web").tasks.named<Jar>("bootJar")
-val adapterJar = project(":ledger-test-adapter").tasks.named<Jar>("jar")
-
 tasks.named<Test>("systemTest") {
-    dependsOn(cliJar, serverToolJar, mcpJar, adminJar, hookRuntime, adapterJar)
     // The classes share one installation (MCP server, admin web, CLI, resident hook). PackagedProductSystemTest installs, restarts
     // and stops one of its own. Each is on a schema and ports of its own, with pools of two connections. The child JVMs set how
     // many classes run at the same time. Fixed, also when -Pledger.test.forks is passed.
     ConcurrentClasses.fixed(this, 4)
     // Those programs together take several gigabytes, so the suite does not run beside the other test tasks but when they are done.
-    mustRunAfter(Callable {
-        rootProject.allprojects.map { other ->
-            other.tasks.withType<Test>().matching { it.path != path && it.name != "timedProcessTest" }
-        }
-    })
+    mustRunAfter(TestSuites.ofEveryModule(project) - path)
     // The paths are passed in, never guessed. The jars are inputs, so a change of a product jar runs the test again
-    // (the database is an input too, which is why the test is never up to date, see the root build).
-    inputs.files(cliJar, serverToolJar, mcpJar, adminJar, hookRuntime, adapterJar)
-    // the paths are resolved lazily at execution time so parallel IDE sync does not realize other projects' bootJar tasks
-    // without holding their project locks
-    val cliJarFile = cliJar.flatMap { it.archiveFile }
-    val serverToolJarFile = serverToolJar.flatMap { it.archiveFile }
-    val mcpJarFile = mcpJar.flatMap { it.archiveFile }
-    val adminJarFile = adminJar.flatMap { it.archiveFile }
-    val adapterJarFile = adapterJar.flatMap { it.archiveFile }
-    val hookJarFile = project(":ledger-client-resident").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
-    jvmArgumentProviders.add(CommandLineArgumentProvider {
-        listOf(
-            "-Dledger.cli.jar=${cliJarFile.get().asFile.absolutePath}",
-            "-Dledger.server-tool.jar=${serverToolJarFile.get().asFile.absolutePath}",
-            "-Dledger.mcp.jar=${mcpJarFile.get().asFile.absolutePath}",
-            "-Dledger.admin.jar=${adminJarFile.get().asFile.absolutePath}",
-            "-Dledger.hook.jar=${hookJarFile.get().asFile.absolutePath}",
-            "-Dledger.test-adapter.jar=${adapterJarFile.get().asFile.absolutePath}",
-        )
-    })
+    // (the database is an input too, which is why the test is never up to date, see DatabaseTestsPlugin).
+    for ((property, prefix) in mapOf(
+        "ledger.cli.jar" to "ledger-cli.",
+        "ledger.server-tool.jar" to "ledger-server-tool",
+        "ledger.mcp.jar" to "ledger-mcp-server",
+        "ledger.admin.jar" to "ledger-admin-web",
+        "ledger.hook.jar" to "ledger-client-hook",
+        "ledger.test-adapter.jar" to "ledger-test-adapter",
+    )) {
+        jvmArgumentProviders.add(objects.newInstance<JarPathProperty>().apply {
+            jars.from(startedJars)
+            propertyName = property
+            filePrefix = prefix
+        })
+    }
     // The version of the build: the served descriptions of the tools and the instructions carry it.
     systemProperty("ledger.test.project-version", project.version.toString())
     // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to verify

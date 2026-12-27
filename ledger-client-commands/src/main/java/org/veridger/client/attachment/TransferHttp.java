@@ -88,7 +88,6 @@ final class TransferHttp {
      */
     static final List<Duration> BUSY_WAITS = List.of(Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(4));
 
-    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
     /** A code is a token of the server; anything else in the field is not put in a message. */
     private static final Pattern CODE = Pattern.compile("[A-Z0-9_]{1,64}");
     /** The name of a field of the multipart body of a chunk. */
@@ -150,24 +149,13 @@ final class TransferHttp {
     }
 
     private final JsonMapper json;
+    /** The client with the connections of this process; a caller of a command may have given others ({@link HttpConnections}). */
     private final HttpClient client;
     private final Pause pause;
 
     /** The transfers of the product, which wait before a busy chunk is sent again. */
     static TransferHttp create(JsonMapper json, HttpClient client) {
         return new TransferHttp(json, client, Thread::sleep);
-    }
-
-    /** An HTTP client for the transfers with the connections of this process. */
-    static HttpClient client() {
-        return client(HttpConnections.ofThisProcess());
-    }
-
-    /** An HTTP client for the transfers. */
-    static HttpClient client(HttpConnections connections) {
-        HttpClient.Builder client = HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER);
-        connections.applyTo(client);
-        return client.build();
     }
 
     /** A request to {@code uri} that names the version of this program. */
@@ -242,7 +230,7 @@ final class TransferHttp {
         ResponseDeadline deadline = ResponseDeadline.after(wholeExchange);
         HttpResponse<InputStream> response;
         try {
-            response = client.send(within(deadline, request), HttpResponse.BodyHandlers.ofInputStream());
+            response = HttpConnections.client(client).send(within(deadline, request), HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException failure) {
             throw failed(base, failure.getClass().getSimpleName(), failure);
         } catch (IllegalArgumentException malformed) {

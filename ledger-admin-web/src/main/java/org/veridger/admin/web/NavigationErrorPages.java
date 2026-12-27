@@ -32,16 +32,16 @@ import org.springframework.web.servlet.ModelAndView;
 public class NavigationErrorPages implements HandlerExceptionResolver {
 
     private static final Map<String, String> HTTP_ERROR_KEYS = Map.of(
-            "NOT_FOUND", "error.page.http.NOT_FOUND",
-            "VALIDATION_FAILED", "error.page.http.VALIDATION_FAILED",
-            "HTTP_403", "error.page.http.HTTP_403",
-            "HTTP_405", "error.page.http.HTTP_405",
-            "HTTP_406", "error.page.http.HTTP_406",
-            "HTTP_413", "error.page.http.HTTP_413",
-            "HTTP_415", "error.page.http.HTTP_415",
-            "HTTP_500", "error.page.http.HTTP_500",
-            "HTTP_503", "error.page.http.HTTP_503",
-            "HTTP_OTHER", "error.page.http.HTTP_OTHER");
+            HttpErrorCode.NOT_FOUND.name(), "error.page.http.NOT_FOUND",
+            HttpErrorCode.VALIDATION_FAILED.name(), "error.page.http.VALIDATION_FAILED",
+            HttpErrorCode.HTTP_403.name(), "error.page.http.HTTP_403",
+            HttpErrorCode.HTTP_405.name(), "error.page.http.HTTP_405",
+            HttpErrorCode.HTTP_406.name(), "error.page.http.HTTP_406",
+            HttpErrorCode.HTTP_413.name(), "error.page.http.HTTP_413",
+            HttpErrorCode.HTTP_415.name(), "error.page.http.HTTP_415",
+            HttpErrorCode.HTTP_500.name(), "error.page.http.HTTP_500",
+            HttpErrorCode.HTTP_503.name(), "error.page.http.HTTP_503",
+            HttpErrorCode.HTTP_OTHER.name(), "error.page.http.HTTP_OTHER");
 
     private final MessageSource messages;
     private final LocaleResolver locales;

@@ -2,18 +2,14 @@
 
 package org.veridger.database.repository;
 
-import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -67,8 +63,6 @@ public class CriterionQueryRepository {
         public static final LinkCounts ZERO = new LinkCounts(0L, 0L, 0L);
     }
 
-    private static final int MAX_IN_CLAUSE = 1000;
-
     private static final String CRITERION = StateParameters.of(HistoryEntity.CRITERION);
     private static final String CREATIONS = StateParameters.of(HistoryOp.CREATE, HistoryOp.IMPORT);
 
@@ -86,109 +80,6 @@ public class CriterionQueryRepository {
     private static final String PAGE_SELECT_DATED = "SELECT c.id, " + MILESTONE_NAME
             + " AS milestone_name, c.milestone_id, c.goal_label, c.code, c.criterion_text, c.state, c.version, "
             + "dates.created_at, dates.updated_at ";
-    private static final String ARCHIVED_FILTER =
-            " AND (CAST(:archived AS INTEGER) IS NULL OR (:archived = 1 AND " + MilestoneRepository.CRITERION_ARCHIVED
-                    + ") OR (:archived = 0 AND " + MilestoneRepository.CRITERION_NOT_ARCHIVED + "))";
-    private static final String DATE_RANGE =
-            " AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR dates.created_at >= :createdFrom)"
-                    + " AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR dates.created_at < :createdUntil)"
-                    + " AND (CAST(:updatedFrom AS TIMESTAMP) IS NULL OR dates.updated_at >= :updatedFrom)"
-                    + " AND (CAST(:updatedUntil AS TIMESTAMP) IS NULL OR dates.updated_at < :updatedUntil)";
-
-    private static String datedFrom(String filterCond) {
-        return "FROM milestone_criterion c "
-                + "LEFT JOIN (SELECT h.entity_id, "
-                + "MIN(CASE WHEN h.op IN (" + CREATIONS + ") THEN h.occurred_at END) AS created_at, "
-                + "MAX(h.occurred_at) AS updated_at "
-                + "FROM history h WHERE h.entity = " + CRITERION + " AND h.entity_id IN "
-                + "(SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project" + filterCond
-                + ") GROUP BY h.entity_id) dates ON dates.entity_id = c.id "
-                + "WHERE c.project_id = :project" + filterCond + DATE_RANGE;
-    }
-
-    private static String undatedFrom(String filterCond) {
-        return "FROM milestone_criterion c WHERE c.project_id = :project" + filterCond;
-    }
-
-    private enum FilterShape {
-        NONE(ARCHIVED_FILTER),
-        STATE(ARCHIVED_FILTER + " AND c.state = :state"),
-        MILESTONE(ARCHIVED_FILTER + " AND c.milestone_id = :milestoneId"),
-        STATE_MILESTONE(ARCHIVED_FILTER + " AND c.state = :state AND c.milestone_id = :milestoneId");
-
-        final String countUndated;
-        final String countDated;
-        final String pageUndatedFirst;
-        final String pageUndatedAfter;
-        final String pageDatedDefaultFirst;
-        final String pageDatedDefaultAfter;
-        final String pageCreatedDescFirst;
-        final String pageCreatedDescAfterNull;
-        final String pageCreatedDescAfterAt;
-        final String pageCreatedAscFirst;
-        final String pageCreatedAscAfterNull;
-        final String pageCreatedAscAfterAt;
-        final String pageUpdatedDescFirst;
-        final String pageUpdatedDescAfterNull;
-        final String pageUpdatedDescAfterAt;
-        final String pageUpdatedAscFirst;
-        final String pageUpdatedAscAfterNull;
-        final String pageUpdatedAscAfterAt;
-
-        FilterShape(String filterCond) {
-            String undated = undatedFrom(filterCond);
-            String dated = datedFrom(filterCond);
-            this.countUndated = "SELECT COUNT(*) " + undated;
-            this.countDated = "SELECT COUNT(*) " + dated;
-            this.pageUndatedFirst = PAGE_SELECT_UNDATED + undated + " ORDER BY c.id DESC";
-            this.pageUndatedAfter = PAGE_SELECT_UNDATED + undated + " AND c.id < :after ORDER BY c.id DESC";
-            this.pageDatedDefaultFirst = PAGE_SELECT_DATED + dated + " ORDER BY c.id DESC";
-            this.pageDatedDefaultAfter = PAGE_SELECT_DATED + dated + " AND c.id < :after ORDER BY c.id DESC";
-            this.pageCreatedDescFirst = PAGE_SELECT_DATED + dated
-                    + " ORDER BY CASE WHEN created_at IS NULL THEN 1 ELSE 0 END, created_at DESC, c.id DESC";
-            this.pageCreatedDescAfterNull = PAGE_SELECT_DATED + dated
-                    + " AND created_at IS NULL AND c.id < :dateAfterId"
-                    + " ORDER BY CASE WHEN created_at IS NULL THEN 1 ELSE 0 END, created_at DESC, c.id DESC";
-            this.pageCreatedDescAfterAt = PAGE_SELECT_DATED + dated
-                    + " AND (created_at < :dateAfter OR (created_at = :dateAfter AND c.id < :dateAfterId) OR created_at IS NULL)"
-                    + " ORDER BY CASE WHEN created_at IS NULL THEN 1 ELSE 0 END, created_at DESC, c.id DESC";
-            this.pageCreatedAscFirst = PAGE_SELECT_DATED + dated
-                    + " ORDER BY CASE WHEN created_at IS NULL THEN 1 ELSE 0 END, created_at ASC, c.id ASC";
-            this.pageCreatedAscAfterNull = PAGE_SELECT_DATED + dated
-                    + " AND created_at IS NULL AND c.id > :dateAfterId"
-                    + " ORDER BY CASE WHEN created_at IS NULL THEN 1 ELSE 0 END, created_at ASC, c.id ASC";
-            this.pageCreatedAscAfterAt = PAGE_SELECT_DATED + dated
-                    + " AND (created_at > :dateAfter OR (created_at = :dateAfter AND c.id > :dateAfterId) OR created_at IS NULL)"
-                    + " ORDER BY CASE WHEN created_at IS NULL THEN 1 ELSE 0 END, created_at ASC, c.id ASC";
-            this.pageUpdatedDescFirst = PAGE_SELECT_DATED + dated
-                    + " ORDER BY CASE WHEN updated_at IS NULL THEN 1 ELSE 0 END, updated_at DESC, c.id DESC";
-            this.pageUpdatedDescAfterNull = PAGE_SELECT_DATED + dated
-                    + " AND updated_at IS NULL AND c.id < :dateAfterId"
-                    + " ORDER BY CASE WHEN updated_at IS NULL THEN 1 ELSE 0 END, updated_at DESC, c.id DESC";
-            this.pageUpdatedDescAfterAt = PAGE_SELECT_DATED + dated
-                    + " AND (updated_at < :dateAfter OR (updated_at = :dateAfter AND c.id < :dateAfterId) OR updated_at IS NULL)"
-                    + " ORDER BY CASE WHEN updated_at IS NULL THEN 1 ELSE 0 END, updated_at DESC, c.id DESC";
-            this.pageUpdatedAscFirst = PAGE_SELECT_DATED + dated
-                    + " ORDER BY CASE WHEN updated_at IS NULL THEN 1 ELSE 0 END, updated_at ASC, c.id ASC";
-            this.pageUpdatedAscAfterNull = PAGE_SELECT_DATED + dated
-                    + " AND updated_at IS NULL AND c.id > :dateAfterId"
-                    + " ORDER BY CASE WHEN updated_at IS NULL THEN 1 ELSE 0 END, updated_at ASC, c.id ASC";
-            this.pageUpdatedAscAfterAt = PAGE_SELECT_DATED + dated
-                    + " AND (updated_at > :dateAfter OR (updated_at = :dateAfter AND c.id > :dateAfterId) OR updated_at IS NULL)"
-                    + " ORDER BY CASE WHEN updated_at IS NULL THEN 1 ELSE 0 END, updated_at ASC, c.id ASC";
-        }
-
-        static FilterShape of(Filter filter) {
-            if (filter.state() != null && filter.milestoneId() != null) {
-                return STATE_MILESTONE;
-            }
-            if (filter.state() != null) {
-                return STATE;
-            }
-            return filter.milestoneId() != null ? MILESTONE : NONE;
-        }
-    }
-
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -205,36 +96,8 @@ public class CriterionQueryRepository {
     public KeysetPage<CriterionSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
             @Nullable Position after) {
         boolean dated = isDated(dates);
-        FilterShape shape = FilterShape.of(filter);
-        DateQuery.Column sort = dates.sort();
-        String sql;
-        if (!dated) {
-            sql = after == null ? shape.pageUndatedFirst : shape.pageUndatedAfter;
-        } else if (sort == null) {
-            sql = after == null ? shape.pageDatedDefaultFirst : shape.pageDatedDefaultAfter;
-        } else {
-            boolean updated = switch (sort) {
-                case CREATED -> false;
-                case UPDATED -> true;
-                case OCCURRED -> throw new IllegalArgumentException("unsupported criterion sort column: " + sort);
-            };
-            int seek = after == null ? 0 : after.at() == null ? 1 : 2;
-            sql = switch ((updated ? 6 : 0) + (dates.ascending() ? 3 : 0) + seek) {
-                case 0 -> shape.pageCreatedDescFirst;
-                case 1 -> shape.pageCreatedDescAfterNull;
-                case 2 -> shape.pageCreatedDescAfterAt;
-                case 3 -> shape.pageCreatedAscFirst;
-                case 4 -> shape.pageCreatedAscAfterNull;
-                case 5 -> shape.pageCreatedAscAfterAt;
-                case 6 -> shape.pageUpdatedDescFirst;
-                case 7 -> shape.pageUpdatedDescAfterNull;
-                case 8 -> shape.pageUpdatedDescAfterAt;
-                case 9 -> shape.pageUpdatedAscFirst;
-                case 10 -> shape.pageUpdatedAscAfterNull;
-                case 11 -> shape.pageUpdatedAscAfterAt;
-                default -> throw new IllegalStateException("unreachable criterion order key");
-            };
-        }
+        String sql = (dated ? PAGE_SELECT_DATED : PAGE_SELECT_UNDATED) + matching(filter, dates, dated) + place(dates, after)
+                + order(dates);
         JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("row_count", maxRows.value() + 1), project, filter, dates, dated);
         if (after != null) {
@@ -251,20 +114,78 @@ public class CriterionQueryRepository {
 
     public long count(ProjectId project, Filter filter, DateQuery dates) {
         boolean joinDates = dates.from() != null || dates.until() != null;
-        FilterShape shape = FilterShape.of(filter);
-        String sql = joinDates ? shape.countDated : shape.countUndated;
-        return bindMatching(jdbc.sql(sql), project, filter, dates, joinDates)
+        return bindMatching(jdbc.sql(countSql(filter, dates, joinDates)), project, filter, dates, joinDates)
                 .query(Long.class).single();
+    }
+
+    private static String countSql(Filter filter, DateQuery dates, boolean dated) {
+        return "SELECT COUNT(*) " + matching(filter, dates, dated);
     }
 
     private static boolean isDated(DateQuery dates) {
         return dates.sort() != null || dates.from() != null || dates.until() != null;
     }
 
+    /**
+     * The criteria that the filter lets through, for the list and its count, with the dates of each when they are asked for. A
+     * condition that is not given is not written, as in the list of the tasks.
+     */
+    private static String matching(Filter filter, DateQuery dates, boolean dated) {
+        Boolean archived = filter.archived();
+        String conditions = (archived == null ? "" : " AND " + (archived ? MilestoneRepository.CRITERION_ARCHIVED
+                : MilestoneRepository.CRITERION_NOT_ARCHIVED))
+                + (filter.state() == null ? "" : " AND c.state = :state")
+                + (filter.milestoneId() == null ? "" : " AND c.milestone_id = :milestoneId");
+        if (!dated) {
+            return "FROM milestone_criterion c WHERE c.project_id = :project" + conditions;
+        }
+        return "FROM milestone_criterion c "
+                + "LEFT JOIN (SELECT h.entity_id, "
+                + "MIN(CASE WHEN h.op IN (" + CREATIONS + ") THEN h.occurred_at END) AS created_at, "
+                + "MAX(h.occurred_at) AS updated_at "
+                + "FROM history h WHERE h.entity = " + CRITERION + " AND h.entity_id IN "
+                + "(SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project" + conditions
+                + ") GROUP BY h.entity_id) dates ON dates.entity_id = c.id "
+                + "WHERE c.project_id = :project" + conditions
+                + ItemListPages.range(dates.field(), dates.from() != null, dates.until() != null);
+    }
+
+    /** The criteria after the last one of the page before: those without the date of the order come after every one that has it. */
+    private static String place(DateQuery dates, @Nullable Position after) {
+        if (after == null) {
+            return "";
+        }
+        if (dates.sort() == null) {
+            return " AND c.id < :after";
+        }
+        String column = sortColumn(dates.sort());
+        String beyond = dates.ascending() ? " > " : " < ";
+        return after.at() == null
+                ? " AND " + column + " IS NULL AND c.id" + beyond + ":dateAfterId"
+                : " AND (" + column + beyond + ":dateAfter OR (" + column + " = :dateAfter AND c.id" + beyond + ":dateAfterId) OR "
+                        + column + " IS NULL)";
+    }
+
+    private static String order(DateQuery dates) {
+        if (dates.sort() == null) {
+            return " ORDER BY c.id DESC";
+        }
+        String column = sortColumn(dates.sort());
+        String direction = dates.ascending() ? " ASC" : " DESC";
+        return " ORDER BY CASE WHEN " + column + " IS NULL THEN 1 ELSE 0 END, " + column + direction + ", c.id" + direction;
+    }
+
+    private static String sortColumn(DateQuery.Column sort) {
+        return switch (sort) {
+            case CREATED -> "created_at";
+            case UPDATED -> "updated_at";
+            case OCCURRED -> throw new IllegalArgumentException("unsupported criterion sort column: " + sort);
+        };
+    }
+
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, boolean joinDates) {
-        Integer archived = filter.archived() == null ? null : filter.archived() ? 1 : 0;
-        spec = spec.param("project", project.value()).param("archived", archived, Types.INTEGER);
+        spec = spec.param("project", project.value());
         if (filter.state() != null) {
             spec = spec.param("state", filter.state().name());
         }
@@ -337,24 +258,15 @@ public class CriterionQueryRepository {
      * Batched counts of linked issues, specifications, and tasks for a page of criterion ids.
      */
     public Map<String, LinkCounts> linkCounts(@Nullable Collection<String> criterionIds) {
-        if (criterionIds == null || criterionIds.isEmpty()) {
-            return Map.of();
-        }
-        List<String> distinct = new ArrayList<>(new LinkedHashSet<>(criterionIds));
-        Set<String> asked = new HashSet<>(distinct);
         Map<String, LinkCounts> out = new HashMap<>();
-        for (int from = 0; from < distinct.size(); from += MAX_IN_CLAUSE) {
-            List<String> batch = distinct.subList(from, Math.min(from + MAX_IN_CLAUSE, distinct.size()));
+        for (List<String> chunk : InLists.chunks(criterionIds)) {
             jdbc.sql("SELECT criterion_id, COUNT(issue_id) AS issue_cnt, COUNT(spec_id) AS spec_cnt, "
                     + "COUNT(task_id) AS task_cnt FROM criterion_link WHERE criterion_id IN (:ids) "
                     + "GROUP BY criterion_id")
-                    .param("ids", batch)
+                    .param("ids", chunk)
                     .query(rs -> {
-                        String id = rs.getString("criterion_id");
-                        if (asked.contains(id)) {
-                            out.put(id, new LinkCounts(rs.getLong("issue_cnt"), rs.getLong("spec_cnt"),
-                                    rs.getLong("task_cnt")));
-                        }
+                        out.put(rs.getString("criterion_id"), new LinkCounts(rs.getLong("issue_cnt"), rs.getLong("spec_cnt"),
+                                rs.getLong("task_cnt")));
                     });
         }
         return out;

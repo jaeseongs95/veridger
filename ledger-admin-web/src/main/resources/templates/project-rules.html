@@ -166,7 +166,7 @@
             th:action="@{/projects/{id}/rules/sets/reorder(id=${project.id()})}" class="form-wide">
         <div class="form-field">
           <label for="reorder-codes" th:text="#{rules.linkedSets.reorderLabel}">Set order (comma-separated codes)</label>
-          <input id="reorder-codes" name="orderedCodes" type="text" required th:value="${setOrderForm.orderedCodes()}">
+          <input id="reorder-codes" name="orderedCodes" type="text" spellcheck="false" required th:value="${setOrderForm.orderedCodes()}">
           <input type="hidden" name="shown" th:value="${setOrderForm.shown()}">
         </div>
         <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.reorderBtn}">Update order</button>
@@ -185,7 +185,7 @@
           </div>
           <div class="form-field">
             <label for="link-set-order" th:text="#{rules.field.sortOrder}">Order (optional)</label>
-            <input id="link-set-order" name="sortOrder" type="number" min="0" max="999999">
+            <input id="link-set-order" name="sortOrder" type="number" inputmode="numeric" min="0" max="999999">
           </div>
         </div>
         <button type="submit" class="secondary btn-sm" th:text="#{rules.linkedSets.linkBtn}">Link set</button>

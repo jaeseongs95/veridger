@@ -459,12 +459,26 @@ public class WorkRuleReadRepository {
                 .query(Integer.class).single() > 0;
     }
 
-    /** Distinct authors who have already acknowledged {@code (projectId, revNo)}. */
-    public java.util.Set<String> ackedAuthorsAtRev(String projectId, long revNo) {
-        return java.util.Set.copyOf(jdbc.sql("SELECT DISTINCT author_id FROM work_rule_ack "
-                + "WHERE project_id = :project AND rev_no = :rev")
-                .param("project", projectId).param("rev", revNo)
-                .query((rs, _) -> rs.getString(1)).list());
+    /**
+     * For each project whose present revision holds a rule: how many authors with a live grant on the project at {@code now} have
+     * not acknowledged that revision. A project without such an author is absent.
+     */
+    public Map<String, Integer> unackedAuthorCounts(Instant now) {
+        Map<String, Integer> out = new LinkedHashMap<>();
+        jdbc.sql("SELECT h.project_id, COUNT(DISTINCT g.author_id) AS authors FROM project_rules_head h "
+                + "JOIN session_grant g ON g.project_id = h.project_id AND g.revoked_at IS NULL "
+                + "AND (g.expires_at IS NULL OR g.expires_at > :now) "
+                + "WHERE h.rev_no > 0 "
+                + "AND EXISTS (SELECT 1 FROM project_rules_rev_set s "
+                + "JOIN work_rule_rev_item i ON i.set_code = s.set_code AND i.rev_no = s.set_rev_no "
+                + "WHERE s.project_id = h.project_id AND s.rev_no = h.rev_no) "
+                + "AND NOT EXISTS (SELECT 1 FROM work_rule_ack a WHERE a.project_id = h.project_id "
+                + "AND a.author_id = g.author_id AND a.rev_no = h.rev_no) "
+                + "GROUP BY h.project_id")
+                .param("now", UtcTime.toDb(now))
+                .query((rs, _) -> Map.entry(rs.getString("project_id"), rs.getInt("authors"))).list()
+                .forEach(count -> out.put(count.getKey(), count.getValue()));
+        return out;
     }
 
     public Optional<AckRow> findAck(String projectId, String authorId, long revNo) {

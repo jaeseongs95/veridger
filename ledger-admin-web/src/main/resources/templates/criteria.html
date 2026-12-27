@@ -130,8 +130,7 @@
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{criteria.milestone}">Milestone</span>
               <span th:if="${#strings.isEmpty(c.milestone())}" class="muted" th:text="#{common.noneValue}">—</span>
-              <a th:unless="${#strings.isEmpty(c.milestone())}" class="criterion-milestone-link"
-                 th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}"
+              <a th:unless="${#strings.isEmpty(c.milestone())}" th:href="@{/criteria(project=${choice.selected()},milestone=${c.milestone()},archived=${filter.showsArchived() ? true : null})}"
                  th:title="${c.milestone()}" th:text="${c.milestone()}">v1.0</a>
             </td>
             <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><a class="code criterion-id-link" th:href="@{/criteria/detail(id=${c.id()})}"

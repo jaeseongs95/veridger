@@ -788,7 +788,6 @@ final class ToolDescriptionFingerprints {
 
     private static Object valueOf(Method member, Annotation annotation) {
         try {
-            member.setAccessible(true);
             return member.invoke(annotation);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("cannot read " + member + " of " + annotation.annotationType().getName(), e);

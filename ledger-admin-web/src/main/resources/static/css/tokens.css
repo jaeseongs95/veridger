@@ -49,11 +49,11 @@
     --accent-text: #ffffff;
     --focus-ring: #b45309;
 
-    /* Semantic states (bg / border >= 3:1 / text >= 4.5:1 / dot) */
+    /* Semantic states (bg / border >= 3:1 / text >= 4.5:1 / dot >= 3:1 on every surface it is drawn on) */
     --success-bg: #ecfdf5;
     --success-border: #15803d;
     --success-text: #065f46;
-    --success-dot: #10b981;
+    --success-dot: #15803d;
 
     --info-bg: #eff6ff;
     --info-border: #2563eb;
@@ -83,7 +83,7 @@
     --font-sans: "Pretendard Variable", "Pretendard", "Noto Sans KR", system-ui, -apple-system, "Segoe UI", Roboto;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas;
 
-    /* Type scale (10 steps, 12px .. 32px; minimum 12px) */
+    /* Type scale (9 steps, 12px .. 32px; minimum 12px) */
     --text-xs: 0.75rem;
     --text-sm: 0.8125rem;
     --text-md: 0.875rem;
@@ -92,7 +92,6 @@
     --text-lg: 1.125rem;
     --text-xl: 1.25rem;
     --text-2xl: 1.5rem;
-    --text-3xl: 1.75rem;
     --text-4xl: 2rem;
 
     /* Font weights (4 weights only) */
@@ -101,7 +100,7 @@
     --weight-semibold: 600;
     --weight-bold: 700;
 
-    /* Spacing scale (4px base, 10 steps) */
+    /* Spacing scale (4px base, 9 steps) */
     --space-1: 4px;
     --space-2: 8px;
     --space-3: 12px;
@@ -111,7 +110,6 @@
     --space-8: 32px;
     --space-10: 40px;
     --space-12: 48px;
-    --space-16: 64px;
 
     /* Control heights */
     --control-h: 40px;
@@ -143,6 +141,7 @@
     --sidebar-focus-ring: #fbbf24;
 
     /* Z-index layers */
+    /* what sticks inside a table, a list or a dialog: above what scrolls under it, below the page around it */
     --z-base: 1;
     --z-sticky: 10;
     --z-topbar: 20;
@@ -227,7 +226,7 @@
     --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
     --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
     --shadow-md: 0 12px 28px rgba(0, 0, 0, 0.48);
-    --shadow-scroll-edge: rgba(148, 163, 184, 0.28);
+    --shadow-scroll-edge: rgba(148, 163, 184, 0.26);
     --shadow-sticky-top: 0 -8px 18px -8px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(148, 163, 184, 0.18);
     /* a dark shadow on a dark page shows nothing: a light line marks the inner edge of a column that stays in place */
     --shadow-sticky-col-l: 6px 0 12px -6px rgba(0, 0, 0, 0.75), inset -1px 0 0 rgba(148, 163, 184, 0.28);

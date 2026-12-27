@@ -11,6 +11,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.veridger.hookclient.CallMemory;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.Wire;

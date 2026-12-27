@@ -95,7 +95,7 @@ class WorkRuleGatesTest {
     }
 
     private static void ackBoth(Scenario s, WorkRuleReadService read, WorkRuleWriteService ruleWrites) {
-        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null);
         ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
                 snap.rulesRev(), snap.rulesSha256()));
         ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
@@ -120,7 +120,7 @@ class WorkRuleGatesTest {
 
         // Publish rule 1 -> rev 1
         addAndPublishRule(s, "MUST", List.of("GENERAL"), "Always log", "Log all decisions");
-        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null);
         assertThat(snap.rulesRev()).isEqualTo(1L);
 
         // New write by AUTHOR is blocked with RULES_NOT_ACKNOWLEDGED and names the oldest hook that can acknowledge

@@ -33,7 +33,7 @@ dependencies {
 // scripts, the Dockerfile), so every file is an input but the folders that a tool or a build makes. The list is the one the scans
 // skip (SKIPPED_DIRECTORIES of SuppressionRulesTest); a test compares the two.
 tasks.named<Test>("test") {
-    inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
+    inputs.files(fileTree(rootDir) {
         exclude(
             "**/.git/**",
             "**/.gradle/**",

@@ -5,6 +5,10 @@ package org.veridger.application.read;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.VisibleText;
 
 /** The one meaning of a blank text in a filter of a read call (the filter is not given), and of a NULL long text (it is empty). */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -18,8 +22,20 @@ final class Texts {
         return text == null ? "" : text;
     }
 
-    /** The text, or null when it is null or blank (a pure function of its argument). */
+    /**
+     * The text, or null when it is null or blank (a pure function of its argument). A text with a control character is not blank: it
+     * stays, so that the filter refuses it or finds nothing by it and is never dropped.
+     */
     static @Nullable String nullIfBlank(@Nullable String text) {
-        return text == null || text.isBlank() ? null : text;
+        return VisibleText.token(text).isEmpty() ? null : text;
+    }
+
+    /** The project that a read is of, or a validation failure when none is given. */
+    static ProjectId requiredProject(@Nullable String raw) {
+        String project = VisibleText.text("project", raw, false, true);
+        if (project == null) {
+            throw ValidationException.invalid("project", ValidationReason.REQUIRED);
+        }
+        return ProjectId.of(project);
     }
 }

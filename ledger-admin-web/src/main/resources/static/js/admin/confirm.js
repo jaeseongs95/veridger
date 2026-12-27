@@ -29,13 +29,15 @@ export function expectName(id, expected) {
 /** Connects a typed-name confirmation form (form[data-confirm-form]). */
 export function connectConfirmName(form) {
   const input = form.querySelector("[data-confirm-name]");
+  const submit = form.querySelector("[data-confirm-submit]");
+  if (!input || !submit) { return; }
   const composing = onSettledInput(input, () => syncConfirmName(form));
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (composing() || isComposingKey(event))) { event.preventDefault(); }
   });
   form.addEventListener("submit", (event) => {
     syncConfirmName(form);
-    if (composing() || form.querySelector("[data-confirm-submit]").disabled) { event.preventDefault(); }
+    if (composing() || submit.disabled) { event.preventDefault(); }
   });
   syncConfirmName(form);
 }

@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
@@ -41,6 +40,7 @@ import org.veridger.commandline.NewTarget;
 import org.veridger.commandline.UsageException;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PrivateTemp;
 import org.veridger.testformat.IngestProblem;
 import org.veridger.testformat.TestNames;
@@ -319,7 +319,7 @@ public class TestsScanCommand implements Command {
             return;
         }
         try {
-            Files.deleteIfExists(path);
+            PinnedDirectory.discard(path);
         } catch (IOException failed) {
             // the scan itself is done; the private temporary file stays behind, and the log says why
             LOG.warn("The temporary scan file {} could not be deleted.", path, failed);

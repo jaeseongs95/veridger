@@ -5,6 +5,7 @@ package org.veridger.adapter.junit5;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -13,13 +14,16 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.ConfigurationParameters;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.launcher.TestExecutionListener;
 import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
+import org.veridger.adapter.junit5.ClassTemplateTests.TemplateTest;
 import org.veridger.adapter.junit5.RunResult.Outcome;
 
 /**
@@ -157,19 +161,26 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     private Outputs outputs = Outputs.NONE;
 
     /**
-     * What the last finished test plan of a JVM recorded for its outputs. The next plan that writes the same outputs goes on
-     * from it, whichever listener it has: a build that runs failed tests again starts a new launcher, which creates a new
+     * What a finished test plan recorded for its outputs. The next plan of the same thread goes on from it when it writes the same
+     * outputs, whichever listener it has: a build that runs failed tests again starts a new launcher, which creates a new
      * listener. A plan takes it when it starts and leaves its own when it ends, so a launch inside a test, which starts while
      * the plan of that test runs, never adds to the records of that plan.
      */
-    private record FinishedPlan(RunRecorder recorder, @Nullable RuntimeException fatalError) {
+    private record FinishedPlan(Outputs outputs, RunRecorder recorder, @Nullable RuntimeException fatalError) {
     }
 
-    /** The last finished plan of this JVM for each set of outputs. */
-    private static final Map<Outputs, FinishedPlan> FINISHED_PLANS = new ConcurrentHashMap<>();
+    /**
+     * The last finished plan of each thread that launches tests; a build that runs failed tests again does so from the same thread.
+     * One plan is kept, and only as long as its thread, for a JVM may run any number of them.
+     */
+    private static final Map<Thread, FinishedPlan> FINISHED_PLANS = Collections.synchronizedMap(new WeakHashMap<>());
 
-    /** The test plan that runs, with what its tests are read with. */
-    private record ActivePlan(Config config, JUnitTests tests, TestPlan plan) {
+    /**
+     * The test plan that runs, with what its tests are read with.
+     *
+     * @param inTemplates the tests of its class templates, which come into the plan with their invocations only
+     */
+    private record ActivePlan(Config config, JUnitTests tests, TestPlan plan, List<TemplateTest> inTemplates) {
     }
 
     private volatile @Nullable ActivePlan active;
@@ -185,8 +196,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             if (Objects.equals(outputs, Outputs.NONE)) {
                 return;
             }
-            FinishedPlan previous = FINISHED_PLANS.remove(outputs);
-            if (previous == null) {
+            FinishedPlan previous = FINISHED_PLANS.remove(Thread.currentThread());
+            if (previous == null || !Objects.equals(previous.outputs(), outputs)) {
                 recorder = new RunRecorder();
                 clearStaleOutputs(outputs);
             } else {
@@ -200,10 +211,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 Config config = Config.from(settings);
                 JUnitTests tests = new JUnitTests(config.projectRoot(), config.sourceRoots(), config.framework(),
                         recorder.collection());
-                active = new ActivePlan(config, tests, testPlan);
-                for (TestIdentifier root : testPlan.getRoots()) {
-                    JUnitTests.testsBelow(testPlan, root).forEach(id -> tests.add(id, testPlan));
-                }
+                active = new ActivePlan(config, tests, testPlan, tests.addAll(testPlan));
             } catch (RuntimeException failed) {
                 recordFatalLocked(failed);
                 throw failed;
@@ -254,6 +262,10 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
     /** Records a skip for every test at and below {@code skipped} that has no result of its own in this plan. */
     private void recordSkip(ActivePlan running, TestIdentifier skipped, @Nullable String reason) {
+        Set<String> planned = testsOf(running, skipped);
+        Set<String> withoutARun = templateTestsOf(running, skipped);
+        withoutARun.removeAll(planned);
+        recorder.addSkipAround(skipped, withoutARun, reason);
         for (TestIdentifier id : JUnitTests.testsBelow(running.plan(), skipped)) {
             TestEntry test = running.tests().add(id, running.plan());
             if (outcomesInCurrentPlan.putIfAbsent(id.getUniqueId(), Outcome.SKIP) == null) {
@@ -277,12 +289,26 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             switch (testExecutionResult.getStatus()) {
                 case SUCCESSFUL -> recorder.addSuccessAround(testIdentifier, passedIn(running, testIdentifier));
                 case ABORTED -> recordSkip(running, testIdentifier, messageOf(thrown));
-                case FAILED -> recorder.addFailureAround(testIdentifier, testsOf(running, testIdentifier), messageOf(thrown));
+                case FAILED -> recorder.addFailureAround(testIdentifier, allTestsOf(running, testIdentifier),
+                        messageOf(thrown));
             }
         });
     }
 
-    /** The names of the tests that a container holds, and of the test that the container is an invocation of. */
+    /** The names of the tests that a container holds, also of those whose runs never came into the plan. */
+    private static Set<String> allTestsOf(ActivePlan running, TestIdentifier container) {
+        Set<String> names = testsOf(running, container);
+        names.addAll(templateTestsOf(running, container));
+        return names;
+    }
+
+    /** The names of the tests of class templates at and below a container. */
+    private static Set<String> templateTestsOf(ActivePlan running, TestIdentifier container) {
+        return running.inTemplates().stream().filter(test -> test.isIn(container)).map(test -> running.tests().add(test).name())
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /** The names of the tests of the plan that a container holds, and of the test that the container is an invocation of. */
     private static Set<String> testsOf(ActivePlan running, TestIdentifier container) {
         Set<String> names = new LinkedHashSet<>();
         for (TestIdentifier id : JUnitTests.testsBelow(running.plan(), container)) {
@@ -335,7 +361,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             active = null;
             outcomesInCurrentPlan.clear();
             startNanosByUniqueId.clear();
-            FINISHED_PLANS.put(outputs, new FinishedPlan(recorder, fatalError));
+            FINISHED_PLANS.put(Thread.currentThread(), new FinishedPlan(outputs, recorder, fatalError));
             RuntimeException recordedFatal = fatalError;
             if (recordedFatal != null || finished == null) {
                 clearOutputsOnFatal(Objects.requireNonNull(recordedFatal));

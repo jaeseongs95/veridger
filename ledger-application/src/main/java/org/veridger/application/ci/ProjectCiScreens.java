@@ -36,6 +36,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
+import org.veridger.domain.value.WholeNumber;
 
 /**
  * Application screen service for {@code /projects/{id}/ci}: project-scoped CI upload tokens and vendor-neutral OIDC
@@ -127,7 +128,7 @@ public class ProjectCiScreens {
             OidcTrustPolicy existing = trustService.findById(policyId)
                     .filter(p -> Objects.equals(pid.value(), p.projectId()))
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("oidc_trust", policyId)));
-            long version = parseVersion(preserved.version());
+            long version = WholeNumber.required("version", preserved.version());
             return trustService.update(existing.id(), cmd, version, actor, stepUp::requireAndConsume);
         }
         return trustService.create(cmd, actor, stepUp::requireAndConsume);
@@ -152,7 +153,7 @@ public class ProjectCiScreens {
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
                         List.of("oidc_trust", policyId == null ? "" : policyId)));
         OidcTrustState next = parseRequiredState(stateText);
-        long version = parseVersion(versionText);
+        long version = WholeNumber.required("version", versionText);
         trustService.setState(existing.id(), next, version, actor, stepUp::requireAndConsume);
     }
 
@@ -261,18 +262,6 @@ public class ProjectCiScreens {
             return Integer.parseInt(days);
         } catch (NumberFormatException bad) {
             throw ValidationException.invalid("ttlDays", ValidationReason.NOT_AN_INTEGER, bad);
-        }
-    }
-
-    private static long parseVersion(@Nullable String raw) {
-        String version = VisibleText.token(raw);
-        if (version.isEmpty()) {
-            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
-        }
-        try {
-            return Long.parseLong(version);
-        } catch (NumberFormatException bad) {
-            throw ValidationException.invalid("version", ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 

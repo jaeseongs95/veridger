@@ -244,7 +244,7 @@ class MigrateCommandTest {
                     .extracting(row -> row.get("actor") + " " + row.get("detail"))
                     .containsExactly("cli:" + USER + " milestone_id=ms-a old_name=\"" + longName + "\" new_name=\""
                             + "v".repeat(100) + "\"", "cli:" + USER + " milestone_id=ms-b old_name=\" 1.0\" new_name=\"1.0 (2)\"",
-                            "cli:" + USER + " milestone_id=ms-d old_name=\" ev\u001b[2Jil\" new_name=\"ev[2Jil\"");
+                            "cli:" + USER + " milestone_id=ms-d old_name=\" ev\\u001B[2Jil\" new_name=\"ev[2Jil\"");
 
             RecordingOutput again = new RecordingOutput();
             assertThat(run(cli, database, again, "migrate").exitCode()).isZero();

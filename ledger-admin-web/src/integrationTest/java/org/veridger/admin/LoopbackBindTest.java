@@ -92,7 +92,7 @@ class LoopbackBindTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7742")
     @Test
-    @DisplayName("PCS-014: no management.server.port, one equal to server.port, or -1 (the endpoints are off) is accepted; a management port other than the server port stops the start with MANAGEMENT_PORT_SEPARATE naming both ports; the messages exist in English and Korean")
+    @DisplayName("PCS-014: no management.server.port, one equal to server.port, or -1 (the endpoints are off) is accepted; a management port other than the server port, or a free one (0) even beside a free server port, stops the start with MANAGEMENT_PORT_SEPARATE naming both ports; the messages exist in English and Korean")
     void pcs014_aSeparateManagementPortIsRefused() {
         ConfigurableWebServerFactory factory = mock(ConfigurableWebServerFactory.class);
         for (MockEnvironment accepted : List.of(new MockEnvironment().withProperty("server.port", "8865"),
@@ -102,6 +102,10 @@ class LoopbackBindTest {
             new LoopbackOnly(accepted).customize(factory);
         }
 
+        MockEnvironment free = new MockEnvironment().withProperty("server.port", "0").withProperty("management.server.port", "0");
+        assertThatThrownBy(() -> new LoopbackOnly(free).customize(factory)).as("two free ports are two ports")
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.MANAGEMENT_PORT_SEPARATE));
         MockEnvironment separate = new MockEnvironment().withProperty("server.port", "8865")
                 .withProperty("management.server.port", "9000");
         assertThatThrownBy(() -> new LoopbackOnly(separate).customize(factory)).isInstanceOfSatisfying(InfrastructureException.class,

@@ -27,6 +27,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Manages owner-defined reusable session permission presets ({@code grant_preset} + {@code grant_preset_scope}).
@@ -94,10 +95,10 @@ public class GrantPresetService {
 
     /** Updates a custom permission preset when {@code expectedVersion} matches the stored version. */
     public GrantPreset update(@Nullable UpdateCommand command, OwnerIdentity actor) {
-        if (command == null || command.presetId() == null || command.presetId().isBlank()) {
+        if (command == null || VisibleText.token(command.presetId()).isEmpty()) {
             throw ValidationException.invalid("presetId", ValidationReason.REQUIRED);
         }
-        String presetId = command.presetId().strip();
+        String presetId = VisibleText.token(command.presetId());
         ValidatedInput input = validateInput(command.name(), command.description(), command.scopes(),
                 command.defaultExpiryDays());
         return audit.recordFirst(actor, OwnerAction.GRANT_PRESET_EDIT, presetId, () -> {
@@ -128,10 +129,10 @@ public class GrantPresetService {
 
     /** Deletes a custom permission preset when {@code expectedVersion} matches; never modifies issued session grants. */
     public void delete(@Nullable DeleteCommand command, OwnerIdentity actor) {
-        if (command == null || command.presetId() == null || command.presetId().isBlank()) {
+        if (command == null || VisibleText.token(command.presetId()).isEmpty()) {
             throw ValidationException.invalid("presetId", ValidationReason.REQUIRED);
         }
-        String presetId = command.presetId().strip();
+        String presetId = VisibleText.token(command.presetId());
         audit.recordFirst(actor, OwnerAction.GRANT_PRESET_DEL, presetId, () -> {
             GrantPreset existing = repository.findById(presetId)
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("grant_preset", presetId)));
@@ -142,7 +143,7 @@ public class GrantPresetService {
                 throw Rows.versionConflict("grant_preset", presetId, command.expectedVersion(), existing.version());
             }
             return existing;
-        }, deleted -> "name=" + deleted.name() + " scopes=" + deleted.scopeCount());
+        }, deleted -> "name=" + AuditDetail.quoted(deleted.name()) + " scopes=" + deleted.scopeCount());
     }
 
     private record ValidatedInput(String name, String nameKey, @Nullable String description, List<Scope> scopes,
@@ -173,6 +174,6 @@ public class GrantPresetService {
     private static String auditDetail(String name, List<Scope> scopes, @Nullable Integer defaultExpiryDays) {
         String joined = scopes.stream().map(Scope::token).collect(Collectors.joining(","));
         String expiry = defaultExpiryDays == null ? "none" : defaultExpiryDays + "d";
-        return "name=" + name + " scopes=" + joined + " default_expiry=" + expiry;
+        return "name=" + AuditDetail.quoted(name) + " scopes=" + joined + " default_expiry=" + expiry;
     }
 }

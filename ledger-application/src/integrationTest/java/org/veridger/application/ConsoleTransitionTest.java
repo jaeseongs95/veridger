@@ -195,6 +195,11 @@ class ConsoleTransitionTest {
                 ValidationReason.REQUIRED);
         Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "short"),
                 ValidationCode.REASON_INVALID);
+        // a control character is refused as what it is and not taken for a field left empty
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "\t"),
+                ValidationCode.REASON_INVALID);
+        Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "\t", Scenario.REASON), "to",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
         Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, null, Scenario.REASON), "to",
                 ValidationReason.REQUIRED);
         Expect.refused(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "FIXED",

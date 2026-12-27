@@ -6,7 +6,7 @@ const {
   INTERRUPTED, NOT_FINISHED, RunFailure, RunRecorder, durationOf, outcomeOfError, reporterSettings, writeRun
 } = require('./veridger-run-recorder.js');
 
-const { Outcome } = manifest;
+const { Outcome, memberOf } = manifest;
 
 /** The words of Jest for a test that was skipped, by its source, by a filter or by itself. */
 const SKIPPED_STATUSES = new Set(['pending', 'skipped', 'disabled', 'todo']);
@@ -19,10 +19,10 @@ function classifyFailureOutcome(assertionResult) {
   const details = Array.isArray(assertionResult.failureDetails) ? assertionResult.failureDetails : [];
   for (const detail of details) {
     if (detail && typeof detail === 'object') {
-      if (detail.matcherResult) {
+      if (memberOf(detail, 'matcherResult')) {
         return Outcome.FAIL;
       }
-      if (outcomeOfError(detail.name || (detail.error && detail.error.name), null) === Outcome.ERROR) {
+      if (outcomeOfError(memberOf(detail, 'name') || memberOf(memberOf(detail, 'error'), 'name'), null) === Outcome.ERROR) {
         return Outcome.ERROR;
       }
     }
@@ -80,7 +80,7 @@ function fileFailure(testResult, hasFailedTest) {
   const fileMessage = typeof failureMessage === 'string' && failureMessage.trim().length > 0 ? failureMessage : null;
   if (testExecError) {
     const saysSomething = typeof testExecError !== 'object'
-      || [testExecError.message, testExecError.stack].some((text) => typeof text === 'string' && text.trim().length > 0);
+      || ['message', 'stack'].map((name) => memberOf(testExecError, name)).some((text) => typeof text === 'string' && text.trim().length > 0);
     return saysSomething || fileMessage === null ? testExecError : fileMessage;
   }
   return hasFailedTest ? null : fileMessage;

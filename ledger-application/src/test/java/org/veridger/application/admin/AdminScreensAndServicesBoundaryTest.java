@@ -389,7 +389,7 @@ class AdminScreensAndServicesBoundaryTest {
         projectService.edit(new ProjectService.EditCommand("P1", "NewName", "Desc", true, 1L,
                 List.of(new ProjectAttrInput("kind", List.of("WEB"), null))), owner);
         verify(audit).record(owner, OwnerAction.PROJECT_EDITED, "P1",
-                "name=NewName, description=Desc, active=true, kind=WEB");
+                "name=\"NewName\", description=\"Desc\", active=true, kind=WEB");
 
         // CommonCodeService: closed group (RULES_ENFORCEMENT) allows updating an existing code while keeping state ACTIVE
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);

@@ -316,7 +316,7 @@ public class CriterionVersionLinkService {
 
     private static String detail(Entry entry) {
         Link link = entry.link();
-        return "project=" + link.projectId() + " version_name=\"" + link.versionName() + "\" version_id="
+        return "project=" + link.projectId() + " version_name=" + AuditDetail.quoted(link.versionName()) + " version_id="
                 + orNone(link.versionId()) + " milestone_id=" + orNone(entry.milestoneId()) + " source="
                 + link.source().name() + " history_id=" + (link.historyId() == null ? NONE : link.historyId());
     }

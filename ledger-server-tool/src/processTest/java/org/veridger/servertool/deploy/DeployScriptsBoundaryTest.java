@@ -125,7 +125,8 @@ class DeployScriptsBoundaryTest {
         INVALID_TAG(text -> text.replace(TAG, "v1.02.3")),
         NO_ENTRIES(text -> text.lines().findFirst().orElseThrow() + "\n"),
         DOUBLE_ENTRIES(text -> text + text.lines().skip(1).map(line -> line + "\n").reduce("", String::concat)),
-        ENTRIES_WITH_A_PATH(text -> text.replace("  ledger-", "  ../ledger-"));
+        ENTRIES_WITH_A_PATH(text -> text.replace("  ledger-", "  ../ledger-")),
+        ENTRY_BEHIND_A_CARRIAGE_RETURN_IN_A_COMMENT(text -> text + "# x\r" + "0".repeat(64) + "  other.jar\n");
 
         private final UnaryOperator<String> sums;
 
@@ -291,7 +292,7 @@ class DeployScriptsBoundaryTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1488")
     @ParameterizedTest
     @MethodSource("installers")
-    @DisplayName("a release is downloaded over HTTPS only, from the address of its version or of the latest one, and checked like a local one")
+    @DisplayName("a release is downloaded over HTTPS only, with a limit of the time and of the size that fits each file, from the address of its version or of the latest one, and checked like a local one")
     void downloadedRelease(Installer installer, Shell shell) throws Exception {
         Path script = sandbox.copy(shell, installer.script);
         serve(signedRelease(installer, text -> text));
@@ -308,7 +309,8 @@ class DeployScriptsBoundaryTest {
         }
         assertThat(sandbox.requestedUrls()).isEqualTo(addresses);
         assertThat(sandbox.requests())
-                .allMatch(line -> line.contains("--proto =https --proto-redir =https --tlsv1.2 --max-redirs 5"));
+                .allMatch(line -> line.contains("--proto =https --proto-redir =https --tlsv1.2 --max-redirs 5 --connect-timeout 15 "));
+        assertThat(sandbox.requests()).allMatch(line -> line.contains(limits(installer, line)));
 
         Result other = sandbox.run(shell, script, downloadArguments(installer, "v1.2.4"));
         assertRefused(other);
@@ -321,6 +323,15 @@ class DeployScriptsBoundaryTest {
         Result absent = sandbox.run(shell, script, downloadArguments(installer, TAG));
         assertRefused(absent);
         assertThat(absent.output()).contains("failed to download " + installer.startedJar);
+    }
+
+    /** The most bytes, as the Java commands have them, and the most seconds for the file that the command line names. */
+    private static String limits(Installer installer, String line) {
+        if (!line.contains(".jar")) {
+            return "--max-filesize " + (line.contains("SHA256SUMS.sig") ? 16_384 : 1_048_576) + " --max-time 60 ";
+        }
+        return "--max-filesize " + (installer == Installer.SERVER ? HostUpdateApplyOptions.MAX_JAR_BYTES : 134_217_728L)
+                + " --max-time 1200 ";
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1489")
@@ -337,6 +348,7 @@ class DeployScriptsBoundaryTest {
         Result result = sandbox.run(shell, script, downloadArguments(Installer.SERVER, "latest"));
         assertThat(result.exitCode()).as(result.output()).isZero();
         assertThat(result.arguments()).anyMatch(argument -> argument.startsWith("--updater=") && argument.endsWith(updater));
+        assertThat(sandbox.requests()).last().asString().contains(updater, limits(Installer.SERVER, updater));
 
         serve(signedRelease(Installer.SERVER, text -> text + entry + entry));
         assertRefused(sandbox.run(shell, script, downloadArguments(Installer.SERVER, "latest")));
@@ -472,7 +484,7 @@ class DeployScriptsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1497")
     @ParameterizedTest
-    @EnumSource(value = WindowsScript.class, names = {"SERVER", "UPDATER"})
+    @EnumSource(WindowsScript.class)
     @DisplayName("a Windows script refuses local data of the user on a server, on a device, or with a special character")
     void refusedLocalData(WindowsScript windows) throws Exception {
         Path script = sandbox.copy(Shell.CMD, windows.script);
@@ -502,7 +514,7 @@ class DeployScriptsBoundaryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1498")
     @ParameterizedTest
-    @EnumSource(value = WindowsScript.class, names = {"SERVER", "UPDATER"})
+    @EnumSource(WindowsScript.class)
     @DisplayName("a Windows script runs for a user whose name has a comma")
     void userNameWithComma(WindowsScript windows) throws Exception {
         Path script = sandbox.copy(Shell.CMD, windows.script);

@@ -20,6 +20,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,6 +52,7 @@ import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.release.ChecksumVerifier;
 import org.veridger.release.ReleaseDownloadException;
 import org.veridger.release.ReleaseDownloader;
+import org.veridger.release.UpdateState;
 import org.veridger.testing.DirectoryLinks;
 
 @VeridgerKind("UNIT")
@@ -158,7 +160,7 @@ class HostUpdateApplyServiceTest {
         HostUpdateApplyResult result = fixture.run();
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.FAILED);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.FAILED);
         assertThat(Files.exists(fixture.updDir.resolve("request.properties"))).isFalse();
         assertThat(fixture.events).isEmpty();
     }
@@ -175,7 +177,7 @@ class HostUpdateApplyServiceTest {
         HostUpdateApplyResult result = fixture.run();
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.RECOVERY_REQUIRED);
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.RECOVERY_REQUIRED);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.RECOVERY_REQUIRED);
         assertThat(Files.exists(marker)).isTrue();
         assertThat(Files.exists(fixture.updDir.resolve("request.properties"))).isFalse();
         assertThat(fixture.events).isEmpty();
@@ -382,7 +384,7 @@ class HostUpdateApplyServiceTest {
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.SERVER_TOOL_JAR))).isEqualTo(NEW_TOOL);
         assertThat(Files.readString(fixture.lib.resolve(HostUpdateApplyService.INSTALLED_VERSION_FILE)).strip())
                 .isEqualTo("17.0.3");
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.SUCCEEDED);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.SUCCEEDED);
         assertThat(fixture.readStatus().targetVersion()).isEqualTo("17.0.3");
         assertThat(Files.exists(fixture.updDir.resolve("request.properties"))).isFalse();
         assertThat(Files.exists(fixture.stagedDir.resolve(DeployLayout.CLI_JAR))).isFalse();
@@ -432,7 +434,7 @@ class HostUpdateApplyServiceTest {
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
         assertThat(fixture.events).containsExactly("stop", "backup", "migrate", "start");
         assertThat(Files.exists(fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE))).isFalse();
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.SUCCEEDED);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.SUCCEEDED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7394")
@@ -447,7 +449,7 @@ class HostUpdateApplyServiceTest {
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
         assertThat(fixture.sleeps).isEqualTo(45);
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.SUCCEEDED);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.SUCCEEDED);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7395")
@@ -464,7 +466,7 @@ class HostUpdateApplyServiceTest {
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
         assertThat(result.succeeded()).isFalse();
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.ROLLED_BACK);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.ROLLED_BACK);
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.MCP_JAR))).isEqualTo(OLD_MCP);
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.ADMIN_JAR))).isEqualTo(OLD_ADMIN);
@@ -529,7 +531,7 @@ class HostUpdateApplyServiceTest {
         HostUpdateApplyResult result = fixture.run();
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.RECOVERY_REQUIRED);
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.RECOVERY_REQUIRED);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.RECOVERY_REQUIRED);
         assertThat(Files.exists(fixture.updDir.resolve("request.properties"))).isFalse();
     }
 
@@ -545,7 +547,7 @@ class HostUpdateApplyServiceTest {
         HostUpdateApplyResult result = fixture.run();
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.FAILED);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.FAILED);
         assertThat(fixture.events).containsExactly("stop", "backup", "start");
         assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
         assertThat(Files.exists(fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE))).isFalse();
@@ -581,11 +583,86 @@ class HostUpdateApplyServiceTest {
         HostUpdateApplyResult result = fixture.run();
 
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.RECOVERY_REQUIRED);
-        assertThat(fixture.readStatus().state()).isEqualTo(HostUpdateStatus.State.RECOVERY_REQUIRED);
+        assertThat(fixture.readStatus().state()).isEqualTo(UpdateState.RECOVERY_REQUIRED);
         assertThat(result.detail()).contains("backup-");
         assertThat(Files.exists(fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE))).isTrue();
         assertThat(Files.exists(fixture.updDir.resolve("request.properties"))).isFalse();
         assertThat(fixture.events).containsExactly("stop", "backup", "migrate", "stop");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8096")
+    @Test
+    @DisplayName("an update without a migration leaves a recovery marker alone that it did not write, and one that cannot be removed does not undo the update")
+    void aMarkerOfAnotherIsNoPartOfAnUpdateWithoutAMigration(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        Path marker = fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE);
+        fixture.atFirstStop = _ -> Files.createFile(Files.createDirectory(marker).resolve("not-empty"));
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(fixture.installedVersion()).hasContent("17.0.3");
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(NEW_CLI);
+        assertThat(marker).isNotEmptyDirectory();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8097")
+    @Test
+    @DisplayName("a rollback gives the installation the version back that it had, or none, so the same update can be tried again")
+    void aRollbackBringsTheVersionBack(@TempDir Path root) throws Exception {
+        for (String installed : new @Nullable String[] {"17.0.2", null}) {
+            Fixture fixture = new Fixture(root.resolve("installed-" + installed), installed, true);
+            for (String jar : HostUpdateApplyOptions.SERVER_JARS) {
+                writeJarWithManifestVersion(fixture.lib.resolve(jar));
+            }
+            fixture.stageRelease("17.2.0");
+            fixture.healthyAfterRollback = true;
+            fixture.probeFailure = new IllegalStateException("probe failure");
+            // as an update that fails after it has written its version
+            fixture.atFirstStop = _ -> Files.writeString(fixture.installedVersion(), "17.2.0\n");
+
+            assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+            if (installed == null) {
+                assertThat(fixture.installedVersion()).doesNotExist();
+            } else {
+                assertThat(fixture.installedVersion()).hasContent(installed);
+            }
+
+            fixture.probeFailure = null;
+            fixture.inRollback = false;
+            fixture.events.clear();
+            fixture.stageRelease("17.2.0");
+            assertThat(fixture.run().outcome()).as("the second try").isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8098")
+    @Test
+    @DisplayName("the health ceiling holds for the two services together: what the MCP server took is no longer there for the admin web")
+    void theCeilingHoldsForBothServicesTogether(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.healthCeiling = Duration.ofSeconds(12);
+        fixture.stageRelease("17.0.3");
+        fixture.mcpUpAtAttempt = 9;
+        fixture.adminNeverUp = true;
+        fixture.healthyAfterRollback = true;
+
+        HostUpdateApplyResult result = fixture.run();
+
+        assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+        assertThat(result.detail()).contains("Admin", "12s safety ceiling");
+        assertThat(fixture.sleeps).isEqualTo(12);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8099")
+    @Test
+    @DisplayName("a failure whose message is a path alone names its kind too")
+    void aFailureOfAFileNamesItsKind(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.adminStopFailure = new AccessDeniedException("/lib/veridger");
+        fixture.stageRelease("17.0.3");
+
+        assertThat(fixture.run().detail()).isEqualTo("AccessDeniedException: /lib/veridger");
     }
 
     private static final class Fixture {
@@ -615,6 +692,7 @@ class HostUpdateApplyServiceTest {
         int mcpFailStateAtAttempt;
         int mcpAutoRestartAtAttempt;
         int mcpRestartGrowthAtAttempt;
+        boolean adminNeverUp;
         boolean healthyAfterRollback;
         boolean rollbackAlwaysFailsStart;
         boolean inRollback;
@@ -749,6 +827,9 @@ class HostUpdateApplyServiceTest {
                             ? HostUpdateHealthProbe.ProbeResult.healthy()
                             : HostUpdateHealthProbe.ProbeResult.unhealthy("starting");
                 }
+                if (adminNeverUp) {
+                    return HostUpdateHealthProbe.ProbeResult.unhealthy("starting");
+                }
                 return HostUpdateHealthProbe.ProbeResult.healthy();
             };
 
@@ -805,6 +886,10 @@ class HostUpdateApplyServiceTest {
                 }
                 throw new ReleaseDownloadException(ReleaseDownloadException.Reason.HTTP_STATUS, 404, "not found");
             });
+        }
+
+        Path installedVersion() {
+            return lib.resolve(HostUpdateApplyService.INSTALLED_VERSION_FILE);
         }
 
         HostUpdateApplyResult run() {

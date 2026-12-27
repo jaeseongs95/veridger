@@ -258,7 +258,7 @@ class TestCaseToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10276")
     @Test
-    @DisplayName("ledger_batch takes the action and the entity of test_scope and test_tag in any case and an empty mode as INCLUDE, as it always has, although the schema lists one spelling; a value that is none of them is refused with its name")
+    @DisplayName("ledger_batch takes the action and the entity of test_scope and test_tag in any case and an empty mode as INCLUDE, as it always has and as the schema allows; a value that is none of them is refused with its name")
     void otherSpellingsStayValid(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         scenario.bean(MilestoneService.class).add(project, MILESTONE, null);

@@ -29,8 +29,9 @@ import org.veridger.testing.SourceRules;
 
 /**
  * Cross-module SQL and transaction rules (ARC-SQL): append-only tables derived from {@code dml-grants.sql} are never
- * mutated with UPDATE or DELETE in repository SQL, and every source set of every module declared in
- * {@code settings.gradle.kts} passes the shared {@link CodingScan} checks.
+ * mutated with UPDATE or DELETE by the main code, and every source set of every module declared in
+ * {@code settings.gradle.kts} passes the shared {@link CodingScan} checks. The migrations are not held to the first rule: they run
+ * as the owner of the schema and fill the columns that they add, also those of an append-only table.
  */
 @VeridgerKind("UNIT")
 class SqlRulesTest {
@@ -234,7 +235,7 @@ class SqlRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1706")
     @Test
-    @DisplayName("Repository and migration code never issues UPDATE or DELETE on append-only tables derived from dml-grants.sql")
+    @DisplayName("The main code of every module never issues UPDATE or DELETE on append-only tables derived from dml-grants.sql")
     void appendOnlyTablesHaveNoUpdateOrDeleteInMainJava() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
         Set<String> appendOnlyTables = parseAppendOnlyTables(Files.readString(root.resolve(DML_GRANTS_PATH)));

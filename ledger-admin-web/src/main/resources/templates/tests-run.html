@@ -144,7 +144,7 @@
                 <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{col.title}">Title</span>
                   <div>
-                    <a th:href="@{/tests/{id}(id=${res.caseId()})}" th:text="${res.title()}">Title</a>
+                    <a class="link-target" th:href="@{/tests/{id}(id=${res.caseId()})}" th:text="${res.title()}">Title</a>
                     <div th:if="${res.message() != null}" class="hint prewrap" th:text="${res.message()}">failure message</div>
                     <details th:if="${!#lists.isEmpty(res.parts())}">
                       <summary th:text="#{tests.runs.parts(${res.partCount()})}">Results by environment and value (3)</summary>

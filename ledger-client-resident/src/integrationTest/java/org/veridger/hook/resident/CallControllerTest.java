@@ -15,6 +15,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.hook.HookBeans;
+import org.veridger.hookclient.CallMemory;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.Wire;
@@ -26,7 +27,7 @@ class CallControllerTest {
     private static final long MIB = 1024L * 1024L;
 
     private final Wire wire = new Wire();
-    private final CallMemory memory = new CallMemory(4 * MIB, Duration.ofMillis(200));
+    private final CallMemory memory = CallMemory.ofHeap(4 * MIB, Duration.ofMillis(200));
     private final CallController controller = new CallController(HookBeans.service(), memory, wire);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9801")

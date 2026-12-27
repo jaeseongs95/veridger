@@ -15,6 +15,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.OwnedPath;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * A small text file of the state folder that the resident program replaces while others may read it: the address file
@@ -111,13 +112,18 @@ public final class StateFile {
 
     /** Writes the text, replacing the file that was there; the new file is made with the protection of {@code files}. */
     public void write(String text, OwnerOnlyFiles files) throws IOException {
-        Path temporary = file.resolveSibling(file.getFileName() + ".tmp-" + ProcessHandle.current().pid() + "-"
+        // by the real path of the folder, so that a link put in its way meanwhile is not followed when the file is deleted
+        Path temporary = PinnedDirectory.real(file).resolveSibling(file.getFileName() + ".tmp-" + ProcessHandle.current().pid() + "-"
                 + System.nanoTime());
         files.writeNew(temporary, text.getBytes(StandardCharsets.UTF_8));
         try {
             moveAtomic(temporary, file);
         } catch (IOException failure) {
-            Files.deleteIfExists(temporary);
+            try {
+                PinnedDirectory.discard(temporary);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
             throw failure;
         }
     }

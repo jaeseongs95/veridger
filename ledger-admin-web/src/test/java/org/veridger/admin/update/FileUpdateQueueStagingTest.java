@@ -26,6 +26,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.release.SemVer;
+import org.veridger.release.UpdateState;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
@@ -100,7 +101,7 @@ class FileUpdateQueueStagingTest {
         DirectoryLinks.createDirectoryLink(link, outside);
         Path steppingBack = link.resolve("..").resolve("update");
 
-        assertThat(queue(steppingBack).readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(queue(steppingBack).readStatus().state()).isEqualTo(UpdateState.UNKNOWN);
         assertThatThrownBy(() -> stage(steppingBack, jar)).isInstanceOf(IOException.class).hasMessageContaining("ancestor");
 
         assertThat(updates).isEmptyDirectory();

@@ -13,6 +13,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -55,7 +56,7 @@ public class Cursors {
 
     /** The position of {@code cursor}, or none for the first page (no cursor). */
     public Optional<Position> decode(@Nullable String cursor, PageCursor.Kind kind, Object filter) {
-        if (cursor == null || cursor.isBlank()) {
+        if (VisibleText.token(cursor).isEmpty()) {
             return Optional.empty();
         }
         PageCursor decoded = PageCursor.decode(cursor, kind);

@@ -3,6 +3,7 @@
 package org.veridger.testing;
 
 import com.sun.source.tree.CompilationUnitTree;
+import com.sun.source.tree.Tree;
 import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.Trees;
@@ -27,8 +28,13 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 final class JavaTrees {
 
-    /** One parsed file; the positions tell which of two places of it comes first. */
+    /** One parsed file, with the positions of what its tree holds. */
     record Source(Path file, CompilationUnitTree tree, SourcePositions positions) {
+
+        /** The line on which a part of the tree begins. */
+        long line(Tree part) {
+            return tree.getLineMap().getLineNumber(positions.getStartPosition(tree, part));
+        }
     }
 
     /** The files, parsed and not compiled. One that is no Java is an error and not a file without findings. */

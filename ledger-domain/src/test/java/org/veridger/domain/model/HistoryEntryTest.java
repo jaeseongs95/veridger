@@ -174,6 +174,20 @@ class HistoryEntryTest {
         assertThat(Expect.brokenRules(textEntry("a\nb", "S1", "p", REASON))).containsExactly(controlChar("entity_id", "U+000A"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8068")
+    @Test
+    @DisplayName("every other text of a history row is kept free of control and format characters where the row is written, and stays readable")
+    void everyTextOfARowIsCheckedWhereItIsWritten() {
+        String bad = "x\u202E";
+        HistoryEntry stored = new HistoryEntry(null, DomainFixtures.NOW, AuthorId.of("claude:me"), bad, ActorAssurance.DECLARED,
+                HistoryEntity.ISSUE, "E2E-I-0001", HistoryOp.TRANSITION, bad, bad, null, null, REASON, bad, null, null, REQUEST,
+                bad, bad);
+        assertThat(stored.evidenceUri()).isEqualTo(bad);
+        assertThat(Expect.brokenRules(stored)).containsExactlyInAnyOrder(controlChar("login", "U+202E"),
+                controlChar("from_state", "U+202E"), controlChar("to_state", "U+202E"), controlChar("evidence_uri", "U+202E"),
+                controlChar("source_ref", "U+202E"), controlChar("attachment_id", "U+202E"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7765")
     @Test
     @DisplayName("a history row that cannot be read for its text names the control or format character in it before any other reason")

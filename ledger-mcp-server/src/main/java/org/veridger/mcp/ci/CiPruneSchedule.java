@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.ci;
 
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -17,7 +18,7 @@ public class CiPruneSchedule {
 
     private final CiPruneService prune;
 
-    @Scheduled(fixedDelay = 900_000L, initialDelay = 120_000L)
+    @Scheduled(fixedDelay = 15, initialDelay = 2, timeUnit = TimeUnit.MINUTES)
     public void pruneExpired() {
         PruneCounts counts = prune.pruneBatch(CiPruneService.DEFAULT_BATCH_SIZE);
         if (counts.deletedJtis() > 0 || counts.deletedExchanges() > 0) {

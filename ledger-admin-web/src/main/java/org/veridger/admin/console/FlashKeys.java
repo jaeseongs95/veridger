@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import java.util.List;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -89,12 +90,8 @@ final class FlashKeys {
     }
 
     static FlashMessage rulePublished(PublishResult result) {
-        String affectedSummary = result.affectedProjects().stream()
-                .map(p -> p.projectId() + " (rev " + p.rulesRev() + ")")
-                .reduce((a, b) -> a + ", " + b)
-                .orElse("0");
         return new FlashMessage("rules.flash.published",
-                List.of(result.setCode(), result.setRevNo(), result.affectedProjects().size(), affectedSummary));
+                List.of(result.setCode(), result.setRevNo(), result.affectedProjects().size(), named(result.affectedProjects())));
     }
 
     static FlashMessage ruleReverted(RevertResult result) {
@@ -103,12 +100,14 @@ final class FlashKeys {
     }
 
     static FlashMessage ruleAllProjectsToggled(boolean enabled, List<AffectedProjectRev> affected) {
-        String affectedSummary = affected.stream()
-                .map(p -> p.projectId() + " (rev " + p.rulesRev() + ")")
-                .reduce((a, b) -> a + ", " + b)
-                .orElse("0");
         return new FlashMessage(enabled ? "rules.flash.allProjectsOn" : "rules.flash.allProjectsOff",
-                List.of(affected.size(), affectedSummary));
+                List.of(affected.size(), named(affected)));
+    }
+
+    /** The projects with their new revision, or 0 when there is none. */
+    private static String named(List<AffectedProjectRev> affected) {
+        return affected.isEmpty() ? "0" : affected.stream()
+                .map(p -> p.projectId() + " (rev " + p.rulesRev() + ")").collect(Collectors.joining(", "));
     }
 
     /**
@@ -119,8 +118,7 @@ final class FlashKeys {
         if (!unchecked.isEmpty()) {
             String summary = unchecked.stream()
                     .map(m -> m.ruleId() + " v" + m.verNo() + " (" + m.title() + ")")
-                    .reduce((a, b) -> a + ", " + b)
-                    .orElse("");
+                    .collect(Collectors.joining(", "));
             flash.addFlashAttribute("flashWarningKey", "status.rulesUncheckedWarning");
             flash.addFlashAttribute("flashWarningArgs", new Object[] {unchecked.size(), summary});
         }

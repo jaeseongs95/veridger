@@ -6,8 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -50,6 +48,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.client.ClientCommands;
 import org.veridger.client.ClientErrorCode;
 import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliMessages;
@@ -85,7 +84,7 @@ class OAuthAccessTokenProviderBoundaryTest {
             OAuthTokenCache cache = mockCache(locked);
 
             OAuthLogin provider = new OAuthLogin(new OAuthConfiguration().oauthAccessTokenProvider(JsonMapper.builder().build(), cache,
-                    signIns.callbacks(), Clock.systemUTC(), new SecureRandom(), HttpConnections.ofThisProcess()),
+                    signIns.callbacks(), Clock.systemUTC(), new SecureRandom(), HttpConnections.clientOfThisProcess()),
                     Calls.writing(new RecordingOutput(), messages()));
 
             assertThat(provider.login(server.endpoint("/mcp"))).isEqualTo("cached-token");
@@ -144,6 +143,51 @@ class OAuthAccessTokenProviderBoundaryTest {
                     OAuthAccessTokenProviderBoundaryTest::completeCallback), emptyFallback.endpoint("/mcp"));
             assertMetadataFailure(provider("null-fallback", Clock.systemUTC(),
                     OAuthAccessTokenProviderBoundaryTest::completeCallback), nullFallback.endpoint("/mcp"));
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10290")
+    @Test
+    @DisplayName("a server without a document for the path of the resource is asked for the one of the whole server")
+    void aResourceWithoutADocumentOfItsOwnHasTheOneOfTheServer() throws IOException {
+        try (StubServer server = new StubServer()) {
+            server.override("/.well-known/oauth-protected-resource/mcp", 404, "{}");
+            server.tokenResponse(200, token("access-root", "refresh-root"));
+
+            assertThat(provider("no-document-of-the-path", Clock.systemUTC(), OAuthAccessTokenProviderBoundaryTest::completeCallback)
+                    .login(server.endpoint("/mcp"))).isEqualTo("access-root");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10291")
+    @Test
+    @DisplayName("the metadata of an issuer with a path is read at the address of that issuer, where the name of the document stands before the path, and a server that has none there is asked for the one of the whole server")
+    void theMetadataOfAnIssuerWithAPathIsReadAtItsOwnAddress() throws IOException {
+        String document = "/.well-known/oauth-authorization-server";
+        for (String issuerPath : List.of("/tenant", "/tenant/")) {
+            try (StubServer server = new StubServer()) {
+                String origin = server.origin();
+                String issuer = origin + issuerPath;
+                server.override("/.well-known/oauth-protected-resource/mcp", 200,
+                        "{\"resource\":\"" + origin + "\",\"authorization_servers\":[\"" + issuer + "\"]}");
+                server.override(document + "/tenant", 200, "{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\"" + origin
+                        + "/authorize\",\"token_endpoint\":\"" + origin + "/token\",\"registration_endpoint\":\"" + origin
+                        + "/register\"}");
+                server.tokenResponse(200, token("access-tenant", "refresh-tenant"));
+
+                assertThat(provider("tenant" + issuerPath.length(), Clock.systemUTC(),
+                        OAuthAccessTokenProviderBoundaryTest::completeCallback).login(server.endpoint("/mcp"))).isEqualTo("access-tenant");
+                assertThat(server.requestedPaths()).contains(document + "/tenant").doesNotContain(document);
+            }
+        }
+        try (StubServer server = new StubServer()) {
+            server.override(document + "/tenant", 404, "{}");
+            server.override("/.well-known/oauth-protected-resource/mcp", 200, "{\"resource\":\"" + server.origin()
+                    + "\",\"authorization_servers\":[\"" + server.origin() + "/tenant\",\"" + server.origin() + "\"]}");
+            server.tokenResponse(200, token("access-whole", "refresh-whole"));
+
+            assertThat(provider("tenant-of-the-whole", Clock.systemUTC(), OAuthAccessTokenProviderBoundaryTest::completeCallback)
+                    .login(server.endpoint("/mcp"))).isEqualTo("access-whole");
         }
     }
 
@@ -395,7 +439,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     private OAuthLogin impatientProvider(String name) throws IOException {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), plainCache(name), signIns.callbacks(),
                 OAuthAccessTokenProviderBoundaryTest::completeCallback, Clock.systemUTC(), new SecureRandom(), Duration.ofSeconds(2),
-                HttpConnections.ofThisProcess()), Calls.writing(new RecordingOutput(), messages()));
+                HttpConnections.clientOfThisProcess()), Calls.writing(new RecordingOutput(), messages()));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9226")
@@ -559,7 +603,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     private OAuthLogin provider(OAuthTokenCache cache, RecordingOutput output,
             OAuthAccessTokenProvider.AuthorizationBrowser browser, Clock clock) {
         return new OAuthLogin(new OAuthAccessTokenProvider(JsonMapper.builder().build(), cache, signIns.callbacks(), browser, clock,
-                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.ofThisProcess()),
+                new SecureRandom(), OAuthAccessTokenProvider.HTTP_TIMEOUT, HttpConnections.clientOfThisProcess()),
                 Calls.writing(output, messages()));
     }
 
@@ -571,15 +615,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     }
 
     private static CliMessages messages() {
-        CliMessages messages = mock(CliMessages.class);
-        when(messages.get("mcp.oauth.done")).thenReturn("Sign-in complete");
-        when(messages.get("mcp.oauth.failed")).thenReturn("Sign-in failed");
-        when(messages.get("mcp.oauth.ignored")).thenReturn("Request ignored");
-        when(messages.get(eq("mcp.oauth.open"), anyString())).thenReturn("Opening authorization page");
-        when(messages.get(eq("mcp.oauth.cache.unavailable"), anyString(), anyString()))
-                .thenAnswer(invocation -> "Cache unavailable: " + invocation.getArgument(1) + " | "
-                        + invocation.getArgument(2));
-        return messages;
+        return CliMessages.of(ClientCommands.BASENAMES);
     }
 
     private static void assertMetadataFailure(OAuthLogin provider, URI resource) {

@@ -144,10 +144,13 @@ public enum TextRule {
         return VisibleText.text(fieldPath, raw, multiLine(), trimmed, max);
     }
 
-    /** As {@link #optional(String, String)} for a text that may be something else: {@code null} when it is too long for this field. */
+    /**
+     * As {@link #optional(String, String)} for a text that may be something else: {@code null} when it is too long for this field.
+     * A character that no field of these lines may hold is refused whatever the length.
+     */
     public @Nullable String fitting(String fieldPath, @Nullable String raw) {
-        String value = normalized(raw);
-        return value == null || value.codePointCount(0, value.length()) > max ? null : optional(fieldPath, raw);
+        String value = VisibleText.text(fieldPath, raw, multiLine(), trimmed);
+        return value == null || value.codePointCount(0, value.length()) > max ? null : value;
     }
 
     /**

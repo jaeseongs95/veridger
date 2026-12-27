@@ -20,13 +20,14 @@ import tools.jackson.databind.json.JsonMapper;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SchemaView(Object type, Map<String, SchemaView> properties, List<String> required,
         @Nullable Object additionalProperties, @Nullable String description, @JsonProperty("enum") List<String> allowed,
-        @Nullable SchemaView items, List<SchemaView> anyOf, @JsonProperty("$defs") Map<String, SchemaView> defs,
+        List<String> examples, @Nullable SchemaView items, List<SchemaView> anyOf, @JsonProperty("$defs") Map<String, SchemaView> defs,
         @JsonProperty("$ref") @Nullable String ref, @JsonProperty("const") @Nullable Object constant,
         List<SchemaView> allOf) {
 
     public SchemaView(Object type, @Nullable Map<String, SchemaView> properties, @Nullable List<String> required,
             @Nullable Object additionalProperties, @Nullable String description,
-            @Nullable List<String> allowed, @Nullable SchemaView items, @Nullable List<SchemaView> anyOf,
+            @Nullable List<String> allowed, @Nullable List<String> examples, @Nullable SchemaView items,
+            @Nullable List<SchemaView> anyOf,
             @Nullable Map<String, SchemaView> defs, @Nullable String ref, @Nullable Object constant,
             @Nullable List<SchemaView> allOf) {
         this.type = type;
@@ -35,6 +36,7 @@ public record SchemaView(Object type, Map<String, SchemaView> properties, List<S
         this.additionalProperties = additionalProperties;
         this.description = description;
         this.allowed = allowed == null ? List.of() : List.copyOf(allowed);
+        this.examples = examples == null ? List.of() : List.copyOf(examples);
         this.items = items;
         this.anyOf = anyOf == null ? List.of() : List.copyOf(anyOf);
         this.defs = defs == null ? Map.of() : Map.copyOf(defs);

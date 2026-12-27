@@ -17,6 +17,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,7 +52,7 @@ public class GetService {
         }
         Set<String> distinct = new LinkedHashSet<>();
         for (String raw : ids) {
-            if (raw == null || raw.isBlank()) {
+            if (raw == null || VisibleText.isBlank("ids", raw)) {
                 throw ValidationException.invalid("ids", ValidationReason.MUST_NOT_BE_BLANK);
             }
             distinct.add(raw);

@@ -99,6 +99,20 @@ class HostDatabaseUpdateBoundaryTest {
         assertThat(privateDirectory).doesNotExist();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10315")
+    @Test
+    @DisplayName("refuses a driver path that names no file, such as the root of a volume, before anything on the host changes")
+    void refusesADriverPathWithoutAFileName(CapturedOutput output) throws IOException {
+        writeSettings(settings.resolve("application.yaml"));
+        Path marker = Files.createFile(installed.resolve(MARKER));
+
+        assertThat(provision(dumpProgram("exit 0", "exit /b 0"), "secret-value", temp.toAbsolutePath().getRoot())).isOne();
+
+        assertThat(output.getErr()).contains("the JDBC driver is not a file");
+        assertThat(marker).exists();
+        assertThat(privateDirectory).doesNotExist();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9137")
     @Test
     @DisplayName("refuses tampered stored owner account names when loading host migration credentials")
@@ -390,6 +404,22 @@ class HostDatabaseUpdateBoundaryTest {
         Files.writeString(secretFile, "line1\rline2\n");
         assertThat(backup(installed, temp.resolve("bk-cr"))).isOne();
         assertThat(output.getErr()).contains("line breaks");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10312")
+    @Test
+    @DisplayName("an owner password whose stored bytes are no UTF-8 is refused before the backup program starts, not handed on with other characters")
+    void aDamagedOwnerPasswordIsRefused(CapturedOutput output) throws IOException {
+        writeSettings(settings.resolve("application.yaml"));
+        assertThat(provision(dumpProgram("exit 0", "exit /b 0"), "initial-secret")).isZero();
+        Files.createFile(installed.resolve(MARKER));
+        Files.write(privateDirectory.resolve("owner-password"), new byte[] {'p', 'w', (byte) 0xE9, '\n'});
+        Path backup = temp.resolve("bk-damaged");
+
+        assertThat(backup(installed, backup)).isOne();
+
+        assertThat(output.getErr()).contains("Refused unsafe host migration credentials");
+        assertThat(backup.resolve("backup.log")).as("the log of the program").doesNotExist();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9715")
@@ -925,9 +955,34 @@ class HostDatabaseUpdateBoundaryTest {
         return candidate;
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10313")
+    @Test
+    @DisplayName("provision reads no driver through a link: neither a folder above it nor the file itself may be one, and nothing is stored of what the link leads to")
+    void provisionReadsNoDriverThroughALink(CapturedOutput output) throws IOException {
+        writeSettings(settings.resolve("application.yaml"));
+        Path dump = dumpProgram("exit 0", "exit /b 0");
+        Path drivers = Files.createDirectory(temp.resolve("drivers"));
+        Files.copy(PostgresDriverJar.path(), drivers.resolve("driver.jar"));
+        Path linkedFolder = temp.resolve("linked-drivers");
+        createDirectoryLink(linkedFolder, drivers);
+        Path linkedFile = drivers.resolve("linked.jar");
+        createDirectoryLink(linkedFile, drivers);
+
+        for (Path driver : List.of(linkedFolder.resolve("driver.jar"), linkedFile)) {
+            assertThat(provision(dump, UUID.randomUUID().toString(), driver)).as("%s: %s", driver, output.getErr()).isOne();
+            assertThat(privateDirectory.resolve("postgresql.jar")).as("%s", driver).doesNotExist();
+        }
+        assertThat(provision(dump, UUID.randomUUID().toString(), drivers.resolve("driver.jar"))).isZero();
+        assertThat(privateDirectory.resolve("postgresql.jar")).hasSameBinaryContentAs(PostgresDriverJar.path());
+    }
+
     private int provision(Path dump, String secret) {
+        return provision(dump, secret, PostgresDriverJar.path());
+    }
+
+    private int provision(Path dump, String secret, Path driver) {
         String[] args = HostUpdateRun.with(HostUpdateRun.line("provision", "lib", installed, "etc", settings,
-                "driver-jar", PostgresDriverJar.path(), "pg-dump", dump, "owner-account", OWNER, "jdbc-url", URL,
+                "driver-jar", driver, "pg-dump", dump, "owner-account", OWNER, "jdbc-url", URL,
                 "app-account", APP), "--stdin");
         return HostUpdateRun.run(() -> new ByteArrayInputStream((secret + "\n").getBytes(UTF_8)), args);
     }

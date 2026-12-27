@@ -15,6 +15,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.OwnedPath;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * The copy of the resident program that actually runs. The running program keeps its jar open, and an open jar cannot be
@@ -65,15 +66,15 @@ public final class ResidentRuntime {
     }
 
     private void create(ResidentJar jar, Path copy) throws IOException {
-        Path partial = copy
+        Path partial = PinnedDirectory.real(copy)
                 .resolveSibling(ResidentJar.FILE_NAME + ".tmp-" + ProcessHandle.current().pid() + "-" + System.nanoTime());
         try {
-            files.writeNew(partial, Files.readAllBytes(jar.file()));
+            files.copyNew(jar.file(), partial);
             // without ATOMIC_MOVE, which would replace the copy that another client made and may run already
             Files.move(partial, copy);
         } catch (IOException failure) {
             try {
-                Files.deleteIfExists(partial);
+                PinnedDirectory.discard(partial);
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
             }

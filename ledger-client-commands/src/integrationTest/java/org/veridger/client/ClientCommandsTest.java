@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -102,5 +103,45 @@ class ClientCommandsTest {
         }
 
         assertThat(output.warnings()).singleElement().asString().startsWith("warning: the option -Djava.net.useSystemProxies has no effect");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10289")
+    @Test
+    @DisplayName("the certificates and the proxy that a caller gives start no other application: every command runs on the one that was made at the start")
+    void connectionsOfACallerStartNoOtherApplication() throws Exception {
+        Files.writeString(directory.resolve("data.bin"), "data");
+        AtomicInteger applications = new AtomicInteger();
+
+        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(),
+                _ -> applications.incrementAndGet())) {
+            for (Map<String, String> given : List.of(Map.<String, String>of(), Map.of("https.proxyHost", "proxy.example"),
+                    Map.of("javax.net.ssl.trustStoreType", "PKCS12"))) {
+                RecordingOutput output = new RecordingOutput();
+                assertThat(commands.run(new CommandRequest(List.of("attachments-prepare", "data.bin"), directory.toString(), "en",
+                        Map.of(), given, ""), output)).as("%s: %s", given, output.warnings()).isZero();
+            }
+        }
+
+        assertThat(applications).hasValue(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10320")
+    @Test
+    @DisplayName("a settings file that is missing or is no YAML refuses the command: the message names what is missing and shows nothing of the content, and the command does not run")
+    void settingsFilesThatCannotBeRead() throws Exception {
+        Files.writeString(directory.resolve("data.bin"), "data");
+        Files.writeString(directory.resolve("broken.yaml"), "ledger.mcp.token: \"the-secret\n  - [");
+
+        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(), _ -> { })) {
+            for (String file : List.of("absent.yaml", "broken.yaml")) {
+                RecordingOutput output = new RecordingOutput();
+                assertThat(commands.run(new CommandRequest(List.of("attachments-prepare", "data.bin", "--spring.config.location=" + file),
+                        directory.toString(), "en", Map.of(), Map.of(), ""), output)).as(file).isEqualTo(1);
+                assertThat(output.info()).as(file).isEmpty();
+                assertThat(output.warnings()).singleElement().asString().startsWith("The settings files of this command cannot be read: ")
+                        .doesNotContain("the-secret").satisfies(text -> assertThat(text.contains("absent.yaml"))
+                                .isEqualTo("absent.yaml".equals(file)));
+            }
+        }
     }
 }

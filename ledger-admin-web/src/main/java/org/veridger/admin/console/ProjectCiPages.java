@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
 
@@ -19,7 +20,8 @@ public class ProjectCiPages {
         Map<String, @Nullable Object> model = new LinkedHashMap<>(screen.attributes());
         model.put("stepUpVerified", stepUp.verified());
         model.put("stepUpMethod", stepUp.signInMethod());
-        model.put("returnTo", "/projects/" + projectId + "/ci");
+        model.put("returnTo", UriComponentsBuilder.fromPath("/projects/{id}/ci")
+                .encode().buildAndExpand(projectId).toUriString());
         return new PageModel(model, screen.sessions());
     }
 }

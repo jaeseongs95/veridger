@@ -215,6 +215,7 @@ class AdrRepositoryTest {
             assertThat(latch.await(30, TimeUnit.SECONDS)).as("released by the test within 30 seconds").isTrue();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted before the test released the transaction", e);
         }
     }
 }

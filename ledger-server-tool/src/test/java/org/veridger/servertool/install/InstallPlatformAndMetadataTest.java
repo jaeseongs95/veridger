@@ -16,12 +16,14 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.Attributes;
@@ -43,6 +45,7 @@ import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
 import org.veridger.commandline.testing.Calls;
 import org.veridger.commandline.testing.RecordingOutput;
+import org.veridger.commandline.testing.RequiresPosixPermissions;
 import org.veridger.commandline.testing.SwappedFile;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
@@ -50,6 +53,7 @@ import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
 import org.veridger.files.ServiceFileText;
+import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerCommand;
 import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.HostCommands;
@@ -536,6 +540,25 @@ class InstallPlatformAndMetadataTest {
         assertThat(SystemInstallPlatform.shellWord("")).isEqualTo("''");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8104")
+    @Test
+    @DisplayName("a temporary secret and its folder are neither overwritten nor deleted behind a link that has taken the place of the folder "
+            + "above them")
+    void cleansUpNothingBehindALink() throws IOException {
+        Path outside = Files.createDirectories(tempDir.resolve("outside").resolve("private"));
+        Path foreign = Files.writeString(outside.resolve("secret.tmp"), "foreign");
+        Path link = tempDir.resolve("lib");
+        DirectoryLinks.createDirectoryLink(link, tempDir.resolve("outside"));
+        Path folder = link.resolve("private");
+
+        assertThatThrownBy(() -> InstallFiles.wipeAndDelete(folder.resolve("secret.tmp"))).isInstanceOf(IOException.class)
+                .hasMessageContaining("symbolic link or reparse point");
+        assertThatThrownBy(() -> FolderRemoval.remove(folder)).isInstanceOf(IOException.class)
+                .hasMessageContaining("symbolic link or reparse point");
+
+        assertThat(foreign).hasContent("foreign");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7508")
     @Test
     @DisplayName("a file is never written below a linked folder, and no folder is made behind the link")
@@ -724,6 +747,98 @@ class InstallPlatformAndMetadataTest {
             assertThat(spec.stdinFile()).isNull();
             assertThat(spec.arguments()).doesNotContain("--stdin");
         });
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8141")
+    @Test
+    @DisplayName("a clean-up that fails neither hides the failure of the command nor keeps the folder of the secret from being removed")
+    void aFailedCleanUpHidesNothing() throws IOException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        Path jars = Files.createDirectory(tempDir.resolve("jars"));
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "acme", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/acme",
+                "C:/Java/bin/java.exe", jars, createFile(tempDir.resolve("winsw.exe"), "w"),
+                createFile(tempDir.resolve("pg.jar"), "drv"), "org.postgresql.Driver",
+                "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/acme", null,
+                9123, 9223, null, null, null, "jaeseongs95/veridger", null, null, null, root, true, true));
+        Files.createDirectories(plan.lib());
+
+        IOException failed = new IOException("the command failed");
+        assertThatThrownBy(() -> runnerWhoseCommand(secret -> {
+            blockTheDeletion(secret);
+            throw failed;
+        }).secretSetJdbcPassword(plan)).isSameAs(failed);
+        assertThat(failed.getSuppressed()).as("the file that could not be deleted").hasSize(1);
+        assertThat(plan.lib()).as("the folder is removed all the same").isEmptyDirectory();
+
+        assertThatThrownBy(() -> runnerWhoseCommand(InstallPlatformAndMetadataTest::blockTheDeletion).secretSetJdbcPassword(plan))
+                .as("a clean-up that fails after a command that did not").isInstanceOf(IOException.class);
+        assertThat(plan.lib()).isEmptyDirectory();
+    }
+
+    /** What a command does with the file of its secret. */
+    @FunctionalInterface
+    private interface SecretUse {
+        void with(Path secret) throws IOException;
+    }
+
+    private SystemInstallStepRunner runnerWhoseCommand(SecretUse use) {
+        HostCommands commands = spec -> {
+            use.with(Objects.requireNonNull(spec.stdinFile()));
+            return new CommandResult(0, "", "", false);
+        };
+        return new SystemInstallStepRunner(commands,
+                new SystemInstallPlatform(InstallPlatform.Kind.WINDOWS, commands, tempDir.resolve("sys32"), List.of()),
+                _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
+                Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
+    }
+
+    /** Puts a folder that is not empty in the place of the file, which no deletion of a file removes. */
+    private static void blockTheDeletion(Path secret) throws IOException {
+        Files.delete(secret);
+        Files.createFile(Files.createDirectory(secret).resolve("inside"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8105")
+    @Test
+    @RequiresPosixPermissions
+    @DisplayName("a secret for a command that runs as the service account stays in a file, in a folder, of the installing account alone: the command gets it as its standard input")
+    void theSecretOfAServiceCommandStaysWithTheInstaller() throws IOException, InterruptedException {
+        Path root = Files.createDirectory(tempDir.resolve("root"));
+        Path jars = Files.createDirectory(tempDir.resolve("jars"));
+        Path driver = createFile(tempDir.resolve("pg.jar"), "drv");
+        Path tools = Files.createDirectory(tempDir.resolve("tools"));
+        FileModes.apply(createFile(tools.resolve("runuser"), "#!/bin/sh"), FileModes.PRIVATE_DIRECTORY);
+        // there is no account of this name: a file could not be given to it either
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "no-such-account", InstallPlatform.Kind.LINUX, null, "/opt/jdk-25/bin/java",
+                jars, null, driver, "org.postgresql.Driver", "ledger_owner", "ledger_app",
+                "jdbc:postgresql://127.0.0.1:5432/acme", null, 9123, 9223, null, null,
+                null, "jaeseongs95/veridger", null, null, null, root, true, true));
+        Files.createDirectories(plan.lib());
+        List<String> seen = new ArrayList<>();
+
+        runnerThatLooksAtTheSecret(tools, seen).secretSetJdbcPassword(plan);
+
+        assertThat(seen).containsExactly("rw-------", "rwx------");
+        assertThat(plan.lib()).isEmptyDirectory();
+    }
+
+    /** The steps on a Linux host whose commands add the permissions of the file of their secret, and of its folder, to {@code seen}. */
+    private SystemInstallStepRunner runnerThatLooksAtTheSecret(Path tools, List<String> seen) {
+        HostCommands commands = spec -> {
+            Path secret = Objects.requireNonNull(spec.stdinFile());
+            for (Path path : List.of(secret, secret.getParent())) {
+                assertThat(Files.getOwner(path)).isEqualTo(Files.getOwner(tempDir));
+                seen.add(PosixFilePermissions.toString(Files.getPosixFilePermissions(path)));
+            }
+            assertThat(spec.arguments()).containsSequence("-u", "no-such-account", "--");
+            return new CommandResult(0, "", "", false);
+        };
+        return new SystemInstallStepRunner(commands,
+                new SystemInstallPlatform(InstallPlatform.Kind.LINUX, commands, null, List.of(tools)),
+                _ -> _ -> "top-secret-pw".toCharArray(), () -> _ -> new HostUpdateHealthProbe.ProbeResult(true, "UP"),
+                Clock.systemUTC(), SystemInstallStepRunner.DEFAULT_HEALTH_TIMEOUT);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7513")

@@ -71,7 +71,7 @@
       </div>
       <div class="filter-field">
         <label for="target" th:text="#{verifications.targetId}">Target id</label>
-        <input id="target" name="target" type="text" enterkeyhint="search" th:value="${filter.target()}" maxlength="120" aria-describedby="target-help">
+        <input id="target" name="target" type="text" spellcheck="false" enterkeyhint="search" th:value="${filter.target()}" maxlength="120" aria-describedby="target-help">
         <p id="target-help" class="hint field-help" th:text="#{verifications.targetId.help}">The exact id.</p>
       </div>
       <div class="filter-field">

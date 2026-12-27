@@ -199,7 +199,7 @@ repository publishes. Do not add a trust rule for it: trust rules are only for t
   the hook jar into `ledger-client-resident/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.
 - `dev/test-db/`: the Docker test database of the module tests (`compose.yaml`, its init script and the published test passwords).
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins, applied by id: `veridger.java-module` by every module, `veridger.database-tests` and `veridger.mutation-tests` by the modules that need them, `veridger.timed-process-tests` by the modules whose process tests hold a program to a real time limit (`ledger-client-resident`, `ledger-hook-client`), and `veridger.root-checks` by the root project. Besides `test` (small tests), `veridger.java-module` gives every module the test suites `integrationTest` (test database, Spring contexts), `processTest` (child processes), `repositoryScanTest` (repository files read as text) and `systemTest` (the packaged product), each in `src/<suite>/java` and run by `check`; a suite without that folder has no tests, and only `ledger-system-test` has system tests (see [Test suites](#test-suites)).
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins, applied by id: `veridger.java-module` by every module, `veridger.database-tests` and `veridger.mutation-tests` by the modules that need them, `veridger.timed-process-tests` by the modules whose process tests hold a program to a real time limit (`ledger-client-resident`, `ledger-hook-client`), and `veridger.root-checks` and `veridger.send` (the task `veridgerSend`, which sends the lists and results of the tests to a ledger) by the root project. Besides `test` (small tests), `veridger.java-module` gives every module the test suites `integrationTest` (test database, Spring contexts), `processTest` (child processes), `repositoryScanTest` (repository files read as text) and `systemTest` (the packaged product), each in `src/<suite>/java` and run by `check`; a suite without that folder has no tests, and only `ledger-system-test` has system tests (see [Test suites](#test-suites)).
 - `deploy/`: the installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) and the host updaters (`veridger-updater.sh`, `veridger-updater.cmd`).
 - The 1.x implementation (DBHub, Node and PostgreSQL functions) is not part of 2.x or later and is no longer in the tree. Its source is available at the tag `v1.1.0`.
 
@@ -239,14 +239,17 @@ Gradle property, it takes the token from the first line of the file.
 
 The repository checks compile the modules and their tests once, in the job `build`, before any test. Its build cache starts
 empty and goes to the test groups of Ubuntu and Windows as the artifact `compiled-modules`, so a group restores the compiled
-classes and runs its tests on its own system. The same job collects the libraries of all checks in a cache entry of the run,
-which the groups read as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), so a library is downloaded once in a run and
-not by every group. The next run of the branch starts with that entry and downloads only what is new; GitHub gives it to no
-other branch, except that an entry of `main` is there for every branch. When the build fails, no group starts and the required checks fail.
+classes and runs its tests on its own system. The same job packs the libraries of all checks into one encrypted file and puts
+it in a cache entry of the run (`.github/scripts/hand-over-libraries.sh`). The test groups and the SonarQube jobs unpack it and
+read it as a read-only dependency cache (`GRADLE_RO_DEP_CACHE`), so a library is downloaded once in a run and not by every job.
+A run that has no key for the file, as in a fork, uses the public repositories and its own entry. The next run of the branch
+starts with that entry and downloads only what is new; GitHub gives it to no other branch, except that an entry of `main` is
+there for every branch. When the build fails, no group starts and the required checks fail.
 
 The Gradle dependency cache of the workflows is saved only by runs on `main` (a push or a manual run), whose entries the
-runs of every branch and pull request restore. Every other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
-checks on `main`, so the cache that every run restores holds the dependencies of the latest release.
+runs of every branch and pull request restore. It holds no downloaded library: those are in the encrypted file alone. Every
+other run, pull requests included, only reads it. When a release is merged, `.github/workflows/main-checks.yml` runs the repository
+checks on `main`, so both caches that every run restores are those of the latest release.
 
 The README badges are refreshed by the same workflow after the merge, never on the release branch. Its `badges` job reads
 the merged release commit (the second parent of the merge commit on `main`) and refreshes the badges only when that commit
@@ -256,9 +259,10 @@ whose files it compared, with the GitHub Actions token of that job, the only job
 `develop` has moved in the meantime, the existing badges are kept. The badges therefore reach `main` with the next
 release, which is cut from `develop`; until then the README of `main` shows the analysis of the release before it.
 
-1. Before cutting or tagging a release, confirm the pre-release independent verification gate in the project ledger: every scope item of the target milestone (including carried-over blocking issues from earlier release lines) must hold independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking issues and zero unverified returned items in milestone readiness. On the release branch, raise `version` in `build.gradle.kts`, set the default version of the four installers
+1. Before cutting or tagging a release, confirm the pre-release independent verification gate in the project ledger: every scope item of the target milestone (including carried-over blocking issues from earlier release lines) must hold independent verification (`VERIFIED` or `MET`, never author self-reported `RESOLVED` or `COMPLETED` alone), with zero open blocking issues and zero unverified returned items in milestone readiness. On the release branch, raise `version` in `gradle.properties`, set the default version of the four installers
    (`VERSION=` in `install.sh` and `install-hook.sh`, `VI_VER` in `install.cmd`, `VH_VER` in `install-hook.cmd`) to the same
    release, and add `docs/release-notes/<version>.md`. The release verification test fails when the scripts and the build disagree.
+   The date in its title is a draft until the release is published: write the expected day and correct it in step 5 if it differs.
    Have the release note independently verified for public security hygiene and factual accuracy before tagging or publishing.
    The MCP tool descriptions need no step of their own: their version marker follows `version`, and only a tool whose
    SHA-256 fingerprint test fails is reviewed (see [Description review gate](mcp.md#description-review-gate)).
@@ -268,7 +272,7 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
    note. Two jobs run: `build` has no signing key, only the read login of the package mirror; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
    `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
-   `V<n>__*.sql` of the tag, then the five jars and the six scripts) and hands the files over as an artifact. `sign` uses the
+   `V<n>__*.sql` of the tag, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.

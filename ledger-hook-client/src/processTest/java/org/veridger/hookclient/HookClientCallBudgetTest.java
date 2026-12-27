@@ -129,7 +129,7 @@ class HookClientCallBudgetTest {
         try {
             ResidentAddress address = new ResidentAddress(slow.getAddress().getPort(), ProcessHandle.current().pid(), 0L, "b",
                     SECRET);
-            ResidentClient client = new ResidentClient(new Wire(), Integer.MAX_VALUE);
+            ResidentClient client = new ResidentClient(new Wire(), Integer.MAX_VALUE, _ -> true);
 
             assertThatThrownBy(() -> client.call(address, CALL, Deadline.after(0))).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time before the resident hook program was asked");
@@ -187,7 +187,7 @@ class HookClientCallBudgetTest {
                 }
             });
             ResidentAddress address = new ResidentAddress(server.getLocalPort(), ProcessHandle.current().pid(), 0L, "b", SECRET);
-            ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
+            ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS, _ -> true);
 
             assertThatThrownBy(() -> client.call(address, CALL, Deadline.after(HookClient.CALL_BUDGET_MILLIS)))
                     .isInstanceOf(ResidentException.class).isNotInstanceOf(ResidentUnreachableException.class)

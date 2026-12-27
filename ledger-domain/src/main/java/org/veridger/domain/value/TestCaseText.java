@@ -124,7 +124,10 @@ public final class TestCaseText {
         return codes;
     }
 
-    /** The code of one tag that a caller names, read as {@link #tagCodes} reads each. */
+    /**
+     * The code of one tag that a caller names, read as {@link #tagCodes} reads each. It looks up a tag that is there, so a code of
+     * another form is not refused for its form ({@link #requiredTagCode} is for a tag that is made): the project has no such tag.
+     */
     public static String tagCode(@Nullable String raw, String field) {
         return Objects.requireNonNull(checkSingleLine(raw, field, MAX_TAG_NAME, true));
     }

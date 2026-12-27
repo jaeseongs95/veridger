@@ -21,11 +21,13 @@ import org.veridger.commandline.StandaloneCommand;
 import org.veridger.commandline.StreamCliOutput;
 import org.veridger.database.time.JvmZone;
 import org.veridger.domain.rule.Deprecations;
+import org.veridger.hookclient.CommandClient;
 import org.veridger.servertool.ServerToolApplication;
 
 /**
  * The command lines of {@code ledger-cli} that the resident program of the PC does not run: the commands
- * of the server ({@link ServerToolApplication}). A request for help or for the version, of any command, is answered before the
+ * of the server ({@link ServerToolApplication}). Of a command line that the resident program runs it only refuses a secret, with the
+ * commands of both sides. A request for help or for the version, of any command, is answered before the
  * application starts ({@link CliHelp}), and so is a line without a command of the program.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -40,6 +42,13 @@ public final class LedgerCliApplication {
         JvmZone.pinUtc();
         if (CliHelp.answer(args, program(), StreamCliOutput::help)) {
             return; // nothing has started a thread: the JVM ends with exit code 0
+        }
+        if (CommandClient.takes(args)) {
+            int refused = StandaloneCommand.refuseSecrets(program(), args, new StreamCliOutput());
+            if (refused != 0) {
+                System.exit(refused);
+            }
+            return; // the start of the jar has the resident program run it
         }
         System.exit(run(args, new StreamCliOutput()));
     }

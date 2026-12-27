@@ -122,6 +122,7 @@ class SchemaDocumentUnitTest {
         doc.restrict("ops[]{op=coded}.kind", List.of("UNIT", "SEC"));
         doc.restrict("ops[]{op=chosen}.kind", List.of("RED"));
         doc.describe("ops[]{op=plain}.kind", "plain text");
+        doc.suggest("ops[]{op=plain}.kind", List.of("text", "TEXT"));
         doc.restrict("ops[]{op=missing}.kind", List.of("NEVER"));
 
         Map<?, ?> sdk = doc.toSdk();
@@ -133,7 +134,9 @@ class SchemaDocumentUnitTest {
         assertThat(codedKind.get("description")).isEqualTo("key.coded");
         assertThat(chosenKind.get("enum")).isEqualTo(List.of("RED"));
         assertThat(chosenKind.get("description")).isEqualTo("key.chosen");
-        assertThat(plainKind.containsKey("enum")).isFalse();
+        assertThat(plainKind.get("examples")).isEqualTo(List.of("text", "TEXT"));
+        assertThat(plainKind.containsKey("enum")).as("examples close nothing").isFalse();
+        assertThat(codedKind.containsKey("examples")).isFalse();
         assertThat(plainKind.get("description")).isEqualTo("plain text");
         assertThat(doc.description("ops[]{op=coded}.kind")).contains("key.coded");
         assertThat(doc.description("ops[]{op=chosen}.kind")).contains("key.chosen");

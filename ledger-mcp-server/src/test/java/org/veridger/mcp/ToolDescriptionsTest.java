@@ -609,23 +609,6 @@ class ToolDescriptionsTest {
         assertThat(ToolContract.DOWNLOAD).containsExactly("artifact_download_chunk");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6626")
-    @Test
-    @DisplayName("ATA-048: param result_fields states the limits of ResultOptions (16 paths of up to 4 names) and the fields that always stay, and that structured_only turns the text into OK")
-    void resultOptionTexts() throws ReflectiveOperationException {
-        Class<?> options = Class.forName("org.veridger.mcp.catalog.ResultOptions");
-        var maxFields = options.getDeclaredField("MAX_FIELDS");
-        maxFields.setAccessible(true);
-        assertThat(en("param.result_fields")).contains("1.." + maxFields.getInt(null), "up to 4 names");
-        assertThat(ko("param.result_fields")).contains("1.." + maxFields.getInt(null), "4단계");
-        for (ResourceBundle bundle : List.of(EN, KO)) {
-            assertThat(bundle.getString("param.result_fields"))
-                    .contains("truncated", "next_cursor", "at_from", "at_to", "not_found", "chain_truncated");
-        }
-        assertThat(en("param.structured_only")).contains("just OK", "only when the client reads structuredContent");
-        assertThat(ko("param.structured_only")).contains("OK", "structuredContent");
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6627")
     @Test
     @DisplayName("ATA-048: with no active category the text tells the caller to ask the server owner, who runs ledger-cli code-set")

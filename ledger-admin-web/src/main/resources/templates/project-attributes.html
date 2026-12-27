@@ -15,7 +15,7 @@
   <div class="page-header">
     <div class="page-header-text">
       <h1 th:text="#{attrs.title}">Project attributes</h1>
-      <p class="hint" th:text="#{attrs.intro}">Attributes are never deleted; one that is no longer used is set to INACTIVE.</p>
+      <p class="hint" th:text="#{attrs.intro}">Attributes describe projects: their kinds, whether the ledger keeps their test results, and what you add. Attributes are never deleted; one that is no longer used is made inactive.</p>
     </div>
     <div class="page-header-actions">
       <a class="button secondary" th:href="@{/projects}" th:text="#{attrs.back}">Projects</a>
@@ -95,7 +95,6 @@
       <th:block th:if="${attrForm != null and formErrorDetail != null}">
         <div th:replace="~{fragments :: refusal(@{/project-attributes})}"></div>
       </th:block>
-      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
 
       <form id="attr-def-form" method="post" th:action="@{/project-attributes}" class="form-wide"
             th:with="attrErrors=${attrForm != null ? fieldErrors : null}"

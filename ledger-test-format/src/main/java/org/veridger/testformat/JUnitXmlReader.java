@@ -86,10 +86,13 @@ public final class JUnitXmlReader {
         }
         Walk walk = new Walk(sink);
         try {
-            while (xml.hasNext()) {
-                walk.event(xml, xml.next());
+            try {
+                while (xml.hasNext()) {
+                    walk.event(xml, xml.next());
+                }
+            } finally {
+                xml.close();
             }
-            xml.close();
         } catch (XMLStreamException broken) {
             long line = broken.getLocation() == null ? walk.line : broken.getLocation().getLineNumber();
             throw refusal(broken, line);
@@ -325,7 +328,10 @@ public final class JUnitXmlReader {
         return null;
     }
 
-    /** The time of a case in seconds, as JUnit XML writes it (a decimal, sometimes with group commas), in milliseconds. */
+    /**
+     * The time of a case in seconds, as JUnit XML writes it (a decimal, sometimes with group commas), in milliseconds; null when it
+     * says none, which is no reason to refuse the results of the file. An exponent may name a number that Java cannot hold.
+     */
     static @Nullable Long millis(@Nullable String seconds) {
         if (seconds == null || seconds.isBlank() || seconds.length() > 40) {
             return null;
@@ -334,7 +340,7 @@ public final class JUnitXmlReader {
             BigDecimal value = new BigDecimal(seconds.strip().replace(",", "")).movePointRight(3);
             return value.signum() < 0 || value.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0 ? null
                     : value.longValue();
-        } catch (NumberFormatException notANumber) {
+        } catch (NumberFormatException | ArithmeticException notATime) {
             return null;
         }
     }

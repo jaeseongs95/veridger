@@ -86,8 +86,8 @@ class CiWorkflowTest {
                 .contains("startClasses", "aotClasses", "aotTestClasses", ":build-logic:testClasses");
         Map<?, ?> uploaded = handedOver(build, "actions/upload-artifact@", "compiled-modules", compile);
         assertThat(uploaded.get("path")).isEqualTo("~" + cache);
-        Map<?, ?> libraries = handedOver(build, "actions/cache/save@", "libraries-${{ github.run_id }}", collect);
-        Map<?, ?> earlier = handedOver(build.subList(0, compile), "actions/cache/restore@", "libraries-${{ github.run_id }}", 0);
+        Map<?, ?> libraries = handedOver(build, "actions/cache/save@", "sealed-libraries-${{ github.run_id }}", collect);
+        Map<?, ?> earlier = handedOver(build.subList(0, compile), "actions/cache/restore@", "sealed-libraries-${{ github.run_id }}", 0);
         assertThat(earlier.get("path")).as("where the libraries of the run before go").isEqualTo(libraries.get("path"));
         assertThat(libraries.get("path")).as("what the script packs and opens").isEqualTo(SEALED_LIBRARIES);
         assertThat(text(build.get(collect), "run")).contains("bash .github/scripts/hand-over-libraries.sh seal");
@@ -95,7 +95,7 @@ class CiWorkflowTest {
         assertThat(opened).isLessThan(compile).isGreaterThan(positionOfTheRestoring(build));
         assertThat(String.valueOf(build.get(positionOfTheRestoring(build)).get("if")))
                 .as("a run without the secrets takes no entry that it cannot open").contains("env.NEXUS_MIRROR_URL != ''");
-        assertThat("libraries-${{ github.run_id }}").startsWith(String.valueOf(earlier.get("restore-keys")));
+        assertThat("sealed-libraries-${{ github.run_id }}").startsWith(String.valueOf(earlier.get("restore-keys")));
 
         for (String name : List.of("ubuntu-group", "windows-group")) {
             Map<?, ?> group = job(REPOSITORY_CHECKS, name);
@@ -115,7 +115,7 @@ class CiWorkflowTest {
             assertThat(steps.get(emptied).get("if")).as(name).isNull();
             assertThat(handedOver(before, "actions/download-artifact@", "compiled-modules", emptied).get("path"))
                     .as(name).isEqualTo("~" + cache);
-            Map<?, ?> taken = handedOver(before, "actions/cache/restore@", "libraries-${{ github.run_id }}", setUp);
+            Map<?, ?> taken = handedOver(before, "actions/cache/restore@", "sealed-libraries-${{ github.run_id }}", setUp);
             assertThat(taken.get("path")).as(name).isEqualTo(libraries.get("path"));
             assertThat(taken.get("enableCrossOsArchive")).as(name).isEqualTo(libraries.get("enableCrossOsArchive")).isEqualTo(true);
             assertThat(only(before, "run", OPEN_LIBRARIES)).as(name).isGreaterThan(positionOfTheRestoring(before));

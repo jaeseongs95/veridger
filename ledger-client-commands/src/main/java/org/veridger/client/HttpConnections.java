@@ -15,6 +15,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,10 +35,14 @@ import org.veridger.hookclient.CommandRequest;
 /**
  * Which certificates the HTTP clients of the commands trust and present, and through which proxy they go. Java takes both from the
  * system properties of the process. A command runs in another process than the one that a person gave them to, so they come with
- * the call, and what is set up here has the meaning that Java gives them, for the clients of this call only.
+ * the call, and what is set up here has the meaning that Java gives them, for the requests of this call only: a command sends its
+ * requests on the thread that it runs on, and there {@link #client} and {@link #applyTo} are those of the call.
  */
-@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HttpConnections {
+
+    private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(15);
+    /** What the caller of the command that runs on this thread has given. */
+    private static final ScopedValue<HttpConnections> OF_THE_CALL = ScopedValue.newInstance();
 
     /** Java reads this one once, when a program starts: it cannot be had for one call. */
     static final String SYSTEM_PROXIES = "java.net.useSystemProxies";
@@ -51,35 +56,74 @@ public final class HttpConnections {
 
     private final @Nullable SSLContext tls;
     private final @Nullable ProxySelector proxies;
+    private final HttpClient client;
 
-    /** The connections of this process. */
-    public static HttpConnections ofThisProcess() {
-        return new HttpConnections(null, null);
+    private HttpConnections(@Nullable SSLContext tls, @Nullable ProxySelector proxies) {
+        this.tls = tls;
+        this.proxies = proxies;
+        HttpClient.Builder builder = builder();
+        setUp(builder);
+        this.client = builder.build();
     }
 
-    /** Whether the caller has given anything for its connections, so that those of this process are not the right ones. */
-    static boolean givenIn(CommandRequest request) {
-        return hasStores(request.properties()) || Proxies.givenIn(request.properties());
+    /** A client with the connections of this process. It never follows a redirect, so no credential goes to another host. */
+    public static HttpClient clientOfThisProcess() {
+        return builder().build();
+    }
+
+    private static HttpClient.Builder builder() {
+        return HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NEVER);
+    }
+
+    /** The client for the requests of the command that runs here: {@code ofThisProcess}, unless its caller has given connections. */
+    public static HttpClient client(HttpClient ofThisProcess) {
+        return OF_THE_CALL.isBound() ? OF_THE_CALL.get().client : ofThisProcess;
+    }
+
+    /** Sets a client that another library builds up for the connections of the command that runs here. */
+    public static void applyTo(HttpClient.Builder builder) {
+        if (OF_THE_CALL.isBound()) {
+            OF_THE_CALL.get().setUp(builder);
+        }
     }
 
     /**
-     * The connections as the process of the caller would make them.
+     * Runs a command with what its caller has given for its connections, if anything.
      *
      * @throws FailureException if a store cannot be used
      */
-    static HttpConnections of(CommandRequest request) {
+    static void during(CommandRequest request, Runnable command) {
+        if (!givenIn(request)) {
+            command.run();
+            return;
+        }
+        HttpConnections ofTheCall = of(request);
+        try {
+            ScopedValue.where(OF_THE_CALL, ofTheCall).run(command);
+        } finally {
+            // the command is over: what is still on its way is for nobody
+            ofTheCall.client.shutdownNow();
+        }
+    }
+
+    /** Whether the caller has given anything for its connections, so that those of this process are not the right ones. */
+    private static boolean givenIn(CommandRequest request) {
+        return hasStores(request.properties()) || Proxies.givenIn(request.properties());
+    }
+
+    /** The connections as the process of the caller would make them. */
+    private static HttpConnections of(CommandRequest request) {
         Map<String, String> properties = request.properties();
         return new HttpConnections(hasStores(properties) ? tls(properties, Path.of(request.folder())) : null,
                 Proxies.givenIn(properties) ? new Proxies(properties) : null);
     }
 
-    /** Sets a new client up for these connections. */
-    public void applyTo(HttpClient.Builder client) {
+    private void setUp(HttpClient.Builder builder) {
         if (tls != null) {
-            client.sslContext(tls);
+            builder.sslContext(tls);
         }
         if (proxies != null) {
-            client.proxy(proxies);
+            builder.proxy(proxies);
         }
     }
 
@@ -130,8 +174,9 @@ public final class HttpConnections {
         return file;
     }
 
+    /** Whether one of the four properties of a store is given: its file, its type, its provider or its password. */
     private static boolean isGiven(String property, Map<String, String> properties) {
-        return properties.keySet().stream().anyMatch(name -> name.startsWith(property));
+        return Stream.of("", "Type", "Provider", "Password").anyMatch(part -> properties.containsKey(property + part));
     }
 
     /** The reason is the kind of the failure only: what a store throws is not for the terminal. */
@@ -148,6 +193,7 @@ public final class HttpConnections {
         private static final String ANY = "proxy";
         /** What Java never sends to a proxy, unless {@code http.nonProxyHosts} is given empty. */
         private static final String LOCAL = "localhost|127.*|[::1]|0.0.0.0|[::0]";
+        private static final int MAX_PORT = 65_535;
 
         private final Map<String, String> properties;
 
@@ -178,10 +224,11 @@ public final class HttpConnections {
             return PatternMatchUtils.simpleMatch(patterns.toLowerCase(Locale.ROOT).split("\\|"), host.toLowerCase(Locale.ROOT));
         }
 
-        /** The port of the first of these kinds that has one, else the port of the scheme. */
+        /** The port of the first of these kinds that has one, else the port of the scheme. A number that is no port is none given. */
         private int port(String scheme, String... kinds) {
             return Stream.of(kinds).map(kind -> properties.getOrDefault(kind + "Port", "")).filter(port -> port.matches("\\d{1,5}"))
-                    .map(Integer::valueOf).findFirst().orElse(Objects.equals(scheme, "https") ? 443 : 80);
+                    .map(Integer::valueOf).filter(port -> port > 0 && port <= MAX_PORT).findFirst()
+                    .orElse(Objects.equals(scheme, "https") ? 443 : 80);
         }
 
         @Override

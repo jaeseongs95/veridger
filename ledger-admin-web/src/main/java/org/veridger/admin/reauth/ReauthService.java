@@ -89,7 +89,7 @@ public class ReauthService {
         try {
             tokenProvider.authenticate(UsernamePasswordAuthenticationToken.unauthenticated("owner", token));
         } catch (AuthenticationException invalid) {
-            throw new AdminException(AdminCode.UNAUTHORIZED, List.of());
+            throw new AdminException(AdminCode.UNAUTHORIZED, List.of(), invalid);
         }
         HttpSession session = request.getSession(true);
         ReauthSession.markVerified(session, StepUpState.METHOD_TOKEN, clock.instant());
@@ -184,7 +184,7 @@ public class ReauthService {
             PublicKeyCredential<AuthenticatorAssertionResponse> credential = credBuilder.build();
             operations.authenticate(new RelyingPartyAuthenticationRequest(options, credential));
         } catch (AuthenticationException | IllegalArgumentException | WebAuthnException invalid) {
-            throw assertionInvalid("signature");
+            throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of("signature"), invalid);
         }
         attempts.succeeded();
         ReauthSession.markVerified(session, StepUpState.METHOD_PASSKEY, clock.instant());
@@ -208,7 +208,7 @@ public class ReauthService {
             delays.await(attempts.admit());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new AdminException(AdminCode.TOO_MANY_AUTH_FAILURES, List.of()); // interrupted
+            throw new AdminException(AdminCode.TOO_MANY_AUTH_FAILURES, List.of(), interrupted);
         }
     }
 

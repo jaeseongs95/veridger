@@ -184,7 +184,7 @@ class ContainerAndWorkflowRulesTest {
     }
 
     /** A file of the root directory that the build logic makes an input of a task or applies. */
-    private static final Pattern ROOT_FILE = Pattern.compile("\\broot\\.file\\(\"([^\"]+)\"\\)");
+    private static final Pattern ROOT_FILE = Pattern.compile("\\broot\\.resolve\\(\"([^\"]+)\"\\)");
 
     /** What the stage that builds copies from the build context, by the first part of the path. */
     static Set<String> copiedToTheBuild(String dockerfile) {

@@ -120,7 +120,7 @@ public class UploadStagingRepository {
     }
 
     public void setManifestLimitKiB(int limit) {
-        jdbc.sql("UPDATE upload_quota_gate SET manifest_limit_kib = ? WHERE id = 1").param(limit).update();
+        requireGateRow(jdbc.sql("UPDATE upload_quota_gate SET manifest_limit_kib = ? WHERE id = 1").param(limit).update());
     }
 
     public void insert(@Valid UploadStaging row) {

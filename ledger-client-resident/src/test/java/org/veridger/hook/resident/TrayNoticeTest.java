@@ -131,6 +131,22 @@ class TrayNoticeTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8060")
+    @Test
+    @DisplayName("an error of the program itself is not taken for a desktop that fails: it is not hidden")
+    void anErrorOfTheProgramIsNotHidden() throws Exception {
+        CompletableFuture<Throwable> notHidden = new CompletableFuture<>();
+        NoClassDefFoundError damaged = new NoClassDefFoundError("a class of the program is missing");
+        TrayNotice notice = new TrayNotice((_, _) -> {
+            Thread.currentThread().setUncaughtExceptionHandler((_, error) -> notHidden.complete(error));
+            throw damaged;
+        });
+
+        notice.show(false);
+
+        assertThat(notHidden.get(HANGS.toSeconds(), TimeUnit.SECONDS)).isSameAs(damaged);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7939")
     @ParameterizedTest
     @ValueSource(booleans = {true, false})

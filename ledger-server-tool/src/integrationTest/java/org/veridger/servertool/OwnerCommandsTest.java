@@ -340,7 +340,7 @@ class OwnerCommandsTest {
                 .containsExactly("kind:research", "test_cases:Y", "test_gate:N");
         assertThat(database.jdbc().sql(AUDIT).query().listOfRows())
                 .extracting(row -> row.get("operation") + " " + row.get("detail"))
-                .anySatisfy(line -> assertThat(line).startsWith("PROJECT_EDITED").contains("test_gate=N"));
+                .anySatisfy(line -> assertThat(line).startsWith("PROJECT_EDITED").contains("test_gate=\"N\""));
 
         RecordingOutput same = new RecordingOutput();
         assertThat(program.run(same, "project-attr-set", "e2e", "test_gate=N").exitCode()).isZero();

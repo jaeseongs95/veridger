@@ -13,6 +13,7 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Sha256;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The fingerprint of the values that a page showed, for values that have no version of their own. The page carries it in its form;
@@ -46,7 +47,7 @@ public final class Shown {
      * @throws ConflictException   CHANGED_SINCE_READ when they differ
      */
     public static void require(@Nullable String shown, String current, String entity, String id) {
-        if (shown == null || shown.isBlank()) {
+        if (VisibleText.token(shown).isEmpty()) {
             throw ValidationException.invalid("shown", ValidationReason.REQUIRED);
         }
         if (!Objects.equals(shown, current)) {

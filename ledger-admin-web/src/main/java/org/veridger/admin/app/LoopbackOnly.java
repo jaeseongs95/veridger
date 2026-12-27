@@ -39,12 +39,13 @@ public final class LoopbackOnly implements WebServerFactoryCustomizer<Configurab
      * The actuator ({@code /healthz}) is served on the one port of the server. A port of its own ({@code management.server.port} other
      * than {@code server.port}) would be a second listener that this customizer does not cover (the management server is a child
      * context that does not take it), so the start is refused (MANAGEMENT_PORT_SEPARATE). {@code -1}, which turns the management
-     * endpoints off, listens on nothing and is accepted. PCS-014.
+     * endpoints off, listens on nothing and is accepted. {@code 0} asks for a free port, another one than the server gets, also when
+     * the server asks for a free port itself. PCS-014.
      */
     private void requireOnePort() {
         Integer management = environment.getProperty("management.server.port", Integer.class);
         Integer server = environment.getProperty("server.port", Integer.class, 8080);
-        if (management != null && management >= 0 && !Objects.equals(management, server)) {
+        if (management != null && management >= 0 && (management == 0 || !Objects.equals(management, server))) {
             throw new InfrastructureException(InfrastructureCode.MANAGEMENT_PORT_SEPARATE,
                     List.of(String.valueOf(management), String.valueOf(server)));
         }

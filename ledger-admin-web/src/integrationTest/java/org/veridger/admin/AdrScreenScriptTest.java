@@ -79,7 +79,7 @@ class AdrScreenScriptTest {
               duplicateCards: document.querySelectorAll(".adr-cards").length,
               linksPerRow: rows.map((row) => row.querySelectorAll("a[href]").length),
               nestedLinks: document.querySelectorAll("a a").length,
-              overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+              overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
               tableScroll: wrap ? wrap.scrollWidth > wrap.clientWidth + 1 : false,
               tabOrder: tabs.map((element) => element.getAttribute("href") || element.id || element.tagName)
             });

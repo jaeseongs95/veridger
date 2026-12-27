@@ -299,11 +299,12 @@ public final class OAuthTokenCache {
 
     /** As {@link #requireSettled}; a path that stays exposed is deleted again, so that no later sign-in finds it. */
     private static void settleNew(Path path, FileProtection protection, String message) throws IOException {
+        Path made = PinnedDirectory.real(path);
         try {
             requireSettled(path, protection, message);
         } catch (IOException failure) {
             try {
-                java.nio.file.Files.deleteIfExists(path);
+                PinnedDirectory.discard(made);
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
             }

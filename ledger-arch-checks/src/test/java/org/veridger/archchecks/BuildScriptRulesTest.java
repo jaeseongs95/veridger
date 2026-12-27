@@ -85,4 +85,31 @@ class BuildScriptRulesTest {
         }
         assertThat(problems).isEmpty();
     }
+
+    /** What reads or changes another project than the one a script is applied to; the names and the folders of projects are free to read. */
+    private static final Pattern OTHER_PROJECT = Pattern.compile("\\b(?:allprojects|subprojects|evaluationDependsOn|projectsEvaluated)\\b"
+            + "|\\bget(?:Allprojects|Subprojects)\\(|\\brootProject\\.(?!childProjects\\b)"
+            + "|\\bgetRootProject\\(\\)\\.(?!getChildProjects\\b)"
+            + "|\\bapply\\s*\\(\\s*from\\b|\\bproject\\(\"[^\"]*\"\\)\\.");
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8047")
+    @Test
+    @DisplayName("no build script, convention plugin or script of the Gradle adapter reads or changes another project, so projects can be configured apart from each other")
+    void noScriptReachesIntoAnotherProject() throws IOException {
+        Path root = repoRoot();
+        List<Path> scripts = new ArrayList<>(moduleBuildScripts());
+        scripts.add(root.resolve("build.gradle.kts"));
+        scripts.add(root.resolve("adapters/gradle/veridger-init.gradle"));
+        scripts.add(root.resolve("adapters/gradle/veridger-tests.gradle"));
+        scripts.add(root.resolve(".github/scripts/configure-nexus-gradle-mirror.sh"));
+        try (Stream<Path> plugins = Files.walk(root.resolve("build-logic/src/main/java"))) {
+            plugins.filter(file -> file.toString().endsWith(".java")).forEach(scripts::add);
+        }
+        List<String> problems = new ArrayList<>();
+        for (Path script : scripts) {
+            OTHER_PROJECT.matcher(Files.readString(script)).results()
+                    .forEach(found -> problems.add(root.relativize(script) + ": " + found.group()));
+        }
+        assertThat(problems).isEmpty();
+    }
 }

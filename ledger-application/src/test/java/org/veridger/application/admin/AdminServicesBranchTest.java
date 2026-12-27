@@ -223,6 +223,11 @@ class AdminServicesBranchTest {
         SessionPage last = service.sessionPage(SessionListFilter.ALL, SessionListSort.RECENT, after, 1);
         assertThat(last.sessions()).containsExactly(l2);
         assertThat(last.next()).isNull();
+        // a page holds at least one session and at most 100, whatever its caller asks for
+        service.sessionPage(SessionListFilter.ALL, SessionListSort.EXPIRY, null, Integer.MAX_VALUE);
+        verify(sessions).listedPage(SessionFilter.ALL, NOW, SessionSort.EXPIRY, null, 101);
+        service.sessionPage(SessionListFilter.ALL, SessionListSort.EXPIRY, null, 0);
+        verify(sessions).listedPage(SessionFilter.ALL, NOW, SessionSort.EXPIRY, null, 2);
 
         // listedSession: the one session of the author when the narrowing lets it through
         when(sessions.listedPage(SessionFilter.ALL.forAuthor("claude:a"), NOW, SessionSort.ALIAS, null, 1))
@@ -416,7 +421,7 @@ class AdminServicesBranchTest {
         assertThat(service.changeStatus("p1", read("mid-1"), MilestoneStatus.ACTIVE, false, OWNER)).isFalse();
         verify(audit, never()).recordAll(OWNER, OwnerAction.MILESTONE_RESTORED, "p1", List.of("1.0.0"));
 
-        // OwnerAuditWriter.recordAll boundary behavior (null/empty skip, null detail, >1000 char truncation)
+        // OwnerAuditWriter.recordAll boundary behavior (null/empty skip, null detail, cut at 1000 characters, none of them in half)
         var auditRepo = mock(org.veridger.database.repository.OwnerAuditRepository.class);
         var auditIds = mock(IdAllocator.class);
         OwnerAuditWriter writer = new OwnerAuditWriter(auditRepo, auditIds, CLOCK);
@@ -424,12 +429,12 @@ class AdminServicesBranchTest {
         writer.recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", List.of());
         verify(auditIds, never()).reserveRange(any(), org.mockito.ArgumentMatchers.anyInt());
         when(auditIds.reserveRange(Counter.OWNER_AUDIT, 2)).thenReturn(100L);
-        String longName = "m".repeat(1050);
+        String longName = "m".repeat(998) + "\uD83D\uDE00".repeat(50);
         writer.recordAll(OWNER, OwnerAction.MILESTONE_CLOSED, "p1", java.util.Arrays.asList(null, longName));
         verify(auditRepo).insert(new org.veridger.domain.model.OwnerAuditEntry(
                 100L, NOW, OWNER.value(), OwnerAction.MILESTONE_CLOSED, "p1", null));
         verify(auditRepo).insert(new org.veridger.domain.model.OwnerAuditEntry(
-                101L, NOW, OWNER.value(), OwnerAction.MILESTONE_CLOSED, "p1", "m".repeat(1000)));
+                101L, NOW, OWNER.value(), OwnerAction.MILESTONE_CLOSED, "p1", "m".repeat(998) + "\uD83D\uDE00".repeat(2)));
 
         // MilestoneScreens.changeStatus recovery tab normalization (null, blank, ALL, CLOSED, invalid) & no-op result
         ChoiceLists choiceLists = mock(ChoiceLists.class);
@@ -599,7 +604,7 @@ class AdminServicesBranchTest {
 
         when(projects.edit(PROJECT, "Display", "Title", 0, 1L)).thenReturn(true);
         service.edit(new EditCommand("p1", "Display", "Title", false, 1L), OWNER);
-        verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "name=Display, description=Title, active=false");
+        verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "name=\"Display\", description=\"Title\", active=false");
 
         when(projects.edit(PROJECT, "Renamed", "Title", 1, 1L)).thenReturn(true);
         service.rename(new RenameCommand("p1", "Renamed", 1L), OWNER);

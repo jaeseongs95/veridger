@@ -48,8 +48,9 @@ record ClientSetup(ClientEnvironment environment, StateFolder state, ResidentJar
     static ClientSetup of(ClientEnvironment environment, StateFolder state) throws IOException {
         ResidentProcess processes = new ResidentProcess();
         AddressFile addressFile = AddressFile.of(state.addressFile());
+        ResidentFinder finder = new ResidentFinder(addressFile, processes, false);
         return new ClientSetup(environment, state, ResidentJar.besideClient(environment.clientJar()), processes, addressFile,
-                new ResidentFinder(addressFile, processes, false), new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS));
+                finder, new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS, finder));
     }
 
     Path home() {

@@ -78,11 +78,12 @@ refuse() {
 }
 
 # Refuses a path with a link or a file among the folders above its end: what is deleted would be a file that the path does not
-# name.
+# name. A shell on Windows takes a backslash as a separator too, and only as it is written: it reads /Users as a folder of its own
+# and \Users as the one of the drive.
 refuse_link_or_file_above() {
   above="$1"
-  while [ "${above%/*}" != "$above" ]; do
-    above="${above%/*}"
+  while [ "${above%[\\/]*}" != "$above" ]; do
+    above="${above%[\\/]*}"
     if [ -z "$above" ]; then
       return 0
     fi
@@ -161,8 +162,6 @@ check_output() {
     *) base="$(pwd)/" ;;
   esac
   refuse_link_or_file_above "$base$1"
-  # a shell on Windows takes a backslash as a separator too
-  refuse_link_or_file_above "$base$(printf '%s\n' "$1" | tr '\\' '/')"
   if [ -d "$1" ] && [ ! -L "$1" ]; then
     refuse "the output path is a directory: $1"
   fi

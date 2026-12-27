@@ -19,6 +19,9 @@ import org.veridger.attestation.ProductVersion;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.ResidentAddress;
+import org.veridger.hookclient.ResidentClient;
+import org.veridger.hookclient.ResidentProcess;
+import org.veridger.hookclient.Wire;
 import org.veridger.testing.HostShells;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
@@ -31,6 +34,7 @@ class TrayIconProgramTest {
     /** Only bounds a program that hangs. */
     private static final Duration HANGS = Duration.ofSeconds(60);
     private static final String SHOWN = "the icon was given to the notification area: ";
+    private static final String REMOVED = "the icon was removed from the notification area";
     private static final String NONE = "there is no notification area for the icon of the program";
 
     /** Waits until the program has asked for its icon, and returns its log. */
@@ -44,17 +48,24 @@ class TrayIconProgramTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1630")
     @Test
-    @DisplayName("the built program shows its icon with its version where the desktop has a notification area, and has none where it was started in a session of its own")
+    @DisplayName("the built program shows its icon with its version where the desktop has a notification area and removes it when it is stopped, and has none where it was started in a session of its own")
     void theProgramShowsItsIcon(HookJar jar) throws Exception {
         jar.prepareResident();
 
-        String log = logOnceItAsked(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log"));
+        Path file = Residents.stateFolders(jar.home()).getFirst().resolve("resident.log");
+        String log = logOnceItAsked(file);
+        ResidentAddress program = Residents.running(jar.home()).getFirst();
+        // asked and not killed: a program that is killed cannot take its icon away
+        new ResidentClient(new Wire(), (int) HANGS.toMillis(), new ResidentProcess()::isLive).stop(program);
+        assertThat(Residents.awaitGone(program, HANGS.toMillis())).as("the program has ended").isTrue();
+        String logAtTheEnd = Files.readString(file);
 
         // the client starts the program in a session of its own through the shell of the host
         if (SystemTray.isSupported() && !HostShells.hasPosixShell()) {
             assertThat(log).contains(SHOWN).containsPattern(SHOWN + ".*" + ProductVersion.current().text());
+            assertThat(logAtTheEnd).contains(REMOVED);
         } else {
-            assertThat(log).contains(NONE);
+            assertThat(logAtTheEnd).contains(NONE).doesNotContain(REMOVED);
         }
     }
 

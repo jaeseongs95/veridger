@@ -63,11 +63,11 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.admin.oidc.issuer` | admin web | with `ledger.admin.sign-in=oidc`: the issuer (`iss`) the address counts for: an address is only meaningful at the issuer that verified it |
 | `ledger.admin.passkey.rp-id` | admin web | the host name the passkeys are bound to; default: the one non-loopback host of `ledger.admin.allowed-hosts`, else `localhost` |
 | `ledger.admin.passkey.origins` | admin web | the origins the browser shows (scheme, host and port): `https` except `http://localhost`; default `https://<rp-id>`, or `http://localhost:<server.port>` for `localhost` |
-| `ledger.admin.lockout.window` | admin web | the period in which credential checks (admin token, passkey sign-in, one-time code) are counted, default 60s |
+| `ledger.admin.lockout.window` | admin web | the period in which credential checks (admin token, passkey sign-in, one-time code) are counted; it must be positive, default 60s |
 | `ledger.admin.lockout.global-max-failures` | admin web | credential checks of all callers together within the window before the delay starts, default 50 |
 | `ledger.admin.lockout.global-delay` | admin web | the wait before a credential is compared once the budget is used, default 1s; it slows down and never locks or refuses: the right credential always signs in |
 | `ledger.admin.mcp.health-url` | admin web | the `/healthz` URL of the MCP server shown on the overview; absent means not configured |
-| `ledger.admin.mcp.timeout` | admin web | timeout of that check, default 2s |
+| `ledger.admin.mcp.timeout` | admin web | timeout of that check; it must be positive, default 2s |
 | `ledger.admin.update.enabled` | admin web | enable the `/updates` release checker and staging button, default true |
 | `ledger.admin.update.repository` | admin web | GitHub repository (`owner/repo`) queried for releases, default `jaeseongs95/veridger` |
 | `ledger.admin.update.directory` | admin web | directory where verified update JARs and `request.properties` are staged for the host updater, default `/etc/veridger/update` |
@@ -76,7 +76,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.admin.oauth.mcp-resource-url` | admin web | the address of `/mcp` that tokens are issued for, the same address as `ledger.mcp.oauth.public-url`, default `http://127.0.0.1:8765/mcp`. `https`, or plain `http` for a loopback host only; no user information, query or fragment. A request for another resource is refused |
 | `ledger.attachments.directory` | servers, CLI | where the files of the attachments are kept (the installer sets it to `<data folder>/attachments`); when it is not set the attachment tools are not registered |
 | `ledger.attachments.allowed-directories` | admin web | list of server absolute paths selectable on the Attachments page for new uploads |
-| `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory` (the start fails when it is inside); the installer sets it to `<settings folder>/attachment-keys`, beside the secret directory and not inside it |
+| `ledger.attachments.key-directory` | servers, CLI | where the key files are kept, outside `directory`, every folder of `allowed-directories` and every folder that uploads were sent to (the start fails when it is inside one of them); the installer sets it to `<settings folder>/attachment-keys`, beside the secret directory and not inside it |
 | `ledger.attachments.active-key-id` | servers, CLI | the key that new uploads are written with; `setup` writes it into `local.yaml`; the server does not start without the key file |
 | `ledger.service.account` | servers, CLI | Windows: the account that the private files (secrets, attachment keys, OAuth signing keys) are made readable for: `LOCAL_SERVICE` (default), `NETWORK_SERVICE` or `LOCAL_SYSTEM`. The installer writes it into `application.yaml` from `--service-account`; do not set it yourself |
 | `ledger.attachments.max-file-bytes` | servers, CLI | the largest file, default 64MB |

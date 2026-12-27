@@ -43,3 +43,5 @@ module.exports = {
   veridgerKind,
   veridgerCase
 };
+// a statement of its own: Node.js finds the names for an `import` only in an object that is written after `module.exports =`
+Object.freeze(module.exports);

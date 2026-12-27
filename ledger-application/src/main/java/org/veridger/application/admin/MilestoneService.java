@@ -52,6 +52,7 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Application service for unified milestones, readiness summaries, item links, and owner lifecycle transitions.
@@ -276,7 +277,7 @@ public class MilestoneService {
         }
         Set<String> valid = new LinkedHashSet<>();
         for (String project : projects) {
-            if (!project.isBlank()) {
+            if (!VisibleText.token(project).isEmpty()) {
                 valid.add(ProjectId.of(project).value());
             }
         }
@@ -329,7 +330,7 @@ public class MilestoneService {
         if (attach) {
             requireActiveForWork(milestone);
         }
-        if (id == null || id.isBlank()) {
+        if (id == null || VisibleText.isBlank("id", id)) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
         String canonicalId = lookup.findAny(Set.of(id)).stream()

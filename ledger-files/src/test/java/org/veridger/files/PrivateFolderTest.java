@@ -292,12 +292,35 @@ class PrivateFolderTest {
     @DisplayName("a folder that stays open is not deleted through a link that has taken the place of the folder above it")
     void aNewFolderIsNotDeletedThroughALink() {
         try (InMemoryFileSystem leaky = new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger")) {
-            leaky.add(leaky.path("/above"), true).link = true;
+            Node above = leaky.add(leaky.path("/above"), true);
+            PrivateFolder.AclEntries whileTheFolderIsSwapped = _ -> {
+                above.link = true;
+                return List.of(fullControl(ACCOUNT));
+            };
 
-            assertThatThrownBy(() -> ensure(leaky.path("/above/new"), _ -> List.of(fullControl(ACCOUNT))))
+            assertThatThrownBy(() -> ensure(leaky.path("/above/new"), whileTheFolderIsSwapped))
                     .isInstanceOf(PathGuards.LinkException.class);
 
             assertThat(leaky.nodePaths()).containsExactlyInAnyOrder("/above", "/above/new");
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8140")
+    @Test
+    @DisplayName("no folder is made, and none that is there is changed, below a link")
+    void nothingIsMadeOrChangedBelowALink() {
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
+            files.add(files.path("/above"), true).link = true;
+            files.add(files.path("/above/existing"), true);
+            AtomicInteger asked = new AtomicInteger();
+
+            for (String name : List.of("new", "existing")) {
+                assertThatThrownBy(() -> ensure(files.path("/above/" + name), counted(List.of(fullControl(ACCOUNT)), asked)))
+                        .isInstanceOf(PathGuards.LinkException.class);
+            }
+
+            assertThat(files.nodePaths()).containsExactlyInAnyOrder("/above", "/above/existing");
+            assertThat(asked).as("no ACL is made").hasValue(0);
         }
     }
 

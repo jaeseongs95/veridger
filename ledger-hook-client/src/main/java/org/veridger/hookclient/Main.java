@@ -8,8 +8,11 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -35,29 +38,36 @@ public final class Main {
     private static final String TICKET_FROM_INPUT = "ticket-file=-";
 
     static void main(String[] arguments) {
-        System.exit(run(arguments));
+        int code = run(arguments);
+        // every thread of the client is a daemon, so the process of a call that went well ends here; an exit that is asked for makes
+        // the JDK load its logging first
+        if (code != 0) {
+            System.exit(code);
+        }
     }
 
     private static int run(String[] arguments) {
         try {
             ClientEnvironment environment = environment();
             if (arguments.length == 1 && HookCall.MCP.equals(arguments[0])) {
-                return new AgentPipe(SharedResident.of(environment), System.out, System.err).run(System.in);
+                return new AgentPipe(SharedResident.of(environment), System.out, errors(), CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT))
+                        .run(System.in);
             }
-            return new ClientCommand(HookClient.of(environment), new AgentProgram(environment), Wire.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
-                    System.out, System.err);
+            return new ClientCommand(HookClient.of(environment), AgentProgram.of(environment), Wire.MAX_STDIN_BYTES,
+                    ClientCommand::processStarted).run(arguments, System.in, System.out, System.err);
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
-            byte[] message = ("ledger: the hook program is not available: " + unusable.getMessage() + "\n")
-                    .getBytes(StandardCharsets.UTF_8);
-            System.err.write(message, 0, message.length);
-            System.err.flush();
-            return 2;
+            return unavailable(errors(), unusable);
         }
+    }
+
+    private static int unavailable(PrintStream err, Exception unusable) {
+        err.append("ledger: the hook program is not available: ").append(unusable.getMessage()).append("\n").flush();
+        return 2;
     }
 
     /** Has the resident program run a command line of {@code ledger-cli} that {@link CommandClient#takes} and returns the exit code. */
     public static int command(String[] arguments) {
-        PrintStream err = CommandOutput.on(System.err, System.console());
+        PrintStream err = errors();
         try {
             return new CommandClient(environment()).run(request(arguments), CommandOutput.on(System.out, System.console()), err);
         } catch (IOException | URISyntaxException unusable) {
@@ -66,8 +76,19 @@ public final class Main {
         }
     }
 
+    /**
+     * The standard error in the encoding of its reader. A signed call does not ask for it: the JDK loads modules beyond
+     * {@code java.base} to look for a terminal, and each call of a host is a new process.
+     */
+    private static PrintStream errors() {
+        return CommandOutput.on(System.err, System.console());
+    }
+
     private static CommandRequest request(String[] arguments) throws IOException {
-        Map<String, String> variables = new LinkedHashMap<>();
+        // a settings file can use every variable and property of the caller in its placeholders
+        Path folder = Path.of("").toAbsolutePath();
+        boolean readsFiles = namesSettingsFiles(arguments) || hasSettingsFiles(folder, "config", "*");
+        Map<String, String> variables = new LinkedHashMap<>(readsFiles ? System.getenv() : Map.of());
         for (String name : CommandClient.VARIABLES) {
             String value = System.getenv(name);
             if (value != null) {
@@ -76,7 +97,7 @@ public final class Main {
         }
         Map<String, String> properties = new LinkedHashMap<>();
         for (String name : System.getProperties().stringPropertyNames()) {
-            if (name.startsWith("ledger.") || name.startsWith("veridger.") || CommandClient.PROPERTIES.contains(name)) {
+            if (readsFiles || name.startsWith("ledger.") || name.startsWith("veridger.") || CommandClient.PROPERTIES.contains(name)) {
                 properties.put(name, System.getProperty(name));
             }
         }
@@ -84,8 +105,54 @@ public final class Main {
         for (String argument : arguments) {
             ticket |= argument.startsWith("--") && argument.endsWith(TICKET_FROM_INPUT);
         }
-        return new CommandRequest(List.of(arguments), Path.of("").toAbsolutePath().toString(), Locale.getDefault().toLanguageTag(),
+        return new CommandRequest(List.of(arguments), folder.toString(), Locale.getDefault().toLanguageTag(),
                 variables, properties, ticket ? firstLineOfTheInput() : "");
+    }
+
+    /** Whether the caller names the settings files itself: {@code spring.config.*} as an option, a system property or a variable. */
+    private static boolean namesSettingsFiles(String[] arguments) {
+        for (String argument : arguments) {
+            if (argument.startsWith("--" + CommandClient.SETTINGS_FILES)) {
+                return true;
+            }
+        }
+        for (String name : System.getProperties().stringPropertyNames()) {
+            if (name.startsWith(CommandClient.SETTINGS_FILES)) {
+                return true;
+            }
+        }
+        for (String name : CommandClient.VARIABLES) {
+            if (name.startsWith(CommandClient.SETTINGS_FILES_VARIABLE) && System.getenv(name) != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a folder, or one that these names lead to from it, holds a settings file that Spring Boot reads without being told: those
+     * of the folder itself, of its folder {@code config} and of the folders in that one, for every profile.
+     */
+    private static boolean hasSettingsFiles(Path folder, String... inner) throws IOException {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, "application*.{properties,xml,yaml,yml}")) {
+            if (files.iterator().hasNext()) {
+                return true;
+            }
+        } catch (AccessDeniedException _) {
+            // Spring Boot opens the files by their names, which the caller may be allowed to do without listing the folder
+            return true;
+        }
+        if (inner.length == 0) {
+            return false;
+        }
+        try (DirectoryStream<Path> folders = Files.newDirectoryStream(folder, inner[0])) {
+            for (Path next : folders) {
+                if (Files.isDirectory(next) && hasSettingsFiles(next, Arrays.copyOfRange(inner, 1, inner.length))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** The first line of the input, with its end, so that a person at a terminal ends it with the Enter key; what is too long is cut. */

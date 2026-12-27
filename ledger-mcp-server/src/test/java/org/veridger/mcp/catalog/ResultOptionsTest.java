@@ -5,11 +5,17 @@ package org.veridger.mcp.catalog;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Properties;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -295,5 +301,33 @@ class ResultOptionsTest {
         expected.put("meta", Map.of());
 
         assertThat(options.fields().project(payload, mapper)).isEqualTo(expected);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6626")
+    @Test
+    @DisplayName("ATA-048: param result_fields states the limits of ResultOptions (16 paths of up to 4 names) and the fields that always stay, and that structured_only turns the text into OK")
+    void resultOptionTexts() throws IOException {
+        Properties en = texts("/messages/mcp.properties");
+        Properties ko = texts("/messages/mcp_ko.properties");
+
+        assertThat(en.getProperty("param.result_fields"))
+                .contains("1.." + ResultOptions.MAX_FIELDS, "up to " + ResultOptions.MAX_PATH_NAMES + " names");
+        assertThat(ko.getProperty("param.result_fields"))
+                .contains("1.." + ResultOptions.MAX_FIELDS, ResultOptions.MAX_PATH_NAMES + "단계");
+        for (Properties texts : List.of(en, ko)) {
+            assertThat(texts.getProperty("param.result_fields"))
+                    .contains("truncated", "next_cursor", "at_from", "at_to", "not_found", "chain_truncated");
+        }
+        assertThat(en.getProperty("param.structured_only")).contains("just OK", "only when the client reads structuredContent");
+        assertThat(ko.getProperty("param.structured_only")).contains("OK", "structuredContent");
+    }
+
+    private static Properties texts(String resource) throws IOException {
+        Properties texts = new Properties();
+        try (Reader reader = new InputStreamReader(
+                Objects.requireNonNull(ResultOptionsTest.class.getResourceAsStream(resource), resource), StandardCharsets.UTF_8)) {
+            texts.load(reader);
+        }
+        return texts;
     }
 }

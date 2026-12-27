@@ -143,6 +143,12 @@ class WorkRuleCliBoundaryTest {
                 "--out=" + linkDir.resolve("rules.md"), "--check");
         assertThat(linkCheck.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(linkCheck.code()).contains(ServerErrorCode.RULES_FILE_INVALID);
+
+        // Link ancestor of a file that would be written -> RULES_FILE_INVALID, and nothing is written behind the link
+        Outcome linkExport = run("rules-export", "--project=p1", "--out=" + linkDir.resolve("rules.md"));
+        assertThat(linkExport.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(linkExport.code()).contains(ServerErrorCode.RULES_FILE_INVALID);
+        assertThat(realDir).isEmptyDirectory();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9298")

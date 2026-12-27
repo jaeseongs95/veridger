@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -133,6 +134,31 @@ class PublishingMirrorScriptsTest {
         assertThat(file).isEmptyFile();
         assertThat(WorkflowScript.run(work, HAND_OVER, job, "open").exit()).isZero();
         assertThat(file).hasContent("from " + ADDRESS);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8143")
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    @DisplayName("a file of the libraries that somebody has changed, shortened or made without the key is refused before it is unpacked")
+    void changedLibrariesAreRefused() throws IOException, InterruptedException {
+        Path file = collected();
+        Map<String, String> job = Map.of("NEXUS_MIRROR_URL", ADDRESS, "GRADLE_ENCRYPTION_KEY", "a+key/of=");
+        assertThat(WorkflowScript.run(work, HAND_OVER, job, "seal").exit()).isZero();
+        Path sealed = work.resolve(".gradle/libraries.sealed");
+        byte[] whole = Files.readAllBytes(sealed);
+        byte[] changed = whole.clone();
+        changed[whole.length / 2] ^= 1;
+        byte[] withoutCode = Arrays.copyOfRange(whole, 65, whole.length);
+        Files.writeString(file, "");
+
+        for (byte[] other : List.of(changed, Arrays.copyOf(whole, whole.length - 1), withoutCode)) {
+            Files.write(sealed, other);
+            WorkflowScript.Ran opened = WorkflowScript.run(work, HAND_OVER, job, "open");
+            assertThat(opened.exit()).isEqualTo(1);
+            assertThat(opened.output()).containsExactly("The file of the libraries is not the one that was sealed with this key.");
+        }
+
+        assertThat(file).isEmptyFile();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8053")

@@ -84,14 +84,16 @@ class ArchitectureRulesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7991")
     @Test
-    @DisplayName("a bean with two constructors is found as a component, as what a bean method makes behind an interface and as what a factory makes for it; a class that is no bean may have two")
+    @DisplayName("a bean with two constructors is found as a component, as what a bean method makes behind an interface and as what a factory makes for it, also when the factory answers an object of no type, is an object itself or fills a field; a class that is no bean may have two")
     void aBeanWithTwoConstructorsIsFoundBehindAnInterface() {
         JavaClasses all = ArchitectureRules.classesOf(BadSpringCode.TwoWays.class, BadSpringCode.Port.class,
-                BadSpringCode.MadeInTheMethod.class, BadSpringCode.MadeByAFactory.class, BadSpringCode.GoodPort.class,
-                BadSpringCode.NoBean.class, BadSpringCode.Ports.class);
+                BadSpringCode.MadeInTheMethod.class, BadSpringCode.MadeByAFactory.class, BadSpringCode.MadeAsAnObject.class,
+                BadSpringCode.MadeForAField.class, BadSpringCode.MadeByAnObject.class, BadSpringCode.PortFactory.class,
+                BadSpringCode.GoodPort.class, BadSpringCode.NoBean.class, BadSpringCode.Ports.class);
 
         List<String> found = ArchitectureRules.beansHaveOneConstructor(all).evaluate(all).getFailureReport().getDetails();
         assertThat(all.stream().filter(type -> found.stream().anyMatch(place -> place.contains("<" + type.getName() + ">")))
-                .map(JavaClass::getSimpleName)).containsExactlyInAnyOrder("TwoWays", "MadeInTheMethod", "MadeByAFactory");
+                .map(JavaClass::getSimpleName)).containsExactlyInAnyOrder("TwoWays", "MadeInTheMethod", "MadeByAFactory",
+                        "MadeAsAnObject", "MadeForAField", "MadeByAnObject");
     }
 }

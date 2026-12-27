@@ -217,7 +217,7 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
         }
     }
 
-    /** Appends history immediately for a single write, or buffers it for canonical Tier 9 flush in a batch. */
+    /** Appends history immediately for a single write, or buffers it until the batch has all of its locks. */
     long appendHistory(HistoryWriter writer, HistoryWriter.Entry entry) {
         return batch == null ? writer.append(this, entry) : batch.deferHistory(this, entry);
     }

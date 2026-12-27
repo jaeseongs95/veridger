@@ -4,6 +4,7 @@ package org.veridger.system;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -217,6 +218,6 @@ final class JavaProcess {
 
     /** A file the process wrote, as text; a byte that is not UTF-8 is replaced, never an exception (a message is read, not parsed). */
     static String text(Path file) throws IOException {
-        return Files.readString(file, StandardCharsets.UTF_8);
+        return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(Files.readAllBytes(file))).toString();
     }
 }

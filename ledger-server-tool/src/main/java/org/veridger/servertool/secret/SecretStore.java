@@ -3,6 +3,7 @@
 package org.veridger.servertool.secret;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -42,6 +43,9 @@ import org.veridger.servertool.ServerErrorCode;
  */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class SecretStore {
+
+    /** The most that is read of a stored secret: far more than a token, a password or a key, and no file that got the name by mistake. */
+    static final int MAX_BYTES = 64 * 1024;
 
     private final Path directory;
     /**
@@ -84,8 +88,15 @@ public class SecretStore {
     public char[] load(SecretName name) {
         try {
             requireKinds(name);
-            byte[] bytes = Files.readAllBytes(directory.resolve(name.value()));
+            Path file = directory.resolve(name.value());
+            byte[] bytes;
+            try (InputStream stream = Files.newInputStream(file)) {
+                bytes = stream.readNBytes(MAX_BYTES + 1);
+            }
             try {
+                if (bytes.length > MAX_BYTES) {
+                    throw new FailureException(ErrorCode.IO_FAILED, file.toString(), "larger than " + MAX_BYTES + " bytes");
+                }
                 if (bytes.length == 0) {
                     throw new FailureException(ServerErrorCode.EMPTY_SECRET_FILE, name.value());
                 }

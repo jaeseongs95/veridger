@@ -15,6 +15,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AdminSessionTtlUnit;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Presentation adapter for the {@code /sessions} administration screen: current expiration policy, active owner
@@ -45,12 +46,12 @@ public class SessionScreens {
     public boolean updatePolicy(PolicyForm form, @Nullable String currentFamilyId, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(currentFamilyId, form)));
-        if (form.ttlValue() == null || form.ttlValue().isBlank()) {
+        if (VisibleText.token(form.ttlValue()).isEmpty()) {
             throw ValidationException.invalid("ttlValue", ValidationReason.REQUIRED);
         }
         int parsed;
         try {
-            parsed = Integer.parseInt(form.ttlValue().strip());
+            parsed = Integer.parseInt(VisibleText.token(form.ttlValue()));
         } catch (NumberFormatException invalid) {
             throw ValidationException.invalid("ttlValue", ValidationReason.NOT_AN_INTEGER, invalid);
         }
@@ -62,7 +63,7 @@ public class SessionScreens {
             FailurePage<PageModel> failure) {
         failure.show(() -> PageModel.of(model(currentFamilyId, null)));
         sessions.revokeFamily(familyId, actor);
-        return currentFamilyId != null && familyId != null && Objects.equals(currentFamilyId, familyId.strip());
+        return currentFamilyId != null && familyId != null && Objects.equals(currentFamilyId, VisibleText.token(familyId));
     }
 
     public void revokeAll(OwnerIdentity actor) {

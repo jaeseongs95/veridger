@@ -15,7 +15,8 @@ import org.veridger.attestation.ProductVersion;
 
 /**
  * Lets the person at the PC see that the program runs: an icon in the notification area with the name and the version. The
- * program works the same without it, so nothing waits for the desktop and no failure of it goes further than the log.
+ * program works the same without it, so nothing waits for the desktop and no failure of it goes further than the log: a desktop without
+ * an area, a screen, a toolkit or the native library of one. Any other error is one of the program and is not hidden.
  */
 @Component
 @Slf4j
@@ -46,7 +47,7 @@ final class TrayNotice {
             } else {
                 LOG.info("there is no notification area for the icon of the program");
             }
-        } catch (AWTException | UnsupportedOperationException | AWTError | LinkageError failure) {
+        } catch (AWTException | UnsupportedOperationException | AWTError | UnsatisfiedLinkError failure) {
             LOG.warn("the program runs without its icon in the notification area", failure);
         }
     }

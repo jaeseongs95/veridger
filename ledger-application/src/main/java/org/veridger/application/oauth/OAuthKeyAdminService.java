@@ -31,6 +31,7 @@ import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The owner's retirement of an OAuth signing key ({@code ledger-cli oauth-key-retire}). A retired key never signs again
@@ -87,10 +88,10 @@ public class OAuthKeyAdminService {
      *                           is rolled back
      */
     public Retired retire(@Nullable String keyId, OwnerIdentity actor) {
-        if (keyId == null || keyId.isBlank()) {
+        String trimmed = VisibleText.token(keyId);
+        if (trimmed.isEmpty()) {
             throw ValidationException.invalid("key_id", ValidationReason.REQUIRED);
         }
-        String trimmed = keyId.strip();
         if (trimmed.length() > KEY_ID_MAX) {
             throw ValidationException.invalid("key_id", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(KEY_ID_MAX));
@@ -120,11 +121,7 @@ public class OAuthKeyAdminService {
      * and requests are spaced by {@link #ROTATION_COOLDOWN}.
      */
     public OAuthKeyRequest requestRotation(@Nullable String note, OwnerIdentity actor) {
-        String trimmedNote = note == null || note.isBlank() ? null : note.strip();
-        if (trimmedNote != null && trimmedNote.length() > NOTE_MAX) {
-            throw ValidationException.invalid("note", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(NOTE_MAX));
-        }
+        String trimmedNote = VisibleText.text("note", note, true, true, NOTE_MAX);
         OAuthKeyRequest created = audit.recordFirst(actor, OwnerAction.OAUTH_KEY_ROTATE, "oauth-signing-key", () -> {
             if (!keyRequests.findPending().isEmpty()) {
                 throw new ConflictException(ConflictCode.OAUTH_KEY_ROTATE_LIMIT, List.of("oauth_key_request"));

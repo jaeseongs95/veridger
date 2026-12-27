@@ -78,7 +78,7 @@
         <p th:if="${#lists.isEmpty(spec.testCases())}" class="hint" th:text="#{spec.testCases.none}">No test case is linked to this specification.</p>
         <div th:unless="${#lists.isEmpty(spec.testCases())}" class="table-wrap" role="region" tabindex="0"
              aria-labelledby="spec-test-cases-heading">
-          <table class="adaptive-table" role="table">
+          <table class="spec-cases-table adaptive-table" role="table">
             <caption class="sr-only" th:text="#{spec.testCases}">Test cases that check this specification</caption>
             <thead role="rowgroup">
               <tr role="row">

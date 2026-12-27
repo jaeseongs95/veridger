@@ -18,7 +18,7 @@ import org.springframework.util.StringUtils;
 
 /**
  * A JSON schema of a tool as the MCP SDK holds it (a nested map of keywords; the SDK's {@code Tool} offers no other
- * form) with the few edits the catalog makes: close every object, restrict a property to a list of values, set a
+ * form) with the few edits the catalog makes: close every object, restrict a property to a list of values, name examples, set a
  * description, resolve the descriptions, allow null in an output. The map form is confined to this class.
  *
  * <p>A property is addressed by a {@link SlotPath}: property names separated by dots, an array item is the name
@@ -74,6 +74,11 @@ final class SchemaDocument {
         if (!values.isEmpty()) {
             nodes(path).forEach(node -> node.put("enum", new ArrayList<>(values)));
         }
+    }
+
+    /** Names values of the property without closing it: {@code examples} is an annotation, so another value stays valid. */
+    void suggest(String path, List<String> values) {
+        nodes(path).forEach(node -> node.put("examples", new ArrayList<>(values)));
     }
 
     Optional<String> description(String path) {

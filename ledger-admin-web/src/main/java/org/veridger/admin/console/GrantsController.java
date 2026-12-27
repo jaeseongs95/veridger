@@ -116,11 +116,11 @@ public class GrantsController {
     }
 
     /** The inputs of the forms by the wire path of the failure; the page holds all forms, so each has input names of its own. */
-    private static final Map<String, String> AUTHOR_INPUTS = Map.of("session_alias", "authorAlias", "expires_at",
+    static final Map<String, String> AUTHOR_INPUTS = Map.of("session_alias", "authorAlias", "expires_at",
             "authorExpiresAt", "grant_note", "authorNote", "project", "authorProject");
-    private static final Map<String, String> SYNC_INPUTS = Map.of("expires_at", "syncExpiresAt", "grant_note", "syncNote");
-    private static final Map<String, String> ALIAS_INPUTS = Map.of("session_alias", "alias");
-    private static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName", "description",
+    static final Map<String, String> SYNC_INPUTS = Map.of("expires_at", "syncExpiresAt", "grant_note", "syncNote");
+    static final Map<String, String> ALIAS_INPUTS = Map.of("session_alias", "alias");
+    static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName", "description",
             "presetDescription", "defaultExpiryDays", "presetExpiryDays", AdminHttpExceptionAdvice.TAKEN_VALUE, "presetName");
 
     private final GrantScreens grants;

@@ -34,14 +34,14 @@ import org.veridger.domain.value.OwnerIdentity;
 @RequiredArgsConstructor
 public class OAuthClientsController {
 
-    private static final Map<String, String> CLIENT_INPUTS = Map.of(
+    static final Map<String, String> CLIENT_INPUTS = Map.of(
             "clientName", "clientName",
             "client_name", "clientName",
             "redirectUrisText", "redirectUrisText",
             "redirect_uris", "redirectUrisText",
             "authMethod", "authMethod");
 
-    private static final Map<String, String> EDIT_INPUTS = Map.of(
+    static final Map<String, String> EDIT_INPUTS = Map.of(
             "clientId", "editClientId",
             "client_id", "editClientId",
             "clientName", "editClientName",
@@ -49,11 +49,11 @@ public class OAuthClientsController {
             "redirectUrisText", "editRedirectUrisText",
             "redirect_uris", "editRedirectUrisText");
 
-    private static final Map<String, String> CONFIRM_INPUTS = Map.of("confirmName", "confirmName");
-    private static final Map<String, String> TOKEN_POLICY_INPUTS = Map.of(
+    static final Map<String, String> CONFIRM_INPUTS = Map.of("confirmName", "confirmName");
+    static final Map<String, String> TOKEN_POLICY_INPUTS = Map.of(
             "accessTokenTtl", "accessTokenTtl",
             "refreshTokenTtl", "refreshTokenTtl");
-    private static final Map<String, String> SETTING_INPUTS = Map.of(
+    static final Map<String, String> SETTING_INPUTS = Map.of(
             "op_state", "opState",
             "opState", "opState",
             "dcr_enabled", "dcrEnabled",
@@ -62,8 +62,8 @@ public class OAuthClientsController {
             "dcrMaxClients", "dcrMaxClients",
             "prune_retention", "pruneRetention",
             "dcr_redirect_hosts", "dcrRedirectHostsText");
-    private static final Map<String, String> RETIRE_KEY_INPUTS = Map.of("confirmKeyId", "confirmKeyId");
-    private static final Map<String, String> REVOKE_ALL_INPUTS = Map.of("reason", "revokeAllReason");
+    static final Map<String, String> RETIRE_KEY_INPUTS = Map.of("confirmKeyId", "confirmKeyId");
+    static final Map<String, String> REVOKE_ALL_INPUTS = Map.of("reason", "revokeAllReason");
 
     /** A manual client registration form and the console page it was sent from. */
     public record ClientForm(@Nullable String clientName, @Nullable String redirectUrisText, @Nullable String authMethod, @Nullable String returnTo) {

@@ -136,6 +136,9 @@ public class CommonCodeRepository {
      * version come from one statement, so a version never belongs to other values than the ones beside it.
      */
     public List<VersionedCode> versioned(Collection<CodeGroup> groups) {
+        if (groups.isEmpty()) {
+            return List.of();
+        }
         return jdbc.sql("SELECT " + COLUMNS + ", version FROM common_code WHERE code_group IN (:groups) "
                 + "ORDER BY sort_order, code").param("groups", groups.stream().map(CodeGroup::name).toList())
                 .query((rs, _) -> new VersionedCode(read(rs), rs.getLong("version")))

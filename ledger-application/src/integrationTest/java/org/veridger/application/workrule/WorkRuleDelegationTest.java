@@ -85,7 +85,7 @@ class WorkRuleDelegationTest {
                 s.code(), "ADD", null, "First rule", "First body", "MUST", List.of("BEFORE_COMPLETE"),
                 "ALL", "PROCESS", null, "Quote 1", Scenario.REASON));
         assertThat(p1.proposalId()).isEqualTo(s.code() + "-P-0001");
-        assertThat(read.readRules(s.projectId(), null, null, true, null, "json", null, null).rules()).isEmpty();
+        assertThat(read.readRules(s.projectId(), null, null, true, null, "json", null).rules()).isEmpty();
 
         // Propose on non-applicable set -> VALIDATION_FAILED
         String unlinked = "UNL" + s.code();
@@ -186,7 +186,7 @@ class WorkRuleDelegationTest {
 
         // Owner publishes owner edit -> rule is now ver 2, making changeProp (base_ver_no=1) STALE -> VERSION_CONFLICT
         ownerPublish.publishAsOwner(s.code(), "Owner publishes ver 2", null, TestOwners.OWNER);
-        var snap2 = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        var snap2 = read.readRules(s.projectId(), null, null, false, null, "json", null);
         writes.ack(PUBLISHER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap2.rulesRev(),
                 snap2.rulesSha256()));
         assertThatThrownBy(() -> writes.decide(PUBLISHER, new RuleDecideCommand(Scenario.uuid(), s.projectId(),
@@ -203,7 +203,7 @@ class WorkRuleDelegationTest {
                 List.of("BEFORE_COMPLETE"), "ALL", "PROCESS", null, "Quote 1", sharedRuleId, 10, "Overriding rule",
                 "Body"));
         ownerPublish.publishAsOwner(s.code(), "Publish overriding rule", null, TestOwners.OWNER);
-        var snap3 = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        var snap3 = read.readRules(s.projectId(), null, null, false, null, "json", null);
         writes.ack(PROPOSER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap3.rulesRev(),
                 snap3.rulesSha256()));
         writes.ack(PUBLISHER, new RulesAckCommand(Scenario.uuid(), s.projectId(), snap3.rulesRev(),
@@ -225,7 +225,7 @@ class WorkRuleDelegationTest {
         assertThatThrownBy(() -> draftsRead.drafts(PUBLISHER, s.projectId()))
                 .isInstanceOfSatisfying(TrustException.class,
                         e -> assertThat(e.code()).isEqualTo(TrustCode.SESSION_NOT_GRANTED));
-        assertThat(read.readRules(s.projectId(), null, null, false, null, "json", null, null).rulesRev())
+        assertThat(read.readRules(s.projectId(), null, null, false, null, "json", null).rulesRev())
                 .isEqualTo(snap3.rulesRev());
     }
 }

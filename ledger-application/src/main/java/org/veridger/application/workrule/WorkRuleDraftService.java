@@ -561,7 +561,7 @@ public class WorkRuleDraftService {
         String currentKind = resolveDefaultKind(kindCatalog);
         List<ValidatedFields> out = new ArrayList<>();
         for (String line : text.split("\n")) {
-            String heading = parseHeading(line.strip());
+            String heading = parseHeading(VisibleText.stripEdges(line));
             if (heading != null) {
                 currentKind = matchKindFromHeading(heading, kindCatalog, currentKind);
                 continue;
@@ -588,7 +588,7 @@ public class WorkRuleDraftService {
             return null;
         }
         int wsStart = i;
-        while (i < len && Character.isWhitespace(trimmed.charAt(i))) {
+        while (i < len && VisibleText.isInvisibleEdge(trimmed.charAt(i))) {
             i++;
         }
         if (i == wsStart) {
@@ -597,10 +597,11 @@ public class WorkRuleDraftService {
         return trimmed.substring(i);
     }
 
+    /** The text of a list item, or null for a line that is none or has no text; a control character in the text is refused. */
     private static @Nullable String parseListItem(String line) {
         int len = line.length();
         int i = 0;
-        while (i < len && Character.isWhitespace(line.charAt(i))) {
+        while (i < len && VisibleText.isInvisibleEdge(line.charAt(i))) {
             i++;
         }
         if (i == len) {
@@ -620,14 +621,10 @@ public class WorkRuleDraftService {
         } else {
             return null;
         }
-        int wsStart = i;
-        while (i < len && Character.isWhitespace(line.charAt(i))) {
-            i++;
-        }
-        if (i == wsStart || i == len) {
+        if (i == len || !VisibleText.isInvisibleEdge(line.charAt(i))) {
             return null;
         }
-        return line.substring(i).strip();
+        return VisibleText.text("content", line.substring(i), true, true);
     }
 
     private static String trimCodePoints(String text, int max) {

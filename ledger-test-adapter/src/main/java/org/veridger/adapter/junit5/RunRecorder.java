@@ -43,6 +43,11 @@ final class RunRecorder {
                 .addAttempt(outcome, durationMs, message);
     }
 
+    /** Records that none of these tests ran, because {@code container} was skipped before their runs were known. */
+    void addSkipAround(TestIdentifier container, Set<String> tests, @Nullable String message) {
+        tests.forEach(name -> run(name, outside(container), OUTSIDE_PART).addAttempt(Outcome.SKIP, null, message));
+    }
+
     /**
      * Records the failure of {@code container} for the tests that it holds, also for one that never ran, so that none of them
      * looks passed. A test that the source switches off did not need the container.

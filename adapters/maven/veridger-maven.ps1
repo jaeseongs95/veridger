@@ -19,7 +19,7 @@ param(
     [string]$Framework = "junit5",
     [string]$Suite = "",
     [string]$Variant = "",
-    [string]$ProjectRoot = (Get-Location).Path,
+    [string]$ProjectRoot = (Get-Location -PSProvider FileSystem).ProviderPath,
     [string]$Maven = "mvn",
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$ExtraArgs = @()
@@ -59,16 +59,22 @@ function Assert-OutputText([string]$Path) {
 
 # The absolute path of an output, walked segment by segment: every folder above it must be a folder and no link (a symbolic link or
 # a junction), so that the file that is deleted is the one that the path names. A '..' steps back only over a folder that was
-# checked, and what a separator follows is a folder too. The text of the path is judged first: resolving a UNC path may already
-# call the host that it names.
+# checked, and what a separator follows is a folder too. What the path leaves out, the folder or the drive, is the one of the
+# location of PowerShell, in which Maven starts; the current folder of the process, which .NET would take, may be on another
+# drive. The text of the path is judged first: resolving a UNC path may already call the host that it names.
 function Resolve-Output([string]$Path) {
     Assert-OutputText $Path
+    $here = (Get-Location -PSProvider FileSystem).ProviderPath
     $full = $Path
     if (-not [System.IO.Path]::IsPathRooted($Path)) {
-        $full = [System.IO.Path]::Combine((Get-Location).ProviderPath, $Path)
+        $full = [System.IO.Path]::Combine($here, $Path)
     }
     $root = [System.IO.Path]::GetPathRoot($full)
-    $current = [System.IO.Path]::GetPathRoot([System.IO.Path]::GetFullPath($root))
+    if ($root.Trim('\', '/')) {
+        $current = [System.IO.Path]::GetFullPath($root)
+    } else {
+        $current = [System.IO.Path]::GetPathRoot($here)
+    }
     $separators = [char[]]@([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
     $segments = $full.Substring($root.Length).Split($separators, [System.StringSplitOptions]::RemoveEmptyEntries)
     $folders = $segments.Length - 1
@@ -100,12 +106,20 @@ function Resolve-Output([string]$Path) {
     return $current
 }
 
+# From here on an output is the one file that its path names now, for the deletion, for Maven and for the last look.
+if (-not [string]::IsNullOrWhiteSpace($ManifestOut)) {
+    $ManifestOut = Resolve-Output $ManifestOut
+}
+if (-not [string]::IsNullOrWhiteSpace($ResultsOut)) {
+    $ResultsOut = Resolve-Output $ResultsOut
+}
+
 # The files of an earlier run. Get-Item also finds a link whose target is gone; a directory in the place of a file is refused.
 $earlier = foreach ($output in @($ManifestOut, $ResultsOut)) {
     if ([string]::IsNullOrWhiteSpace($output)) {
         continue
     }
-    $item = Get-Item -LiteralPath (Resolve-Output $output) -Force -ErrorAction Ignore
+    $item = Get-Item -LiteralPath $output -Force -ErrorAction Ignore
     if ($null -eq $item) {
         continue
     }

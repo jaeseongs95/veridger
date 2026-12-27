@@ -74,6 +74,8 @@ import org.veridger.domain.value.DurationText;
 import org.veridger.domain.value.OAuthTokenLifetimes;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
+import org.veridger.domain.value.WholeNumber;
 
 /**
  * Application screen service for the OAuth 2.1 browser authorization flow ({@code /oauth/authorize},
@@ -87,6 +89,9 @@ import org.veridger.domain.value.Tokens;
 @Transactional
 @RequiredArgsConstructor
 public class OAuthScreens {
+
+    /** The most upload tokens, and the most trust policies, that the list of all projects shows. */
+    private static final int CI_LIST_LIMIT = 200;
 
     /** Form payload submitted from {@code POST /oauth/authorize/consent}. */
     public record ConsentSubmission(AuthorizeQuery query, @Nullable String author,
@@ -186,10 +191,10 @@ public class OAuthScreens {
         }
 
         public boolean hasConnectionFilters() {
-            return (filterClientId != null && !filterClientId.isBlank())
-                    || (filterAuthorId != null && !filterAuthorId.isBlank())
-                    || (filterProjectId != null && !filterProjectId.isBlank())
-                    || (filterRefreshedSince != null && !filterRefreshedSince.isBlank());
+            return !VisibleText.token(filterClientId).isEmpty()
+                    || !VisibleText.token(filterAuthorId).isEmpty()
+                    || !VisibleText.token(filterProjectId).isEmpty()
+                    || !VisibleText.token(filterRefreshedSince).isEmpty();
         }
     }
 
@@ -339,10 +344,11 @@ public class OAuthScreens {
             completeHref = "/oauth/complete?" + buildDenyQuery(request.clientId(), request.redirectUri(),
                     request.state());
         } else {
-            if (request.handoff() == null || request.handoff().isBlank()) {
+            String handoff = VisibleText.token(request.handoff());
+            if (handoff.isEmpty()) {
                 throw ValidationException.invalid("handoff", ValidationReason.OAUTH_HANDOFF_INVALID);
             }
-            completeHref = "/oauth/complete?handoff=" + encode(request.handoff().strip());
+            completeHref = "/oauth/complete?handoff=" + encode(handoff);
         }
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("completeHref", completeHref);
@@ -378,7 +384,7 @@ public class OAuthScreens {
                         form.redirectUrisText() == null ? "" : form.redirectUrisText(),
                         form.authMethod() == null ? OAuthClientAuthMethod.NONE.wireValue() : form.authMethod());
         failure.show(() -> consoleModel(mcpResourceUrl, query, preserved, null, null, ceiling));
-        if (form == null || form.clientName() == null || form.clientName().isBlank()) {
+        if (form == null || VisibleText.token(form.clientName()).isEmpty()) {
             throw ValidationException.invalid("clientName", ValidationReason.REQUIRED);
         }
         List<String> uris = splitLines(preserved.redirectUrisText());
@@ -386,10 +392,9 @@ public class OAuthScreens {
             throw ValidationException.invalid("redirectUrisText", ValidationReason.REQUIRED);
         }
         requireValidLines(preserved.redirectUrisText());
-        String rawMethod = preserved.authMethod().isBlank()
-                ? OAuthClientAuthMethod.NONE.wireValue()
-                : preserved.authMethod().strip();
-        Optional<OAuthClientAuthMethod> parsedMethod = OAuthClientAuthMethod.fromWireValue(rawMethod);
+        String rawMethod = VisibleText.token(preserved.authMethod());
+        Optional<OAuthClientAuthMethod> parsedMethod = rawMethod.isEmpty() ? Optional.of(OAuthClientAuthMethod.NONE)
+                : OAuthClientAuthMethod.fromWireValue(rawMethod);
         if (parsedMethod.isEmpty()) {
             throw ValidationException.invalid("authMethod", ValidationReason.UNKNOWN_VALUE,
                     Arrays.stream(OAuthClientAuthMethod.values()).map(OAuthClientAuthMethod::wireValue).toList(),
@@ -405,10 +410,10 @@ public class OAuthScreens {
     public OAuthClient updateManualClient(@Nullable EditManualClientInput form, YamlCeiling ceiling,
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        if (form == null || form.clientId() == null || form.clientId().isBlank()) {
+        if (form == null || VisibleText.token(form.clientId()).isEmpty()) {
             throw ValidationException.invalid("clientId", ValidationReason.REQUIRED);
         }
-        if (form.clientName() == null || form.clientName().isBlank()) {
+        if (VisibleText.token(form.clientName()).isEmpty()) {
             throw ValidationException.invalid("clientName", ValidationReason.REQUIRED);
         }
         String redirectUrisText = form.redirectUrisText();
@@ -429,8 +434,8 @@ public class OAuthScreens {
     public void revokeClient(@Nullable String clientId, @Nullable String confirmName, YamlCeiling ceiling,
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        adminService.findClient(clientId).map(client -> client.clientName().strip())
-                .filter(name -> confirmName == null || !Objects.equals(confirmName.strip(), name)).ifPresent(name -> {
+        adminService.findClient(clientId).map(client -> VisibleText.token(client.clientName()))
+                .filter(name -> !Objects.equals(VisibleText.token(confirmName), name)).ifPresent(name -> {
                     throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH, name);
                 });
         adminService.revokeClient(clientId, actor);
@@ -517,13 +522,14 @@ public class OAuthScreens {
     public void retireKey(@Nullable String keyId, @Nullable String confirmKeyId, YamlCeiling ceiling,
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        if (keyId == null || keyId.isBlank()) {
+        String id = VisibleText.token(keyId);
+        if (id.isEmpty()) {
             throw ValidationException.invalid("keyId", ValidationReason.REQUIRED);
         }
-        if (confirmKeyId == null || !Objects.equals(confirmKeyId.strip(), keyId.strip())) {
-            throw ValidationException.invalid("confirmKeyId", ValidationReason.MUST_MATCH, keyId.strip());
+        if (!Objects.equals(VisibleText.token(confirmKeyId), id)) {
+            throw ValidationException.invalid("confirmKeyId", ValidationReason.MUST_MATCH, id);
         }
-        keyAdminService.retire(keyId, actor);
+        keyAdminService.retire(id, actor);
     }
 
     /** Queues a signing-key rotation request for the MCP server's next startup (no private key access here). */
@@ -545,11 +551,14 @@ public class OAuthScreens {
             YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        OidcTrustPolicy existing = oidcTrustService.findById(policyId)
-                .orElseThrow(() -> ValidationException.invalid("policyId", ValidationReason.REQUIRED));
+        String id = VisibleText.token(policyId);
+        if (id.isEmpty()) {
+            throw ValidationException.invalid("policyId", ValidationReason.REQUIRED);
+        }
         OidcTrustState next = parseTrustState(stateText);
-        long version = parseVersion(versionText);
-        oidcTrustService.setState(existing.id(), next, version, actor, stepUp::requireAndConsume);
+        long version = WholeNumber.required("version", versionText);
+        // refuses an id that names no policy
+        oidcTrustService.setState(id, next, version, actor, stepUp::requireAndConsume);
     }
 
     private Map<String, Object> consentModel(ValidatedAuthorizeRequest checked, ConsentFormState form) {
@@ -697,10 +706,15 @@ public class OAuthScreens {
                 keyBootstrapService.listVerifyingKeys(OAuthTokenLifetimes.MAX_ACCESS));
         model.put("jwksPreviewJson", json.write(Map.of("keys", jwks)).text());
 
-        List<CiToken> ciTokens = ciTokenService.listAll(200);
-        List<OidcTrustPolicy> ciTrustPolicies = oidcTrustService.listAll(200);
+        // one more than the lists show, so that the page can say when a list is cut
+        List<CiToken> readTokens = ciTokenService.listAll(CI_LIST_LIMIT + 1);
+        List<OidcTrustPolicy> readPolicies = oidcTrustService.listAll(CI_LIST_LIMIT + 1);
+        List<CiToken> ciTokens = readTokens.stream().limit(CI_LIST_LIMIT).toList();
         model.put("ciTokens", ciTokens);
-        model.put("ciTrustPolicies", ciTrustPolicies);
+        model.put("ciTokensCut", readTokens.size() > CI_LIST_LIMIT);
+        model.put("ciTrustPolicies", readPolicies.stream().limit(CI_LIST_LIMIT).toList());
+        model.put("ciTrustPoliciesCut", readPolicies.size() > CI_LIST_LIMIT);
+        model.put("ciListLimit", CI_LIST_LIMIT);
         Map<String, String> allProjectNames = ChoiceLists.projectNamesById(allProjects);
         model.put("projectNames", allProjectNames);
         Set<String> ciMilestoneProjects = new LinkedHashSet<>();
@@ -742,62 +756,50 @@ public class OAuthScreens {
     }
 
     private static OAuthOperationalState parseOpState(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String state = VisibleText.token(raw);
+        if (state.isEmpty()) {
             throw ValidationException.invalid("opState", ValidationReason.REQUIRED);
         }
-        return Tokens.parseName("opState", raw.strip().toUpperCase(Locale.ROOT), OAuthOperationalState.values());
+        return Tokens.parseName("opState", state.toUpperCase(Locale.ROOT), OAuthOperationalState.values());
     }
 
     private static OidcTrustState parseTrustState(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String state = VisibleText.token(raw);
+        if (state.isEmpty()) {
             throw ValidationException.invalid("state", ValidationReason.REQUIRED);
         }
-        return Tokens.parseName("state", raw.strip().toUpperCase(Locale.ROOT), OidcTrustState.values());
+        return Tokens.parseName("state", state.toUpperCase(Locale.ROOT), OidcTrustState.values());
     }
 
     private static @Nullable Boolean parseOptionalBoolean(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String lower = raw.strip().toLowerCase(Locale.ROOT);
-        if ("true".equals(lower) || "1".equals(lower) || "on".equals(lower)) {
-            return Boolean.TRUE;
-        }
-        if ("false".equals(lower) || "0".equals(lower) || "off".equals(lower)) {
-            return Boolean.FALSE;
-        }
-        throw ValidationException.invalid("dcrEnabled", ValidationReason.UNKNOWN_VALUE, List.of("true", "false"), raw);
+        String given = VisibleText.token(raw);
+        return switch (given.toLowerCase(Locale.ROOT)) {
+            case "" -> null;
+            case "true", "1", "on" -> Boolean.TRUE;
+            case "false", "0", "off" -> Boolean.FALSE;
+            default -> throw ValidationException.invalid("dcrEnabled", ValidationReason.UNKNOWN_VALUE, List.of("true", "false"), given);
+        };
     }
 
     private static @Nullable Integer parseDcrMaxClients(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
+        String max = VisibleText.token(raw);
+        if (max.isEmpty()) {
             return null;
         }
         try {
-            return Integer.parseInt(raw.strip());
+            return Integer.parseInt(max);
         } catch (NumberFormatException bad) {
             throw ValidationException.invalid("dcrMaxClients", ValidationReason.NOT_AN_INTEGER, bad);
         }
     }
 
-    private static long parseVersion(@Nullable String raw) {
-        if (raw == null || raw.isBlank()) {
-            throw ValidationException.invalid("version", ValidationReason.REQUIRED);
-        }
-        try {
-            return Long.parseLong(raw.strip());
-        } catch (NumberFormatException bad) {
-            throw ValidationException.invalid("version", ValidationReason.NOT_AN_INTEGER, bad);
-        }
-    }
-
     private static List<String> splitLines(@Nullable String rawText) {
-        if (rawText == null || rawText.isBlank()) {
+        if (rawText == null) {
             return List.of();
         }
         List<String> lines = new ArrayList<>();
         for (String part : rawText.split("[\\r\\n,]+")) {
-            String trimmed = part.strip();
+            String trimmed = VisibleText.token(part);
             if (!trimmed.isEmpty()) {
                 lines.add(trimmed);
             }
@@ -806,7 +808,8 @@ public class OAuthScreens {
     }
 
     private static @Nullable String blankToNull(@Nullable String raw) {
-        return raw == null || raw.isBlank() ? null : raw.strip();
+        String text = VisibleText.token(raw);
+        return text.isEmpty() ? null : text;
     }
 
     /**
@@ -815,7 +818,8 @@ public class OAuthScreens {
      * author is left to the service, which suggests one.
      */
     private static void requireSessionAuthorFormat(@Nullable String author) {
-        if (author != null && !author.isBlank() && !AuthorId.isSessionId(author.strip())) {
+        String id = VisibleText.token(author);
+        if (!id.isEmpty() && !AuthorId.isSessionId(id)) {
             throw ValidationException.invalid("author", ValidationReason.MUST_MATCH, "oauth:<session-id>");
         }
     }
@@ -826,8 +830,9 @@ public class OAuthScreens {
         }
         Set<String> normalized = new LinkedHashSet<>();
         for (String item : projectScopes) {
-            if (item != null && !item.isBlank()) {
-                normalized.add(item.strip());
+            String scope = VisibleText.token(item);
+            if (!scope.isEmpty()) {
+                normalized.add(scope);
             }
         }
         return Set.copyOf(normalized);
@@ -840,16 +845,16 @@ public class OAuthScreens {
         }
         Map<String, List<String>> grouped = new LinkedHashMap<>();
         for (String entry : projectScopes) {
-            if (entry == null || entry.isBlank()) {
+            String trimmed = VisibleText.token(entry);
+            if (trimmed.isEmpty()) {
                 continue;
             }
-            String trimmed = entry.strip();
             int colon = trimmed.indexOf(':');
             if (colon <= 0 || colon == trimmed.length() - 1) {
                 throw ValidationException.invalid("projectScopes", ValidationReason.MUST_MATCH, "<project>:<scope>");
             }
-            String project = trimmed.substring(0, colon).strip();
-            String scope = trimmed.substring(colon + 1).strip();
+            String project = VisibleText.token(trimmed.substring(0, colon));
+            String scope = VisibleText.token(trimmed.substring(colon + 1));
             grouped.computeIfAbsent(project, ignored -> new ArrayList<>()).add(scope);
         }
         List<ProjectGrantSelection> selections = new ArrayList<>(grouped.size());
@@ -866,7 +871,7 @@ public class OAuthScreens {
         List<String> wrong = new ArrayList<>();
         for (int line = 0; line < lines.length; line++) {
             for (String part : lines[line].split(",")) {
-                String uri = part.strip();
+                String uri = VisibleText.token(part);
                 if (!uri.isEmpty() && OAuthUriPolicy.validateManualRedirectUri(uri).isEmpty()) {
                     wrong.add(Integer.toString(line + 1));
                     break;
@@ -905,7 +910,7 @@ public class OAuthScreens {
     }
 
     private static char appendQueryParam(StringBuilder sb, char sep, String name, @Nullable String value) {
-        if (value == null || value.isBlank()) {
+        if (value == null || VisibleText.token(value).isEmpty()) {
             return sep;
         }
         sb.append(sep).append(name).append('=').append(encode(value));
@@ -913,7 +918,7 @@ public class OAuthScreens {
     }
 
     private static char appendRawParam(StringBuilder sb, char sep, String name, @Nullable String value) {
-        if (value == null || value.isBlank()) {
+        if (value == null || VisibleText.token(value).isEmpty()) {
             return sep;
         }
         if (sep != 0) {

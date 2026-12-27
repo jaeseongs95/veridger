@@ -219,7 +219,7 @@ public class UploadService {
             throw ValidationException.invalid("request", ValidationReason.REQUIRED);
         }
         String operationKey = command.operationKey();
-        if (operationKey == null || !VisibleText.hasVisibleGlyph(operationKey)) {
+        if (!VisibleText.hasVisibleGlyph(operationKey)) {
             issues.add(new ValidationIssue("operationKey", ValidationReason.REQUIRED, List.of()));
         } else if (operationKey.length() > MAX_OPERATION_KEY) {
             issues.add(new ValidationIssue("operationKey", ValidationReason.MUST_BE_AT_MOST_CHARS,
@@ -663,7 +663,7 @@ public class UploadService {
 
     private String activeKeyId() {
         String keyId = properties.activeKeyId();
-        if (keyId == null || !VisibleText.hasVisibleGlyph(keyId)) {
+        if (!VisibleText.hasVisibleGlyph(keyId)) {
             throw new IllegalStateException("ledger.attachments.active-key-id is not set");
         }
         return keyId;

@@ -11,8 +11,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.AccessLevel;
-import lombok.AllArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -21,7 +21,7 @@ import org.veridger.client.ClientErrorCode;
 import org.veridger.client.attachment.AttachmentsUploadCommand.BundleSent;
 import org.veridger.client.attachment.AttachmentsUploadCommand.FileSent;
 import org.veridger.client.attachment.Staging.StagedFile;
-import org.veridger.commandline.CliOutput;
+import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.UsageException;
 import org.veridger.domain.rule.TransferLimits;
@@ -53,6 +53,24 @@ public class UploadClient {
     private record UploadStatusPayload(String attachmentId, @Nullable Integer seq, @Nullable String state,
             @Nullable Long size, @Nullable String sha256, @Nullable Long received, @Nullable Long sequence,
             @Nullable String fileName) {
+
+        /** Whether the server holds, under this upload, the file that was measured here. */
+        boolean isOf(PreparedFile.Measure local) {
+            return Objects.equals(local.size(), size) && Objects.equals(local.sha256(), sha256);
+        }
+
+        boolean isCompleted() {
+            return Objects.equals(state, "COMPLETED");
+        }
+
+        int seqOrFirst() {
+            return seq == null ? 0 : seq;
+        }
+
+        /** Where the upload stands; what the server leaves out is the start of the file. */
+        Position position() {
+            return new Position(received == null ? 0L : received, sequence == null ? 0L : sequence);
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -65,25 +83,22 @@ public class UploadClient {
     /**
      * Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local server).
      *
-     * @param output where a notice goes about an interruption whose place the server does not tell
+     * @param call takes a notice about an interruption whose place the server does not tell
      */
-    public Outcome send(Path file, String uploadId, String ticket, @Nullable String urlOption, CliOutput output) {
+    public Outcome send(CommandCall call, Path file, String uploadId, String ticket, @Nullable String urlOption) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         URI base = endpoint.resolve(urlOption);
         UploadStatusPayload status = readStatus(base, uploadId, ticket);
-        String attachmentId = status.attachmentId();
-        int seq = status.seq() == null ? 0 : status.seq();
-        long received = status.received() == null ? 0L : status.received();
-        if ("COMPLETED".equals(status.state())) {
-            return new Sent(uploadId, attachmentId, seq, received);
-        }
-        if (status.size() == null || status.size() != local.size()
-                || !Objects.equals(status.sha256(), local.sha256())) {
+        if (!status.isOf(local)) {
             throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
                     "does not match declared size/sha256 on server; prepare and begin a new upload");
         }
-        long sequence = status.sequence() == null ? 0L : status.sequence();
-        return sendAndVerify(base, ticket, file, uploadId, attachmentId, seq, local, received, sequence, output);
+        Position start = status.position();
+        requireInside(file, local, start);
+        if (status.isCompleted()) {
+            return new Sent(uploadId, status.attachmentId(), status.seqOrFirst(), start.received());
+        }
+        return sendAndVerify(call, base, ticket, file, uploadId, status, local, start);
     }
 
     /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
@@ -99,7 +114,7 @@ public class UploadClient {
         }
         List<FileSent> sent = new ArrayList<>(pending.size());
         for (PendingFile item : pending) {
-            sendChunks(item.path(), item.local(), item.received(), item.sequence(),
+            sendChunks(item.path(), item.local(), item.start(),
                     (sequence, received, data) -> sendChunk(base, item.ticket(), item.uploadId(),
                             sequence, data, received));
             requireUnchanged(item.path(), item.local());
@@ -113,51 +128,59 @@ public class UploadClient {
         String fileName = file.getFileName().toString();
         if (!Objects.equals(staging.attachmentId(), status.attachmentId())
                 || !Objects.equals(index, status.seq()) || !Objects.equals(fileName, status.fileName())
-                || !Objects.equals(local.size(), status.size()) || !Objects.equals(local.sha256(), status.sha256())) {
+                || !status.isOf(local)) {
             throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
                     "does not match the staged attachment, name, size or SHA-256");
         }
-        if (status.received() == null || status.received() < 0 || status.received() > local.size()
-                || status.sequence() == null || status.sequence() < 0) {
-            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
-                    "server returned an invalid upload position");
+        if (status.received() == null || status.sequence() == null) {
+            throw invalidPosition(file);
         }
-        return new PendingFile(file, local, entry.uploadId(), entry.uploadTicket(), status.received(), status.sequence(),
+        Position start = status.position();
+        requireInside(file, local, start);
+        return new PendingFile(file, local, entry.uploadId(), entry.uploadTicket(), start,
                 new FileSent(index, fileName, local.size(), local.sha256()));
     }
 
-    private record PendingFile(Path path, PreparedFile.Measure local, String uploadId, String ticket, long received,
-            long sequence, FileSent result) {
+    /** No byte is sent from a place that the file does not have. */
+    private static void requireInside(Path file, PreparedFile.Measure local, Position position) {
+        if (!position.isInside(local)) {
+            throw invalidPosition(file);
+        }
     }
 
-    private Outcome sendAndVerify(URI base, String ticket, Path file, String uploadId,
-            String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence, CliOutput output) {
-        Position acknowledged = new Position(offset, sequence);
+    private static UsageException invalidPosition(Path file) {
+        return new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, file.toString(),
+                "server returned an invalid upload position");
+    }
+
+    private record PendingFile(Path path, PreparedFile.Measure local, String uploadId, String ticket, Position start,
+            FileSent result) {
+    }
+
+    private Outcome sendAndVerify(CommandCall call, URI base, String ticket, Path file, String uploadId,
+            UploadStatusPayload status, PreparedFile.Measure local, Position start) {
+        AtomicReference<Position> acknowledged = new AtomicReference<>(start);
         try {
-            sendChunks(file, local, offset, sequence, (seqNo, received, data) -> {
-                sendChunk(base, ticket, uploadId, seqNo, data, received);
-                acknowledged.advance(received, seqNo + 1);
+            sendChunks(file, local, start, (sequence, received, data) -> {
+                sendChunk(base, ticket, uploadId, sequence, data, received);
+                acknowledged.set(new Position(received, sequence + 1));
             });
             requireUnchanged(file, local);
-            return new Sent(uploadId, attachmentId, seq, local.size());
+            return new Sent(uploadId, status.attachmentId(), status.seqOrFirst(), local.size());
         } catch (FailureException interrupted) {
             if (interrupted.code() == ClientErrorCode.ATTACHMENTS_TRANSFER_REFUSED) {
                 throw interrupted;
             }
             LOG.debug("Chunk upload interrupted for {}; probing server status.", uploadId, interrupted);
-            return stopped(base, ticket, uploadId, local.size(), interrupted.code().name(), acknowledged, output);
+            return stopped(call, base, ticket, uploadId, local, interrupted.code().name(), acknowledged.get());
         }
     }
 
-    /** How far the server acknowledged a file in this run: the bytes it holds and the number of the next chunk. */
-    @AllArgsConstructor
-    private static final class Position {
-        private long received;
-        private long nextSequence;
+    /** How far the server has a file: the bytes it holds and the number of the next chunk. */
+    private record Position(long received, long nextSequence) {
 
-        void advance(long newReceived, long newNextSequence) {
-            received = newReceived;
-            nextSequence = newNextSequence;
+        boolean isInside(PreparedFile.Measure local) {
+            return received >= 0 && received <= local.size() && nextSequence >= 0;
         }
     }
 
@@ -173,11 +196,10 @@ public class UploadClient {
     }
 
     /** Sends the bytes of the file that was measured, never of another one that took its place since. */
-    private static void sendChunks(Path file, PreparedFile.Measure local, long startOffset, long firstSequence,
-            ChunkSender sender) {
+    private static void sendChunks(Path file, PreparedFile.Measure local, Position start, ChunkSender sender) {
         long size = local.size();
-        long offset = startOffset;
-        long sequence = firstSequence;
+        long offset = start.received();
+        long sequence = start.nextSequence();
         boolean more = offset < size;
         try (FileChannel channel = local.file().open(file)) {
             while (more) {
@@ -202,23 +224,23 @@ public class UploadClient {
      * Where an interrupted upload stands: as the server tells it, or, when that question fails too, as far as the server
      * acknowledged chunks in this run, so the position a rerun resumes from is never lost.
      */
-    private Outcome stopped(URI base, String ticket, String uploadId, long size, String causeCode,
-            Position acknowledged, CliOutput output) {
+    private Outcome stopped(CommandCall call, URI base, String ticket, String uploadId, PreparedFile.Measure local, String causeCode,
+            Position acknowledged) {
         try {
             UploadStatusPayload status = readStatus(base, uploadId, ticket);
-            long received = status.received() == null ? 0L : status.received();
-            long nextSeq = status.sequence() == null ? 0L : status.sequence();
-            int seq = status.seq() == null ? 0 : status.seq();
-            if ("COMPLETED".equals(status.state()) || (nextSeq > 0L && received == size)) {
-                return new Sent(uploadId, status.attachmentId(), seq, received);
+            Position position = status.position();
+            if (position.isInside(local)) {
+                boolean everyByte = position.nextSequence() > 0L && position.received() == local.size();
+                return everyByte || status.isCompleted() && status.isOf(local)
+                        ? new Sent(uploadId, status.attachmentId(), status.seqOrFirst(), position.received())
+                        : new Stopped(causeCode, position.received(), position.nextSequence());
             }
-            return new Stopped(causeCode, received, nextSeq);
+            LOG.debug("The server names no place of upload {}: {}.", uploadId, position);
         } catch (FailureException probeFailed) {
             LOG.debug("The status of upload {} could not be read.", uploadId, probeFailed);
-            output.warn("The status of upload " + uploadId + " could not be read after the interruption; it stands where the "
-                    + "server last acknowledged a chunk.");
-            return new Stopped(causeCode, acknowledged.received, acknowledged.nextSequence);
         }
+        call.output().warn(call.messages().get("attachments-send.warn.status-unread", uploadId));
+        return new Stopped(causeCode, acknowledged.received(), acknowledged.nextSequence());
     }
 
     private UploadStatusPayload readStatus(URI base, String uploadId, String ticket) {

@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -18,14 +17,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.testing.CodeUses;
 
 /** Every package of every source set of every module, the build logic included, declares its types as not null by default. */
 @VeridgerKind("UNIT")
 class NullMarkedRulesTest {
 
-    /** The annotation of the package itself: at the start of a line, so not in a comment. */
-    private static final Pattern NULL_MARKED = Pattern.compile(
-            "(?m)^@(?:org\\.jspecify\\.annotations\\.)?NullMarked\\s+package\\s");
+    /** The annotation, which only the package itself can carry in a {@code package-info.java}. */
+    private static final Pattern NULL_MARKED = Pattern.compile("@(?:org\\.jspecify\\.annotations\\.)?NullMarked");
 
     /** The package folders {@code <module>/src/<source set>/java/...} that hold a Java file. */
     private static Set<Path> packages(Path root) throws IOException {
@@ -42,19 +41,12 @@ class NullMarkedRulesTest {
         return packages;
     }
 
-    private static boolean isNullMarked(Path folder) throws IOException {
-        Path info = folder.resolve("package-info.java");
-        return Files.isRegularFile(info) && NULL_MARKED.matcher(Files.readString(info)).find();
-    }
-
     private static List<String> unmarked(Path root) throws IOException {
-        List<String> unmarked = new ArrayList<>();
-        for (Path folder : packages(root)) {
-            if (!isNullMarked(folder)) {
-                unmarked.add(root.relativize(folder).toString().replace('\\', '/'));
-            }
-        }
-        return unmarked;
+        Set<Path> packages = packages(root);
+        Set<Path> marked = CodeUses.in(packages.stream().map(folder -> folder.resolve("package-info.java")).filter(Files::isRegularFile)
+                .toList(), NULL_MARKED).keySet();
+        return packages.stream().filter(folder -> !marked.contains(folder.resolve("package-info.java")))
+                .map(folder -> root.relativize(folder).toString().replace('\\', '/')).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7020")
@@ -78,9 +70,11 @@ class NullMarkedRulesTest {
         write(root, "a/src/main/java/p/A.java", "package p;\n");
         write(root, "a/src/test/java/p/ATest.java", "package p;\n");
         write(root, "b/src/processTest/java/q/package-info.java", "// @NullMarked\npackage q;\n");
+        write(root, "c/src/test/java/s/package-info.java", "/*\n@NullMarked\npackage s;\n*/\npackage s;\n");
         write(root, "b/src/test/resources/r/Sample.java", "package r;\n");
 
-        assertThat(unmarked(root)).containsExactly("a/src/test/java/p", "b/src/processTest/java/q");
+        assertThat(unmarked(root)).containsExactly("a/src/test/java/p", "b/src/processTest/java/q",
+                "c/src/test/java/s");
     }
 
     private static void write(Path root, String file, String text) throws IOException {

@@ -92,13 +92,18 @@ public class AttachmentMaintenanceService {
         return uploads.expired(now, limit);
     }
 
-    /** Removes an expired open upload and releases the bytes that it held in the quota gate, in one transaction. */
+    /**
+     * Removes an expired open upload with its file and releases the bytes that it held in the quota gate, in one transaction.
+     * {@code removeFile} runs once the row is deleted, while a chunk or a finish of the upload waits for it; when it fails, the
+     * row stays with the file.
+     */
     @Transactional
-    public boolean removeExpired(String uploadId, Instant now) {
+    public boolean removeExpired(String uploadId, Instant now, Runnable removeFile) {
         Optional<UploadStaging> row = uploads.findById(uploadId);
         if (row.isEmpty() || !uploads.deleteExpired(uploadId, now)) {
             return false;
         }
+        removeFile.run();
         uploads.addStagingBytes(-row.orElseThrow().declaredSize());
         return true;
     }

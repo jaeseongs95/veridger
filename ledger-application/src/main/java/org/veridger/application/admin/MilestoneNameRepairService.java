@@ -75,8 +75,8 @@ public class MilestoneNameRepairService {
         Map<String, List<String>> details = new LinkedHashMap<>();
         for (Renamed rename : renamed) {
             details.computeIfAbsent(rename.projectId(), _ -> new ArrayList<>())
-                    .add("milestone_id=" + rename.milestoneId() + " old_name=\"" + rename.oldName() + "\" new_name=\""
-                            + rename.newName() + "\"");
+                    .add("milestone_id=" + rename.milestoneId() + " old_name=" + AuditDetail.quoted(rename.oldName()) + " new_name="
+                            + AuditDetail.quoted(rename.newName()));
         }
         details.forEach((project, lines) -> audit.recordAll(actor, OwnerAction.MILESTONE_RENAMED, project, lines));
         return List.copyOf(renamed);

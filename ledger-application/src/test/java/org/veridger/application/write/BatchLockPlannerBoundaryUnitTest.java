@@ -8,8 +8,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import java.text.Normalizer;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -113,6 +115,8 @@ class BatchLockPlannerBoundaryUnitTest {
                 new BatchOpInput.Link("test_case_milestone", "   ", "ms-4", "r", Boolean.FALSE),
                 new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", "   ", "r", Boolean.FALSE),
                 new BatchOpInput.Link("test_case_milestone", null, null, "r", Boolean.FALSE),
+                new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", Character.toString(0x3164), "r", Boolean.FALSE),
+                new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", "\u0007ms-9", "r", Boolean.FALSE),
                 new BatchOpInput.TestCaseSave("p1", "DEMO-TC-UNIT-0001", 0L, null, "T", "P", null, null, null,
                         null, null, null, null, null, null, null, null, null, "r"),
                 new BatchOpInput.TestCaseSave("p1", "   ", null, "UNIT", "T2", "P2", null, null, null,
@@ -147,6 +151,8 @@ class BatchLockPlannerBoundaryUnitTest {
         order.verify(milestonePin).pin("p1", "ms-6");
         order.verify(milestonePin).pin("p1", "ms-7");
         order.verify(milestonePin).pin("p1", "ms-8");
+        // nothing is looked up for a text that shows nothing or may not be an id: the operation refuses it
+        verifyNoMoreInteractions(milestonePin);
         verify(rows).pinProject(ProjectId.of("p1"));
     }
 
@@ -198,6 +204,8 @@ class BatchLockPlannerBoundaryUnitTest {
                 new MilestoneRepository.Stored("ms-b", "2.0", null, MilestoneStatus.ACTIVE, 2, 0L)));
         when(milestoneRows.find("p1", "4.0")).thenReturn(Optional.of(
                 new MilestoneRepository.Stored("ms-d", "4.0", null, MilestoneStatus.ACTIVE, 4, 0L)));
+        when(milestoneRows.find("p1", "가")).thenReturn(Optional.of(
+                new MilestoneRepository.Stored("ms-e", "가", null, MilestoneStatus.ACTIVE, 5, 0L)));
         WriteGate gate = mock(WriteGate.class);
         grantEverything(gate);
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate,
@@ -209,12 +217,15 @@ class BatchLockPlannerBoundaryUnitTest {
         planner.acquireLocks(AuthorId.of("claude:a"), List.of(
                 new BatchOpInput.Milestone("p1", null, "r", null, "ms-c", null, null, oneTask, null, null, null, null),
                 new BatchOpInput.Milestone("p1", "2.0", "r", null, null, oneTask, null),
+                // the same name in its decomposed form
+                new BatchOpInput.Milestone("p1", Normalizer.normalize("가", Normalizer.Form.NFD), "r", null, null, oneTask, null),
                 new BatchOpInput.Milestone("p1", "3.0", "r", Boolean.TRUE, null, oneTask, null),
                 new BatchOpInput.Milestone("p1", "4.0", "r", null, "renamed", none, null)));
 
         InOrder order = inOrder(milestonePin);
         order.verify(milestonePin).pin("p1", "ms-b");
         order.verify(milestonePin).pin("p1", "ms-c");
+        order.verify(milestonePin).pin("p1", "ms-e");
         order.verifyNoMoreInteractions();
     }
 

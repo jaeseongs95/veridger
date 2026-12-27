@@ -216,7 +216,7 @@ public class PasskeyService {
         passkeys.revoke(credentialId, actor.value(), now);
         adminSessions.revokeLiveByMethod(AdminSignInMethod.PASSKEY, now, actor.value(),
                 AdminSessionRevocationReason.PASSKEY_CHANGED);
-        return currentFamilyId != null && !currentFamilyId.isBlank() && adminSessions.findFamily(currentFamilyId)
+        return currentFamilyId != null && adminSessions.findFamily(currentFamilyId)
                 .map(family -> family.revokedAt() != null).orElse(false);
     }
 
@@ -270,7 +270,7 @@ public class PasskeyService {
 
     /** The code as it is stored: its SHA-256 over the characters of the alphabet in upper case (dashes and blanks ignored). */
     static String hash(@Nullable String code) {
-        String normal = code == null ? "" : code.replace("-", "").replace(" ", "").strip().toUpperCase(Locale.ROOT);
+        String normal = code == null ? "" : VisibleText.stripEdges(code.replace("-", "").replace(" ", "")).toUpperCase(Locale.ROOT);
         return Sha256.ofText(normal).hex();
     }
 

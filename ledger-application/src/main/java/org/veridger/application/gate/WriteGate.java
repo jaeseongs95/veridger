@@ -240,11 +240,12 @@ public class WriteGate {
      * of the operation have been acquired.
      */
     public void authorizeAll(AuthorId author, Collection<Target> targets) {
-        List<Target> required = targets.stream().distinct().sorted(TARGET_LOCK_ORDER).toList();
-        for (Target target : targets) {
+        Set<Target> required = new LinkedHashSet<>(targets);
+        // the first grant that lacks in the order of the call is the one that the refusal names
+        for (Target target : required) {
             requireLive(author, target);
         }
-        for (Target target : required) {
+        for (Target target : required.stream().sorted(TARGET_LOCK_ORDER).toList()) {
             if (!stamp(author, target)) {
                 throw notGranted(author, target);
             }

@@ -343,6 +343,10 @@ class VerificationRuleTest {
         TransitionResult undone = s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
                 s.move("issue", id, s.issue(id).version(), "RESOLVED", Scenario.EVIDENCE)));
         assertThat(undone.reviewReversal()).isTrue();
+        // an undone return makes no record stale: the worker takes the issue up again and reports it on the record from before
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                s.move("issue", id, s.issue(id).version(), "OPEN", null));
+        complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id);
         s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
                 s.move("issue", id, s.issue(id).version(), "OPEN", Scenario.EVIDENCE)));
 

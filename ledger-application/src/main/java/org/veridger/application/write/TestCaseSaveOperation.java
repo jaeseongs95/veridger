@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -326,8 +327,9 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         List<TestCaseRepository.CaseMilestone> linked = cases.caseMilestones(project.value(), caseId);
         List<TestCaseRepository.CaseMilestone> activeLinked = new ArrayList<>(linked.size());
         Map<String, TestRunRepository.Summary> summaries = new LinkedHashMap<>(linked.size());
-        // Pin all linked milestones in canonical ascending id order (Tier 9)
-        for (TestCaseRepository.CaseMilestone lm : linked) {
+        // Pin all linked milestones in the ascending order of their ids
+        for (TestCaseRepository.CaseMilestone lm : linked.stream()
+                .sorted(Comparator.comparing(TestCaseRepository.CaseMilestone::milestoneId)).toList()) {
             milestoneRepo.findById(project.value(), lm.milestoneId()).ifPresent(ms -> {
                 if (ms.status().acceptsWork()) {
                     activeLinked.add(lm);

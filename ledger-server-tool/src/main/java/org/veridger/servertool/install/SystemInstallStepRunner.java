@@ -2,6 +2,7 @@
 
 package org.veridger.servertool.install;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.BindException;
 import java.net.InetAddress;
@@ -10,8 +11,6 @@ import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.GroupPrincipal;
-import java.nio.file.attribute.UserPrincipal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,16 +20,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.veridger.commandline.FailureException;
-import org.veridger.files.FileKind;
-import org.veridger.files.FileModes;
-import org.veridger.files.PosixAccess;
 import org.veridger.files.PrivateTemp;
+import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.ServerErrorCode;
 import org.veridger.servertool.deploy.DeployOptions;
 import org.veridger.servertool.deploy.HostCommands;
@@ -43,7 +38,7 @@ import org.veridger.servertool.secret.SecretInput;
 /**
  * Concrete {@link InstallStepRunner} executing the subcommands of the verified release jar
  * ({@link InstallPlan#installedServerCommands}) through {@link HostCommands} with sanitized environments, secret-free command lines, and temporary owner-only stdin files
- * wiped and deleted in {@code finally}.
+ * wiped and deleted whether the command succeeds or not.
  */
 final class SystemInstallStepRunner implements InstallStepRunner {
 
@@ -110,7 +105,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                     "secret-set ledger.jdbc.password");
             return;
         }
-        withSecretFile(plan, platform.requiresServiceUser(),
+        withSecretFile(plan,
                 "Database application account password (ledger.jdbc.password): ", secretFile -> {
                     List<String> args = serviceSecretsArgs(plan);
                     args.add("secret-set");
@@ -171,7 +166,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
     @Override
     public void hostUpdateProvision(InstallPlan plan) throws IOException, InterruptedException {
         Path pgDump = Objects.requireNonNull(plan.pgDump(), "pgDump");
-        withSecretFile(plan, false,
+        withSecretFile(plan,
                 "PostgreSQL owner password (stored for host schema updates): ", secretFile -> {
                     List<String> args = List.of(
                             "host-update", "provision",
@@ -197,7 +192,7 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                     platform.requiresServiceUser()), "setup");
             return;
         }
-        withSecretFile(plan, platform.requiresServiceUser(),
+        withSecretFile(plan,
                 "Database DDL owner password (" + plan.options().ownerAccount() + "): ", secretFile ->
                         requireSuccess(runJar(plan, plan.installedServerCommands(), args, secretFile,
                                 platform.requiresServiceUser()), "setup"));
@@ -238,7 +233,6 @@ final class SystemInstallStepRunner implements InstallStepRunner {
 
     private void waitUntilUp(HostUpdateHealthProbe probe, int port, String label, Instant deadline)
             throws IOException, InterruptedException {
-        Semaphore sleeper = new Semaphore(0);
         while (true) {
             HostUpdateHealthProbe.ProbeResult answer = probe.probe(port);
             if (answer.up()) {
@@ -248,47 +242,43 @@ final class SystemInstallStepRunner implements InstallStepRunner {
                 throw new IOException(label + " server at http://127.0.0.1:" + port
                         + "/healthz did not report UP before timeout: " + answer.detail());
             }
-            if (sleeper.tryAcquire(HEALTH_POLL_INTERVAL.toMillis(), TimeUnit.MILLISECONDS)) {
-                return;
-            }
+            pause();
         }
     }
 
-    private void withSecretFile(InstallPlan plan, boolean readableByServiceUser, String prompt, StdinAction action)
+    private static void pause() throws InterruptedException {
+        Thread.sleep(HEALTH_POLL_INTERVAL);
+    }
+
+    /**
+     * Runs {@code action} with a file that holds the secret and is this account's alone, as its folder is, also when the command runs as
+     * the service account: this program opens the file and hands the open file on as the standard input of the command.
+     */
+    private void withSecretFile(InstallPlan plan, String prompt, StdinAction action)
             throws IOException, InterruptedException {
         SecretInput input = secretInputs.apply(plan.options().stdin());
         char[] secret = input.read(prompt);
         if (secret == null || secret.length == 0) {
             throw new FailureException(ServerErrorCode.EMPTY_SECRET);
         }
-        Path tempDir = null;
-        Path secretFile = null;
         try {
             for (char ch : secret) {
                 if (ch == '\r' || ch == '\n') {
                     throw new IOException("secret must not contain line breaks");
                 }
             }
-            tempDir = InstallFiles.createPrivateDirectory(
+            Path tempDir = InstallFiles.createPrivateDirectory(
                     plan.lib().resolve(".install-stdin-" + UUID.randomUUID()));
-            secretFile = PrivateTemp.file(tempDir, "secret-", ".tmp");
-            InstallFiles.writeSecretLine(secretFile, secret);
-            if (readableByServiceUser && FileKind.of(secretFile) == FileKind.POSIX) {
-                var lookup = secretFile.getFileSystem().getUserPrincipalLookupService();
-                UserPrincipal owner = lookup.lookupPrincipalByName(plan.serviceAccount());
-                GroupPrincipal group = lookup.lookupPrincipalByGroupName(plan.serviceAccount());
-                PosixAccess.give(tempDir, "rwx------", owner, group);
-                PosixAccess.give(secretFile, FileModes.PRIVATE, owner, group);
+            // resources, so that each of the two is always tried and a failure of it is added to the one of the action
+            try (Closeable _ = () -> FolderRemoval.remove(tempDir)) {
+                Path secretFile = PrivateTemp.file(tempDir, "secret-", ".tmp");
+                try (Closeable _ = () -> InstallFiles.wipeAndDelete(secretFile)) {
+                    InstallFiles.writeSecretLine(secretFile, secret);
+                    action.run(secretFile);
+                }
             }
-            action.run(secretFile);
         } finally {
             Arrays.fill(secret, '\0');
-            if (secretFile != null) {
-                InstallFiles.wipeAndDelete(secretFile);
-            }
-            if (tempDir != null) {
-                InstallFiles.deleteDirectoryNoFollow(tempDir);
-            }
         }
     }
 

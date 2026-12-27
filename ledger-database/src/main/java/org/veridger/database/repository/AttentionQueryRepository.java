@@ -202,14 +202,14 @@ public class AttentionQueryRepository {
             if (scope == ProjectScope.IN_SET) {
                 // the set scope has no project, and a milestone filter needs one (refused above): no milestone to bind
                 for (List<String> chunk : chunks) {
-                    fetched += bindScope(jdbc.sql(sql).param("row_count", cap + 1), null, null, chunk)
+                    fetched += bindScope(jdbc.sql(sql).param("row_count", cap + 1L), null, null, chunk)
                             .query(Long.class).single();
                     if (fetched > cap) {
                         break;
                     }
                 }
             } else {
-                fetched = bindScope(jdbc.sql(sql).param("row_count", cap + 1), project, milestoneId, null)
+                fetched = bindScope(jdbc.sql(sql).param("row_count", cap + 1L), project, milestoneId, null)
                         .query(Long.class).single();
             }
             boolean truncated = fetched > cap;

@@ -40,6 +40,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.UtcInstant;
 import org.veridger.domain.value.VerificationId;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -324,23 +325,23 @@ public class VerificationReadService {
     }
 
     private VerificationQueryRepository.Filter filter(Query q, @Nullable Set<ProjectId> allowedProjects) {
-        String project = blankToNull(q.project());
+        String project = VisibleText.text("project", q.project(), false, true);
         if (project != null) {
             ProjectId id = ProjectId.of(project);
             if (!projects.existsById(id)) {
                 throw new LookupException(LookupCode.NOT_FOUND, List.of("project", project));
             }
         }
-        DeliverableTarget kind = blankToNull(q.targetKind()) == null ? null
+        DeliverableTarget kind = VisibleText.isBlank("target_kind", q.targetKind()) ? null
                 : Tokens.parse("target_kind", q.targetKind(), DeliverableTarget.values());
-        VerificationShow show = blankToNull(q.show()) == null ? null
+        VerificationShow show = VisibleText.isBlank("show", q.show()) ? null
                 : Tokens.parseName("show", q.show(), VerificationShow.values());
-        Instant from = blankToNull(q.from()) == null ? null : UtcInstant.parse("from", q.from()).value();
-        Instant until = blankToNull(q.until()) == null ? null : UtcInstant.parse("until", q.until()).value();
+        Instant from = VisibleText.isBlank("from", q.from()) ? null : UtcInstant.parse("from", q.from()).value();
+        Instant until = VisibleText.isBlank("until", q.until()) ? null : UtcInstant.parse("until", q.until()).value();
         Set<String> allowedNames = allowedProjects == null ? null
                 : allowedProjects.stream().map(ProjectId::value).collect(java.util.stream.Collectors.toUnmodifiableSet());
-        return new VerificationQueryRepository.Filter(project, blankToNull(q.targetId()), kind, show, blankToNull(q.actor()),
-                from, until, q.latestOnly(), allowedNames);
+        return new VerificationQueryRepository.Filter(project, VisibleText.text("target_id", q.targetId(), false, true), kind, show,
+                VisibleText.text("actor", q.actor(), false, true), from, until, q.latestOnly(), allowedNames);
     }
 
     private static VerificationQueryRepository.Cursor cursor(Cursors.Position position) {
@@ -447,9 +448,5 @@ public class VerificationReadService {
     private static WaiverView waiver(VerificationRepository.Waiver w) {
         return new WaiverView(w.historyId(), w.projectId(), w.targetEntity().name(), w.targetId(), w.toState(),
                 w.reason(), w.waivedBy(), w.waivedAt());
-    }
-
-    private static @Nullable String blankToNull(@Nullable String text) {
-        return text == null || text.isBlank() ? null : text.strip();
     }
 }

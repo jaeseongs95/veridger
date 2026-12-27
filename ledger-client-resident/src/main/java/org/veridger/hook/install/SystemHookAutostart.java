@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ProgramOutput;
@@ -294,7 +295,7 @@ public final class SystemHookAutostart implements HookAutostart {
         private static void delete(Path... paths) {
             for (Path path : paths) {
                 try {
-                    Files.deleteIfExists(path);
+                    PinnedDirectory.discard(path);
                 } catch (IOException inUse) {
                     LOG.warn("a temporary path of an ended command is left behind: {}", path, inUse);
                 }

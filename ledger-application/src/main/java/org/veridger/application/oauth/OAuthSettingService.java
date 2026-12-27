@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -25,6 +26,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.DurationText;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Manages the singleton database-backed OAuth 2.1 runtime settings ({@code oauth_setting}). Server YAML settings form
@@ -132,9 +134,9 @@ public class OAuthSettingService {
     /**
      * Updates {@code oauth_setting} within {@code ceiling}, refusing any attempt to exceed what {@code local.yaml}
      * allows, and writes {@link OwnerAction#OAUTH_SETTING_SET} to {@code owner_audit}. The stored values have to be those that
-     * the page showed ({@code shown}, see {@link #shown(OAuthSetting)}). {@code reauthentication} runs when the command changes a
-     * setting of the dynamic registration, as the last check before the change: it spends the owner's proof, or throws when there
-     * is none, and a change that is refused for what it says keeps the proof.
+     * the page showed ({@code shown}, see {@link #shown(OAuthSetting)}). {@code reauthentication} runs when a stored setting of the
+     * dynamic registration changes, as the last check before the change: it spends the owner's proof, or throws when there is none,
+     * and a change that is refused for what it says keeps the proof.
      */
     public OAuthSetting update(@Nullable UpdateSettingCommand command, @Nullable String shown, YamlCeiling ceiling,
             OwnerIdentity actor, Runnable reauthentication) {
@@ -166,7 +168,7 @@ public class OAuthSettingService {
             }
         }
         Integer pruneSec = null;
-        if (command.pruneRetentionText() != null && !command.pruneRetentionText().isBlank()) {
+        if (!VisibleText.token(command.pruneRetentionText()).isEmpty()) {
             Duration parsed = OAuthTokenPolicyService.parseDuration("prune_retention", command.pruneRetentionText());
             if (parsed.compareTo(OAuthPruneService.MIN_RETENTION) < 0) {
                 throw ValidationException.invalid("prune_retention", ValidationReason.OUT_OF_RANGE,
@@ -189,18 +191,18 @@ public class OAuthSettingService {
         Integer finalDcrEnabled = dcrEnabledFlag;
         Integer finalPruneSec = pruneSec;
         Instant now = clock.instant();
+        OAuthSetting updated = new OAuthSetting(command.opState(), finalDcrEnabled, dcrMax, finalPruneSec, validHosts,
+                actor.value(), now);
 
         OAuthSetting saved = audit.recordFirst(actor, OwnerAction.OAUTH_SETTING_SET, "oauth-setting", () -> {
             SettingRow before = repository.read();
             OAuthSetting stored = toDomain(before);
             Shown.require(shown, shown(stored), "oauth-setting", "1");
-            if (changesDcrSettings(stored, command)) {
+            if (changesDcrSettings(stored, updated)) {
                 reauthentication.run();
             }
             repository.update(command.opState(), finalDcrEnabled, dcrMax, finalPruneSec, hostsJson, actor.value(),
                     now);
-            OAuthSetting updated = new OAuthSetting(command.opState(), finalDcrEnabled, dcrMax, finalPruneSec,
-                    validHosts, actor.value(), now);
             return new ChangeOutcome(before, updated);
         }, outcome -> formatAuditDetail(outcome.before(), outcome.saved())).saved();
         OAuthOperationsLog.settingUpdated(saved.opState().name(), actor.value());
@@ -250,16 +252,11 @@ public class OAuthSettingService {
         return saved;
     }
 
-    /** Whether {@code command} changes any DCR-specific setting relative to {@code before}. */
-    public static boolean changesDcrSettings(@Nullable OAuthSetting before, @Nullable UpdateSettingCommand command) {
-        if (before == null || command == null) {
-            return true;
-        }
-        Integer nextDcrFlag = command.dcrEnabled() == null ? null : (Boolean.TRUE.equals(command.dcrEnabled()) ? 1 : 0);
-        List<String> nextHosts = command.dcrRedirectHosts() == null ? List.of() : command.dcrRedirectHosts();
-        return !Objects.equals(before.dcrEnabledFlag(), nextDcrFlag)
-                || !Objects.equals(before.dcrMaxClients(), command.dcrMaxClients())
-                || !Objects.equals(before.dcrRedirectHosts(), nextHosts);
+    /** Whether a setting of the dynamic registration differs between two stored forms; the order of the hosts means nothing. */
+    private static boolean changesDcrSettings(OAuthSetting before, OAuthSetting next) {
+        return !Objects.equals(before.dcrEnabledFlag(), next.dcrEnabledFlag())
+                || !Objects.equals(before.dcrMaxClients(), next.dcrMaxClients())
+                || !Objects.equals(Set.copyOf(before.dcrRedirectHosts()), Set.copyOf(next.dcrRedirectHosts()));
     }
 
     private OAuthSetting toDomain(SettingRow row) {

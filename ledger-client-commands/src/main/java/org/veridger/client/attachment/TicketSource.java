@@ -4,7 +4,6 @@ package org.veridger.client.attachment;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -33,6 +32,10 @@ final class TicketSource {
             return line(call.input(), source);
         }
         Path path = AttachmentsPrepareCommand.parsePath(call, source);
+        if (Files.exists(path) && !Files.isRegularFile(path)) {
+            // the program that runs the command would wait for the writer of a pipe, also when its caller is long gone
+            throw new UsageException(ClientErrorCode.ATTACHMENTS_FILE_INVALID, CommandCall.shown(source), "not a regular file");
+        }
         try (InputStream file = Files.newInputStream(path)) {
             return line(file, CommandCall.shown(source));
         } catch (IOException unreadable) {
@@ -58,7 +61,8 @@ final class TicketSource {
         if (length > 0 && line[length - 1] == '\r') {
             length--;
         }
-        String ticket = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(line, 0, length)).toString().strip();
+        // a ticket is ASCII: every other byte stays a character that no ticket has
+        String ticket = new String(line, 0, length, StandardCharsets.ISO_8859_1).strip();
         if (TransferHttp.invalidTicket(ticket)) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }

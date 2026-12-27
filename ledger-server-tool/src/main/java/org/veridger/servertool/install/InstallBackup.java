@@ -18,6 +18,7 @@ import org.veridger.files.NewFile;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.PosixAccess;
+import org.veridger.servertool.FolderRemoval;
 import org.veridger.servertool.deploy.DeployLayout;
 
 /**
@@ -83,7 +84,7 @@ final class InstallBackup implements AutoCloseable {
         } catch (IOException captureFailure) {
             if (backupDir != null) {
                 try {
-                    InstallFiles.deleteDirectoryNoFollow(backupDir);
+                    FolderRemoval.remove(backupDir);
                 } catch (IOException cleanupFailure) {
                     captureFailure.addSuppressed(cleanupFailure);
                 }
@@ -118,7 +119,7 @@ final class InstallBackup implements AutoCloseable {
     @Override
     public void close() throws IOException {
         if (backupDirectory != null) {
-            InstallFiles.deleteDirectoryNoFollow(backupDirectory);
+            FolderRemoval.remove(backupDirectory);
         }
     }
 

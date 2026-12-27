@@ -17,6 +17,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
 
 /**
  * SET-005: the two text files of the seed. A good file reads as it is written; a bad line is refused with the name of the file, the
@@ -50,8 +52,8 @@ class SeedSourcesTest {
                 String.join("\t", code, nameKo, nameEn, descriptionKo, descriptionEn), "\t", "SECOND_1\t둘째\tSecond\t설명 둘\tTwo", "");
 
         assertThat(codes(file)).containsExactly(
-                new SeedCode("ISSUE_CATEGORY", code, nameKo, nameEn, descriptionKo, descriptionEn, 10, "ACTIVE"),
-                new SeedCode("ISSUE_CATEGORY", "SECOND_1", "둘째", "Second", "설명 둘", "Two", 20, "ACTIVE"));
+                new SeedCode(CodeGroup.ISSUE_CATEGORY, code, nameKo, nameEn, descriptionKo, descriptionEn, 10, CodeState.ACTIVE),
+                new SeedCode(CodeGroup.ISSUE_CATEGORY, "SECOND_1", "둘째", "Second", "설명 둘", "Two", 20, CodeState.ACTIVE));
     }
 
     /** The characters of a text are judged by VisibleText (VisibleTextTest): here is one of each kind, to see that it is asked. */
@@ -109,8 +111,8 @@ class SeedSourcesTest {
         assertThat(apart).hasSize(2);
         assertThat(defaults("instance-name=" + apart.repeat(200))).containsEntry("instance-name", "가".repeat(200));
         String line = String.join("\t", "AAA", apart.repeat(200), "e\u0301", apart, "e\u0301".repeat(500));
-        assertThat(codes(HEADER + "\n" + line)).containsExactly(new SeedCode("ISSUE_CATEGORY", "AAA", "가".repeat(200),
-                "é", "가", "é".repeat(500), 10, "ACTIVE"));
+        assertThat(codes(HEADER + "\n" + line)).containsExactly(new SeedCode(CodeGroup.ISSUE_CATEGORY, "AAA", "가".repeat(200),
+                "é", "가", "é".repeat(500), 10, CodeState.ACTIVE));
         assertThatThrownBy(() -> defaults("instance-name=" + apart.repeat(201)))
                 .isInstanceOf(SeedUnavailableException.class).hasMessageContaining("longer than 200");
     }
@@ -132,8 +134,8 @@ class SeedSourcesTest {
     void defaultsReadInFileOrder() {
         String name = "a" + "b-9".repeat(21);
         String value = "v".repeat(200);
-        Map<String, String> read = defaults(String.join("\n", "", "# the defaults", "   ", "mcp-port=9000", name + "=" + value, "",
-                "admin-port=a=b"));
+        Map<String, String> read = defaults(String.join("\n", "", "# the defaults\tof a new installation", "   ", "mcp-port=9000",
+                name + "=" + value, "", "admin-port=a=b"));
 
         assertThat(read).containsExactly(Map.entry("mcp-port", "9000"), Map.entry(name, value), Map.entry("admin-port", "a=b"));
         assertThat(read).isUnmodifiable();
@@ -146,6 +148,8 @@ class SeedSourcesTest {
                 Arguments.of("instance-name", 1, "name=value"),
                 Arguments.of("instance-name=demo\n\u3000", 2, "name=value"),
                 Arguments.of("instance-name=demo\n\u001F", 2, "name=value"),
+                Arguments.of("instance-name=demo\n# a \u202Ecomment", 2, "control character"),
+                Arguments.of("#\u0007\ninstance-name=demo", 1, "control character"),
                 Arguments.of("=demo", 1, "name must be"),
                 Arguments.of("instance name=demo", 1, "name must be"),
                 Arguments.of("Instance-name=demo", 1, "name must be"),

@@ -248,7 +248,9 @@ class MilestoneWorkspaceTest {
         String refused = browser.perform(browser.form("/issues/" + blocked + "/milestones", Form.of("name", active.name()),
                 browser.csrfOf("/issues/" + blocked)))
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
-        assertThat(refused.split("role=\"alert\">", -1)).as("one alert tells the refused link").hasSize(2);
+        assertThat(refused).as("the one alert that all pages share tells the refused link")
+                .containsOnlyOnce("role=\"alert\" data-refusal").contains("<div class=\"alert-title\">Could not save the form</div>")
+                .doesNotContain("role=\"alert\">");
 
         // Detaching from a CLOSED milestone remains allowed
         browser.perform(browser.form("/tasks/milestones", Form.of("id", task, "name", active.name(), "remove", "true"),

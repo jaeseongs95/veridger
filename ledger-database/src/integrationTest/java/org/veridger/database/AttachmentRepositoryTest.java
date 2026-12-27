@@ -17,6 +17,8 @@ import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.database.repository.UploadStagingRepository.QuotaCounters;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.Attachment;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.model.AttachmentStorage;
@@ -143,6 +145,21 @@ class AttachmentRepositoryTest {
 
         ctx.txVoid(() -> uploads.setQuotaCounters(start));
         assertThat(uploads.quotaCounters()).isEqualTo(start);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10292")
+    @Test
+    @DisplayName("without the row of the quota gate a new manifest limit is refused as the counters are")
+    void withoutTheGateNothingIsSet(LedgerTestContext ctx) {
+        UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
+
+        // the row comes back when the refused transaction is rolled back
+        assertThatThrownBy(() -> ctx.txVoid(() -> {
+            assertThat(ctx.jdbc().sql("DELETE FROM upload_quota_gate WHERE id = 1").update()).isEqualTo(1);
+            uploads.setManifestLimitKiB(64);
+        })).isInstanceOfSatisfying(InfrastructureException.class,
+                missing -> assertThat(missing.code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION));
+        assertThat(uploads.manifestLimitKiB()).isPositive();
     }
 
     /**

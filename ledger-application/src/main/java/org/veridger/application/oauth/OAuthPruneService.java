@@ -36,12 +36,18 @@ public class OAuthPruneService {
     public static final int PRUNE_BATCH_SIZE = 200;
     public static final int PRUNE_MAX_BATCHES = 10;
 
-    public record BatchPruneResult(int deletedCodes, int deletedFamilies, int deletedRefreshTokens,
+    public record BatchPruneResult(int deletedConsents, int deletedCodes, int deletedFamilies, int deletedRefreshTokens,
             int deletedClients) {
+
+        /** The same batch with the clients that were deleted after it. */
+        public BatchPruneResult withClients(int clients) {
+            return new BatchPruneResult(deletedConsents, deletedCodes, deletedFamilies, deletedRefreshTokens, clients);
+        }
 
         /** Whether a kind of row filled the batch, so more of it may be left for another batch. */
         public boolean full(int batchSize) {
-            return deletedCodes >= batchSize || deletedFamilies >= batchSize || deletedClients >= batchSize;
+            return deletedConsents >= batchSize || deletedCodes >= batchSize || deletedFamilies >= batchSize
+                    || deletedClients >= batchSize;
         }
     }
 
@@ -53,10 +59,10 @@ public class OAuthPruneService {
 
     /** One batch of expired codes, expired/consumed pending consents, and expired/revoked token families; no client is deleted. */
     public BatchPruneResult pruneCodesAndFamilies(Instant cutoff, int batchSize) {
-        pendingConsents.pruneExpiredOrConsumed(clock.instant(), batchSize);
+        int consents = pendingConsents.pruneExpiredOrConsumed(clock.instant(), batchSize);
         int codes = authCodes.pruneExpired(cutoff, batchSize);
         PruneResult tokenPruned = tokens.pruneExpiredAndRevoked(cutoff, batchSize);
-        return new BatchPruneResult(codes, tokenPruned.deletedFamilies(), tokenPruned.deletedTokens(), 0);
+        return new BatchPruneResult(consents, codes, tokenPruned.deletedFamilies(), tokenPruned.deletedTokens(), 0);
     }
 
     /** One batch of unused dynamically registered clients, in a transaction of its own; the number deleted. */

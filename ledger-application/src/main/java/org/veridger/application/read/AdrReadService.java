@@ -22,8 +22,6 @@ import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.HistoryEntity;
@@ -102,10 +100,7 @@ public class AdrReadService {
 
     /** One page of the records of a project, newest number first, with the number of the records the filter holds. */
     public Page<AdrItem> list(ListQuery q) {
-        if (q.project() == null || q.project().isBlank()) {
-            throw ValidationException.invalid("project", ValidationReason.REQUIRED);
-        }
-        ProjectId project = ProjectId.of(q.project());
+        ProjectId project = Texts.requiredProject(q.project());
         String text = VisibleText.text("query", q.text(), true, true, TEXT_MAX);
         Set<AdrStatus> statuses = statuses(q.status());
         AdrRepository.Filter filter = new AdrRepository.Filter(project, statuses, text);
@@ -122,13 +117,14 @@ public class AdrReadService {
 
     /** The statuses of a filter value: none (every status) for {@code all}, the valid ones for null and {@code valid}. */
     static Set<AdrStatus> statuses(@Nullable String raw) {
-        if (raw == null || raw.isBlank() || VALID.equals(raw.strip().toLowerCase(Locale.ROOT))) {
+        String status = VisibleText.text("status", raw, false, true);
+        if (status == null || VALID.equalsIgnoreCase(status)) {
             return AdrStatus.VALID;
         }
-        if (ALL.equals(raw.strip().toLowerCase(Locale.ROOT))) {
+        if (ALL.equalsIgnoreCase(status)) {
             return Set.of();
         }
-        return Set.of(Tokens.parse("status", raw.strip().toUpperCase(Locale.ROOT), AdrStatus.values()));
+        return Set.of(Tokens.parse("status", status.toUpperCase(Locale.ROOT), AdrStatus.values()));
     }
 
     /** The record of the id, or empty for a text that is no ADR id or an id that no record has. */
@@ -191,11 +187,11 @@ public class AdrReadService {
         List<ChainEntry> before = new ArrayList<>();
         Deque<Adr> level = new ArrayDeque<>(List.of(adr));
         int depth = 0;
-        while (!level.isEmpty()) {
+        while (!level.isEmpty() && !truncated) {
             depth--;
             Deque<Adr> next = new ArrayDeque<>();
-            for (Adr at : level) {
-                for (Adr older : adrs.supersededBy(at.id())) {
+            while (!level.isEmpty() && !truncated) {
+                for (Adr older : adrs.supersededBy(level.remove().id())) {
                     if (allowedProjects != null && !allowedProjects.contains(older.projectId())) {
                         continue;
                     }
@@ -210,7 +206,7 @@ public class AdrReadService {
                     next.add(older);
                 }
             }
-            level = truncated ? new ArrayDeque<>() : next;
+            level = next;
         }
         List<ChainEntry> entries = new ArrayList<>(before.reversed());
         entries.add(entry(adr, 0));

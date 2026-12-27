@@ -56,7 +56,7 @@ class TestTagsScriptTest {
                 chosen: labels.filter((el) => el.querySelector("input").checked).map((el) => el.querySelector("input").value),
                 count: dialog.querySelector("[data-tag-count]").textContent,
                 focus: active.id || active.value || active.dataset.modalOpen || active.tagName,
-                over: document.documentElement.scrollWidth - window.innerWidth
+                over: document.documentElement.scrollWidth - document.documentElement.clientWidth
               };
             })()""";
 

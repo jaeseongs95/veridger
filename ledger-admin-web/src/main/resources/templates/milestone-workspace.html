@@ -119,11 +119,11 @@
     </div>
     <p th:if="${milestone.closedUnverified() > 0}" class="hint milestone-unverified">
       <span th:text="#{milestones.unverified(${milestone.closedUnverified()})}">1 closed without verification:</span>
-      <a th:if="${milestone.unverifiedIssues() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='issue',view='unverified')}"
+      <a class="link-target" th:if="${milestone.unverifiedIssues() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='issue',view='unverified')}"
          th:text="#{milestones.unverified.issue(${milestone.unverifiedIssues()})}">issues 1</a>
-      <a th:if="${milestone.unverifiedTasks() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='task',view='unverified')}"
+      <a class="link-target" th:if="${milestone.unverifiedTasks() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='task',view='unverified')}"
          th:text="#{milestones.unverified.task(${milestone.unverifiedTasks()})}">tasks 1</a>
-      <a th:if="${milestone.unverifiedSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='spec',view='unverified')}"
+      <a class="link-target" th:if="${milestone.unverifiedSpecs() > 0}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind='spec',view='unverified')}"
          th:text="#{milestones.unverified.spec(${milestone.unverifiedSpecs()})}">specs 1</a>
     </p>
   </section>
@@ -148,8 +148,8 @@
             <option th:each="v : ${views}" th:value="${v.token()}" th:selected="${v.token() == view}"
                     th:text="#{${'milestones.view.' + v.token()}(${v.count()})}">Left 1</option>
           </select>
-          <input type="search" name="q" maxlength="200" autocomplete="off" placeholder="Number or title" aria-label="Number or title"
-                 th:placeholder="#{milestones.find}" th:aria-label="#{milestones.find}" th:value="${q}">
+          <input type="search" name="q" maxlength="200" autocomplete="off"
+                 th:placeholder="#{milestones.find}" aria-label="Number or title" th:aria-label="#{milestones.find}" th:value="${q}">
         </th:block>
         <th:block th:if="${kind == 'test_run'}">
           <select name="runState" aria-label="State" th:aria-label="#{common.state}">
@@ -218,14 +218,14 @@
             </td>
             <td role="cell" class="cell-title" th:text="${item.title()}">Title</td>
             <td role="cell"><span class="badge" th:data-state="${item.state()}" th:text="${@labels.historyState(kind, item.state())}">STATE</span></td>
-            <td th:if="${kind == 'issue'}" role="cell">
+            <td th:if="${kind == 'issue'}" role="cell" class="cell-kind">
               <span class="milestone-cell-label" th:text="#{common.severity}">Severity</span>
               <span th:text="${@labels.codeName('ISSUE_SEVERITY', item.severity())}">P1</span>
             </td>
             <td th:if="${kind != 'criterion'}" role="cell" class="cell-menu" th:with="menuId=${'item-menu-' + row.index}">
               <button th:replace="~{milestone-parts :: menuButton(${menuId}, #{milestones.menu(${item.id()})})}"></button>
               <div th:id="${menuId}" class="menu" role="menu" popover th:attr="aria-label=#{milestones.menu(${item.id()})}">
-                <form method="post" th:action="@{/milestones/workspace/relationships}" data-spa-preserve-scroll
+                <form method="post" role="none" th:action="@{/milestones/workspace/relationships}" data-spa-preserve-scroll
                       th:attr="data-confirm-title=#{milestones.unlinkConfirm(${item.id()})},data-confirm-body=#{milestones.unlinkConfirm.body},
                                data-confirm-submit=#{milestones.unlinkConfirm.submit}">
                   <th:block th:replace="~{milestone-parts :: sentAlong(${shownParameters})}"></th:block>
@@ -241,7 +241,7 @@
     </div>
 
     <div th:if="${kind == 'test_case' and view == 'dropped' and !rowless}" role="region" tabindex="0" th:attr="aria-label=#{milestones.dropped}">
-      <table class="milestone-table" role="table">
+      <table class="milestone-table milestone-table-dropped" role="table">
         <caption class="sr-only" th:text="#{milestones.dropped}">Taken out before met</caption>
         <thead role="rowgroup">
           <tr role="row">
@@ -286,10 +286,10 @@
           <tr th:each="c : ${cases}" role="row">
             <td role="cell" class="cell-main"><a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a></td>
             <td role="cell" class="cell-title" th:text="${c.title()}">Title</td>
-            <td role="cell"><span class="milestone-cell-label" th:text="#{col.kind}">Kind</span>
+            <td role="cell" class="cell-kind"><span class="milestone-cell-label" th:text="#{col.kind}">Kind</span>
               <span th:text="${@labels.codeName('TEST_CASE_KIND', c.kindCode())}">Unit</span></td>
             <td role="cell"><span th:class="${@testPages.badgeClass(c.standing().name())}" th:text="${@labels.testStanding(c.standing().name())}">Not run</span></td>
-            <td role="cell"><span class="milestone-cell-label" th:text="#{milestones.lastRun}">Last run</span>
+            <td role="cell" class="cell-run"><span class="milestone-cell-label" th:text="#{milestones.lastRun}">Last run</span>
               <a th:if="${c.lastRunId() != null}" class="code" th:href="@{/tests/runs/{id}(id=${c.lastRunId()},from=${shownHref})}" th:text="${c.lastRunId()}">TR</a>
               <span th:if="${c.lastRunId() == null}" class="muted" th:text="#{common.noneValue}">—</span></td>
           </tr>
@@ -411,7 +411,7 @@
           </div>
           <div class="form-field" th:if="${kind == 'criterion'}">
             <label for="item-id" th:text="#{col.id}">ID</label>
-            <input id="item-id" name="id" required maxlength="120" data-initial-focus th:value="${form?.id()}">
+            <input id="item-id" name="id" spellcheck="false" required maxlength="120" data-initial-focus th:value="${form?.id()}">
           </div>
           <th:block th:if="${kind == 'issue'}">
             <div class="form-field">
@@ -435,7 +435,7 @@
           <th:block th:if="${kind == 'criterion'}">
             <div class="form-field">
               <label for="item-code" th:text="#{criteria.code}">Code</label>
-              <input id="item-code" name="code" required maxlength="200" th:value="${form?.code()}">
+              <input id="item-code" name="code" spellcheck="false" required maxlength="200" th:value="${form?.code()}">
             </div>
             <div class="form-field">
               <label for="item-goal" th:text="#{milestones.goal}">Goal</label>

@@ -438,7 +438,7 @@ class TestSyncOperationBoundaryUnitTest {
     void theTargetsOfAFile() {
         Instant later = T0.plusSeconds(3600);
         List<String> kept = List.of("ms,1", "ms;2:3");
-        when(ingests.find("one")).thenReturn(Optional.of(manifest("one", TestIngestState.STAGED, "ms1", "   ", later)));
+        when(ingests.find("one")).thenReturn(Optional.of(manifest("one", TestIngestState.STAGED, "ms1", null, later)));
         when(ingests.find("many")).thenReturn(Optional.of(
                 manifest("many", TestIngestState.PARSED, null, TestSyncOperation.encodeList(kept), later)));
         when(milestones.activeMilestones("p1", null, null, kept, null)).thenReturn(

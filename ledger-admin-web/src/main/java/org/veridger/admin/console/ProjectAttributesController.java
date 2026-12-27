@@ -46,7 +46,7 @@ public class ProjectAttributesController {
     }
 
     /** The inputs of the form by the wire path of the failure that names them. */
-    private static final Map<String, String> INPUTS = Map.ofEntries(Map.entry("attr_name", "name"),
+    static final Map<String, String> INPUTS = Map.ofEntries(Map.entry("attr_name", "name"),
             Map.entry("val_type", "type"), Map.entry("code_group", "codeGroup"), Map.entry("multi_use", "multi"),
             Map.entry("main_use", "main"), Map.entry("max_count", "maxCount"), Map.entry("show_when", "showWhen"),
             Map.entry("default_val", "defaultValue"), Map.entry("name_ko", "nameKo"), Map.entry("name_en", "nameEn"),

@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.value.Tokens;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The tabs of the milestone list: {@link #ALL} shows every milestone, the other tabs are the names of {@link MilestoneStatus}.
@@ -57,6 +58,7 @@ public final class MilestoneTab {
     }
 
     private static @Nullable String upper(@Nullable String raw) {
-        return raw == null || raw.isBlank() ? null : raw.trim().toUpperCase(Locale.ROOT);
+        String text = VisibleText.token(raw);
+        return text.isEmpty() ? null : text.toUpperCase(Locale.ROOT);
     }
 }

@@ -23,6 +23,7 @@ import org.springframework.mock.env.MockEnvironment;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.CliMessages;
 import org.veridger.commandline.CommandCall;
 import org.veridger.commandline.ErrorCode;
@@ -61,7 +62,7 @@ class CiUploadClientBoundaryTest {
     private static Uploader client(MockEnvironment env, TestUploadClient chunkUploader) {
         TransferEndpoint endpoint = new TransferEndpoint(mock(InstallDefaults.class));
         return new Uploader(
-                new CiUploadClient(endpoint, chunkUploader, TransferHttp.create(MAPPER, TransferHttp.client()), MAPPER),
+                new CiUploadClient(endpoint, chunkUploader, TransferHttp.create(MAPPER, HttpConnections.clientOfThisProcess()), MAPPER),
                 Calls.with(env, new RecordingOutput(), mock(CliMessages.class)));
     }
 

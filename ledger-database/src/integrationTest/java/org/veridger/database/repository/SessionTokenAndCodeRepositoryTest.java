@@ -151,6 +151,9 @@ class SessionTokenAndCodeRepositoryTest {
         ctx.txVoid(() -> state.touchLastUsed(idFuture, usedAt));
         assertThat(state.findLiveByHash(hashFuture, checkAt).orElseThrow().lastUsedAt()).isEqualTo(usedAt);
 
+        ctx.txVoid(() -> state.touchLastUsed(idExpired, T0.plusSeconds(60)));
+        assertThat(tokens.findById(idExpired).orElseThrow().lastUsedAt()).as("a token that has ended is not used").isNull();
+
         Instant revokedAt = T0.plusSeconds(120);
         assertThat(ctx.tx(() -> state.revoke(idFuture, revokedAt))).isTrue();
         assertThat(ctx.tx(() -> state.revoke(idFuture, revokedAt.plusSeconds(10))))
@@ -199,6 +202,7 @@ class SessionTokenAndCodeRepositoryTest {
             ctx.txVoid(() -> {
                 codes.insert(initial);
                 revisions.bump();
+                assertThat(codes.versioned(List.of())).as("no group asks for no code").isEmpty();
                 // Read-write transaction bypasses cache on both catalog() and find()
                 assertThat(codes.find(CodeGroup.RELATION_KIND, codeValue)).contains(initial);
                 assertThat(codes.find(CodeGroup.RELATION_KIND, CodeValue.of("no_such_code_xyz"))).isEmpty();

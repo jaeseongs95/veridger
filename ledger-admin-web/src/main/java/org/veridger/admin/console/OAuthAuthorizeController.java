@@ -68,11 +68,11 @@ public class OAuthAuthorizeController {
         }
     }
 
-    /** The input of the consent form that a refusal marks: the session author. */
-    private static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author");
+    /** The inputs of the consent form that a refusal marks: the session author and the note. */
+    static final Map<String, String> CONSENT_INPUTS = Map.of("author", "author", "grant_note", "note");
 
     /** The input of the preset dialog that a refusal marks: the name, also when another preset has it. */
-    private static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName",
+    static final Map<String, String> PRESET_INPUTS = Map.of("name", "presetName",
             AdminHttpExceptionAdvice.TAKEN_VALUE, "presetName");
 
     private final OAuthScreens screens;
@@ -110,7 +110,7 @@ public class OAuthAuthorizeController {
     ResponseEntity<Void> submitConsent(@ModelAttribute ConsentForm form, OwnerIdentity actor,
             HttpServletRequest request) {
         String location = screens.submitConsent(form.toSubmission(oauthProperties.mcpResourceUrl()), actor,
-                pages.failure(request, "oauth-consent", CONSENT_INPUTS));
+                pages.failureThatSaves(request, "oauth-consent", CONSENT_INPUTS));
         return ResponseEntity.status(HttpStatus.SEE_OTHER).header(HttpHeaders.LOCATION, location).build();
     }
 
@@ -122,7 +122,7 @@ public class OAuthAuthorizeController {
             OwnerIdentity actor, HttpServletRequest request) {
         ModelAndView page = pages.page("oauth-consent", screens.saveConsentPreset(
                 form.toSubmission(oauthProperties.mcpResourceUrl()), new ConsentPreset(presetName, presetProject), actor,
-                pages.failure(request, "oauth-consent", PRESET_INPUTS)));
+                pages.failureThatSaves(request, "oauth-consent", PRESET_INPUTS)));
         page.addObject("flashKey", "flash.presetCreated");
         return page;
     }

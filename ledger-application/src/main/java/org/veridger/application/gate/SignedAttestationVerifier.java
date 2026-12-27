@@ -24,6 +24,7 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.model.HostKey;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * The Ed25519 check of the host attestation. The checks run in a fixed order and the first one that fails is the
@@ -114,7 +115,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      * value that is not a token has a malformed author, which the caller decides.
      */
     private static void requireTokenForm(@Nullable String presented) {
-        if (presented == null || presented.isBlank()) {
+        if (!VisibleText.hasVisibleGlyph(presented)) {
             throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
         }
         if (isNoToken(presented) && AuthorId.matches(presented)) {

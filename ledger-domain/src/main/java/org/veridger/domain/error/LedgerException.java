@@ -3,6 +3,7 @@
 package org.veridger.domain.error;
 
 import java.io.Serial;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.Getter;
@@ -11,6 +12,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * Root of every business failure. The message text is not carried here: it is resolved from the message bundle
  * through {@code code().messageKey()} and {@link #args()}; {@link #getMessage()} is a technical summary for logs.
+ *
+ * <p>A failure stays in its process: no part of the program serializes one. The fields are transient because their types do not
+ * promise to be serializable.
  */
 @Getter
 public abstract sealed class LedgerException extends RuntimeException
@@ -43,7 +47,7 @@ public abstract sealed class LedgerException extends RuntimeException
      * returned exception has the same type, code, arguments and cause; keys of {@code extra} win over equal keys.
      */
     public final LedgerException withDetails(Map<String, List<String>> extra) {
-        Map<String, List<String>> merged = new java.util.LinkedHashMap<>(details);
+        Map<String, List<String>> merged = new LinkedHashMap<>(details);
         merged.putAll(extra);
         LedgerException copy = copyWith(merged);
         copy.setStackTrace(getStackTrace());

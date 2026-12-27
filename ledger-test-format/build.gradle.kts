@@ -22,5 +22,5 @@ dependencies {
 
 // The shared contract vectors of the test manifest (adapters/contract), which every producer and this reader are held to.
 sourceSets.named("test") {
-    resources.srcDir(rootProject.layout.projectDirectory.dir("adapters/contract"))
+    resources.srcDir(rootDir.resolve("adapters/contract"))
 }

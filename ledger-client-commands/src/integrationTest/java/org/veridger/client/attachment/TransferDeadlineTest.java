@@ -27,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.client.ClientErrorCode;
+import org.veridger.client.HttpConnections;
 import org.veridger.commandline.FailureException;
 import org.veridger.commandline.testing.TransferTestServer;
 import org.veridger.commandline.testing.TransferTestServer.Reply;
@@ -43,7 +44,7 @@ class TransferDeadlineTest {
     private static final Duration LIMIT = Duration.ofMillis(300);
     private static final Duration HANG = Duration.ofSeconds(60);
 
-    private final TransferHttp transfer = TransferHttp.create(JsonMapper.builder().build(), TransferHttp.client());
+    private final TransferHttp transfer = TransferHttp.create(JsonMapper.builder().build(), HttpConnections.clientOfThisProcess());
 
     private void call(String url) {
         URI base = URI.create(url);

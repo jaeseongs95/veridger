@@ -19,6 +19,7 @@ import org.veridger.application.read.CatalogService.ProjectsQuery;
 import org.veridger.application.read.Page;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.ProjectId;
+import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
 /**
@@ -110,7 +111,7 @@ public class ChoiceLists {
         List<ProjectView> active = List.copyOf(orderedActive);
         boolean hasInactive = active.size() < projects.size();
         String fallback = active.isEmpty() ? null : active.getFirst().id();
-        String selected = requested != null && !requested.isBlank() ? requested : fallback;
+        String selected = VisibleText.token(requested).isEmpty() ? fallback : requested;
         ProjectView selectedProject = selected == null ? null : findById(projects, selected);
         return new ProjectChoice(active, selected, selectedProject, hasInactive);
     }
@@ -134,8 +135,8 @@ public class ChoiceLists {
 
     /** The milestones of the project as a filter; {@code selected} is the milestone asked for, if any. */
     public MilestoneFilter milestoneFilter(@Nullable String project, @Nullable String selected) {
-        List<String> names = project != null && !project.isBlank() ? milestoneNames(project) : List.of();
-        return new MilestoneFilter(names, selected == null || selected.isBlank() || names.contains(selected));
+        List<String> names = project == null || VisibleText.token(project).isEmpty() ? List.of() : milestoneNames(project);
+        return new MilestoneFilter(names, VisibleText.token(selected).isEmpty() || names.contains(selected));
     }
 
     public List<String> milestoneNames(String project) {

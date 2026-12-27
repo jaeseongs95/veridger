@@ -8,10 +8,12 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.database.repository.TestIngestRepository;
+import org.veridger.domain.error.InfrastructureException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,11 +24,13 @@ import org.springframework.stereotype.Component;
  * <p>A file is purged in three steps. First, under the lock of its project, it is given up if it was left staged
  * ({@link TestIngestSteps#fence}), so no chunk is recorded for it from then on and the chunks listed next are all it has. Then
  * the chunk files are deleted, outside any transaction. Last, the chunk rows go and the file is PURGED. A run that stops halfway
- * leaves a file that is due again and no chunk row without a file being sought for long.
+ * leaves a file that is due again and no chunk row without a file being sought for long. A file whose chunks cannot be deleted is
+ * logged and stays due, and the other files are purged without it.
  *
  * <p>A chunk file whose row was never committed (the server stopped between writing the file and recording it) is found by
  * its age: a file of the folder older than {@code abandon-after} that no chunk row names is deleted.
  */
+@Slf4j
 @Component
 @ConditionalOnAttachments
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -48,14 +52,29 @@ public class TestIngestReaper {
             if (!steps.fence(file.id(), now)) {
                 continue;
             }
-            for (TestIngestRepository.Chunk chunk : steps.chunks(file.id())) {
-                store.remove(chunk.storageKey());
+            List<String> chunks = steps.chunks(file.id()).stream().map(TestIngestRepository.Chunk::storageKey).toList();
+            if (removeAll(chunks)) {
+                steps.purge(file.id());
+                purged++;
             }
-            steps.purge(file.id());
-            purged++;
         }
         sweep(now);
         return purged;
+    }
+
+    /** Deletes every one of the chunk files that can be deleted; false when one of them could not. */
+    private boolean removeAll(List<String> storageKeys) {
+        boolean all = true;
+        for (String storageKey : storageKeys) {
+            try {
+                store.remove(storageKey);
+            } catch (InfrastructureException notRemoved) {
+                LOG.warn("the chunk file {} of an uploaded test file was not deleted; the next run tries again", storageKey,
+                        notRemoved);
+                all = false;
+            }
+        }
+        return all;
     }
 
     /** Deletes the chunk files older than {@code abandon-after} that no chunk row names. */
@@ -66,6 +85,6 @@ public class TestIngestReaper {
         if (old.isEmpty()) {
             return;
         }
-        steps.unrecorded(old).forEach(store::remove);
+        removeAll(steps.unrecorded(old));
     }
 }

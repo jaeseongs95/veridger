@@ -16,10 +16,12 @@ import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.testing.ChildEnvironment;
+import org.veridger.testing.ChildJvm;
 
 /**
  * The built {@code ledger-cli.jar} on a PC of its own: the home folder and the key folder are in the folder of the test, so the
- * resident program that the first command starts is the test's own.
+ * resident program that the first command starts is the test's own. A command has the coverage agent of the test JVM, as every
+ * {@link ChildJvm} has.
  *
  * @param folder the folder that the commands are started in
  */
@@ -66,8 +68,9 @@ record InstalledCli(Path home, Path keys, Path folder) {
     }
 
     private ProcessBuilder builder(Path jar, Map<String, String> variables, String... arguments) {
-        List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-Duser.home=" + home, "-Duser.language=ko", "-Dstdout.encoding=windows-949",
+        List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+        ChildJvm.coverageAgent().ifPresent(command::add);
+        command.addAll(List.of("-Duser.home=" + home, "-Duser.language=ko", "-Dstdout.encoding=windows-949",
                 "-Dstderr.encoding=windows-949",
                 "-Dledger.secrets.home=" + home.resolve("no-installation"), "-jar", jar.toString()));
         command.addAll(List.of(arguments));

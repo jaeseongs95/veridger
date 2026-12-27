@@ -84,7 +84,8 @@ spring-ai-bom = { module = "org.springframework.ai:spring-ai-bom", version.ref =
 archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 # MCP Java SDK umbrella (mcp-core + the Jackson 3 JSON mapper): the same SDK the server runs on, used by the CLI as a client.
 mcp-sdk = { module = "io.modelcontextprotocol.sdk:mcp", version.ref = "mcpSdk" }
-# Java Native Access 5.19.1 (Apache-2.0 OR LGPL-2.1-or-later): Win32 API calls without javac restricted-method annotations.
+# Java Native Access 5.19.1 (Apache-2.0 OR LGPL-2.1-or-later): Win32 API calls. JNA loads a native library: the programs
+# that use it need Enable-Native-Access in their manifest.
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 # Lombok (compile time only): the java-module convention of build-logic adds it to every source set.
 lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }

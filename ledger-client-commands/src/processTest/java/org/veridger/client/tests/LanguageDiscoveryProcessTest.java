@@ -31,6 +31,7 @@ import tools.jackson.databind.JsonNode;
 class LanguageDiscoveryProcessTest {
 
     private static final String TREE = """
+            import java.nio.charset.StandardCharsets;
             import java.nio.file.Files;
             import java.nio.file.Path;
 
@@ -48,7 +49,7 @@ class LanguageDiscoveryProcessTest {
                             String line = "x".repeat(1023) + "\\n";
                             for (int i = 0; i < 1100; i++) {
                                 System.out.print(line);
-                                System.err.print(line);
+                                System.err.writeBytes(line.replace('x', '\\uac00').getBytes(StandardCharsets.UTF_8));
                             }
                         }
                     }
@@ -75,7 +76,7 @@ class LanguageDiscoveryProcessTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1586")
     @Test
-    @DisplayName("of a run that prints far more than it may, only the first bytes of its output and of its errors are read")
+    @DisplayName("of a run that prints far more than it may, only the first bytes of its output and of its errors are read, and the errors say that they were cut, however many bytes a character has")
     void onlyTheHeadOfTheOutputIsRead() throws IOException {
         Path work = Files.createDirectories(dir.resolve("work"));
 
@@ -84,8 +85,8 @@ class LanguageDiscoveryProcessTest {
 
         assertThat(run.timedOut()).isFalse();
         assertThat(run.exit()).isZero();
-        assertThat(run.output()).hasSize(LanguageDiscovery.MAX_STREAM_BYTES);
-        assertThat(run.errors()).hasSize(LanguageDiscovery.MAX_STREAM_BYTES);
+        assertThat(run.output().text()).hasSize(LanguageDiscovery.MAX_STREAM_BYTES);
+        assertThat(run.errors().text()).as("three bytes a character").hasSizeLessThan(LanguageDiscovery.MAX_STREAM_BYTES / 2);
         assertThat(run.errorText()).as("a text that was cut says so").endsWith("[...]");
     }
 
@@ -98,7 +99,7 @@ class LanguageDiscoveryProcessTest {
         Run run = LanguageDiscovery.run(List.of(java(), "-cp", classes().toString(), "Tree", "variables"), work,
                 Duration.ofMinutes(2), Map.of("OF_THE_CALL", "given"));
 
-        assertThat(run.output()).isEqualTo("given null");
+        assertThat(run.output().text()).isEqualTo("given null");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1587")

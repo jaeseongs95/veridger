@@ -120,6 +120,13 @@ class GatesAndStoreBoundaryTest {
                 .satisfies(refusal("project", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "   "))
                 .satisfies(refusal("project", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> readGate.openProjectRead("tok", Character.toString(0x3164)))
+                .satisfies(refusal("project", ValidationReason.REQUIRED));
+        // a control character is not a blank: it is refused and never read as "every project"
+        assertThatThrownBy(() -> readGate.openProjectRead("tok", "\t"))
+                .satisfies(refusal("project", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+        assertThatThrownBy(() -> readGate.openProjectsRead("tok", "\t"))
+                .satisfies(refusal("project", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
 
         // openProjectRead refuses ungranted project with SESSION_NOT_GRANTED and grants permitted project
         assertThatThrownBy(() -> readGate.openProjectRead("tok", "P2"))
