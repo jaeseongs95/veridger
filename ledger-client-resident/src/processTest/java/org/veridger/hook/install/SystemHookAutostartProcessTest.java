@@ -34,6 +34,7 @@ import org.slf4j.LoggerFactory;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.files.PrivateTemp;
+import org.veridger.files.ProcessRelease;
 import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
 import org.veridger.hook.install.SystemHookAutostart.CommandOutput;
 import org.veridger.hook.install.SystemHookAutostart.RunResources;
@@ -163,7 +164,7 @@ class SystemHookAutostartProcessTest {
             assertThat(result.exitCode()).isZero();
 
             Files.createFile(go);
-            ProcessHandle.of(pid(pidFile)).ifPresent(ProcessEnds::await);
+            ProcessHandle.of(pid(pidFile)).ifPresent(SystemHookAutostartProcessTest::awaitRelease);
 
             assertThat(read).hasContent("0");
             // Windows keeps the file that the descendant held; no other system keeps one
@@ -257,13 +258,42 @@ class SystemHookAutostartProcessTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-c2-3")
+    @Test
+    @DisplayName("a running process is not told as released, and the input of an ended one can be deleted once it is")
+    void releaseIsToldOnceTheFilesAreClosed() throws Exception {
+        Path input = Files.writeString(temp.resolve("input"), "input");
+        Process holder = new ProcessBuilder(child(Sleeps.class)).redirectInput(input.toFile()).start();
+        try {
+            // the process outlasts any time that the test could give, so a short one shows the same
+            assertThat(ProcessRelease.await(List.of(holder.toHandle()), Duration.ofMillis(200))).isFalse();
+
+            holder.destroyForcibly();
+            awaitRelease(holder.toHandle());
+
+            Files.delete(input);
+            assertThat(input).doesNotExist();
+        } finally {
+            holder.destroyForcibly();
+        }
+    }
+
     /** Ends the descendant that a command has left, and waits until it has gone and holds no file any more. */
     private static void end(Path pidFile) throws IOException {
         if (Files.exists(pidFile)) {
             ProcessHandle.of(pid(pidFile)).ifPresent(descendant -> {
                 descendant.destroyForcibly();
-                ProcessEnds.await(descendant);
+                awaitRelease(descendant);
             });
+        }
+    }
+
+    private static void awaitRelease(ProcessHandle process) {
+        try {
+            assertThat(ProcessRelease.await(List.of(process), LONG)).as("the process closed its files").isTrue();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(interrupted);
         }
     }
 

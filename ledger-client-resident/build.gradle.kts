@@ -62,8 +62,6 @@ dependencies {
         // The values of the release options that every entry point accepts and refuses.
         suite(testFixtures(project(":ledger-release")))
     }
-    // The process tests wait through kernel32 for the processes that their commands leave behind (ProcessEnds).
-    processTestImplementation(libs.jna)
     // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml; checks the hook's no-network/no-file rules.
     repositoryScanTestImplementation(libs.archunit)
 }
