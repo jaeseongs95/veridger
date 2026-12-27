@@ -62,7 +62,7 @@ class AttachmentDiskMarginTest {
         AttachmentProperties current = fixture.properties();
         return new AttachmentProperties(current.directory(), current.keyDirectory(), Objects.requireNonNull(current.activeKeyId()),
                 current.maxFileBytes(), current.stagingBudgetBytes(), current.attachmentBudgetBytes(),
-                DataSize.ofGigabytes(1_000_000), current.uploadTtl(), current.orphanGrace(), current.reaperInterval());
+                DataSize.ofGigabytes(1_000_000), current.uploadTtl(), current.orphanGrace(), current.reaperInterval(), List.of());
     }
 
     private static AttachmentStore fullStore(StoreFixture fixture) {

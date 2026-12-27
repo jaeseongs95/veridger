@@ -182,7 +182,7 @@ public final class Uploads {
                 base.diskMarginBytes(),
                 base.uploadTtl(),
                 base.orphanGrace(),
-                base.reaperInterval());
+                base.reaperInterval(), List.of());
         return new UploadService(
                 ctx.bean(WriteGate.class),
                 ctx.bean(UploadStagingRepository.class),

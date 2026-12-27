@@ -96,13 +96,6 @@ public record AttachmentProperties(Path directory, Path keyDirectory,
         this.reaperInterval = reaperInterval;
     }
 
-    public AttachmentProperties(Path directory, Path keyDirectory, @Nullable String activeKeyId, DataSize maxFileBytes,
-            DataSize stagingBudgetBytes, DataSize attachmentBudgetBytes, DataSize diskMarginBytes,
-            Duration uploadTtl, Duration orphanGrace, Duration reaperInterval) {
-        this(directory, keyDirectory, activeKeyId, maxFileBytes, stagingBudgetBytes, attachmentBudgetBytes,
-                diskMarginBytes, uploadTtl, orphanGrace, reaperInterval, List.of());
-    }
-
     /** The folder below which the owner's screen makes a place for new uploads: {@code <directory>/locations}. */
     public Path locationsDirectory() {
         return directory.resolve(LOCATIONS_FOLDER);

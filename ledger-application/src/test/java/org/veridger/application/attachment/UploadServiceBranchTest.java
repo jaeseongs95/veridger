@@ -127,7 +127,7 @@ class UploadServiceBranchTest {
             DataSize stagingBudget, DataSize attachmentBudget) {
         return new AttachmentProperties(Path.of("/tmp/att-branch"), Path.of("/tmp/key-branch"), activeKeyId,
                 maxFile, stagingBudget, attachmentBudget, DataSize.ofBytes(0), Duration.ofMinutes(10),
-                Duration.ofHours(24), Duration.ofMinutes(1));
+                Duration.ofHours(24), Duration.ofMinutes(1), List.of());
     }
 
     private static UploadStaging staging(String uploadId, String attachmentId, int seq,

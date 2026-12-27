@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.List;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.ServiceAccountProperties;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -40,7 +41,7 @@ public abstract class AttachmentFolders {
     static String newKey(Path directory, Path keyDirectory) {
         AttachmentProperties properties = new AttachmentProperties(directory, keyDirectory, "placeholder",
                 DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64),
-                Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
+                Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1), List.of());
         PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
         return new AttachmentKeys(properties, files, new SecureRandom()).create();
     }

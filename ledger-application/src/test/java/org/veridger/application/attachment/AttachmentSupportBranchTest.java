@@ -374,7 +374,7 @@ class AttachmentSupportBranchTest {
         Path keyDir = temp.resolve("keys");
         AttachmentProperties missingDirProps = new AttachmentProperties(temp.resolve("att"), keyDir, "key-a",
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
-                Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));
+                Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of());
         PrivateFiles realFiles = new PrivateFiles(ServiceAccounts.DEFAULT);
         AttachmentKeys keys = new AttachmentKeys(missingDirProps, realFiles, new SecureRandom());
 
@@ -392,7 +392,7 @@ class AttachmentSupportBranchTest {
         String createdId = keys.create();
         AttachmentProperties activeProps = new AttachmentProperties(temp.resolve("att"), keyDir, createdId,
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
-                Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));
+                Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of());
         AttachmentKeys activeKeys = new AttachmentKeys(activeProps, realFiles, new SecureRandom());
         AttachmentKeys.Key loaded = activeKeys.active();
         assertThat(loaded.id()).isEqualTo(createdId);
@@ -439,7 +439,7 @@ class AttachmentSupportBranchTest {
         Path keysDir = temp.resolve("keys");
         AttachmentProperties properties = new AttachmentProperties(dir, keysDir, "k1", DataSize.ofMegabytes(1),
                 DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0), Duration.ofMinutes(10),
-                Duration.ofHours(1), Duration.ofMinutes(1));
+                Duration.ofHours(1), Duration.ofMinutes(1), List.of());
         AttachmentLocations locations = new AttachmentLocations(properties, repo, uploads, audit);
 
         // activePath falls back to properties.directory() when active is null, and returns active when set
@@ -460,7 +460,7 @@ class AttachmentSupportBranchTest {
         Path fileAsDir = Files.writeString(temp.resolve("file-as-dir"), "not a directory");
         AttachmentProperties fileProps = new AttachmentProperties(fileAsDir, keysDir, "k1", DataSize.ofMegabytes(1),
                 DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0), Duration.ofMinutes(10),
-                Duration.ofHours(1), Duration.ofMinutes(1));
+                Duration.ofHours(1), Duration.ofMinutes(1), List.of());
         AttachmentLocations fileLocations = new AttachmentLocations(fileProps, repo, uploads, audit);
         assertThat(fileLocations.create("valid-name", fileLocations.shown(), TestOwners.OWNER)).isEqualTo(Change.UNAVAILABLE);
     }
@@ -622,6 +622,6 @@ class AttachmentSupportBranchTest {
     private static AttachmentProperties props(Path temp, @Nullable String activeKeyId) {
         return new AttachmentProperties(temp.resolve("att"), temp.resolve("keys"), activeKeyId,
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), DataSize.ofBytes(0),
-                Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));
+                Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1), List.of());
     }
 }
