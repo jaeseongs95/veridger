@@ -146,22 +146,22 @@
           <td role="cell">
             <span class="cell-label" th:text="#{coverage.col.cases}">Cases</span>
             <div>
-            <a th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='CASES')}"
+            <a class="link-target" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='CASES')}"
                th:text="${r.cases()}">2</a>
-            <a th:if="${r.casesLeftOut() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='CASES_LEFT_OUT')}"
+            <a class="link-target" th:if="${r.casesLeftOut() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='CASES_LEFT_OUT')}"
                th:text="#{coverage.cases.leftOut(${r.casesLeftOut()})}">1 not counted</a>
-            <a th:if="${r.returnedResults() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='RETURNED_RESULTS')}"
+            <a class="link-target" th:if="${r.returnedResults() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='RETURNED_RESULTS')}"
                th:text="#{coverage.cases.returned(${r.returnedResults()})}">1 result before the return</a>
             </div>
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{coverage.col.why}">Why</span>
             <div>
-            <a th:if="${r.itemsWithoutCase() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='ITEMS_WITHOUT_CASE')}"
+            <a class="link-target" th:if="${r.itemsWithoutCase() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='ITEMS_WITHOUT_CASE')}"
                th:text="#{coverage.why.items(${r.itemsWithoutCase()})}">1 item without a case</a>
-            <a th:if="${r.recheck() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='RECHECK')}"
+            <a class="link-target" th:if="${r.recheck() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='RECHECK')}"
                th:text="#{coverage.why.recheck(${r.recheck()})}">1 link to check again</a>
-            <a th:if="${r.droppedItems() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='DROPPED_ITEMS')}"
+            <a class="link-target" th:if="${r.droppedItems() > 0}" th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${r.kind().token()},record=${r.id()},list='DROPPED_ITEMS')}"
                th:text="#{coverage.why.dropped(${r.droppedItems()})}">1 item dropped</a>
             <span th:if="${r.regression() != null and !r.regression()}" th:text="#{coverage.why.noRegression}">No regression case</span>
             <span th:if="${r.waiverReason() != null}" th:text="#{coverage.why.waived(${r.waiverReason()})}">Waived: reason</span>
