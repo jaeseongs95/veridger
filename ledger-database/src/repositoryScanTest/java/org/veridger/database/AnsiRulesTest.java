@@ -327,7 +327,8 @@ class AnsiRulesTest {
      */
     private static final Map<String, Set<String>> NO_VALUE_OF_A_CALLER = Map.of(
             "AttentionSql.java", Set.of("text(", "entity", "completedState", "completedAt", "kind.name()"),
-            "DeliverableQueryRepository.java", Set.of("kind"));
+            "DeliverableQueryRepository.java", Set.of("kind"),
+            "MilestoneRepository.java", Set.of("states.done()", "states.unverified()"));
 
     /** The entry of {@code allowed} that covers {@code expression}: the same text, or the method that it calls. */
     private static Optional<String> entryFor(String expression, Set<String> allowed) {
@@ -346,12 +347,15 @@ class AnsiRulesTest {
         assertThat(Stream.of("\"WHERE id = \" + id", "\"WHERE id = '\" + id + \"'\"", "\"WHERE a = 1 \" + \"AND id <> \" + id",
                 "\"WHERE id LIKE \" + id", "\"WHERE id IN (\" + id + \")\"", "\"WHERE id = %s\".formatted(id)",
                 "String.format(\"FROM %s WHERE a = %s AND id = '%s'\", table, A, id)", "(\"FROM %s \" + JOIN + \"WHERE id = %s\").formatted(T, id)",
-                "IDS.formatted(id)", "\"\"\"\n    SELECT a FROM t\n    WHERE id = %s\n    \"\"\".formatted(id)"))
+                "IDS.formatted(id)", "\"\"\"\n    SELECT a FROM t\n    WHERE id = %s\n    \"\"\".formatted(id)",
+                "new StringBuilder(\"SELECT a\").append(\" WHERE id = \").append(id).append(\" AND b = :b\")",
+                "sql.append(\" AND id IN (\").append(id).append(\")\")"))
                 .allSatisfy(planted -> assertThat(pastedValuesOf(planted)).as(planted).containsExactly("id"));
         assertThat(Stream.of("\"WHERE state = \" + ACTIVE", "\"WHERE state = \" + StateParameters.of(state)",
                 "\"WHERE state = '%s'\".formatted(State.ACTIVE.name())", "\"SELECT \" + column + \" FROM \" + table",
                 "\"WHERE a.id = \" + table + \".id\"", "\"FROM %s WHERE %s = :id AND a.id = %s.id\".formatted(table, column, table)",
-                "\"WHERE id = :id\" /* = */ + ORDER"))
+                "\"WHERE id = :id\" /* = */ + ORDER", "sql.append(\" WHERE \").append(column).append(\" = :id\")",
+                "sql.append(\"WHERE a.id = \").append(table).append(\".id\")"))
                 .allSatisfy(clean -> assertThat(pastedValuesOf(clean)).as(clean).isEmpty());
 
         Map<String, Set<String>> used = new TreeMap<>();
