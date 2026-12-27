@@ -171,6 +171,16 @@ public class VerificationReadService {
         public long itemsWithOutcome(String outcome) {
             return items.stream().filter(item -> Objects.equals(outcome, item.outcome())).count();
         }
+
+        /** The targets that had a published test result when the record was made, in the order of the targets. */
+        public List<TargetView> targetsWithResults() {
+            return targets.stream().filter(target -> !target.lastResults().isEmpty()).toList();
+        }
+
+        /** How many of those test results the targets of the record had. */
+        public int lastResultCount() {
+            return targets.stream().mapToInt(target -> target.lastResults().size()).sum();
+        }
     }
 
     /** One row of the list: a record (with its targets) or a waived completion. */

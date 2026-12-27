@@ -24,7 +24,7 @@
       </div>
     </div>
     <div class="page-header-actions">
-      <th:block th:replace="~{record-cards :: stateButton(${statusChoices})}"></th:block>
+      <th:block th:replace="~{record-cards :: stateButton(choices=${statusChoices})}"></th:block>
       <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
       <a class="button secondary btn-sm" th:href="@{/history(project=${adr.projectId()}, entity='adr', entityId=${adr.id()})}" th:text="#{item.fullHistory}">Full history</a>
     </div>
@@ -109,7 +109,7 @@
     </div>
 
     <div class="record-cards" data-parts>
-      <th:block th:replace="~{status-panel :: cards(${statusChoices})}"></th:block>
+      <th:block th:replace="~{status-panel :: cards(choices=${statusChoices})}"></th:block>
       <dialog id="card-details" class="modal-dialog card-dialog" aria-labelledby="card-details-title">
         <div th:replace="~{record-cards :: cardHeader('card-details-title', #{item.metadata})}"></div>
         <div class="modal-body">

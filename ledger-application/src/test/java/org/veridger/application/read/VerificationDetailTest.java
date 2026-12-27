@@ -12,8 +12,10 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.read.VerificationReadService.Detail;
 import org.veridger.application.read.VerificationReadService.ItemView;
+import org.veridger.application.read.VerificationReadService.TargetView;
+import org.veridger.application.tests.RecordEvidence;
 
-/** What one verification record tells about its check items. */
+/** What one verification record tells about its check items and the test results of its targets. */
 @VeridgerKind("UNIT")
 class VerificationDetailTest {
 
@@ -31,6 +33,32 @@ class VerificationDetailTest {
         assertThat(detail.itemsWithOutcome("FAIL")).isEqualTo(1);
         assertThat(detail.itemsWithOutcome("NA")).isEqualTo(1);
         assertThat(detail.itemsWithOutcome("SKIP")).isZero();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-l1-1")
+    @Test
+    @DisplayName("a verification record names the targets that had test results when it was made and counts those results")
+    void namesTheTargetsWithResults() {
+        TargetView first = target("I-1", result("TC-1"), result("TC-2"));
+        TargetView none = target("I-2");
+        TargetView last = target("I-3", result("TC-3"));
+
+        assertThat(detail(List.of(first, none, last)).targetsWithResults()).containsExactly(first, last);
+        assertThat(detail(List.of(first, none, last)).lastResultCount()).isEqualTo(3);
+        assertThat(detail(List.of(none)).targetsWithResults()).isEmpty();
+        assertThat(detail(List.of(none)).lastResultCount()).isZero();
+    }
+
+    private static Detail detail(List<TargetView> targets) {
+        return new Detail("V-1", "P1", "PASS", "method", "env", AT, AT, "cli:alice", targets, List.of(), List.of(), null, 7L);
+    }
+
+    private static TargetView target(String id, RecordEvidence.LastResult... results) {
+        return new TargetView("issue", id, "title", "OPEN", true, List.of(results));
+    }
+
+    private static RecordEvidence.LastResult result(String caseId) {
+        return new RecordEvidence.LastResult(caseId, "PASS", "TR-1", 1L, null, AT);
     }
 
     private static ItemView item(int no, String outcome) {

@@ -11,31 +11,27 @@
 <!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
 <!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
 <body>
-<!--/* The summary action card and state-change sheet/dialog on a detail page. Model: statusChoices, statusOperationKey, statusForm, and formErrorCode after a refusal. */-->
-<div th:fragment="panel" th:remove="tag">
-  <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
-  <th:block th:replace="~{status-panel :: stateCard(${choices}, true)}"></th:block>
-  <th:block th:replace="~{status-panel :: stateSheet(${choices}, '')}"></th:block>
-</div>
-
-<!--/* The same for a page that opens its cards from the header (record-cards.html): the card is a dialog of its own, which opens
+<!--/* The state of a page that opens its cards from the header (record-cards.html): the card is a dialog of its own, which opens
        when the record has no state to move to; the sheet of the change opens from the header. Without the script both follow the
-       main content. */-->
-<th:block th:fragment="cards(choices)">
+       main content. Model: statusOperationKey, statusForm, and formErrorCode after a refusal. The caller names choices: a
+       parameter in th:fragment would have no type. */-->
+<div th:fragment="cards" th:remove="tag">
+  <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
   <dialog id="card-state" class="modal-dialog card-dialog" aria-labelledby="card-state-title"
           th:attr="data-open-on-load=${statusFormFailed != null and #lists.isEmpty(choices.targets())}">
     <div th:replace="~{record-cards :: cardHeader('card-state-title', #{status.title})}"></div>
     <div class="modal-body">
-      <th:block th:replace="~{status-panel :: stateCard(${choices}, false)}"></th:block>
+      <th:block th:replace="~{status-panel :: stateCard(choices=${choices}, opener=false)}"></th:block>
     </div>
   </dialog>
-  <th:block th:replace="~{status-panel :: stateSheet(${choices}, 'card-dialog')}"></th:block>
-</th:block>
+  <th:block th:replace="~{status-panel :: stateSheet(choices=${choices}, dialogClass='card-dialog')}"></th:block>
+</div>
 
 <!--/* the card of the state; opener: whether it has the button that opens the sheet (else the page header has it) */-->
-<section th:fragment="stateCard(choices, opener)" id="status-change" class="card status-summary-card"
+<section th:fragment="stateCard" id="status-change" class="card status-summary-card"
          th:with="reloadHref=${choices.entity() == 'issue'} ? @{/issues/{id}(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/detail(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/detail(id=${choices.id()})} : (@{/adrs/{id}(id=${choices.id()})})))">
   <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+  <!--/*@thymesVar id="opener" type="java.lang.Boolean"*/-->
   <div class="card-header">
     <h2 th:text="#{status.title}">Change the state</h2>
     <span class="badge" th:data-state="${choices.state()}" th:text="${@labels.historyState(choices.entity(), choices.state())}">Open</span>
@@ -52,12 +48,13 @@
 </section>
 
 <!--/* the sheet that changes the state; dialogClass is added to its classes */-->
-<dialog th:fragment="stateSheet(choices, dialogClass)" th:unless="${#lists.isEmpty(choices.targets())}" id="modal-status-change"
+<dialog th:fragment="stateSheet" th:unless="${#lists.isEmpty(choices.targets())}" id="modal-status-change"
           class="modal-dialog modal-dialog-sheet" th:classappend="${dialogClass}" aria-labelledby="modal-status-change-title"
           th:attr="data-open-on-load=${statusFormFailed != null ? 'true' : 'false'}"
           th:with="action=${choices.entity() == 'issue'} ? @{/issues/{id}/status(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/status(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/status(id=${choices.id()})} : (@{/adrs/{id}/status(id=${choices.id()})}))),
                    reloadHref=${choices.entity() == 'issue'} ? @{/issues/{id}(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/detail(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/detail(id=${choices.id()})} : (@{/adrs/{id}(id=${choices.id()})})))">
   <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+  <!--/*@thymesVar id="dialogClass" type="java.lang.String"*/-->
     <div class="modal-header">
       <div class="modal-title-group">
         <h2 id="modal-status-change-title" th:text="#{status.title}">Change the state</h2>

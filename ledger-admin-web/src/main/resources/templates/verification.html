@@ -58,8 +58,7 @@
   </div>
 
   <div class="record-detail" data-parts>
-    <div class="detail-main" data-parts th:attr="data-tabs=#{detail.sections}"
-         th:with="recorded=${v.targets().?[!lastResults().isEmpty()]}">
+    <div class="detail-main" data-parts th:attr="data-tabs=#{detail.sections}">
       <section id="verification-method" class="card" aria-labelledby="verification-method-heading"
                th:attr="data-tab-label=#{verification.method}">
         <h2 id="verification-method-heading" th:text="#{verification.method}">Method</h2>
@@ -118,18 +117,18 @@
         </ul>
       </section>
 
-      <section id="verification-results" class="card" th:if="${!#lists.isEmpty(recorded)}" aria-labelledby="verification-results-heading"
-               th:attr="data-tab-label=#{verification.lastResults(${#aggregates.sum(recorded.![lastResults().size()])})}">
+      <section id="verification-results" class="card" th:if="${v.lastResultCount() > 0}" aria-labelledby="verification-results-heading"
+               th:attr="data-tab-label=#{verification.lastResults(${v.lastResultCount()})}">
         <h2 id="verification-results-heading"
-            th:text="#{verification.lastResults(${#aggregates.sum(recorded.![lastResults().size()])})}">Test results when it was recorded (1)</h2>
-        <th:block th:each="t : ${recorded}">
+            th:text="#{verification.lastResults(${v.lastResultCount()})}">Test results when it was recorded (1)</h2>
+        <th:block th:each="t : ${v.targetsWithResults()}">
           <!--/*@thymesVar id="t" type="org.veridger.application.read.VerificationReadService.TargetView"*/-->
           <h3><span th:text="${@labels.entity(t.entity())}">Issue</span> <span class="code" th:text="${t.id()}">ID</span></h3>
           <ul class="link-list">
             <li th:each="r : ${t.lastResults()}">
               <a class="code" th:href="@{/tests/{id}(id=${r.caseId()})}" th:text="${r.caseId()}">TC</a>
               <span th:class="${r.outcome() == 'PASS'} ? 'badge badge-PASS' : 'badge badge-FAIL'" th:text="${r.outcome()}">PASS</span>
-              <a th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="|#${r.runNo()}|">#1</a>
+              <a th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="${'#' + r.runNo()}">#1</a>
               <span th:if="${r.commit() != null}" class="cell-id" th:text="${#strings.abbreviate(r.commit(), 12)}">abc</span>
               <th:block th:if="${r.publishedAt() != null}"><time th:replace="~{fragments :: time(${r.publishedAt()})}">t</time></th:block>
             </li>

@@ -7,9 +7,9 @@
 
   In .page-header-actions, before the other buttons:
     <th:block th:if="${verification != null}">
-      <th:block th:replace="~{record-cards :: verificationButton(${verification})}"></th:block>
+      <th:block th:replace="~{record-cards :: verificationButton(state=${verification})}"></th:block>
     </th:block>
-    <th:block th:replace="~{record-cards :: stateButton(${statusChoices})}"></th:block>
+    <th:block th:replace="~{record-cards :: stateButton(choices=${statusChoices})}"></th:block>
     <th:block th:if="${testsCard != null}"><th:block th:replace="~{record-cards :: testsButton(${testsCard})}"></th:block></th:block>
     <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
     <th:block th:replace="~{record-cards :: milestonesButton(${linkedMilestones.size()})}"></th:block>
@@ -17,14 +17,14 @@
   After the main column, inside <div class="record-detail" data-parts>:
     <div class="record-cards" data-parts>
       one <dialog class="modal-dialog card-dialog" id="card-...">, with cardHeader and a .modal-body that holds the card,
-      for verification, tests, details and milestones, and status-panel :: cards(statusChoices) for the state.
+      for verification, tests, details and milestones, and status-panel :: cards(choices=statusChoices) for the state.
     </div>
 
   A dialog opens with the page (data-open-on-load="true") when the form that was refused is in its card. A button inside a
   card that opens a further dialog has data-keep-parent="true", or the card with that dialog would close. Without the script the
   buttons are hidden and the cards follow the main content (components.css).
 */-->
-<button th:fragment="verificationButton(state)" type="button" id="card-verification-open" class="secondary btn-sm card-button"
+<button th:fragment="verificationButton" type="button" id="card-verification-open" class="secondary btn-sm card-button"
         aria-haspopup="dialog" data-modal-open="card-verification">
   <!--/*@thymesVar id="state" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
   <span th:text="#{verificationCard.title}">Verification</span>
@@ -33,7 +33,7 @@
 </button>
 
 <!--/* a record with a state to move to opens the sheet of the change at once; another one its card, which says why not */-->
-<button th:fragment="stateButton(choices)" type="button" id="status-open-sheet" class="secondary btn-sm card-button"
+<button th:fragment="stateButton" type="button" id="status-open-sheet" class="secondary btn-sm card-button"
         aria-haspopup="dialog" th:attr="data-modal-open=${#lists.isEmpty(choices.targets())} ? 'card-state' : 'modal-status-change'">
   <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
   <span th:text="#{common.state}">State</span>

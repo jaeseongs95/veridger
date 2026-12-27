@@ -108,7 +108,7 @@
         <h2 th:text="#{tests.cases.recentResults}">Published results</h2>
         <p th:if="${lastResult != null}" id="case-last-result">
           <span th:text="#{tests.cases.lastResult}">Last result</span>:
-          <th:block th:replace="~{tests-case :: lastResult(${lastResult})}"></th:block>
+          <th:block th:replace="~{tests-case :: lastResult(last=${lastResult})}"></th:block>
         </p>
         <div th:if="${!#lists.isEmpty(resultsPage.items())}" class="table-wrap results-table" role="region" tabindex="0"
              th:attr="aria-label=#{tests.cases.recentResults}">
@@ -203,7 +203,7 @@
         <p th:if="${#lists.isEmpty(checkedRecords)}" class="hint" th:text="#{tests.cases.records.none}">No record names this case.</p>
         <ul th:unless="${#lists.isEmpty(checkedRecords)}" class="link-list" aria-labelledby="case-records-heading">
           <li th:each="o : ${checkedRecords}">
-            <th:block th:replace="~{tests-case :: record(${o})}"></th:block>
+            <th:block th:replace="~{tests-case :: record(o=${o})}"></th:block>
           </li>
         </ul>
         <th:block th:unless="${#lists.isEmpty(indirectRecords)}">
@@ -211,7 +211,7 @@
           <p class="hint" th:text="#{tests.cases.indirect.help}">Linked to a record that names this case.</p>
           <ul class="link-list" aria-labelledby="case-indirect-heading">
             <li th:each="o : ${indirectRecords}">
-              <th:block th:replace="~{tests-case :: record(${o})}"></th:block>
+              <th:block th:replace="~{tests-case :: record(o=${o})}"></th:block>
             </li>
           </ul>
         </th:block>
@@ -264,7 +264,7 @@
           <section class="card" aria-labelledby="case-milestones-heading">
             <h2 id="case-milestones-heading" th:text="#{tests.cases.milestones}">Linked milestones</h2>
             <th:block th:if="${formErrorDetail != null and milestoneFormFailed != null}">
-              <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
+              <div th:replace="~{fragments :: refusal(@{/tests/{id}(id=${testCase.id()})})}"></div>
             </th:block>
             <p th:if="${#lists.isEmpty(testCase.milestones())}" class="hint" th:text="#{tests.cases.noMilestones}">Not linked to any milestone yet.</p>
             <ul th:unless="${#lists.isEmpty(testCase.milestones())}" class="version-links">
@@ -441,7 +441,7 @@
 </main>
 <th:block th:replace="~{fragments :: footer}"></th:block>
 <th:block th:if="${false}">
-  <th:block th:fragment="record(o)">
+  <th:block th:fragment="record">
     <!--/*@thymesVar id="o" type="org.veridger.application.read.TestReadService.CheckRef"*/-->
     <span class="badge" th:text="${@labels.entity(o.entity())}">Issue</span>
     <th:block th:with="href=${@links.historyItemHref(o.entity(), o.id())}">
@@ -449,7 +449,7 @@
       <span th:if="${href == null}" class="code" th:text="${o.id()}">ID</span>
     </th:block>
   </th:block>
-  <th:block th:fragment="lastResult(last)">
+  <th:block th:fragment="lastResult">
     <!--/*@thymesVar id="last" type="org.veridger.application.tests.RecordEvidence.LastResult"*/-->
     <span th:class="${@testPages.badgeClass(last.outcome())}" th:text="${@labels.testOutcome(last.outcome())}">PASS</span>
     <code th:if="${last.commit() != null}" th:text="${last.commit()}">commit</code>
