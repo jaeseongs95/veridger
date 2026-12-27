@@ -2,8 +2,8 @@
 
 [한국어](database-indexes.ko.md) · [Guide index](guide.md)
 
-For each ordinary index of the schema: its purpose, the queries that use it, and the columns they search. The indexes of primary keys
-and unique constraints are left out. A query is named by its repository in `org.veridger.database.repository` and its method; a
+For each index of the schema that a `CREATE INDEX` or `CREATE UNIQUE INDEX` statement makes: its purpose, the queries that use it,
+and the columns they search. The indexes that a primary key or a `UNIQUE` constraint of a table makes are left out. A query is named by its repository in `org.veridger.database.repository` and its method; a
 repository that reads several states at once is named without a method. A schema file that adds or drops an index changes this table too.
 
 | Table | Index | Purpose | Query | Columns searched by equality | Columns read by range or order |
