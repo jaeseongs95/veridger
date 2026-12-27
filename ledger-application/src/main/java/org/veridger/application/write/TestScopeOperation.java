@@ -43,9 +43,10 @@ import org.springframework.stereotype.Component;
 
 /**
  * Adds a selector to the test scope of an issue or a task, or takes one away, and recalculates the scope against the
- * active enabled test cases linked to its milestone. The owner must be an item of that milestone, and every selector of
- * one owner evaluates the cases linked to the same milestone. An author may take out any case, with the reason of the change;
- * a case that open work loses before it is met is recorded, so the reviewer of the work sees it and can return the work.
+ * active enabled test cases linked to its milestone. The owner must be an item of that milestone to get a selector, and every
+ * selector of one owner evaluates the cases linked to the same milestone. A selector can be taken away also after the owner
+ * left that milestone, so that it can get a scope in the one it moved to. An author may take out any case, with the reason of
+ * the change; a case that open work loses before it is met is recorded, so the reviewer of the work sees it and can return the work.
  *
  * <p>Locks, in this order: the row of the project, the grant {@code test_scope} of the project, and the summary row of the
  * milestone. One history row of entity {@code test_scope} on the owner records the change.
@@ -123,7 +124,8 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         milestones.requireEnabled(project.value());
         requireInProject(ctx, project, owner);
         List<TestScopeRepository.Selector> current = scopes.selectors(owner);
-        TestMilestones.Milestone milestone = milestone(project.value(), owner, c, current);
+        TestMilestones.Milestone milestone = change.adds() || current.isEmpty() ? milestone(project.value(), owner, c, current)
+                : milestoneOfRules(project.value(), c, current);
         Instant now = now();
 
         List<TestScopeRepository.Selector> after = new ArrayList<>(current);
@@ -295,6 +297,31 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     }
 
     /**
+     * The milestone that the selectors of the owner read, for taking one of them away. A milestone that the owner is still an item
+     * of must accept work, as for an added selector; one that it left does not count the owner any more, whatever its state.
+     */
+    private TestMilestones.Milestone milestoneOfRules(String project, TestScopeCommand c,
+            List<TestScopeRepository.Selector> current) {
+        TestScopeRepository.Selector rule = current.getFirst();
+        HistoryEntity kind = HistoryEntity.valueOf(rule.ownerEntity());
+        if (milestoneRows.milestonesForItem(project, kind, rule.ownerId()).stream()
+                .anyMatch(m -> Objects.equals(m.id(), rule.milestoneId()))) {
+            return milestone(project, new TestScopeRepository.Owner(rule.ownerEntity(), rule.ownerId()), c, current);
+        }
+        if (named(c)) {
+            TestMilestones.Milestone given = milestones.milestone(project, c.milestoneId(), c.milestone());
+            if (!Objects.equals(given.id(), rule.milestoneId())) {
+                throw ValidationException.invalid("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, given.name());
+            }
+        }
+        return milestones.milestone(project, rule.milestoneId(), null);
+    }
+
+    private static boolean named(TestScopeCommand c) {
+        return !VisibleText.isBlank("milestone_id", c.milestoneId()) || !VisibleText.isBlank("milestone", c.milestone());
+    }
+
+    /**
      * The milestone whose linked cases the scope reads: the one the command names, else the one of the selectors the owner has, else
      * the only milestone of the owner. The owner must be an item of it, it must still accept work, and an owner whose selectors
      * read one milestone cannot add a selector that reads another.
@@ -303,11 +330,9 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             List<TestScopeRepository.Selector> current) {
         HistoryEntity kind = HistoryEntity.valueOf(owner.entity());
         List<MilestoneRepository.Stored> of = milestoneRows.milestonesForItem(project, kind, owner.id());
-        boolean named = !VisibleText.isBlank("milestone_id", c.milestoneId())
-                || !VisibleText.isBlank("milestone", c.milestone());
         String id;
         String label;
-        if (named) {
+        if (named(c)) {
             TestMilestones.Milestone m = milestones.milestone(project, c.milestoneId(), c.milestone());
             id = m.id();
             label = m.name();

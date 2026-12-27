@@ -119,7 +119,7 @@ class TestScopeReviewTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8746")
     @Test
-    @DisplayName("TCM-APP-06: a selector picks cases of the head for a task of the milestone; a task of no milestone is refused; a rule takes an unmet case out of the scope of open work, and the last rule leaves the scope empty")
+    @DisplayName("TCM-APP-06: a selector picks cases of the head for a task of the milestone; a task of no milestone is refused; a rule takes an unmet case out of the scope of open work, and the last rule leaves the scope empty; work that moved to another milestone gives up the rules of the old one and gets those of the new one")
     void selectorsAndTheirLimits(Scenario s) {
         enable(s);
         sync(s, "a::one", "a::two", "b::three");
@@ -155,9 +155,23 @@ class TestScopeReviewTest {
         assertThat(read.gaps()).extracting(TestReadService.GapRow::title).containsExactlyInAnyOrder("a::one",
                 "a::two");
 
+        s.ensureMilestone("15.2.0");
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                new BatchOpInput.Milestone(s.projectId(), "15.2.0", Scenario.REASON, null, null, taskItem(task), null),
+                new BatchOpInput.Milestone(s.projectId(), MILESTONE, Scenario.REASON, null, null, null, taskItem(task))));
+        assertThatThrownBy(() -> scope(s, new BatchOpInput.TestScope(s.projectId(), "task", task, "remove", null, "15.2.0", null, null,
+                null, 1, Scenario.REASON)))
+                .satisfies(refusal("ops[0].milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "15.2.0"));
+
         TestScopeResult emptied = scope(s, remove(s, task, 1));
         assertThat(emptied.members()).isZero();
         assertThat(emptied.left()).isEqualTo(2);
+        TestRuns.newCase(s, "c::four", "15.2.0");
+        assertThat(scope(s, add(s, task, null, "TAG", "c")).members()).isEqualTo(1);
+    }
+
+    private static BatchOpInput.MilestoneItems taskItem(String task) {
+        return new BatchOpInput.MilestoneItems(null, null, List.of(task));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7402")
