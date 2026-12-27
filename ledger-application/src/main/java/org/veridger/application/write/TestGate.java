@@ -2,7 +2,6 @@
 
 package org.veridger.application.write;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -11,7 +10,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.LongConsumer;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -20,14 +18,12 @@ import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.model.HistoryEntry;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.LifecycleState;
 import org.veridger.domain.rule.TestPatternKind;
@@ -91,10 +87,8 @@ public class TestGate {
     private final TestStandings standings;
     private final TestMilestonePin milestonePin;
     private final ReviewReversals reversals;
-    private final TestCompletionWaiverRepository waivers;
     private final TestCaseDemandRepository demands;
     private final TestScopeDropRepository drops;
-    private final Clock clock;
 
     /** The status of the completion of an issue or task of {@code project} as it is now (read-only console display). */
     public Status status(HistoryEntity entity, String id, ProjectId project) {
@@ -233,26 +227,5 @@ public class TestGate {
                     milestoneId == null ? "-" : milestoneId), details);
         }
         return status;
-    }
-
-    /**
-     * Records the waiver of a completion once its transition history row is known: at once for a single write, after the
-     * history of the batch is written for a batch (the waiver row refers to the history row).
-     */
-    void recordWaiver(WriteContext ctx, long historyId, HistoryEntity entity, String id, ProjectId project,
-            String toState, String reason, Status status) {
-        Instant now = clock.instant();
-        String by = ctx.author().value();
-        TestTally t = status.tally();
-        DeliverableTarget kind = DeliverableTarget.of(entity);
-        LongConsumer write = realId -> waivers.insert(new TestCompletionWaiverRepository.Waiver(realId,
-                project.value(), kind, id, toState, status.milestoneId(), t.members(), t.notRun(),
-                t.failed(), t.errored(), t.skipped(), t.unstable(), reason, by, now));
-        BatchBuffer batch = ctx.batch();
-        if (batch != null) {
-            batch.afterHistory(historyId, write);
-        } else {
-            write.accept(historyId);
-        }
     }
 }

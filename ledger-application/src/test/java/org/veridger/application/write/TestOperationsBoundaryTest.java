@@ -55,7 +55,6 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.PurposeRepository;
 import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestMilestonePin;
@@ -552,8 +551,7 @@ class TestOperationsBoundaryTest {
             when(milestones.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
                     new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1, 0L)));
             gate = new TestGate(attributes, scopes, mock(TestCaseRepository.class), milestones, mock(TestStandings.class), pin, mock(ReviewReversals.class),
-                    mock(TestCompletionWaiverRepository.class), mock(TestCaseDemandRepository.class),
-                    mock(TestScopeDropRepository.class), CLOCK);
+                    mock(TestCaseDemandRepository.class), mock(TestScopeDropRepository.class));
         }
 
         private static ProjectAttrDef flag(String code, int position) {
