@@ -99,6 +99,15 @@ public class Pages {
         return failure(request, view, inputs, NO_PENDING_FAILURE, present);
     }
 
+    /** The page with {@code value} as {@code name}: what a refused form held, so the page shows it in the form again. */
+    static UnaryOperator<PageModel> keeping(String name, @Nullable Object value) {
+        return page -> {
+            Map<String, @Nullable Object> attributes = new LinkedHashMap<>(page.attributes());
+            attributes.put(name, value);
+            return new PageModel(attributes, page.sessions());
+        };
+    }
+
     /** As {@link #failure(HttpServletRequest, String)} for a screen whose answer {@code present} turns into the page. */
     public <T> FailurePage<T> failureFrom(HttpServletRequest request, String view, Function<T, PageModel> present) {
         return failure(request, view, null, NO_PENDING_FAILURE, present);

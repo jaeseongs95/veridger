@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * The one-time code of the owner's shell as a one-time token of Spring Security's {@code oneTimeTokenLogin}: the owner runs
- * {@code ledger-cli passkey-code} on the server, which stores the hash of a code ({@link PasskeyService#issueCode}); the code
+ * {@code ledger-server-tool passkey-code} on the server, which stores the hash of a code ({@link PasskeyService#issueCode}); the code
  * typed into the login page is "consumed" here, which spends it, and signs the browser in as the enrolment account
  * ({@code OwnerAccounts.ENROLL}): a session that may register a passkey (the framework's registration endpoints and the
  * passkey page) and nothing else. Generating a token through the web is not offered: {@link #generate} always refuses, because

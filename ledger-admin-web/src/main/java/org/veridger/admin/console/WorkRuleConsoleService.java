@@ -120,12 +120,13 @@ public class WorkRuleConsoleService {
     }
 
     /** Toggles {@code all_projects} on a shared set after spending one per-sign-in-method owner re-authentication. */
-    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, @Nullable String reason,
-            @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, long readVersion,
+            @Nullable String reason, @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request,
+            FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapSettings(failure, request, setCode);
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null));
         StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
-        return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped, stepUp::requireAndConsume);
+        return screens.toggleAllProjects(setCode, allProjects, readVersion, reason, actor, wrapped, stepUp::requireAndConsume);
     }
 
     public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, HttpServletRequest request,

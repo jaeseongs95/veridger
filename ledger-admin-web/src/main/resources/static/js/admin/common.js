@@ -48,11 +48,12 @@ function connectCopy(signal) {
 }
 
 /**
- * The whole text of the choice in the tooltip of a list that may be too narrow for it (select[data-choice-title]): paths that
- * differ only at their end look the same when the end is cut off.
+ * The whole value of the choice in the line under a list that may be too narrow for it (select[data-choice-text], the id of the
+ * line): paths that differ only at their end look the same when the end is cut off.
  */
-export function connectChoiceTitle(select, signal) {
-  const show = () => { select.title = select.selectedOptions[0]?.text ?? ""; };
+export function connectChoiceText(select, signal) {
+  const line = document.getElementById(select.dataset.choiceText);
+  const show = () => { line.textContent = select.value; };
   select.addEventListener("change", show, { signal });
   show();
 }

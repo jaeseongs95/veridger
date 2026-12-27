@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="effective" type="org.veridger.database.driver.DriverRegistration"*/-->
 <!--/*@thymesVar id="justRegistered" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="registered" type="org.veridger.database.driver.DriverRegistrationFile.Entry"*/-->
@@ -61,15 +63,24 @@
     <div class="card-header">
       <h2 th:text="#{driver.register}">Register a driver</h2>
     </div>
+    <div th:if="${formErrorDetail != null}" data-form-result>
+      <div th:replace="~{fragments :: refusal(null)}"></div>
+    </div>
     <form method="post" th:action="@{/driver}" class="form-wide">
       <div class="form-grid">
         <div class="form-field">
           <label for="jar" th:text="#{driver.jar.label}">Absolute path of the driver jar</label>
-          <input id="jar" name="jar" type="text" spellcheck="false" required autocomplete="off">
+          <input id="jar" name="jar" type="text" spellcheck="false" required autocomplete="off"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('jar')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('jar')} ? 'jar-error'">
+          <p th:replace="~{fragments :: inputError('jar', 'jar-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="className" th:text="#{driver.class.label}">Driver class (java.sql.Driver)</label>
-          <input id="className" name="className" type="text" spellcheck="false" required autocomplete="off">
+          <input id="className" name="className" type="text" spellcheck="false" required autocomplete="off"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('className')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('className')} ? 'className-error'">
+          <p th:replace="~{fragments :: inputError('className', 'className-error')}">Not valid.</p>
         </div>
       </div>
       <div class="form-actions">

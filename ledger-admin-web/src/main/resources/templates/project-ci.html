@@ -118,11 +118,14 @@
         </div>
         <div class="form-field">
           <label for="ci-token-milestone" th:text="#{ci.tokens.milestone}">Milestone (recommended)</label>
-          <select id="ci-token-milestone" name="milestoneId">
+          <select id="ci-token-milestone" name="milestoneId"
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('tokenMilestone')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('tokenMilestone')} ? 'ci-token-milestone-error'">
             <option value="" th:text="#{ci.tokens.allMilestones}">Project-wide (all milestones)</option>
             <option th:each="m : ${activeMilestones}" th:value="${m.id()}" th:text="${m.name()}"
                     th:selected="${tokenForm.milestoneId() == m.id()}">1.0.0</option>
           </select>
+          <p th:replace="~{fragments :: inputError('tokenMilestone', 'ci-token-milestone-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="ci-token-ttl" th:text="#{ci.tokens.ttlDays}">Lifetime (days, 1–90)</label>

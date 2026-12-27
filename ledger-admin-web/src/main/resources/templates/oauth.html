@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="rotateKeyForm" type="org.veridger.admin.console.OAuthClientsController.RotateKeyForm"*/-->
 <!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
 <!--/*@thymesVar id="auditActorMethods" type="java.util.Map<java.lang.Long,java.lang.String>"*/-->
 <!--/*@thymesVar id="auditEntries" type="java.util.List<org.veridger.domain.model.OwnerAuditEntry>"*/-->
@@ -517,7 +518,11 @@
       <input type="hidden" name="returnTo" th:value="${returnTo}">
       <div class="filter-field">
         <label for="oauth-key-rotate-note" th:text="#{oauth.keys.rotateNote}">Rotation note (optional)</label>
-        <input id="oauth-key-rotate-note" name="note" type="text" maxlength="400" autocomplete="off">
+        <input id="oauth-key-rotate-note" name="note" type="text" maxlength="400" autocomplete="off"
+               th:value="${rotateKeyForm?.note()}"
+               th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('rotateNote')} ? 'true'"
+               th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('rotateNote')} ? 'oauth-key-rotate-note-error'">
+        <p th:replace="~{fragments :: inputError('rotateNote', 'oauth-key-rotate-note-error')}">Not valid.</p>
       </div>
       <div class="filter-actions">
         <button type="submit" class="btn-sm" th:text="#{oauth.keys.rotateSubmit}">Request key rotation</button>
@@ -576,6 +581,7 @@
     <p class="hint" th:text="#{oauth.settings.intro}">
       Database settings can only narrow the server's local.yaml ceiling and take effect on the MCP server within 5 seconds without a restart. Changing DCR settings requires fresh step-up verification.
     </p>
+    <div th:replace="~{fragments :: refusalOf('/oauth/settings', ${latestHref})}"></div>
     <form method="post" th:action="@{/oauth/settings}" class="form-wide">
       <input type="hidden" name="shown" th:value="${settingForm.shown()}">
       <input type="hidden" name="returnTo" th:value="${returnTo}">
@@ -653,6 +659,8 @@
       <span th:text="#{oauth.tokenPolicy.updatedBy(${tokenPolicy.updatedBy()})}">Last updated by owner</span>
       (<th:block th:replace="~{fragments :: time(${tokenPolicy.updatedAt()})}"></th:block>)
     </p>
+    <div th:replace="~{fragments :: refusalOf('/oauth/token-policy', ${latestHref})}"></div>
+    <div th:replace="~{fragments :: refusalOf('/oauth/token-policy/reset', ${latestHref})}"></div>
     <form method="post" th:action="@{/oauth/token-policy}" class="oauth-token-policy-form">
       <input type="hidden" name="shown" th:value="${tokenPolicyForm.shown()}">
       <input type="hidden" name="returnTo" th:value="${returnTo}">

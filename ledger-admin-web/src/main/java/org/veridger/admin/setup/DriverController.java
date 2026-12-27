@@ -3,7 +3,11 @@
 package org.veridger.admin.setup;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
+import org.veridger.database.driver.DriverRegistrar;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,6 +27,11 @@ public class DriverController {
     public record DriverForm(String jar, String className) {
     }
 
+    /** The input that is empty; a jar or a class that cannot be used is one reason for both, which the page says above the form. */
+    private static final Map<String, String> INPUTS = Map.of(
+            AdminHttpExceptionAdvice.refused(InfrastructureCode.DRIVER_INVALID, DriverRegistrar.JAR_MISSING), "jar",
+            AdminHttpExceptionAdvice.refused(InfrastructureCode.DRIVER_INVALID, DriverRegistrar.CLASS_MISSING), "className");
+
     private final DriverRegistrationService registrations;
 
     @GetMapping("/driver")
@@ -31,7 +40,8 @@ public class DriverController {
     }
 
     @PostMapping("/driver")
-    ModelAndView register(@ModelAttribute DriverForm form, OwnerIdentity actor) {
+    ModelAndView register(@ModelAttribute DriverForm form, OwnerIdentity actor, HttpServletRequest request) {
+        AdminHttpExceptionAdvice.recoverHtml(request, "driver", () -> DriverPage.model(registrations.state(), request), INPUTS);
         registrations.register(form.jar(), form.className(), actor);
         return new ModelAndView("redirect:/driver?registered");
     }

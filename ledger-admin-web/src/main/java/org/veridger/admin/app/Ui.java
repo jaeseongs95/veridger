@@ -3,14 +3,18 @@
 package org.veridger.admin.app;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.servlet.HandlerMapping;
 import org.veridger.admin.console.OAuthUiProperties;
 import org.veridger.admin.reauth.ReauthSession;
 import org.veridger.admin.reauth.StepUpRefusal;
@@ -97,6 +101,24 @@ public class Ui {
     public boolean reauthSpent() {
         HttpServletRequest request = currentRequest();
         return request != null && ReauthSession.spentIn(request);
+    }
+
+    /**
+     * Whether the page answers a form that was sent to one of {@code addresses} (the paths of the handlers). A refused form is
+     * shown again by the request that sent it, so its refusal can stand in the form and not at the top of the page.
+     */
+    public boolean sentTo(String... addresses) {
+        HttpServletRequest request = currentRequest();
+        return request != null && HttpMethod.POST.matches(request.getMethod())
+                && List.of(addresses).contains(String.valueOf(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE)));
+    }
+
+    /**
+     * The sentences for the inputs of one form of a page that holds several with inputs of the same names: those of the
+     * refused request when it was {@code refused} for this form, else none.
+     */
+    public Map<String, String> errorsOf(boolean refused, @Nullable Map<String, String> fieldErrors) {
+        return refused && fieldErrors != null ? fieldErrors : Map.of();
     }
 
     private ViewModeService.Resolution currentResolution() {

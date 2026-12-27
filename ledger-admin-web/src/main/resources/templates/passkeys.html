@@ -102,7 +102,7 @@
     <div class="card-header">
       <h2 th:text="#{passkeys.add}">Register a passkey</h2>
     </div>
-    <p th:if="${registrationOpen}" class="hint" th:text="#{passkeys.addByCode}">To register a passkey, run ledger-cli passkey-code.</p>
+    <p th:if="${registrationOpen}" class="hint" th:text="#{passkeys.addByCode}">To register a passkey, run ledger-server-tool passkey-code.</p>
     <p th:if="${!registrationOpen}" id="passkey-only-one" class="hint" th:text="#{passkeys.onlyOne}">Only one passkey can be registered, and one is registered already.</p>
   </section>
 </main>

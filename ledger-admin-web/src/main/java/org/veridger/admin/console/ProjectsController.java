@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.ProjectScreens;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.DefaultCommand;
@@ -12,6 +13,7 @@ import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
 import org.veridger.application.admin.ProjectService.VerificationCommand;
+import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,7 +29,9 @@ public class ProjectsController {
 
     /** The inputs of the add form by the wire path of the failure that names them (the domain values and the constraints of the command). */
     static final Map<String, String> ADD_INPUTS = Map.of("id", "id", "project_id", "id", "code", "code",
-            "project_code", "code", "project_title", "title", "project_name", "displayName");
+            "project_code", "code", "project_title", "title", "project_name", "displayName",
+            AdminHttpExceptionAdvice.refused(ConflictCode.DUPLICATE_KEY, "project"), "id",
+            AdminHttpExceptionAdvice.refused(ConflictCode.DUPLICATE_KEY, "project_code"), "code");
 
     /** The inputs of the edit form; the id and the version are hidden, so a failure of them keeps the banner of the failure. */
     static final Map<String, String> EDIT_INPUTS = Map.of("project_name", "displayName", "project_title",

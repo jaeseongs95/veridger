@@ -83,7 +83,11 @@
           <a th:href="@{/grants}" target="_blank" rel="noopener" th:text="#{oauth.consent.revokeHere}">Take permissions away on Session grants (opens a new tab)</a>
         </p>
         <!-- one group per project, closed unless it holds a kept choice, so that many projects do not push the decision away -->
-        <div class="oauth-project-list">
+        <p th:replace="~{fragments :: inputError('projectScopes', 'oauth-scopes-error')}">Not valid.</p>
+        <div class="oauth-project-list" role="group" th:attr="aria-label=#{grants.scopes}"
+             th:tabindex="${fieldErrors != null and fieldErrors.containsKey('projectScopes')} ? '-1'"
+             th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('projectScopes')} ? 'true'"
+             th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('projectScopes')} ? 'oauth-scopes-error'">
           <fieldset th:each="p : ${projects}" class="scope-fieldset oauth-project"
                     th:with="chosen=${consentForm.chosenIn(p.id())}">
             <legend>

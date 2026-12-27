@@ -227,7 +227,7 @@ class ConsolePresentersTest {
     @Test
     @DisplayName("the pending failure of a form is raised only when the form did not bind")
     void pendingFailure() {
-        FormErrors forms = new FormErrors(new ViolationTranslator(""));
+        FormErrors forms = new FormErrors(new ViolationTranslator());
         MapBindingResult clean = new MapBindingResult(new HashMap<>(), "form");
         MapBindingResult failed = new MapBindingResult(new HashMap<>(), "form");
         failed.rejectValue("code", "invalid");
@@ -241,7 +241,7 @@ class ConsolePresentersTest {
     @Test
     @DisplayName("a field that cannot be read as its type is told by its type: only a number is asked for as a number")
     void aFieldIsRefusedByItsType() {
-        FormErrors forms = new FormErrors(new ViolationTranslator(""));
+        FormErrors forms = new FormErrors(new ViolationTranslator());
         BeanPropertyBindingResult errors = new BeanPropertyBindingResult(null, "form");
         Map.of("count", int.class, "flag", boolean.class, "status", MilestoneStatus.class).forEach((field, type) -> {
             errors.recordFieldValue(field, type, "x");

@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="latestHref" type="java.lang.String"*/-->
@@ -109,7 +110,7 @@
   <!--/*@thymesVar id="phaseOptions" type="java.util.List<org.veridger.domain.workrule.WorkRulePhase>"*/-->
   <!--/*@thymesVar id="roleOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
   <!--/*@thymesVar id="kindOptions" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
-  <details class="disclosure" th:open="${draft != null}">
+  <details class="disclosure" th:open="${draft != null}" th:with="fieldErrors=${@ui.errorsOf(draft != null, fieldErrors)}">
     <summary th:text="#{rules.draft.addTitle}">Add new rule (draft)</summary>
     <div th:if="${draft != null and formErrorDetail != null}" data-form-result>
       <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
@@ -122,31 +123,43 @@
         <div class="form-field form-field-full">
           <label for="new-rule-title" th:text="#{col.title}">Title</label>
           <input id="new-rule-title" name="title" type="text" required maxlength="200"
-                 th:value="${draft != null ? draft.title() : ''}">
+                 th:value="${draft != null ? draft.title() : ''}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'new-rule-title-error'">
+          <p th:replace="~{fragments :: inputError('title', 'new-rule-title-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="new-rule-level" th:text="#{rules.field.level}">Level</label>
-          <select id="new-rule-level" name="level" required>
+          <select id="new-rule-level" name="level" required
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('level')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('level')} ? 'new-rule-level-error'">
             <option th:each="lv : ${levelOptions}" th:value="${lv.name()}"
                     th:selected="${draft != null ? draft.level() == lv.name() : lv.name() == 'MUST'}"
                     th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
           </select>
+          <p th:replace="~{fragments :: inputError('level', 'new-rule-level-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="new-rule-role" th:text="#{rules.field.role}">Role</label>
-          <select id="new-rule-role" name="role" required>
+          <select id="new-rule-role" name="role" required
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('role')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('role')} ? 'new-rule-role-error'">
             <option th:each="rl : ${roleOptions}" th:value="${rl.name()}"
                     th:selected="${draft != null ? draft.role() == rl.name() : rl.name() == 'ALL'}"
                     th:text="${@labels.ruleRole(rl.name())}">ALL</option>
           </select>
+          <p th:replace="~{fragments :: inputError('role', 'new-rule-role-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="new-rule-kind" th:text="#{rules.field.kind}">Kind</label>
-          <select id="new-rule-kind" name="kindCode" required>
+          <select id="new-rule-kind" name="kindCode" required
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('kindCode')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('kindCode')} ? 'new-rule-kind-error'">
             <option th:each="k : ${kindOptions}" th:value="${k.code()}"
                     th:selected="${draft != null and draft.kindCode() == k.code()}"
                     th:text="${@labels.code(k)}">PROCESS</option>
           </select>
+          <p th:replace="~{fragments :: inputError('kindCode', 'new-rule-kind-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="new-rule-sort" th:text="#{rules.field.sortOrder}">Order</label>
@@ -154,34 +167,50 @@
                  th:value="${draft != null and draft.sortOrder() != null ? draft.sortOrder() : 10}">
         </div>
         <div class="form-field form-field-full">
-          <fieldset class="attr-choices">
+          <fieldset class="attr-choices"
+                    th:tabindex="${fieldErrors != null and fieldErrors.containsKey('phases')} ? '-1'"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('phases')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('phases')} ? 'new-rule-phases-error'">
             <legend th:text="#{rules.field.phases}">Phases</legend>
             <label th:each="ph : ${phaseOptions}" class="checkbox-label">
               <input type="checkbox" name="phases" th:value="${ph.name()}"
                      th:checked="${draft != null and draft.phases() != null ? draft.phases().contains(ph.name()) : ph.name() == 'GENERAL'}">
               <span th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </label>
+            <p th:replace="~{fragments :: inputError('phases', 'new-rule-phases-error')}">Not valid.</p>
           </fieldset>
         </div>
         <div class="form-field form-field-full">
           <label for="new-rule-body" th:text="#{rules.field.body}">Rule body (plain text)</label>
           <textarea id="new-rule-body" name="body" required rows="4" maxlength="4000"
-                    th:text="${draft != null ? draft.body() : ''}"></textarea>
+                    th:text="${draft != null ? draft.body() : ''}"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('body')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('body')} ? 'new-rule-body-error'"></textarea>
+          <p th:replace="~{fragments :: inputError('body', 'new-rule-body-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="new-rule-adr" th:text="#{rules.field.adrRef}">ADR reference (optional)</label>
           <input id="new-rule-adr" name="adrRef" type="text" spellcheck="false" maxlength="64"
-                 th:value="${draft != null ? draft.adrRef() : ''}">
+                 th:value="${draft != null ? draft.adrRef() : ''}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('adrRef')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('adrRef')} ? 'new-rule-adr-error'">
+          <p th:replace="~{fragments :: inputError('adrRef', 'new-rule-adr-error')}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="new-rule-overrides" th:text="#{rules.field.overrides}">Overrides rule ID (optional)</label>
           <input id="new-rule-overrides" name="overridesRuleId" type="text" spellcheck="false" maxlength="64"
-                 th:value="${draft != null ? draft.overridesRuleId() : ''}">
+                 th:value="${draft != null ? draft.overridesRuleId() : ''}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('overridesRuleId')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('overridesRuleId')} ? 'new-rule-overrides-error'">
+          <p th:replace="~{fragments :: inputError('overridesRuleId', 'new-rule-overrides-error')}">Not valid.</p>
         </div>
         <div class="form-field form-field-full">
           <label for="new-rule-quote" th:text="#{rules.field.sourceQuote}">Source quote (optional)</label>
           <input id="new-rule-quote" name="sourceQuote" type="text" maxlength="1000"
-                 th:value="${draft != null ? draft.sourceQuote() : ''}">
+                 th:value="${draft != null ? draft.sourceQuote() : ''}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('sourceQuote')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('sourceQuote')} ? 'new-rule-quote-error'">
+          <p th:replace="~{fragments :: inputError('sourceQuote', 'new-rule-quote-error')}">Not valid.</p>
         </div>
       </div>
       <div class="form-actions">
@@ -359,9 +388,11 @@
     <div class="form-field">
       <label for="publish-reason" th:text="#{rules.publish.reason}">Publish reason</label>
       <textarea id="publish-reason" name="reason" required minlength="10" maxlength="1000" rows="3"
-                aria-describedby="publish-reason-hint"
-                th:text="${publishReason != null ? publishReason : ''}"></textarea>
+                th:text="${publishReason != null ? publishReason : ''}"
+                th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('publishReason')} ? 'true'"
+                th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('publishReason')} ? 'publish-reason-hint publish-reason-error' : 'publish-reason-hint'"></textarea>
       <p id="publish-reason-hint" class="hint" th:text="#{rules.publish.reasonHint}">Required (10 to 1000 characters). Recorded in owner audit and rule history.</p>
+      <p th:replace="~{fragments :: inputError('publishReason', 'publish-reason-error')}">Not valid.</p>
     </div>
     <div class="form-actions">
       <button type="submit" id="rules-publish-submit"
@@ -547,10 +578,14 @@
           <input type="hidden" name="decision" value="ACCEPT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
           <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
-          <div class="form-field">
+          <div class="form-field"
+               th:with="fieldErrors=${@ui.errorsOf(refusedDecision?.noteOf(p.proposalId(), 'ACCEPT') != null, fieldErrors)}">
             <label for="accept-reason" th:for="${'accept-reason-' + p.proposalId()}" th:text="#{rules.proposal.acceptReason}">Acceptance reason (optional, 10–1000 chars)</label>
             <input id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" type="text" minlength="10" maxlength="1000"
-                   th:value="${refusedDecision?.noteOf(p.proposalId(), 'ACCEPT')}">
+                   th:value="${refusedDecision?.noteOf(p.proposalId(), 'ACCEPT')}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? ${'accept-reason-error-' + p.proposalId()}">
+            <p th:replace="~{fragments :: inputError('decisionReason', ${'accept-reason-error-' + p.proposalId()})}">Not valid.</p>
           </div>
           <button type="submit" class="btn-sm" th:attr="aria-label=|#{rules.proposal.accept}: ${p.proposalId()}|"
                   th:text="#{rules.proposal.accept}">Accept into draft</button>
@@ -559,10 +594,14 @@
           <input type="hidden" name="decision" value="REJECT">
           <input type="hidden" name="expectedVersion" th:value="${p.version()}">
           <input type="hidden" name="expectedDraftRev" th:value="${draftRev}">
-          <div class="form-field">
+          <div class="form-field"
+               th:with="fieldErrors=${@ui.errorsOf(refusedDecision?.noteOf(p.proposalId(), 'REJECT') != null, fieldErrors)}">
             <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required, 10–1000 chars)</label>
             <input id="reject-reason" th:id="${'reject-reason-' + p.proposalId()}" name="reason" type="text" required minlength="10" maxlength="1000"
-                   th:value="${refusedDecision?.noteOf(p.proposalId(), 'REJECT')}">
+                   th:value="${refusedDecision?.noteOf(p.proposalId(), 'REJECT')}"
+                   th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? 'true'"
+                   th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('decisionReason')} ? ${'reject-reason-error-' + p.proposalId()}">
+            <p th:replace="~{fragments :: inputError('decisionReason', ${'reject-reason-error-' + p.proposalId()})}">Not valid.</p>
           </div>
           <button type="submit" class="danger btn-sm" th:attr="aria-label=|#{rules.proposal.reject}: ${p.proposalId()}|"
                   th:text="#{rules.proposal.reject}">Reject</button>
@@ -611,7 +650,8 @@
   <!--/*@thymesVar id="kindOptions" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
   <!--/* an edit that was refused comes back open, with what was typed */-->
   <!--/*@thymesVar id="changeDraft" type="org.veridger.application.admin.WorkRuleScreens.DraftForm"*/-->
-  <details class="disclosure" th:with="editRefused=${changeDraft != null and changeDraft.ruleId() == r.ruleId()}"
+  <details class="disclosure" th:with="editRefused=${changeDraft != null and changeDraft.ruleId() == r.ruleId()},
+                    fieldErrors=${@ui.errorsOf(editRefused, fieldErrors)}"
            th:open="${editRefused}">
     <summary class="button secondary btn-sm" th:attr="aria-label=|#{common.edit}: ${r.ruleId()}|" th:text="#{common.edit}">Edit</summary>
     <div th:if="${editRefused and formErrorDetail != null}" data-form-result>
@@ -625,57 +665,82 @@
       <div class="form-grid">
         <div class="form-field form-field-full">
           <label for="edit-title" th:for="${'edit-title-' + r.ruleId()}" th:text="#{col.title}">Title</label>
-          <input id="edit-title" th:id="${'edit-title-' + r.ruleId()}" name="title" type="text" required maxlength="200" th:value="${editRefused ? changeDraft.title() : r.title()}">
+          <input id="edit-title" th:id="${'edit-title-' + r.ruleId()}" name="title" type="text" required maxlength="200" th:value="${editRefused ? changeDraft.title() : r.title()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('title')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('title')} ? ${'edit-title-error-' + r.ruleId()}">
+          <p th:replace="~{fragments :: inputError('title', ${'edit-title-error-' + r.ruleId()})}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="edit-level" th:for="${'edit-level-' + r.ruleId()}" th:text="#{rules.field.level}">Level</label>
-          <select id="edit-level" th:id="${'edit-level-' + r.ruleId()}" name="level" required>
+          <select id="edit-level" th:id="${'edit-level-' + r.ruleId()}" name="level" required
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('level')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('level')} ? ${'edit-level-error-' + r.ruleId()}">
             <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${(editRefused ? changeDraft.level() : r.level().name()) == lv.name()}"
                     th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
           </select>
+          <p th:replace="~{fragments :: inputError('level', ${'edit-level-error-' + r.ruleId()})}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="edit-role" th:for="${'edit-role-' + r.ruleId()}" th:text="#{rules.field.role}">Role</label>
-          <select id="edit-role" th:id="${'edit-role-' + r.ruleId()}" name="role" required>
+          <select id="edit-role" th:id="${'edit-role-' + r.ruleId()}" name="role" required
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('role')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('role')} ? ${'edit-role-error-' + r.ruleId()}">
             <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${(editRefused ? changeDraft.role() : r.role().name()) == rl.name()}"
                     th:text="${@labels.ruleRole(rl.name())}">ALL</option>
           </select>
+          <p th:replace="~{fragments :: inputError('role', ${'edit-role-error-' + r.ruleId()})}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="edit-kind" th:for="${'edit-kind-' + r.ruleId()}" th:text="#{rules.field.kind}">Kind</label>
-          <select id="edit-kind" th:id="${'edit-kind-' + r.ruleId()}" name="kindCode" required>
+          <select id="edit-kind" th:id="${'edit-kind-' + r.ruleId()}" name="kindCode" required
+                  th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('kindCode')} ? 'true'"
+                  th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('kindCode')} ? ${'edit-kind-error-' + r.ruleId()}">
             <option th:each="k : ${kindOptions}" th:value="${k.code()}" th:selected="${(editRefused ? changeDraft.kindCode() : r.kindCode()) == k.code()}"
                     th:text="${@labels.code(k)}">PROCESS</option>
           </select>
+          <p th:replace="~{fragments :: inputError('kindCode', ${'edit-kind-error-' + r.ruleId()})}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="edit-sort" th:for="${'edit-sort-' + r.ruleId()}" th:text="#{rules.field.sortOrder}">Order</label>
           <input id="edit-sort" th:id="${'edit-sort-' + r.ruleId()}" name="sortOrder" type="number" inputmode="numeric" min="0" max="999999" th:value="${editRefused ? changeDraft.sortOrder() : r.sortOrder()}">
         </div>
         <div class="form-field form-field-full">
-          <fieldset class="attr-choices">
+          <fieldset class="attr-choices"
+                    th:tabindex="${fieldErrors != null and fieldErrors.containsKey('phases')} ? '-1'"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('phases')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('phases')} ? ${'edit-phases-error-' + r.ruleId()}">
             <legend th:text="#{rules.field.phases}">Phases</legend>
             <label th:each="ph : ${phaseOptions}" class="checkbox-label">
               <input type="checkbox" name="phases" th:value="${ph.name()}"
                      th:checked="${editRefused ? changeDraft.phases() != null and changeDraft.phases().contains(ph.name()) : r.phases().contains(ph)}">
               <span th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </label>
+            <p th:replace="~{fragments :: inputError('phases', ${'edit-phases-error-' + r.ruleId()})}">Not valid.</p>
           </fieldset>
         </div>
         <div class="form-field form-field-full">
           <label for="edit-body" th:for="${'edit-body-' + r.ruleId()}" th:text="#{rules.field.body}">Rule body</label>
           <textarea id="edit-body" th:id="${'edit-body-' + r.ruleId()}" name="body" required rows="3" maxlength="4000"
-                    th:text="${editRefused ? changeDraft.body() : r.body()}"></textarea>
+                    th:text="${editRefused ? changeDraft.body() : r.body()}"
+                    th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('body')} ? 'true'"
+                    th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('body')} ? ${'edit-body-error-' + r.ruleId()}"></textarea>
+          <p th:replace="~{fragments :: inputError('body', ${'edit-body-error-' + r.ruleId()})}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="edit-adr" th:for="${'edit-adr-' + r.ruleId()}" th:text="#{rules.field.adrRef}">ADR reference</label>
           <input id="edit-adr" th:id="${'edit-adr-' + r.ruleId()}" name="adrRef" type="text" spellcheck="false" maxlength="64"
-                 th:value="${editRefused ? changeDraft.adrRef() : r.adrRef()}">
+                 th:value="${editRefused ? changeDraft.adrRef() : r.adrRef()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('adrRef')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('adrRef')} ? ${'edit-adr-error-' + r.ruleId()}">
+          <p th:replace="~{fragments :: inputError('adrRef', ${'edit-adr-error-' + r.ruleId()})}">Not valid.</p>
         </div>
         <div class="form-field">
           <label for="edit-ovr" th:for="${'edit-ovr-' + r.ruleId()}" th:text="#{rules.field.overrides}">Overrides rule ID</label>
           <input id="edit-ovr" th:id="${'edit-ovr-' + r.ruleId()}" name="overridesRuleId" type="text" spellcheck="false" maxlength="64"
-                 th:value="${editRefused ? changeDraft.overridesRuleId() : r.overridesRuleId()}">
+                 th:value="${editRefused ? changeDraft.overridesRuleId() : r.overridesRuleId()}"
+                 th:aria-invalid="${fieldErrors != null and fieldErrors.containsKey('overridesRuleId')} ? 'true'"
+                 th:aria-describedby="${fieldErrors != null and fieldErrors.containsKey('overridesRuleId')} ? ${'edit-ovr-error-' + r.ruleId()}">
+          <p th:replace="~{fragments :: inputError('overridesRuleId', ${'edit-ovr-error-' + r.ruleId()})}">Not valid.</p>
         </div>
       </div>
       <button type="submit" class="btn-sm" th:text="#{rules.draft.stageEdit}">Stage edit draft</button>

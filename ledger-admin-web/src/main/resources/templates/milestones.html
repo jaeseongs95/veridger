@@ -4,6 +4,7 @@
 <!--/*@thymesVar id="addForm" type="org.veridger.admin.console.MilestonesController.MilestoneForm"*/-->
 <!--/*@thymesVar id="archivedCount" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="chosenMilestones" type="java.util.Set<java.lang.String>"*/-->
 <!--/*@thymesVar id="closedCount" type="java.lang.Long"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestonesController.MilestoneForm"*/-->
 <!--/*@thymesVar id="maxBulkStatus" type="java.lang.Integer"*/-->
@@ -97,6 +98,7 @@
                     th:with="own=${@milestonePages.listParameters(choice.selected(), statusTab)},data=${@milestonePages.data(m)}">
                   <td role="cell" class="cell-choice">
                     <label class="check-target"><input type="checkbox" class="milestone-select-box" th:value="${m.id()}"
+                           th:checked="${chosenMilestones != null and chosenMilestones.contains(m.id() + ':' + m.version())}"
                            th:aria-label="#{milestones.selectRow(${m.name()})}"></label>
                   </td>
                   <td role="cell" class="cell-main">

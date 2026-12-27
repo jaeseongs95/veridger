@@ -199,7 +199,7 @@ class AttachmentPagesTest extends AttachmentFolders {
                 .getResponse().getContentAsString();
 
         assertThat(page).contains("<span class=\"hint\">The file of this attachment is missing or damaged. Run the attachment "
-                + "check (ledger-cli attachments-check) on the server.</span>",
+                + "check (ledger-server-tool attachments-check) on the server.</span>",
                 "class=\"alert alert-danger\">The file of this attachment is missing or damaged.")
                 .doesNotContain("not configured");
     }

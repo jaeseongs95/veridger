@@ -232,7 +232,8 @@ class WorkRuleDraftConflictWebTest {
                 owner.shown(set.page(), set.page() + "/rename")));
         assertThat(around(renamed, name)).contains(open);
         assertThat(renamed).contains("Set name: Enter a value.");
-        assertThat(around(refusedForm(owner, set, "/all-projects", Form.of("allProjects", "true", "reason", "Short")), name))
+        assertThat(around(refusedForm(owner, set, "/all-projects",
+                Form.of("allProjects", "true", "version", "0", "reason", "Short")), name))
                 .contains(open);
         assertThat(around(refusedForm(owner, set, "/drafts", with(with(changeForm(set), "level", "NONE"),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(set.code())))), name)).contains(folded);
