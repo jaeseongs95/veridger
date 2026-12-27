@@ -52,7 +52,8 @@ public record CodeCatalog(CodeGroup group, List<CommonCode> entries) {
         String validText = String.join(", ", valid);
         if (candidate == null) {
             throw new ValidationException(ValidationCode.CODE_REQUIRED, List.of(column, validText, group.name()),
-                    List.of(new ValidationIssue(column, ValidationReason.REQUIRED, List.of(), valid)), Map.of("valid", valid));
+                    List.of(new ValidationIssue(column, ValidationReason.REQUIRED, List.of(), valid)),
+                    Map.of("valid", valid), null);
         }
         Optional<CommonCode> entry = entries.stream().filter(e -> Objects.equals(e.code(), candidate)).findFirst();
         boolean known = entry.isPresent();
@@ -63,7 +64,7 @@ public record CodeCatalog(CodeGroup group, List<CommonCode> entries) {
             throw new ValidationException(ValidationCode.CODE_INVALID,
                     List.of(column, candidate.value(), group.name(), validText),
                     List.of(new ValidationIssue(column, ValidationReason.NOT_ACTIVE_CODE, List.of(), valid)),
-                    Map.of("valid", valid, "holdsRetiredValue", List.of(Boolean.toString(holdsRetiredValue))));
+                    Map.of("valid", valid, "holdsRetiredValue", List.of(Boolean.toString(holdsRetiredValue))), null);
         }
     }
 }

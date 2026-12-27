@@ -11,19 +11,20 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.DosFileAttributeView;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.veridger.application.ServiceAccountProperties;
-import org.veridger.application.attachment.AttachmentKeys;
-import org.veridger.application.attachment.AttachmentProperties;
-import org.veridger.application.attachment.PrivateFiles;
-import org.veridger.files.WindowsServiceAccount;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.util.unit.DataSize;
+import org.veridger.application.ServiceAccountProperties;
+import org.veridger.application.attachment.AttachmentKeys;
+import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.application.attachment.PrivateFiles;
+import org.veridger.files.WindowsServiceAccount;
 
 /**
  * Gives a test context of the server what every installation has: an attachment directory and a key directory (two folders of a
@@ -50,7 +51,7 @@ public final class AttachmentTestInitializer implements ApplicationContextInitia
         // the record is only the carrier of the two folders for the key maker; the settings of the context are the property source below
         AttachmentProperties folders = new AttachmentProperties(directory, keyDirectory, "to-be-created",
                 DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64), Duration.ofMinutes(10),
-                Duration.ofHours(24), Duration.ofMinutes(1));
+                Duration.ofHours(24), Duration.ofMinutes(1), List.of());
         PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
         String keyId = new AttachmentKeys(folders, files, new SecureRandom()).create();
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("ledger-test-attachments",

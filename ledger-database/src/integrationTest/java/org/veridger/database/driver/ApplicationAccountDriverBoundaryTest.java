@@ -136,7 +136,7 @@ class ApplicationAccountDriverBoundaryTest {
             assertThat(unconfigured.canUseSchema()).isFalse();
 
             LedgerJdbcProperties appProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5432/ledger",
-                    "ledger_app", "pw", 2, new DriverRegistration(null, null, null, null));
+                    "ledger_app", "pw", 2, new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
             ApplicationAccountAccess configured = configuration.applicationAccountAccess(registered,
                     new ApplicationAccountSettings(appProps), resolver, schema);
             assertThat(configured.account()).isEqualTo("ledger_app");
@@ -158,7 +158,7 @@ class ApplicationAccountDriverBoundaryTest {
         try (RegisteredDriver registered = new RegisteredDriver(driver, new URLClassLoader(new URL[0]),
                 dir.resolve("copy-a.jar"))) {
             LedgerJdbcProperties h2Props = new LedgerJdbcProperties("jdbc:h2:mem:ledger", "sa", "", 1,
-                    new DriverRegistration(null, null, null, null));
+                    new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
             assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, h2Props, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
@@ -166,7 +166,7 @@ class ApplicationAccountDriverBoundaryTest {
                     });
 
             LedgerJdbcProperties rejectedUrlProps = new LedgerJdbcProperties("jdbc:other://127.0.0.1/ledger", "app",
-                    "pw", 1, new DriverRegistration(null, null, null, null));
+                    "pw", 1, new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
             assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, rejectedUrlProps, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
@@ -175,7 +175,7 @@ class ApplicationAccountDriverBoundaryTest {
 
             // a URL of another product that the driver itself accepts is refused before a connection is made
             LedgerJdbcProperties otherProductProps = new LedgerJdbcProperties("jdbc:mysql://127.0.0.1:3306/ledger", "app",
-                    "pw", 1, new DriverRegistration(null, null, null, null));
+                    "pw", 1, new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
             assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, otherProductProps, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class,
                             e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED));
@@ -196,7 +196,7 @@ class ApplicationAccountDriverBoundaryTest {
                     .thenReturn(validConn);
 
             LedgerJdbcProperties okAppProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5432/ledger",
-                    "app", "pw", 1, new DriverRegistration(null, null, null, null));
+                    "app", "pw", 1, new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
             DataSource appDs = DriverDataSources.applicationAccountDataSource(registered, okAppProps, "AppSchema");
             assertThat(appDs).isInstanceOf(RegisteredDriverDataSource.class);
             assertThat(appDs.getConnection()).isSameAs(validConn);
@@ -223,7 +223,7 @@ class ApplicationAccountDriverBoundaryTest {
                     .thenReturn(mismatchConn);
 
             LedgerJdbcProperties mismatchProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5433/ledger",
-                    "app", "pw", 1, new DriverRegistration(null, null, null, null));
+                    "app", "pw", 1, new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
             assertThatThrownBy(() -> DriverDataSources.create(registered, mismatchProps, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
@@ -242,7 +242,7 @@ class ApplicationAccountDriverBoundaryTest {
                     .thenReturn(olderConn);
 
             LedgerJdbcProperties olderProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5434/ledger",
-                    "app", "pw", 1, new DriverRegistration(null, null, null, null));
+                    "app", "pw", 1, new DriverRegistration(null, null, null, null), 30_000L, 600_000L, 0L, null);
             assertThatThrownBy(() -> DriverDataSources.create(registered, olderProps, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_VERSION_TOO_OLD);

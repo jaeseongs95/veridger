@@ -7,7 +7,6 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
@@ -32,16 +31,6 @@ public record LedgerJdbcProperties(String url, String username, @Nullable String
         @DefaultValue("30000") @Min(1000) long connectionTimeoutMs,
         @DefaultValue("600000") @Min(10000) long idleTimeoutMs,
         @DefaultValue("0") @Min(0) long keepaliveTimeMs, @Nullable @Min(0) Integer minimumIdle) {
-
-    @ConstructorBinding
-    public LedgerJdbcProperties {
-    }
-
-    /** Convenience constructor preserving 5-argument callers with default pool timeouts. */
-    public LedgerJdbcProperties(String url, String username, @Nullable String password, int poolSize,
-            DriverRegistration driver) {
-        this(url, username, password, poolSize, driver, 30_000L, 600_000L, 0L, null);
-    }
 
     /** HikariCP disables non-zero keepalive values below 30,000 ms; reject them up front instead of silently clamping. */
     @AssertTrue(message = "ledger.jdbc.keepalive-time-ms must be 0 (disabled) or at least 30000")

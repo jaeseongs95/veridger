@@ -233,7 +233,7 @@ public class UploadService {
             throw new ValidationException(ValidationCode.ARTIFACT_UNSUPPORTED_PURPOSE, List.of(purpose),
                     List.of(new ValidationIssue("purpose", ValidationReason.UNKNOWN_VALUE, List.of(purpose),
                             List.of(PURPOSE_EVIDENCE))),
-                    Map.of());
+                    Map.of(), null);
         }
         return requireNonNullFiles(Objects.requireNonNull(declared)).stream()
                 .map(UploadService::toValidated).toList();
@@ -738,6 +738,6 @@ public class UploadService {
 
     private static ValidationException validation(List<ValidationIssue> issues) {
         return new ValidationException(ValidationCode.VALIDATION_FAILED,
-                List.of(issues.getFirst().path()), issues, Map.of());
+                List.of(issues.getFirst().path()), issues, Map.of(), null);
     }
 }

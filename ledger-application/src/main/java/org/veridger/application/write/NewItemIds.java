@@ -119,7 +119,7 @@ class NewItemIds {
 
     private static ValidationException idAhead(String explicit, String nextId) {
         return new ValidationException(ValidationCode.ID_NUMBER_AHEAD, List.of(explicit, nextId),
-                List.of(new ValidationIssue("id", ValidationReason.NUMBER_ABOVE_NEXT, List.of(nextId))), Map.of());
+                List.of(new ValidationIssue("id", ValidationReason.NUMBER_ABOVE_NEXT, List.of(nextId))), Map.of(), null);
     }
 
     /**
@@ -138,7 +138,7 @@ class NewItemIds {
 
     private static ValidationException prefixMismatch(String explicit, String prefix) {
         return new ValidationException(ValidationCode.ID_PREFIX_MISMATCH, List.of(explicit, prefix),
-                List.of(new ValidationIssue("id", ValidationReason.MUST_START_WITH, List.of(prefix))), Map.of());
+                List.of(new ValidationIssue("id", ValidationReason.MUST_START_WITH, List.of(prefix))), Map.of(), null);
     }
 
     private static ConflictException duplicate(HistoryEntity entity, String id) {

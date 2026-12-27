@@ -249,21 +249,6 @@ public final class OAuthUriPolicy {
         return Optional.of(parsed);
     }
 
-    /** Validates and deduplicates a non-empty list of concrete redirect URIs. */
-    public static List<String> requireValidRedirectUris(@Nullable List<@Nullable String> uris) {
-        if (uris == null || uris.isEmpty()) {
-            throw ValidationException.invalid("redirect_uris", ValidationReason.REQUIRED);
-        }
-        Set<String> distinct = new LinkedHashSet<>();
-        for (String uri : uris) {
-            String checked = validateRedirectUri(uri)
-                    .orElseThrow(() -> ValidationException.invalid("redirect_uris",
-                            ValidationReason.OAUTH_REDIRECT_URI_INVALID));
-            distinct.add(checked);
-        }
-        return List.copyOf(distinct);
-    }
-
     /**
      * Validates and deduplicates a non-empty list of redirect URIs for manually registered clients (accepting bounded
      * trailing single-segment HTTPS path wildcards).

@@ -79,16 +79,16 @@ class OAuthUriPolicyEdgeTest {
     @Test
     @DisplayName("OAP-14: a list of redirect URIs holds at least one valid URI and is answered without duplicates")
     void redirectUriLists() {
-        assertThat(OAuthUriPolicy.requireValidRedirectUris(List.of("https://client.example.test/cb",
+        assertThat(OAuthUriPolicy.requireValidManualRedirectUris(List.of("https://client.example.test/cb",
                 "https://client.example.test/cb", "http://127.0.0.1/cb")))
                 .containsExactly("https://client.example.test/cb", "http://127.0.0.1/cb");
         List<String> eleven = IntStream.rangeClosed(1, 11).mapToObj(i -> "https://client.example.test/cb/" + i).toList();
-        assertThat(OAuthUriPolicy.requireValidRedirectUris(eleven)).isEqualTo(eleven);
+        assertThat(OAuthUriPolicy.requireValidManualRedirectUris(eleven)).isEqualTo(eleven);
         for (@Nullable List<String> missing : Arrays.<@Nullable List<String>>asList(null, List.of())) {
-            assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(missing))
+            assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(missing))
                     .satisfies(refusal("redirect_uris", ValidationReason.REQUIRED));
         }
-        assertThatThrownBy(() -> OAuthUriPolicy.requireValidRedirectUris(List.of("http://client.example.test/cb")))
+        assertThatThrownBy(() -> OAuthUriPolicy.requireValidManualRedirectUris(List.of("http://client.example.test/cb")))
                 .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(
                         refused.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID));
     }

@@ -69,6 +69,6 @@ public record Reason(String text) {
 
     private static ValidationException invalid(ValidationReason reason, String... reasonArgs) {
         return new ValidationException(ValidationCode.REASON_INVALID, List.of(),
-                List.of(new ValidationIssue("reason", reason, List.of(reasonArgs))), Map.of());
+                List.of(new ValidationIssue("reason", reason, List.of(reasonArgs))), Map.of(), null);
     }
 }

@@ -85,7 +85,8 @@ class EmbeddedDatabaseRefusalTest {
     void thePoolIsNotMadeForAnH2Url() {
         Path jar = OwnerOnlyFiles.copyToNewDirectory(PostgresDriver.jar());
         DriverRegistration registration = LOADER.describe(jar, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/x", NOW);
-        LedgerJdbcProperties properties = new LedgerJdbcProperties("jdbc:h2:mem:ledger", "sa", null, 1, registration);
+        LedgerJdbcProperties properties = new LedgerJdbcProperties("jdbc:h2:mem:ledger", "sa", null, 1, registration,
+                30_000L, 600_000L, 0L, null);
 
         try (RegisteredDriver registered = LOADER.load(registration)) {
             assertRefused(() -> DriverDataSources.create(registered, properties, "ledger"));

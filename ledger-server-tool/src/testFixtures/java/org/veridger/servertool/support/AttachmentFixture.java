@@ -70,7 +70,7 @@ public final class AttachmentFixture {
     private static AttachmentProperties properties(Path directory, Path keyDirectory, String activeKeyId) {
         return new AttachmentProperties(directory, keyDirectory, activeKeyId, DataSize.ofMegabytes(64),
                 DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24),
-                Duration.ofMinutes(1));
+                Duration.ofMinutes(1), List.of());
     }
 
     /** A storage key that no file has. */

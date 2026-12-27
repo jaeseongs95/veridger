@@ -18,11 +18,6 @@ public final class ValidationException extends LedgerException {
     private final transient List<ValidationIssue> issues;
 
     public ValidationException(ValidationCode code, List<String> args, List<ValidationIssue> issues,
-            Map<String, List<String>> details) {
-        this(code, args, issues, details, null);
-    }
-
-    public ValidationException(ValidationCode code, List<String> args, List<ValidationIssue> issues,
             Map<String, List<String>> details, @Nullable Throwable cause) {
         super(code, args, details, cause);
         this.issues = List.copyOf(issues);
@@ -40,7 +35,7 @@ public final class ValidationException extends LedgerException {
     public static ValidationException invalid(String path, ValidationReason reason, List<String> allowed,
             String... reasonArgs) {
         return new ValidationException(ValidationCode.VALIDATION_FAILED, List.of(path),
-                List.of(new ValidationIssue(path, reason, List.of(reasonArgs), allowed)), Map.of());
+                List.of(new ValidationIssue(path, reason, List.of(reasonArgs), allowed)), Map.of(), null);
     }
 
     /** VALIDATION_FAILED for one path whose input failed in a parser: {@code cause} is that failure. */

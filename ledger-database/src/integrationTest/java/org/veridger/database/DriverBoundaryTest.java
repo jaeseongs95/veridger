@@ -227,7 +227,7 @@ class DriverBoundaryTest {
         DriverRegistration registration = LOADER.describe(jar, PostgresDriver.CLASS_NAME, url, NOW);
         assertThat(registration).isEqualTo(new DriverRegistration(jar, PostgresDriver.CLASS_NAME, sha(jar), NOW));
         LedgerJdbcProperties properties = new LedgerJdbcProperties(url, settings.user(),
-                settings.ownerPassword().orElse(null), 2, registration);
+                settings.ownerPassword().orElse(null), 2, registration, 30_000L, 600_000L, 0L, null);
         try (RegisteredDriver registered = LOADER.load(registration);
                 HikariDataSource pool = DriverDataSources.create(registered, properties, schema)) {
             Driver driver = registered.driver();
@@ -255,7 +255,7 @@ class DriverBoundaryTest {
         String url = settings.url();
         DriverRegistration registration = LOADER.describe(DRIVER_JAR, PostgresDriver.CLASS_NAME, url, NOW);
         LedgerJdbcProperties properties = new LedgerJdbcProperties(url, settings.user(),
-                settings.ownerPassword().orElse(null), 2, registration);
+                settings.ownerPassword().orElse(null), 2, registration, 30_000L, 600_000L, 0L, null);
         try (RegisteredDriver registered = LOADER.load(registration);
                 HikariDataSource pool = DriverDataSources.create(registered, properties, "ledger")) {
             // red before the fix: the pool left the isolation to the default of the DBMS (null here)
@@ -276,7 +276,7 @@ class DriverBoundaryTest {
         DriverRegistration registration = LOADER.describe(DRIVER_JAR, PostgresDriver.CLASS_NAME, url, NOW);
         // one connection, so every statement gets the one that was rolled back before
         LedgerJdbcProperties properties = new LedgerJdbcProperties(url, settings.user(),
-                settings.ownerPassword().orElse(null), 1, registration);
+                settings.ownerPassword().orElse(null), 1, registration, 30_000L, 600_000L, 0L, null);
         try (RegisteredDriver registered = LOADER.load(registration);
                 HikariDataSource pool = DriverDataSources.create(registered, properties, schema)) {
             JdbcClient jdbc = JdbcClient.create(pool);
@@ -638,7 +638,8 @@ class DriverBoundaryTest {
         String url = settings.url();
         String password = settings.ownerPassword().orElse(null);
         DriverRegistration registration = LOADER.describe(DRIVER_JAR, PostgresDriver.CLASS_NAME, url, NOW);
-        LedgerJdbcProperties defaults = new LedgerJdbcProperties(url, settings.user(), password, 1, registration);
+        LedgerJdbcProperties defaults = new LedgerJdbcProperties(url, settings.user(), password, 1, registration,
+                30_000L, 600_000L, 0L, null);
         LedgerJdbcProperties changed = new LedgerJdbcProperties(url, settings.user(), password, 1, registration, 5_000L, 120_000L,
                 45_000L, 0);
         try (RegisteredDriver registered = LOADER.load(registration);

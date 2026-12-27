@@ -285,7 +285,7 @@ public class CommonCodeService {
                 throw new ValidationException(ValidationCode.VALIDATION_FAILED, List.of("confirm_impact"),
                         List.of(new ValidationIssue("confirm_impact", ValidationReason.REQUIRED,
                                 List.of(Long.toString(affected)), List.of())),
-                        Map.of("affectedProjects", List.of(Long.toString(affected))));
+                        Map.of("affectedProjects", List.of(Long.toString(affected))), null);
             }
         }
         String subject = current.group().name() + "/" + current.code().value();

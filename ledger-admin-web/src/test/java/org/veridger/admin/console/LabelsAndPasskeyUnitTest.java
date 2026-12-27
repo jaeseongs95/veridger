@@ -484,7 +484,7 @@ class LabelsAndPasskeyUnitTest {
         assertThat(problems.problem(ValidationException.invalid("field", ValidationReason.REQUIRED), Locale.ENGLISH)
                 .getStatus()).isEqualTo(400);
         assertThat(problems.problem(new ValidationException(ValidationCode.REASON_INVALID, List.of(), List.of(),
-                java.util.Map.of("k", List.of("v"))), Locale.ENGLISH).getProperties()).containsKey("details");
+                java.util.Map.of("k", List.of("v")), null), Locale.ENGLISH).getProperties()).containsKey("details");
         assertThat(problems.problem(new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of()), Locale.ENGLISH)
                 .getStatus()).isEqualTo(403);
         assertThat(problems.problem(new TransitionException(TransitionCode.TRANSITION_INVALID, List.of()), Locale.ENGLISH)
