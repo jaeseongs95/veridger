@@ -177,6 +177,19 @@ class DeliverableTest {
                 ValidationCode.CODE_INVALID);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-k2-3")
+    @Test
+    @DisplayName("a blank kind is refused under its own name, and a kind longer than a code by the form of a code")
+    void theKindIsCheckedAsACode(Scenario s) {
+        SaveResult i = s.newIssue("i");
+        Expect.refused(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+                " ", "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
+                "kind", ValidationReason.REQUIRED);
+        Expect.refused(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+                "k".repeat(201), "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
+                "code", ValidationReason.MUST_MATCH, CodeValue.FORMAT.pattern());
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8209")
     @Test
     @DisplayName("DLV-05: duplicate deliverable without check_ref is DELIVERABLE_ALREADY_RECORDED; amending check facts writes EDIT, leaves owner, status and issue history, and blocks amender from self-verifying (VRF-052)")
