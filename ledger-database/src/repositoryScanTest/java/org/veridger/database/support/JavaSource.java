@@ -75,9 +75,9 @@ public final class JavaSource {
         return joined;
     }
 
-    /** Every string of the source, one after the other with a {@code ;} between them. */
-    public String strings() {
-        return strings.stream().filter(text -> !text.isEmpty()).collect(Collectors.joining(";\n"));
+    /** Every string of the source, in the order of the source. */
+    public List<String> strings() {
+        return strings.stream().filter(text -> !text.isEmpty()).toList();
     }
 
     /**

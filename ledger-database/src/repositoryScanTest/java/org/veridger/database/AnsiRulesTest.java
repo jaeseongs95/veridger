@@ -108,7 +108,11 @@ class AnsiRulesTest {
 
     /** All string literals and text blocks of a Java source file, joined ones as one (separated by {@code ;}). */
     private static SqlText javaLiterals(Path file) {
-        return new SqlText(file.getFileName().toString(), new JavaSource(read(file)).strings());
+        return javaLiterals(file.getFileName().toString(), read(file));
+    }
+
+    private static SqlText javaLiterals(String name, String source) {
+        return new SqlText(name, new JavaSource(source).strings());
     }
 
     /** Read once: nearly every rule goes over all of them. */
@@ -486,6 +490,7 @@ class AnsiRulesTest {
                 new Corpus(Banned.IDENTITY, "CREATE TABLE t (id BIGINT GENERATED ALWAYS AS IDENTITY)"),
                 new Corpus(Banned.DO_BLOCK, "DO $$ BEGIN END $$"),
                 new Corpus(Banned.SET_STATEMENT, "SET search_path = x"),
+                new Corpus(Banned.SET_STATEMENT, "SELECT 1 FROM t; SET search_path = x"),
                 new Corpus(Banned.ALTER_SESSION, "ALTER SESSION SET x = 1"),
                 new Corpus(Banned.PRAGMA, "PRAGMA foreign_keys = ON"),
                 new Corpus(Banned.COMMENT_ON, "COMMENT ON TABLE t IS 'x'"),
@@ -517,6 +522,12 @@ class AnsiRulesTest {
     void noStatementChangesOrDeletesAnAttachment() {
         Pattern changes = Pattern.compile("(?i)\\bUPDATE\\s+attachment(_file)?\\b|\\bDELETE\\s+FROM\\s+attachment(_file)?\\b"
                 + "|\\bTRUNCATE\\b[^;]*\\battachment(_file)?\\b|\\bREFERENCES\\s+attachment(_file)?\\b");
+        // a quote or the start of a comment in one string hides nothing of the strings between it and the next one
+        for (List<String> around : List.of(List.of("it's", "'"), List.of("src/*", "*/"))) {
+            String planted = "class X { String a = \"%s\"; String b = \"UPDATE attachment SET size_bytes = 0\"; String c = \"%s\"; }"
+                    .formatted(around.getFirst(), around.getLast());
+            assertThat(changes.matcher(javaLiterals("X.java", planted).stripped()).find()).as(planted).isTrue();
+        }
         List<Path> mainSources = mainSourcesOfEveryModule();
         assertThat(mainSources).as("the main sources of the modules were found").hasSizeGreaterThan(10)
                 .contains(Path.of("..", "ledger-database", "src", "main", "java"));
@@ -564,6 +575,7 @@ class AnsiRulesTest {
         return Stream.of("SELECT limit_value, stop_value FROM desktop WHERE topic = 'top'",
                 "SELECT id FROM defect WHERE created_at < :c ORDER BY id",
                 "UPDATE project SET next_defect_no = next_defect_no + 1 WHERE code = :c",
+                "UPDATE project\nSET next_defect_no = 1\nWHERE code = :c",
                 "SELECT note FROM merge_log WHERE returning_flag = 'RETURNING'");
     }
 

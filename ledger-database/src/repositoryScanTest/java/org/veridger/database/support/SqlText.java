@@ -7,17 +7,24 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.Getter;
 
 /**
  * SQL text for the static ANSI checks. {@link #stripped()} removes comments and string literals first, so a banned word
- * inside a comment, a literal or an identifier is not a finding; matching is word based and case-insensitive.
+ * inside a comment, a literal or an identifier is not a finding; matching is word based and case-insensitive. A text is made of
+ * parts, each on its own: a schema file is one part and a Java source has one for each of its strings, so that a quote or the
+ * start of a comment in one string hides nothing of another.
  */
-public record SqlText(String name, String raw) {
+public record SqlText(String name, List<String> parts) {
 
     private static final Pattern LINE_COMMENT = Pattern.compile("--[^\\n]*");
     private static final Pattern BLOCK_COMMENT = Pattern.compile("/\\*.*?\\*/", Pattern.DOTALL);
-    private static final Pattern LITERAL = Pattern.compile("'(?:[^']|'')*'");
+    /**
+     * A literal, in which a quote is written twice: the quoted runs that follow each other with nothing in between. The engine
+     * repeats once for each run, not for each character, so a long literal does not exhaust the stack.
+     */
+    private static final Pattern LITERAL = Pattern.compile("(?:'[^']*+')++");
 
     /**
      * The groups of bans of the catalogue. {@code UNUSED_STANDARD_SYNTAX} is in the SQL standard: it is banned because the project
@@ -59,7 +66,8 @@ public record SqlText(String name, String raw) {
         ROLE(Group.DDL_OBJECT, "\\bCREATE\\s+ROLE\\b"),
         IDENTITY(Group.DDL_OBJECT, "\\b(IDENTITY|GENERATED|SERIAL|BIGSERIAL|AUTO_INCREMENT)\\b"),
         DO_BLOCK(Group.DDL_OBJECT, "\\bDO\\s+\\$"),
-        SET_STATEMENT(Group.SESSION_STATEMENT, "(?m)^\\s*SET\\b"),
+        /* SET as the first word of a statement: the SET clause of an UPDATE may start a line, but no statement */
+        SET_STATEMENT(Group.SESSION_STATEMENT, "(?:\\A|;)\\s*+SET\\b"),
         ALTER_SESSION(Group.SESSION_STATEMENT, "\\bALTER\\s+SESSION\\b"),
         PRAGMA(Group.SESSION_STATEMENT, "\\bPRAGMA\\b"),
         COMMENT_ON(Group.SESSION_STATEMENT, "\\bCOMMENT\\s+ON\\b"),
@@ -80,8 +88,23 @@ public record SqlText(String name, String raw) {
         }
     }
 
+    private static final String NEXT_PART = ";\n";
+
+    public SqlText(String name, String text) {
+        this(name, List.of(text));
+    }
+
+    /** The parts as they are written, one after the other with a {@code ;} between them. */
+    public String raw() {
+        return String.join(NEXT_PART, parts);
+    }
+
     /** The text without comments and string literals (a literal becomes an empty one). */
     public String stripped() {
+        return parts.stream().map(SqlText::stripped).collect(Collectors.joining(NEXT_PART));
+    }
+
+    private static String stripped(String raw) {
         String noBlock = BLOCK_COMMENT.matcher(raw).replaceAll(" ");
         return LITERAL.matcher(LINE_COMMENT.matcher(noBlock).replaceAll(" ")).replaceAll("''");
     }

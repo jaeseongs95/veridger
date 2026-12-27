@@ -140,13 +140,16 @@ public class TestCaseRepository {
     private static final int BATCH = 1000;
 
     /**
-     * The active cases that an enabled link puts into a milestone, with what the rules of a test scope see of them: the links of
-     * the milestone are read and then only their cases, each by its id. The project of the case is not named: the id is the primary
-     * key, and with the project the planner may read every case of a project whose rows the statistics do not know yet.
+     * The enabled links of a milestone, each with what the rules of a test scope see of its case when the case is active: the links
+     * are read and then only their cases, each by its id. The case is read by a scalar subquery and not by a join: to weigh a join
+     * of the two tables the planner reads both ends of the case ids, which are rows that no link names. The project of the case is
+     * not named: the id is the primary key, and with the project the planner may read every case of a project whose rows the
+     * statistics do not know yet. A condition on the case goes between the two parts.
      */
-    private static final String SCOPE_CANDIDATES = "SELECT c.id, c.kind_code FROM test_case_milestone m "
-            + "JOIN test_case c ON c.id = m.case_id "
-            + "WHERE m.project_id = :project AND m.milestone_id = :milestone AND m.disabled_flag = 0 AND c.state = :activeState";
+    private static final String CANDIDATE_CASE = "SELECT m.case_id, (SELECT c.kind_code FROM test_case c "
+            + "WHERE c.id = m.case_id AND c.state = :activeState";
+    private static final String CANDIDATE_LINKS = ") FROM test_case_milestone m "
+            + "WHERE m.project_id = :project AND m.milestone_id = :milestone AND m.disabled_flag = 0";
 
     private static final List<String> ALIAS_COLUMNS = List.of("project_id", "old_case_id", "new_case_id", "recorded_by",
             "recorded_at");
@@ -472,7 +475,7 @@ public class TestCaseRepository {
      * It reads the cases of the links and no other case of the project.
      */
     public List<ScopeCandidate> scopeCandidatesOfMilestone(String project, String milestoneId) {
-        return candidates(jdbc.sql(SCOPE_CANDIDATES), project, milestoneId);
+        return candidates(jdbc.sql(CANDIDATE_CASE + CANDIDATE_LINKS), project, milestoneId);
     }
 
     /**
@@ -484,7 +487,7 @@ public class TestCaseRepository {
             String pattern) {
         return switch (kind) {
             case CASE -> candidatesAmong(project, milestoneId, List.of(pattern));
-            case KIND -> candidates(jdbc.sql(SCOPE_CANDIDATES + " AND c.kind_code = :pattern")
+            case KIND -> candidates(jdbc.sql(CANDIDATE_CASE + " AND c.kind_code = :pattern" + CANDIDATE_LINKS)
                     .param("pattern", pattern), project, milestoneId);
             case TAG -> InLists.chunks(jdbc.sql("SELECT case_id FROM test_case_tag WHERE project_id = :project "
                     + "AND tag_code = :pattern ORDER BY case_id").param("project", project).param("pattern", pattern)
@@ -494,13 +497,18 @@ public class TestCaseRepository {
     }
 
     private List<ScopeCandidate> candidatesAmong(String project, String milestoneId, List<String> ids) {
-        return candidates(jdbc.sql(SCOPE_CANDIDATES + " AND m.case_id IN (:ids) AND c.id IN (:ids)").param("ids", ids),
+        return candidates(jdbc.sql(CANDIDATE_CASE + CANDIDATE_LINKS + " AND m.case_id IN (:ids)").param("ids", ids),
                 project, milestoneId);
     }
 
     private static List<ScopeCandidate> candidates(JdbcClient.StatementSpec sql, String project, String milestoneId) {
         return sql.param("project", project).param("milestone", milestoneId).param("activeState", TestCaseState.ACTIVE.token())
-                .query((rs, _) -> new ScopeCandidate(rs.getString(1), rs.getString(2))).list().stream()
+                .query((rs, _) -> {
+                    String id = rs.getString(1);
+                    String kind = rs.getString(2);
+                    // no kind: the case of the link is not one that the condition on the case takes
+                    return kind == null ? Optional.<ScopeCandidate>empty() : Optional.of(new ScopeCandidate(id, kind));
+                }).list().stream().flatMap(Optional::stream)
                 .sorted(Comparator.comparing(ScopeCandidate::id)).toList();
     }
 
