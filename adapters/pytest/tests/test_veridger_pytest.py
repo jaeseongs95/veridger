@@ -167,7 +167,10 @@ def _link_or_junction(link: Path, target: Path) -> None:
     """Links ``link`` to the folder ``target``: a symbolic link, or a junction where the user may make no symbolic link."""
     try:
         os.symlink(target, link, target_is_directory=True)
-    except OSError:
+    except OSError as refused:
+        # ERROR_PRIVILEGE_NOT_HELD: the one refusal that a junction gets around
+        if getattr(refused, "winerror", None) != 1314:
+            raise
         import _winapi
 
         _winapi.CreateJunction(str(target), str(link))
@@ -1874,6 +1877,22 @@ def test_a_name_that_is_long_or_holds_a_number_of_a_ledger_never_costs_the_outpu
     assert _static_tests(tmp_path, suite) == run.tests
 
 
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-NEW-d22-3")
+def test_a_link_that_fails_for_another_reason_than_the_right_to_link_is_no_junction(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    target = tmp_path / "target"
+    target.mkdir()
+
+    def broken(*_: Any, **__: Any) -> None:
+        raise OSError("the disk is gone")
+
+    monkeypatch.setattr(os, "symlink", broken)
+
+    with pytest.raises(OSError, match="the disk is gone"):
+        _link_or_junction(tmp_path / "link", target)
+    assert not (tmp_path / "link").exists()
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6993")
 def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path) -> None:
     for nodeid, expected in {
@@ -1881,6 +1900,9 @@ def test_the_file_of_a_nodeid_comes_off_before_the_parameters_do(tmp_path: Path)
         "pkg/route[v1]/test_api.py::test_post[a]": ("pkg/route[v1]/test_api.py", "test_post[a]"),
         "./pkg/test_cart.py::TestCart::test_add[1-2]": ("pkg/test_cart.py", "TestCart::test_add[1-2]"),
         "a/test_p.py::test_x[b.py::c]": ("a/test_p.py", "test_x[b.py::c]"),
+        "dir.py::foo/test_a.py::test_x": ("dir.py::foo/test_a.py", "test_x"),
+        "dir.py::[x]/test_a.py::test_x[c.py::d/e]": ("dir.py::[x]/test_a.py", "test_x[c.py::d/e]"),
+        "dir.py::foo/test_a.py": ("dir.py::foo/test_a.py", ""),
         "a/test_p.py": ("a/test_p.py", ""),
         "data/case[1].yaml": ("data/case[1].yaml", ""),
     }.items():
