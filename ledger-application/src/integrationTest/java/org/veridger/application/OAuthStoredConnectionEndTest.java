@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -19,9 +21,11 @@ import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.TestClock;
+import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthRefreshToken;
 import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 
@@ -82,6 +86,69 @@ class OAuthStoredConnectionEndTest {
         assertThat(service.isFamilyLive(stored.withoutRefresh(), ACCESS)).as("no refresh token").isFalse();
         assertThat(service.isFamilyLive(stored.rotatedOnly(), ACCESS)).as("only a used refresh token").isFalse();
         assertThat(service.isFamilyLive(stored.refreshable(), ACCESS)).as("an unused refresh token").isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d14-1")
+    @Test
+    @DisplayName("the family check of many families keeps the live ones: not a revoked one, an expired one, one of a revoked client, an unknown or a blank id, and one without an unused refresh token only until its last access token expires")
+    void theCheckOfManyFamiliesDecidesEachOfThem(LedgerAppContext ctx) {
+        Stored stored = store(ctx);
+        Instant created = stored.refreshedAt().minus(Duration.ofHours(1));
+        String clientId = OAuthFlows.publicClient(ctx, REDIRECT);
+        String revokedClientId = OAuthFlows.publicClient(ctx, REDIRECT);
+        String revoked = UUID.randomUUID().toString();
+        String expired = UUID.randomUUID().toString();
+        String ofRevokedClient = UUID.randomUUID().toString();
+        OAuthTokenRepository tokens = ctx.bean(OAuthTokenRepository.class);
+        ctx.txVoid(() -> {
+            tokens.insertFamily(family(revoked, clientId, created, created.plus(REFRESH)));
+            tokens.insertFamily(family(expired, clientId, created, created.plus(Duration.ofMinutes(10))));
+            tokens.insertFamily(family(ofRevokedClient, revokedClientId, created, created.plus(REFRESH)));
+            for (String familyId : new String[] {revoked, expired, ofRevokedClient}) {
+                tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("unused-" + UUID.randomUUID()).hex(),
+                        familyId, created, null));
+            }
+            tokens.revokeFamily(revoked, created, "test", OAuthRevocationReason.TOKEN_REVOKED);
+            ctx.bean(OAuthClientRepository.class).revoke(revokedClientId, created, "test");
+        });
+        List<String> asked = List.of(stored.withoutRefresh(), stored.rotatedOnly(), stored.refreshable(), revoked, expired,
+                ofRevokedClient, UUID.randomUUID().toString(), " ");
+        OAuthTokenService service = ctx.bean(OAuthTokenService.class);
+
+        ctx.clock().set(stored.refreshedAt().plus(ACCESS).minusSeconds(1));
+        assertThat(service.liveFamilies(asked, ACCESS))
+                .containsExactlyInAnyOrder(stored.withoutRefresh(), stored.rotatedOnly(), stored.refreshable());
+        ctx.clock().set(stored.refreshedAt().plus(ACCESS));
+        assertThat(service.liveFamilies(asked, ACCESS)).containsExactly(stored.refreshable());
+        assertThat(service.liveFamilies(List.of(), ACCESS)).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d14-2")
+    @Test
+    @DisplayName("the family check of many families reads them in one statement, and one statement more for each further 500")
+    void theCheckOfManyFamiliesReadsThemInOneStatement(LedgerAppContext ctx) {
+        Stored stored = store(ctx);
+        OAuthTokenService service = ctx.bean(OAuthTokenService.class);
+        List<String> asked = new ArrayList<>(List.of(stored.withoutRefresh(), stored.rotatedOnly(), stored.refreshable()));
+        while (asked.size() < 500) {
+            asked.add(UUID.randomUUID().toString());
+        }
+        ctx.clock().set(stored.refreshedAt());
+
+        ctx.spy().clear();
+        assertThat(service.liveFamilies(asked, ACCESS)).hasSize(3);
+        assertThat(ctx.spy().statements()).hasSize(1);
+
+        asked.add(UUID.randomUUID().toString());
+        ctx.spy().clear();
+        assertThat(service.liveFamilies(asked, ACCESS)).hasSize(3);
+        assertThat(ctx.spy().statements()).hasSize(2);
+    }
+
+    private static OAuthTokenFamily family(String familyId, String clientId, Instant created, Instant expiresAt) {
+        return new OAuthTokenFamily(familyId, clientId, AuthorId.of("oauth:stored-" + familyId.substring(0, 8)),
+                OAuthFlows.RESOURCE_URI, "mcp:tools offline_access", "passkey:owner", created, created, expiresAt, null, null,
+                null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8452")

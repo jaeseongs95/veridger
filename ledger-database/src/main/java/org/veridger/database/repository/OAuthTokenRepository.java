@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -29,6 +30,10 @@ import org.veridger.domain.value.AuthorId;
 public class OAuthTokenRepository {
 
     public record PruneResult(int deletedFamilies, int deletedTokens) {
+    }
+
+    /** A token family and whether it still holds a refresh token that was not used (rotated) yet. */
+    public record FamilyOfLiveClient(OAuthTokenFamily family, boolean refreshable) {
     }
 
     /** Server-side filters for the OAuth connections tab (any null field is ignored). */
@@ -208,12 +213,19 @@ public class OAuthTokenRepository {
                 .list();
     }
 
-    /** Whether the family still holds a refresh token that was not used (rotated) yet. */
-    public boolean hasUnrotatedRefreshToken(String familyId) {
-        return jdbc.sql("SELECT COUNT(*) FROM oauth_refresh_token WHERE family_id = :id AND rotated_at IS NULL")
-                .param("id", familyId)
-                .query(Long.class)
-                .single() > 0;
+    /**
+     * The families of {@code familyIds} whose client is not revoked, in one statement per chunk of the ids; an unknown id and a
+     * family of a revoked client give no row. Whether a family is itself still live is the caller's decision.
+     */
+    public List<FamilyOfLiveClient> findFamiliesOfLiveClients(Collection<String> familyIds) {
+        return InLists.read(familyIds, chunk -> jdbc.sql("SELECT " + prefixedFamilyColumns()
+                + ", CASE WHEN EXISTS (SELECT 1 FROM oauth_refresh_token t WHERE t.family_id = f.family_id "
+                + "AND t.rotated_at IS NULL) THEN 1 ELSE 0 END AS refreshable "
+                + "FROM oauth_token_family f WHERE f.family_id IN (:ids) AND EXISTS (SELECT 1 FROM oauth_client c "
+                + "WHERE c.client_id = f.client_id AND c.revoked_at IS NULL)")
+                .param("ids", chunk)
+                .query((rs, _) -> new FamilyOfLiveClient(readFamily(rs), rs.getInt("refreshable") == 1))
+                .list());
     }
 
     /**

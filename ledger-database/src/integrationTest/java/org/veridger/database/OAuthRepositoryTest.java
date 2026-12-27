@@ -4,6 +4,7 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -18,11 +19,12 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
-import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
+import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthSigningKeyRepository;
-import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.database.repository.OAuthTokenRepository.FamilyOfLiveClient;
 import org.veridger.database.repository.OAuthTokenRepository.PruneResult;
+import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.error.ValidationIssue;
@@ -287,9 +289,9 @@ class OAuthRepositoryTest {
                     START, null));
         });
 
-        assertThat(tokens.hasUnrotatedRefreshToken(unused)).isTrue();
-        assertThat(tokens.hasUnrotatedRefreshToken(usedOnly)).isFalse();
-        assertThat(tokens.hasUnrotatedRefreshToken(none)).isFalse();
+        assertThat(tokens.findFamiliesOfLiveClients(List.of(none, usedOnly, unused)))
+                .extracting(row -> row.family().familyId(), FamilyOfLiveClient::refreshable)
+                .containsExactlyInAnyOrder(tuple(none, false), tuple(usedOnly, false), tuple(unused, true));
         assertThat(tokens.findLiveFamiliesWithoutRefreshToken(START.plusSeconds(60), 1000))
                 .extracting(OAuthTokenFamily::familyId).contains(none, usedOnly)
                 .doesNotContain(unused, revoked, expired);

@@ -2,6 +2,32 @@
 
 package org.veridger.mcp.config;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.Principal;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.TypeRef;
@@ -16,31 +42,6 @@ import io.modelcontextprotocol.spec.McpStreamableServerTransportProvider;
 import io.modelcontextprotocol.spec.ProtocolVersions;
 import io.modelcontextprotocol.util.KeepAliveScheduler;
 import jakarta.servlet.ServletException;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
-import java.security.Principal;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Base64;
-import java.util.HashMap;
-import java.util.HexFormat;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.ReentrantLock;
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -119,6 +120,10 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private record PrincipalBinding(String sessionKey, @Nullable AuthorId oauthAuthor, @Nullable String oauthFamily) {
     }
 
+    /** A listening stream that a round of the liveness check asks about, as it was when the round began. */
+    private record CheckedStream(SessionEntry entry, ListeningOpening opening, String family) {
+    }
+
     private final McpJsonMapper jsonMapper;
     private final boolean disallowDelete;
     private final Duration sessionIdleTimeout;
@@ -172,11 +177,16 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 .build();
         if (keepAliveInterval != null) {
             this.keepAliveScheduler = KeepAliveScheduler
-                    .builder(() -> closing ? Flux.empty()
-                            : Flux.fromIterable(sessions.values())
-                                    .filter(entry -> entry.session.hasListeningStream() && !releaseIfRevoked(entry))
-                                    .map(entry -> entry.session)
-                                    .cast(McpSession.class))
+                    .builder(() -> {
+                        if (closing) {
+                            return Flux.empty();
+                        }
+                        releaseRevokedStreams();
+                        return Flux.fromIterable(sessions.values())
+                                .filter(entry -> entry.session.hasListeningStream())
+                                .map(entry -> entry.session)
+                                .cast(McpSession.class);
+                    })
                     .initialDelay(keepAliveInterval)
                     .interval(keepAliveInterval)
                     .onPingFailure(failed -> {
@@ -203,7 +213,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
             evictIdleSessions();
             if (keepAliveScheduler == null) {
                 // no ping checks the token family of a silent stream, so the sweep does
-                sessions.values().forEach(this::releaseIfRevoked);
+                releaseRevokedStreams();
             }
         } catch (RuntimeException failure) {
             LOG.warn("idle MCP session sweep failed: {}", failure.getMessage(), failure);
@@ -222,9 +232,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     /**
-     * Asks the database whether the OAuth token family of a listening stream, or of a session to recover, is still live.
-     * The question comes before every notification and keep-alive ping of the stream (with the pings off, at every idle
-     * sweep), and before the recovery.
+     * Asks the database whether the OAuth token family of a session to recover is still live; the families of the listening
+     * streams are asked together ({@link #releaseRevokedStreams}).
      *
      * <p>A family stops being live when it expires, or when it or its client is revoked. It also stops when its last access
      * token has expired and no unused refresh token is left. The stream of such a family is closed and receives nothing
@@ -267,11 +276,9 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         boolean keep = LIST_CHANGED_METHODS.contains(method);
         return Mono.fromRunnable(() -> {
+            // a stream of a family that is no longer live is released here, so it is not sent to below
+            releaseRevokedStreams();
             for (SessionEntry entry : sessions.values()) {
-                if (entry.session.hasListeningStream()) {
-                    // a stream of a family that is no longer live is released here, so it is not sent to below
-                    releaseIfRevoked(entry);
-                }
                 // Under the lock no listening stream opens between the check and the sending (or keeping). An opening
                 // stream sends what was kept, so every notification is either sent now or kept for that stream.
                 entry.streamLock.lock();
@@ -418,41 +425,55 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     /**
-     * Closes the listening stream of the session when the OAuth token family that opened it is no longer live, and
-     * answers whether it did. A stream opened with the static token has no family and stays. A failure of the check
-     * closes the stream too (the client opens it again with a token that the filter checks).
+     * Closes the listening streams whose OAuth token family is no longer live. It runs before every notification and every
+     * round of keep-alive pings (with the pings off, at every idle sweep) and asks the database about the families of all
+     * streams at once. A stream opened with the static token has no family and stays. A failure of the check closes the
+     * streams that it asked about (a client opens its stream again with a token that the filter checks).
      */
-    private boolean releaseIfRevoked(SessionEntry entry) {
-        ListeningOpening checked = entry.listening;
-        if (checked == null) {
-            return false;
+    private void releaseRevokedStreams() {
+        List<CheckedStream> checked = new ArrayList<>();
+        Set<String> families = new LinkedHashSet<>();
+        for (SessionEntry entry : sessions.values()) {
+            ListeningOpening opening = entry.listening;
+            if (opening == null || !entry.session.hasListeningStream()) {
+                continue;
+            }
+            String family = opening.family();
+            if (family != null) {
+                checked.add(new CheckedStream(entry, opening, family));
+                families.add(family);
+            }
         }
-        String family = checked.family();
-        if (family == null) {
-            return false;
+        if (checked.isEmpty()) {
+            return;
         }
-        boolean live;
+        Set<String> live;
         try {
-            live = isFamilyLive(family);
+            live = endpointPolicy.effectiveState() == OAuthOperationalState.OFF ? Set.of()
+                    : oauthTokens.liveFamilies(families, endpointPolicy.existingTokenRetentionWindow());
         } catch (RuntimeException failure) {
-            LOG.debug("token family check failed for SSE stream of session {}: {}", redactSessionId(entry.session.getId()),
-                    failure.getMessage());
-            live = false;
+            LOG.debug("token family check failed for {} SSE streams: {}", checked.size(), failure.getMessage());
+            live = Set.of();
         }
-        if (live) {
-            return false;
+        for (CheckedStream stream : checked) {
+            if (!live.contains(stream.family())) {
+                release(stream);
+            }
         }
+    }
+
+    private void release(CheckedStream stream) {
+        SessionEntry entry = stream.entry();
         entry.streamLock.lock();
         try {
-            if (!Objects.equals(checked, entry.listening)) {
+            if (!Objects.equals(stream.opening(), entry.listening)) {
                 // the client opened another stream meanwhile, authenticated when it opened: that one has its own check
-                return false;
+                return;
             }
             LOG.debug("token family of the SSE stream of session {} is no longer live; releasing stream",
                     redactSessionId(entry.session.getId()));
             entry.listening = null;
             entry.session.releaseListeningStream();
-            return true;
         } finally {
             entry.streamLock.unlock();
         }
