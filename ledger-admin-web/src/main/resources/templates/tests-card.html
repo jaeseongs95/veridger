@@ -154,7 +154,7 @@
                 <input type="hidden" name="caseId" th:value="${a.caseId()}">
                 <div class="form-field" th:with="failed=${sent and fieldErrors != null and fieldErrors.containsKey('reason')}, field=|case-withdraw-${aStat.index}-reason|">
                   <label for="case-withdraw-reason" th:for="${field}" th:text="#{testsCard.asked.withdraw.reason}">Reason</label>
-                  <textarea id="case-withdraw-reason" th:id="${field}" name="reason" aria-describedby="case-withdraw-reason-hint" required minlength="10" maxlength="1000" rows="3"
+                  <textarea id="case-withdraw-reason" th:id="${field}" name="reason" required minlength="10" maxlength="1000" rows="3"
                             th:aria-invalid="${failed} ? 'true'" th:aria-describedby="${failed} ? ${field + '-hint ' + field + '-error'} : ${field + '-hint'}"
                             th:text="${sent and withdrawForm.reason() != null} ? ${withdrawForm.reason()} : ''"></textarea>
                   <p id="case-withdraw-reason-hint" th:id="|${field}-hint|" class="hint" th:text="#{testsCard.asked.withdraw.reasonHint}">At least 10 characters.</p>
