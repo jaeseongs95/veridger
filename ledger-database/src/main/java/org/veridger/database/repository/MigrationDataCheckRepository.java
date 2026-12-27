@@ -5,9 +5,11 @@ package org.veridger.database.repository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.value.TestCaseText;
 
 /**
@@ -15,7 +17,7 @@ import org.veridger.domain.value.TestCaseText;
  * would drop, leave unreachable or orphan. A schema file that was released stays as it was applied (its digest is in
  * {@code schema_history}), so a file that would lose rows on some data cannot be corrected in place; its checks stop the run before
  * the file starts instead, and the operator decides what happens to those rows. The checks only read the tables that exist just
- * before their file.
+ * before their file. {@link #takenAttributeNames} is asked earlier, before the first file of a run.
  *
  * <ul>
  * <li>{@code V59__test_case_alias_project_keys.sql} keys the cases of an alias by their project and requires a kind, a title and
@@ -99,6 +101,15 @@ public class MigrationDataCheckRepository {
                     Check.TEST_CASE_BLANK_TEXT),
             "V64__test_tags.sql", List.of(Check.TEST_CASE_LONG_TAG, Check.TEST_SELECTOR_LONG_TAG));
 
+    /**
+     * The project attributes that a schema file adds, by file name. An owner can add an attribute of any free name, and these names
+     * were free before the file, so a ledger may hold one already; the file would then fail on the key, after the files before it
+     * had been applied.
+     */
+    private static final Map<String, List<String>> ATTRIBUTES_ADDED = Map.of(
+            "V78__code_coverage.sql", List.of(ProjectAttrDef.COVERAGE_LINE_MIN, ProjectAttrDef.COVERAGE_BRANCH_MIN),
+            "V80__test_links.sql", List.of(ProjectAttrDef.COVERAGE_GATE));
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -108,6 +119,22 @@ public class MigrationDataCheckRepository {
      */
     public void lockTablesOf(String fileName) {
         TABLES.getOrDefault(fileName, List.of()).forEach(table -> sqlBuilder.lockTable(jdbc, table));
+    }
+
+    /**
+     * The attribute names that the schema files of these names are to add and that an attribute of the ledger holds already, in
+     * name order (nothing when none of the files adds one). The table of the definitions has to exist.
+     */
+    public List<String> takenAttributeNames(List<String> pendingFileNames) {
+        List<String> added = pendingFileNames.stream()
+                .flatMap(fileName -> ATTRIBUTES_ADDED.getOrDefault(fileName, List.of()).stream()).toList();
+        if (added.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("SELECT attr_name FROM project_attr_def WHERE attr_name IN (:names) ORDER BY attr_name")
+                .param("names", added)
+                .query((rs, _) -> Objects.requireNonNull(rs.getString(1)))
+                .list();
     }
 
     /** Runs the checks of the schema file of this name (none for most files) and returns the ones that found rows, in order. */

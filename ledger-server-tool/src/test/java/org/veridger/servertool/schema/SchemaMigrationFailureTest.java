@@ -139,4 +139,21 @@ class SchemaMigrationFailureTest {
         assertThat(failed.arguments()).containsExactly("3", "17.0.2");
         assertThat(failed.getCause()).isSameAs(refused);
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-h3-3")
+    @Test
+    @DisplayName("attribute names that a schema file of this release is to add end migrate as ATTRIBUTE_NAMES_TAKEN, which names them")
+    void takenAttributeNamesAreNamed() {
+        SchemaMigrator migrator = mock(SchemaMigrator.class);
+        InfrastructureException refused = new InfrastructureException(InfrastructureCode.SCHEMA_ATTRIBUTE_NAME_TAKEN,
+                List.of("coverage_gate"));
+        when(migrator.migrate()).thenThrow(refused);
+
+        FailureException failed = catchThrowableOfType(FailureException.class,
+                () -> migration(migrator, null, new RecordingOutput()).migrate());
+
+        assertThat(failed.code()).isEqualTo(ServerErrorCode.ATTRIBUTE_NAMES_TAKEN);
+        assertThat(failed.arguments()).containsExactly("coverage_gate");
+        assertThat(failed.getCause()).isSameAs(refused);
+    }
 }
