@@ -201,8 +201,8 @@ public class TestCaseMigration {
         }
         WriteContext scoped = operation(ctx, rowsOfHistory);
         // a link of a record without a test scope reads no milestone; one of a test scope is renamed while its milestone takes work
-        named.stream().filter(l -> l.milestoneId() == null || open.containsKey(l.milestoneId()))
-                .forEach(l -> renameInLink(scoped, l, Objects.requireNonNull(newIds.get(l.pattern())), evidence));
+        renameInLinks(scoped, named.stream().filter(l -> l.milestoneId() == null || open.containsKey(l.milestoneId())).toList(),
+                newIds, evidence);
         for (String milestoneId : open.keySet()) {
             caseMilestones.refresh(projectId, milestoneId);
         }
@@ -310,17 +310,22 @@ public class TestCaseMigration {
         }
     }
 
-    /** Puts the new number in the place of the old one in a link, which is written once and so is replaced. */
-    private void renameInLink(WriteContext ctx, TestScopeRepository.Link old, String newId, Evidence evidence) {
-        TestScopeRepository.Link renamed = new TestScopeRepository.Link(old.projectId(), old.ownerEntity(),
-                old.ownerId(), old.linkNo(), old.milestoneId(), old.mode(), old.kind(), newId, old.itemKey(), old.itemText(),
-                old.carriedFrom(), old.ruleVerNo(), old.linkedBy(), old.linkedAt());
-        scopeRows.deleteLink(old.projectId(), new TestScopeRepository.Owner(old.ownerEntity(), old.ownerId()), old.linkNo());
-        scopeRows.insertLink(renamed);
-        HistoryWriter.Entry entry = entry(old.projectId(), HistoryEntity.TEST_SCOPE, old.ownerId(), HistoryOp.EDIT,
-                old.ownerId(), ChangeSet.empty().with("link", TestLinkOperation.describe(old),
-                        TestLinkOperation.describe(renamed)), evidence);
-        tools.append(ctx, old.milestoneId() == null ? entry : entry.ofMilestone(old.milestoneId()));
+    /** Puts the new numbers in the place of the old ones in links, which are written once and so are replaced. */
+    private void renameInLinks(WriteContext ctx, List<TestScopeRepository.Link> named, Map<String, String> newIds,
+            Evidence evidence) {
+        List<TestScopeRepository.Link> replaced = new ArrayList<>(named.size());
+        for (TestScopeRepository.Link old : named) {
+            TestScopeRepository.Link renamed = new TestScopeRepository.Link(old.projectId(), old.ownerEntity(),
+                    old.ownerId(), old.linkNo(), old.milestoneId(), old.mode(), old.kind(),
+                    Objects.requireNonNull(newIds.get(old.pattern())), old.itemKey(), old.itemText(), old.carriedFrom(),
+                    old.ruleVerNo(), old.linkedBy(), old.linkedAt());
+            replaced.add(renamed);
+            HistoryWriter.Entry entry = entry(old.projectId(), HistoryEntity.TEST_SCOPE, old.ownerId(), HistoryOp.EDIT,
+                    old.ownerId(), ChangeSet.empty().with("link", TestLinkOperation.describe(old),
+                            TestLinkOperation.describe(renamed)), evidence);
+            tools.append(ctx, old.milestoneId() == null ? entry : entry.ofMilestone(old.milestoneId()));
+        }
+        scopeRows.replaceLinks(replaced);
     }
 
     /** Holds a specification, which must still be of the project of the cases. */
