@@ -31,6 +31,7 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.value.AdrId;
 import org.veridger.testing.database.LockWaits;
+import org.veridger.testplatform.database.ClonedDatabase;
 
 /**
  * ADR-05 to ADR-08: the repository of architecture decision records on the database: numbering, the conditional update,
@@ -167,6 +168,10 @@ class AdrRepositoryTest {
                         tuple(LinkKind.TASK, task.id().value(), "A task", project.id().value()));
         assertThat(adrs.links(adr.id())).extracting(AdrRepository.LinkedRecord::state)
                 .containsExactly("OPEN", "PLANNED", "PLANNED");
+        // a read gives its connection back: more reads than the pool has connections
+        for (int n = 0; n <= ClonedDatabase.OWNER_POOL_SIZE; n++) {
+            assertThat(adrs.links(adr.id())).hasSize(3);
+        }
 
         assertThat(ctx.tx(() -> adrs.unlink(adr.id(), LinkKind.SPEC, spec.id().value()))).isTrue();
         assertThat(ctx.tx(() -> adrs.unlink(adr.id(), LinkKind.SPEC, spec.id().value()))).isFalse();

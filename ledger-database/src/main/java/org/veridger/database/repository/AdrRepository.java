@@ -273,7 +273,7 @@ public class AdrRepository {
                 """).param("adr", adr.value())
                 .query((rs, _) -> new LinkedRecord(LinkKind.valueOf(rs.getString("kind")), rs.getString("id"),
                         rs.getString("title"), rs.getString("state"), rs.getString("project_id")))
-                .stream().sorted(Comparator.comparing((LinkedRecord record) -> record.kind().name())
+                .list().stream().sorted(Comparator.comparing((LinkedRecord record) -> record.kind().name())
                         .thenComparing(LinkedRecord::id, IdOrder.BY_NUMBER)).toList();
     }
 

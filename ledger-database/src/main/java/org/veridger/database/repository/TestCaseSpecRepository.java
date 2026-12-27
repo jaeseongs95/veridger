@@ -71,7 +71,7 @@ public class TestCaseSpecRepository {
                 .param("spec", specId)
                 .query((rs, _) -> new Link(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                         UtcTime.readPresent(rs, "linked_at")))
-                .stream().sorted(BY_CASE).toList();
+                .list().stream().sorted(BY_CASE).toList();
     }
 
     /** The links of the specifications of a project, by specification, each list in the order of the cases; one without a link has no entry. */
@@ -82,7 +82,8 @@ public class TestCaseSpecRepository {
                     + "AND project_id = :project").param("ids", chunk).param("project", project)
                     .query((rs, _) -> new Link(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
                             UtcTime.readPresent(rs, "linked_at")))
-                    .stream().sorted(BY_CASE).forEach(link -> out.computeIfAbsent(link.specId(), _ -> new ArrayList<>()).add(link));
+                    .list().stream().sorted(BY_CASE)
+                    .forEach(link -> out.computeIfAbsent(link.specId(), _ -> new ArrayList<>()).add(link));
         }
         return out;
     }

@@ -18,6 +18,7 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.database.support.TestCaseRows;
 import org.veridger.domain.model.Project;
+import org.veridger.testplatform.database.ClonedDatabase;
 
 /** The specifications that the test cases check, read from both sides. */
 @VeridgerKind("INT")
@@ -65,6 +66,11 @@ class TestCaseSpecRepositoryTest {
         assertThat(links.casesOfSpecs(project, List.of(login, logout, "none"))).containsOnly(
                 Map.entry(login, List.of(link(0, login))), Map.entry(logout, List.of(link(0, logout), link(1, logout))));
         assertThat(links.casesOfSpecs("other", List.of(login, logout))).isEmpty();
+        // a read gives its connection back: more reads than the pool has connections
+        for (int n = 0; n <= ClonedDatabase.OWNER_POOL_SIZE; n++) {
+            assertThat(links.casesOfSpec(logout)).hasSize(2);
+            assertThat(links.casesOfSpecs(project, List.of(login))).hasSize(1);
+        }
 
         assertThat(links.unlink(project, cases.getFirst(), logout)).isTrue();
         assertThat(links.unlink(project, cases.getFirst(), logout)).isFalse();
