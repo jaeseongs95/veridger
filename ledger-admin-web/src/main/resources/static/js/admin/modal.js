@@ -6,6 +6,7 @@
 
 import { message, syncScrollLock, isComposingKey } from "./dom.js";
 import { menuButtonOf } from "./menu.js";
+import { wasKept } from "./parts.js";
 
 // The element that opened each dialog: the focus goes back to it when the dialog closes.
 const dialogTriggers = new WeakMap();
@@ -217,7 +218,8 @@ export function sendOnce(form, signal, onLock = () => {}) {
   }, { signal });
 }
 
-function isFocusableElement(el) {
+/** Whether {@code el} is on the page and can take the focus now. */
+export function isFocusableElement(el) {
   if (!el || typeof el.focus !== "function" || !document.contains(el)) { return false; }
   if (el.disabled || el.hidden || el.getAttribute("aria-hidden") === "true") { return false; }
   if (el.closest("[hidden]")) { return false; }
@@ -472,7 +474,8 @@ export function connectModals(signal) {
  * input of the page that the server marked as wrong.
  */
 export function connectAutoOpen() {
-  const autoOpenModals = document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]');
+  const autoOpenModals = [...document.querySelectorAll('dialog.modal-dialog[data-open-on-load="true"]')]
+    .filter((dialog) => !wasKept(dialog));
   autoOpenModals.forEach((dialog) => {
     openModal(dialog, openerOfRefused(dialog));
     if (dialog.querySelector('[data-refusal], [aria-invalid="true"]')) { dialog.dataset.dirty = "true"; }
@@ -480,7 +483,7 @@ export function connectAutoOpen() {
   sentFrom = null;
   if (autoOpenModals.length === 0) {
     const firstInvalid = document.querySelector('main [aria-invalid="true"]');
-    if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog")) {
+    if (firstInvalid && typeof firstInvalid.focus === "function" && !firstInvalid.closest("dialog") && !wasKept(firstInvalid)) {
       firstInvalid.focus({ preventScroll: false });
     }
   }

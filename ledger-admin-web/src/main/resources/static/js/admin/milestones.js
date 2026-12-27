@@ -5,8 +5,11 @@
 // switch of a form, which keeps what the owner typed across the reload.
 
 import { MILESTONE_READINESS, MILESTONE_STATUS } from "./states.js";
-import { addressOf, onSettledInput, parseJsonObject } from "./dom.js";
+import { addressOf, onSettledInput, parseJsonObject, reasonOf, refusalOf } from "./dom.js";
 import { onModalOpen, openModal } from "./modal.js";
+import { visit } from "./navigation.js";
+import { wasKept } from "./parts.js";
+import { whileWaiting } from "./progress.js";
 
 // The choices of the selection menu besides the states of a milestone.
 const SELECT = Object.freeze({ ALL: "ALL", CLEAR: "CLEAR" });
@@ -128,7 +131,7 @@ export function connectMilestoneLifecycle(signal) {
 }
 
 /** Connects the selection of the milestone list ([data-milestone-list]) with the bar of its actions. */
-export function connectMilestoneSelection(root) {
+export function connectMilestoneSelection(root, signal) {
   const max = Number(root.dataset.maxBulk);
   const bar = root.querySelector("[data-milestone-selection]");
   const count = root.querySelector("[data-milestone-selected-count]");
@@ -153,7 +156,7 @@ export function connectMilestoneSelection(root) {
     const capped = event.target.checked && selected().length > max;
     if (capped) { event.target.checked = false; }
     sync(capped);
-  });
+  }, { signal });
   root.addEventListener("click", (event) => {
     const choice = event.target.closest("[data-milestone-select]")?.dataset.milestoneSelect;
     if (choice) {
@@ -171,7 +174,7 @@ export function connectMilestoneSelection(root) {
     const changing = all.filter((milestone) => milestone.status !== target);
     askLifecycle(document.getElementById("modal-milestone-lifecycle"), target, changing,
       { skipped: all.length - changing.length, trigger: button });
-  });
+  }, { signal });
   // the browser keeps the ticks of a page that it shows again
   sync(false);
 }
@@ -208,9 +211,11 @@ function candidateRow(candidate, linkedText) {
 async function linkChoices(address, text, signal) {
   const url = new URL(address, window.location.href);
   url.searchParams.set("q", text);
-  const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal });
-  if (!response.ok) { throw new Error(`The search for records to link answered ${response.status}`); }
-  return response.json();
+  return whileWaiting(async () => {
+    const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal });
+    if (!response.ok) { throw refusalOf(response, "The search for records to link"); }
+    return response.json();
+  });
 }
 
 /** Connects the search for a record to link to the milestone (form[data-link-form]): only one that was found can be sent. */
@@ -245,7 +250,7 @@ export function connectMilestoneLink(form, signal) {
       if (request.signal.aborted) { return; }
       console.error("Failed to find records to link", err);
       results.replaceChildren();
-      status.textContent = form.dataset.failed;
+      status.textContent = reasonOf(err, form.dataset.failed);
     }
   };
 
@@ -262,7 +267,7 @@ export function connectMilestoneLink(form, signal) {
     void search();
   }, { signal });
   // the page came back because the server refused the record: it is found and chosen again
-  if (dialog.dataset.openOnLoad === "true") { void search(input.value); }
+  if (dialog.dataset.openOnLoad === "true" && !wasKept(dialog)) { void search(input.value); }
 }
 
 /** Shows the current tab of a row of tabs that is wider than the page ([data-tab-row]). */
@@ -278,13 +283,13 @@ export function connectTabRow(row) {
 export function connectMilestoneFilter(source, signal) {
   const select = source.form?.querySelector("select[data-options-url]");
   if (!select) { return; }
-  const milestoneNames = async (project, request) => {
+  const milestoneNames = (project, request) => whileWaiting(async () => {
     const url = new URL(select.dataset.optionsUrl, window.location.href);
     url.searchParams.set("project", project);
     const response = await fetch(url, { cache: "no-store", headers: { Accept: "application/json" }, signal: request });
-    if (!response.ok) { throw new Error("Milestone choices request failed"); }
+    if (!response.ok) { throw refusalOf(response, "The milestones of a project"); }
     return response.json();
-  };
+  });
   let running = null;
   signal.addEventListener("abort", () => running?.abort(), { once: true });
   source.addEventListener("change", async () => {
@@ -303,7 +308,7 @@ export function connectMilestoneFilter(source, signal) {
       if (request.signal.aborted) { return; }
       console.error("Failed to load milestone options", err);
       // the page states the sentence in its language (data-load-error); without it the failure is still said
-      placeholder.text = select.dataset.loadError || "Could not load the milestones.";
+      placeholder.text = reasonOf(err, select.dataset.loadError || "Could not load the milestones.");
     }
   }, { signal });
 }
@@ -370,8 +375,8 @@ function saveDraft(form, draftKey) {
 }
 
 /**
- * The project of a form (select[data-project-reload]): switching it reloads the page for that project, with the typed values
- * of a write form kept.
+ * The project of a form (select[data-project-reload]): switching it brings the page of that project, with the typed values of a
+ * write form kept.
  */
 export function connectProjectReload(select, signal) {
   const form = select.closest("form");
@@ -393,6 +398,6 @@ export function connectProjectReload(select, signal) {
     if (url?.origin !== window.location.origin) { return; }
     if (!isFilterForm && form) { saveDraft(form, draftKey); }
     url.searchParams.set("project", select.value);
-    window.location.assign(url.toString());
+    visit(url, triggerBtn);
   }, { signal });
 }

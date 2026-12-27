@@ -51,7 +51,7 @@
     <span><span th:text="#{verification.retractedNotice(${@sessionNames.label(v.retraction().retractedBy(), v.retraction().retractedAt())})}">Retracted</span> (<time th:replace="~{fragments :: time(${v.retraction().retractedAt()})}">t</time>): <span class="pre-wrap" th:text="${v.retraction().reason()}">reason</span></span>
   </div>
 
-  <div class="detail-layout">
+  <div class="detail-layout" data-parts>
     <aside class="detail-aside">
       <section class="card" aria-labelledby="verification-details-heading">
         <h2 id="verification-details-heading" th:text="#{verification.details}">Record</h2>
@@ -85,7 +85,7 @@
       </section>
     </aside>
 
-    <div class="detail-main">
+    <div class="detail-main" data-parts>
       <section class="card" aria-labelledby="verification-method-heading">
         <h2 id="verification-method-heading" th:text="#{verification.method}">Method</h2>
         <div class="md-prose" th:utext="${markdown.render(v.methodSummary())}">method</div>

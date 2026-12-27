@@ -145,7 +145,7 @@
     </div>
   </form>
 
-  <div class="grants-layout" th:classappend="${selectionRequested} ? 'has-selection'">
+  <div class="grants-layout" data-parts th:classappend="${selectionRequested} ? 'has-selection'">
     <section class="grants-list" aria-labelledby="sessions-directory-title">
       <h2 id="sessions-directory-title" tabindex="-1"
           th:attr="data-form-result=${focusTarget == 'sessions-directory-title'} ? 'true',data-grants-focus=${focusTarget == 'sessions-directory-title'} ? 'true'"

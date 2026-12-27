@@ -35,6 +35,7 @@ export function formatLocalTimes(root = document) {
   });
   root.querySelectorAll("time[datetime]").forEach((time) => {
     const utc = time.getAttribute("datetime");
+    if (time.title === utc) { return; }
     const instant = new Date(utc);
     if (!Number.isNaN(instant.getTime())) {
       time.title = utc;

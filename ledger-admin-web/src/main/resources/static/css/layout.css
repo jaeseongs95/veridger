@@ -29,6 +29,15 @@
     overflow: hidden;
     background: var(--accent-soft);
     pointer-events: none;
+    /* a popover, so that it is above an open dialog: the browser gives those a box of their own */
+    width: auto;
+    margin: 0;
+    border: 0;
+    padding: 0;
+  }
+
+  .nav-progress:not([hidden]) {
+    display: block;
   }
 
   .nav-progress-bar {
@@ -44,6 +53,14 @@
     }
     100% {
       transform: translateX(350%);
+    }
+  }
+
+  /* without movement a full bar says that the page waits */
+  @media (prefers-reduced-motion: reduce) {
+    .nav-progress-bar {
+      width: 100%;
+      animation: none;
     }
   }
 

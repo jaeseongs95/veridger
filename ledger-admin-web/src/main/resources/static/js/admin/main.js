@@ -5,6 +5,7 @@
 // passkeys, the grids (the features below find the rows in them), then the forms and dialogs of the page.
 
 import { onElements, onPage, start } from "./page.js";
+import { rememberPage } from "./parts.js";
 import { scrollActiveNavIntoView, startShell } from "./shell.js";
 import { startNavigation } from "./navigation.js";
 import { connectLocalTimes } from "./local-time.js";
@@ -31,6 +32,7 @@ import { connectStatusChange } from "./status-change.js";
 import { connectUpdates } from "./updates.js";
 import { connectAttention } from "./attention.js";
 
+rememberPage();
 startShell();
 
 onPage(connectLocalTimes);

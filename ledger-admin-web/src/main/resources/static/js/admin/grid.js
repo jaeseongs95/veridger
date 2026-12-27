@@ -138,12 +138,10 @@ const SKIPPED_SELECTOR = ".sr-only, .cell-label, [hidden], .verification-targets
 const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button, .time-part";
 const ACTION_GROUP_SELECTOR = ".project-actions, .action-btn-group";
 
-function resolveReadyIfIdle(notify = true) {
+function resolveReadyIfIdle() {
   if (pendingBuilds === 0) {
     document.documentElement.dataset.vgGridsReady = "true";
-    if (notify) {
-      document.dispatchEvent(new CustomEvent("veridger:grids-ready"));
-    }
+    document.dispatchEvent(new CustomEvent("veridger:grids-ready"));
   }
 }
 
@@ -922,6 +920,8 @@ function upgradeTable(tableEl) {
   if (ariaLabel) { host.setAttribute("aria-label", ariaLabel); }
 
   tableEl.dataset.vgUpgraded = "true";
+  // the page keeps its height until the rows are drawn, so nothing below the list moves up and down again
+  wrap.style.minHeight = `${wrap.offsetHeight}px`;
   tableEl.replaceWith(host);
 
   /** @type {GridRecord} */
@@ -1023,6 +1023,7 @@ function upgradeTable(tableEl) {
   record.settleBuild = () => {
     if (builtSettled) { return; }
     builtSettled = true;
+    wrap.style.minHeight = "";
     endOfBuild();
     pendingBuilds = Math.max(0, pendingBuilds - 1);
     resolveReadyIfIdle();
@@ -1096,9 +1097,11 @@ function upgradeTable(tableEl) {
   if (tbodyId) { byTargetId.set(tbodyId, record); }
 }
 
-function destroyAll() {
-  resizeObserver?.disconnect();
-  instances.forEach((record) => {
+// Ends the grids whose list is no longer on the page.
+function destroyGone() {
+  instances.forEach((record, host) => {
+    if (record.wrap.isConnected) { return; }
+    resizeObserver?.unobserve(host);
     record.destroyed = true;
     record.pendingFilter = null;
     if (record.built && !record.tabulator.destroyed) {
@@ -1111,17 +1114,15 @@ function destroyAll() {
     record.sortStatus = null;
     record.host.replaceChildren();
     record.settleBuild();
+    instances.delete(host);
+    byWrap.delete(record.wrap);
+    if (byTargetId.get(record.tbodyId) === record) { byTargetId.delete(record.tbodyId); }
   });
-  instances.clear();
-  byTargetId.clear();
-  byWrap.clear();
-  pendingBuilds = 0;
-  resolveReadyIfIdle(false);
 }
 
-/** Turns the tables of the page into grids, until the page is left (desktop shell only). */
+/** Turns the tables of the page into grids (desktop shell only); a grid lasts as long as its list is on the page. */
 export function connectGrids(signal) {
-  signal.addEventListener("abort", destroyAll, { once: true });
+  destroyGone();
   if (typeof gridClass() !== "function" || !ruler || isMobileShell()) {
     resolveReadyIfIdle();
     return;

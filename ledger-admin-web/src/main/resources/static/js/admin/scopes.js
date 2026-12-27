@@ -223,9 +223,9 @@ export function connectScopes(signal) {
         scopeGroupMembers(form, changed).forEach((box) => { box.checked = changed.checked; });
       }
       syncScopeSelection(form);
-    });
+    }, { signal });
     // the expiry and the note of the matrix tell at once that there is something to save
-    if (form.hasAttribute("data-scope-matrix")) { form.addEventListener("input", () => syncMatrix(form)); }
+    if (form.hasAttribute("data-scope-matrix")) { form.addEventListener("input", () => syncMatrix(form), { signal }); }
   });
   document.addEventListener("click", (event) => {
     const presetBtn = event.target.closest("[data-scope-preset]");

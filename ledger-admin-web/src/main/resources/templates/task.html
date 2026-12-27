@@ -29,7 +29,7 @@
     </div>
   </div>
 
-  <div class="detail-layout">
+  <div class="detail-layout" data-parts>
     <aside class="detail-aside">
       <th:block th:if="${verification != null}">
         <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
@@ -59,7 +59,7 @@
       <th:block th:replace="~{fragments :: milestonePanel(${task.id()}, ${task.projectId()}, 'task', '/tasks/milestones')}"></th:block>
     </aside>
 
-    <div class="detail-main">
+    <div class="detail-main" data-parts>
       <section class="card">
         <h2 th:text="#{task.purpose}">Purpose</h2>
         <div th:if="${task.purpose() != null and !#strings.isEmpty(task.purpose())}" class="md-prose" th:utext="${markdown.render(task.purpose())}">purpose</div>

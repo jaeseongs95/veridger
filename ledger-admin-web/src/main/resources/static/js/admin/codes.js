@@ -7,6 +7,7 @@
 import { CODE_STATE } from "./states.js";
 import { formatCount, onSettledInput, parseJsonObject, setField, setText } from "./dom.js";
 import { onModalOpen, setDialogTitle, setUnreadable } from "./modal.js";
+import { wasKept } from "./parts.js";
 import { applyWrapFilter, hasWrap, redrawWrap } from "./grid.js";
 
 // The group whose codes have a direction, and the choice of every group and every state in the filters.
@@ -265,14 +266,14 @@ onModalOpen("modal-code-state", (trigger, dialog) => {
 });
 
 /** Connects the code editor of the page: its state follows the group, the state and the attribute slots. */
-export function connectCodeEditor() {
+export function connectCodeEditor(signal) {
   const codeGroupSelect = byId("group");
   if (!codeGroupSelect) { return; }
-  codeGroupSelect.addEventListener("change", syncCodeFormState);
-  byId("state")?.addEventListener("change", syncCodeFormState);
+  codeGroupSelect.addEventListener("change", syncCodeFormState, { signal });
+  byId("state")?.addEventListener("change", syncCodeFormState, { signal });
   byId("code-editor-form")?.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
-    input.addEventListener("input", syncCodeFormState);
-    input.addEventListener("change", syncCodeFormState);
+    input.addEventListener("input", syncCodeFormState, { signal });
+    input.addEventListener("change", syncCodeFormState, { signal });
   });
   syncCodeFormState();
 }
@@ -283,12 +284,12 @@ export function connectCodeEditor() {
  */
 export function connectRefusedEdits() {
   const attrForm = byId("attr-def-form");
-  if (attrForm?.dataset.attrDefAction === "edit") {
+  if (attrForm?.dataset.attrDefAction === "edit" && !wasKept(attrForm)) {
     setDialogTitle("modal-attr-def-title", true);
     lockDefinition(true, Boolean(attrForm.querySelector("[data-attr-def-system]")));
   }
   const codeForm = byId("code-editor-form");
-  if (codeForm?.dataset.codeAction === "edit") {
+  if (codeForm?.dataset.codeAction === "edit" && !wasKept(codeForm)) {
     setDialogTitle("modal-code-editor-title", true);
     lockCode(true);
     codeForm.dataset.originalState = codeForm.querySelector("[data-stored-state]")?.textContent ?? "";
@@ -296,8 +297,8 @@ export function connectRefusedEdits() {
   }
 }
 
-/** Connects the search and the group and state filters of the codes list (Korean IME-safe). */
-export function connectCodeFilters() {
+/** Connects the search and the group and state filters of the codes list (Korean IME-safe); a toolbar that stays keeps its choice. */
+export function connectCodeFilters(signal) {
   const codeToolbar = document.querySelector("[data-code-toolbar]");
   if (!codeToolbar) { return; }
   const searchInput = byId("code-search");
@@ -309,8 +310,9 @@ export function connectCodeFilters() {
   const emptyNotice = byId("code-filter-empty");
   const resetBtn = byId("code-filter-reset");
   const countEl = byId("code-filter-count");
-  let activeGroup = EVERY;
-  let activeState = EVERY;
+  const pressed = (buttons, attribute) => buttons.find((b) => b.getAttribute("aria-pressed") === "true")?.dataset[attribute] || EVERY;
+  let activeGroup = pressed(groupButtons, "filterGroup");
+  let activeState = pressed(stateButtons, "filterState");
 
   const matches = (text, group, state, q) => (!q || text.includes(q))
     && (activeGroup === EVERY || group === activeGroup)
@@ -347,20 +349,20 @@ export function connectCodeFilters() {
 
   const press = (buttons, chosen, attribute) => buttons.forEach((b) =>
     b.setAttribute("aria-pressed", (chosen ? b === chosen : b.dataset[attribute] === EVERY) ? "true" : "false"));
-  if (searchInput) { onSettledInput(searchInput, applyCodeFilters); }
+  if (searchInput) { onSettledInput(searchInput, applyCodeFilters, signal); }
   groupButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       activeGroup = btn.dataset.filterGroup || EVERY;
       press(groupButtons, btn, "filterGroup");
       applyCodeFilters();
-    });
+    }, { signal });
   });
   stateButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
       activeState = btn.dataset.filterState || EVERY;
       press(stateButtons, btn, "filterState");
       applyCodeFilters();
-    });
+    }, { signal });
   });
   if (resetBtn) {
     resetBtn.addEventListener("click", () => {
@@ -371,6 +373,7 @@ export function connectCodeFilters() {
       press(stateButtons, null, "filterState");
       applyCodeFilters();
       if (searchInput) { searchInput.focus(); }
-    });
+    }, { signal });
   }
+  if (searchInput?.value || activeGroup !== EVERY || activeState !== EVERY) { applyCodeFilters(); }
 }

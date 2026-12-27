@@ -5,6 +5,7 @@
 
 import { setField, setText } from "./dom.js";
 import { onModalOpen } from "./modal.js";
+import { wasKept } from "./parts.js";
 import { expectName } from "./confirm.js";
 
 onModalOpen("modal-edit-client", (trigger) => {
@@ -86,7 +87,7 @@ export function connectOAuth(signal) {
       secretPanel.remove();
       document.getElementById("oauth-clients-heading")?.focus();
     }, { signal });
-    if (!document.querySelector("dialog[open]")) { secretPanel.querySelector("h2")?.focus({ preventScroll: true }); }
+    if (!wasKept(secretPanel) && !document.querySelector("dialog[open]")) { secretPanel.querySelector("h2")?.focus({ preventScroll: true }); }
   }
   // Nothing selected, nothing to revoke: the button opens its confirmation only once a connection is selected. The rows may
   // still move into their grid when the page is connected, so the choice is read again once the grids are ready.

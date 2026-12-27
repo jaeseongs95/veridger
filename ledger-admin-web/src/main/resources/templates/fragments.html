@@ -69,7 +69,7 @@
 <body>
 <th:block th:fragment="header(active)">
   <a class="skip-link" th:href="@{#main}" th:text="#{nav.skip}">Skip to the content</a>
-  <div id="nav-progress" class="nav-progress" hidden aria-hidden="true"><div class="nav-progress-bar"></div></div>
+  <div id="nav-progress" class="nav-progress" popover="manual" hidden aria-hidden="true"><div class="nav-progress-bar"></div></div>
 
   <!-- Left sidebar rail (>= 75rem) / off-canvas drawer (< 75rem); hidden on login, setup, and enrollment sessions -->
   <aside id="sidebar" class="sidebar" data-open="false"

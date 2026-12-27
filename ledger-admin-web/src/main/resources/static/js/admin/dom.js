@@ -133,6 +133,16 @@ export function setText(id, value) {
   el.textContent = value;
 }
 
+/** The error of a request for data that the server refused: what was asked for, and the status of the answer. */
+export function refusalOf(response, what) {
+  return Object.assign(new Error(`${what}: the server answered ${response.status}`), { status: response.status });
+}
+
+/** What the page says of a request that failed with {@code err}: the end of the session (401), or else {@code failed}. */
+export function reasonOf(err, failed) {
+  return (err?.status === 401 && document.getElementById("navigation-status")?.dataset.sessionExpired) || failed;
+}
+
 /**
  * Whether a key press is part of a Korean (or other) IME composition: Enter then confirms a syllable, it sends nothing. Safari
  * ends the composition before it sends the key that confirmed it, so isComposing is false there: only the deprecated key code

@@ -8,6 +8,7 @@
 
 import { appUrl, setField, setText } from "./dom.js";
 import { closeModal, onModalOpen, openWith, setDialogTitle, triggerOf } from "./modal.js";
+import { wasKept } from "./parts.js";
 import { checkScopes, syncScopeSelection } from "./scopes.js";
 import { expectName } from "./confirm.js";
 
@@ -221,10 +222,10 @@ onModalOpen("modal-delete-preset", (trigger, dialog) => {
 }, { afterParent: true });
 
 // The custom host field shows only for "custom"; a pasted "<host>:<session-id>" of a known host is split into its fields.
-function connectAuthorFields() {
+function connectAuthorFields(signal) {
   document.querySelectorAll("[data-host-select]").forEach((sel) => {
     const prefix = sel.dataset.hostSelect;
-    sel.addEventListener("change", () => syncHostSelect(prefix));
+    sel.addEventListener("change", () => syncHostSelect(prefix), { signal });
     syncHostSelect(prefix);
   });
   document.querySelectorAll("[data-session-paste]").forEach((input) => {
@@ -242,7 +243,7 @@ function connectAuthorFields() {
         input.value = raw.slice(colon + 1);
         syncHostSelect(prefix);
       }
-    });
+    }, { signal });
   });
 }
 
@@ -257,10 +258,10 @@ function connectSessionToolbar(signal) {
     scopeSummary.textContent = chosen === 0 ? scopeFilter.dataset.anyLabel
       : scopeFilter.dataset.countPattern.replace("{0}", String(chosen));
   };
-  scopeFilter.addEventListener("change", showScopeSummary);
+  scopeFilter.addEventListener("change", showScopeSummary, { signal });
   showScopeSummary();
 
-  const focusTarget = document.querySelector("#main [data-grants-focus]");
+  const focusTarget = [...document.querySelectorAll("#main [data-grants-focus]")].find((element) => !wasKept(element));
   const pendingReturnAuthor = grantsReturnFocus;
   grantsReturnFocus = undefined;
   const tryRestoreSessionFocus = () => {
@@ -305,13 +306,14 @@ function revokeFromEditor() {
 }
 
 /** Connects the author fields and the grant dialogs of the page (before the dialog triggers run). */
-export function connectGrantForms() {
+export function connectGrantForms(signal) {
   const enrolledProjectSelect = document.getElementById("enrolled-project");
   enrolledProjects = new Map(Array.from(enrolledProjectSelect?.options ?? [], (option) => [option.value, option.label]));
-  connectAuthorFields();
+  connectAuthorFields(signal);
   // a refused form of a session comes back as the form of that session
-  const refusedSession = document.getElementById("add-project-form")?.dataset.refusedSession;
-  if (refusedSession) { shapeGrantDialog(refusedSession); }
+  const grantForm = document.getElementById("add-project-form");
+  const refusedSession = grantForm?.dataset.refusedSession;
+  if (refusedSession && !wasKept(grantForm)) { shapeGrantDialog(refusedSession); }
 }
 
 /** Connects the session list of the grants page: its filter summary, its focus and the way back from a session. */

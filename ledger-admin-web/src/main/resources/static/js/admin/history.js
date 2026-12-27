@@ -4,9 +4,10 @@
 // dialog, and the attachment view of a row loaded into a dialog (or its single file downloaded directly). A request that
 // fails says so in the dialog.
 
-import { parseJsonObject } from "./dom.js";
+import { parseJsonObject, reasonOf, refusalOf } from "./dom.js";
 import { redrawWrap } from "./grid.js";
 import { closeModal, openModal } from "./modal.js";
+import { whileWaiting } from "./progress.js";
 
 function showNone(cell) {
   const muted = document.createElement("span");
@@ -92,14 +93,14 @@ export function connectAttachments(signal) {
     body.replaceChildren(status);
   };
   // The view of an attachment that the server answers with; a failed request or an answer without the view is an error.
-  const attachmentView = async (url) => {
+  const attachmentView = (url) => whileWaiting(async () => {
     const response = await fetch(url, { signal, redirect: "error", headers: { "X-Veridger-Partial": "1" } });
-    if (!response.ok) { throw new Error("Attachment request failed"); }
+    if (!response.ok) { throw refusalOf(response, "The view of an attachment"); }
     const content = new DOMParser().parseFromString(await response.text(), "text/html")
       .querySelector("[data-attachment-content]");
     if (!content) { throw new Error("Attachment view missing"); }
     return content;
-  };
+  });
   document.addEventListener("click", async (event) => {
     const trigger = event.target.closest("[data-attachment-url]");
     // a link opened in another tab or window goes to the page of the view
@@ -133,7 +134,7 @@ export function connectAttachments(signal) {
     } catch (err) {
       if (stale()) { return; }
       console.error("Failed to load attachment details", err);
-      showMessage(attachmentDialog.dataset.error, "alert");
+      showMessage(reasonOf(err, attachmentDialog.dataset.error), "alert");
       if (!details) { openModal(attachmentDialog, trigger); }
     } finally {
       if (pendingTrigger === trigger) { pendingTrigger = null; }

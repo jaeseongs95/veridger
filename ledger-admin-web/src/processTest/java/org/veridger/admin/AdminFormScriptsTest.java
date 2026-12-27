@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.admin.support.Scenario.texts;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.SimpleFileServer;
@@ -12,7 +13,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.DisplayName;
@@ -24,9 +24,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.DevToolsBrowser;
+import org.veridger.admin.support.Scenario;
 import org.veridger.admin.support.StaticAssets;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The scripts of the forms and of the attention card in a real browser engine, on small pages of the test (no server, no
@@ -36,8 +36,6 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("CLI")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AdminFormScriptsTest {
-
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private static final String BEFORE = """
             "use strict";
@@ -409,7 +407,7 @@ class AdminFormScriptsTest {
                 work.toRealPath(), SimpleFileServer.OutputLevel.NONE);
         server.start();
         try {
-            JsonNode result = open("http://localhost:" + server.getAddress().getPort() + "/page.html", CARD + """
+            JsonNode result = Scenario.run(browser, "http://localhost:" + server.getAddress().getPort() + "/page.html", CARD + """
                     await window.t.gridsReady();
                     const outside = { ...items("I-9")[0], itemHref: "//elsewhere.example/issues/I-9" };
                     window.fetch = async () => window.t.answer({ kind: "OPEN_NO_OWNER", kindLabel: "No owner",
@@ -577,7 +575,7 @@ class AdminFormScriptsTest {
 
     /** Opens a page with {@code body} and answers what {@code scenario} returns, in a browser that keeps the time of the clock. */
     private JsonNode run(String body, String scenario) throws Exception {
-        return open(write(body).toUri().toString(), scenario);
+        return Scenario.run(browser, write(body).toUri().toString(), scenario);
     }
 
     private Path write(String body) throws IOException {
@@ -590,21 +588,5 @@ class AdminFormScriptsTest {
                 <script type="module" src="js/admin/main.js"></script>
                 </body></html>
                 """.formatted(body), StandardCharsets.UTF_8);
-    }
-
-    private JsonNode open(String address, String scenario) throws Exception {
-        try (DevToolsBrowser page = browser.page(1280, 900)) {
-            page.open(address);
-            JsonNode result = JSON.readTree(page.evaluate("(async () => {" + scenario + "})().then((shown) => JSON.stringify("
-                    + "Object.assign({ errors: window.t.errors }, shown)))").asString());
-            assertThat(texts(result.get("errors"))).as("errors of the scripts").isEmpty();
-            return result;
-        }
-    }
-
-    private static List<String> texts(JsonNode array) {
-        List<String> values = new ArrayList<>();
-        array.forEach(node -> values.add(node.asString()));
-        return values;
     }
 }

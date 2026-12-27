@@ -42,7 +42,7 @@
        th:text="#{tests.runs.failedImportGeneric}">The uploaded test file could not be parsed.</p>
   </div>
 
-  <div class="detail-layout">
+  <div class="detail-layout" data-parts>
     <aside class="detail-aside">
       <section class="card">
         <h2 th:text="#{item.metadata}">Details</h2>
@@ -87,7 +87,7 @@
       </section>
     </aside>
 
-    <div class="detail-main">
+    <div class="detail-main" data-parts>
       <form method="get" th:action="@{/tests/runs/{id}(id=${run.id()})}" class="filters list-filters">
         <div class="filter-grid">
           <div class="filter-field">
