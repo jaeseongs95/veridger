@@ -206,12 +206,15 @@ class TestFileReadersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7716")
     @Test
-    @DisplayName("a property of a case number that holds no number, a wrong one, one twice or more than a test may have is refused with its line")
+    @DisplayName("a property of a case number that holds no number, a wrong one or one twice is refused with its line; a test has as many numbers as it checks")
     void aWrongCaseNumberOfAnXmlFileIsRefused() {
-        String many = IntStream.rangeClosed(1, TestNdjsonReader.MAX_CASE_IDS + 1)
-                .mapToObj("SHOP-TC-UNIT-%04d"::formatted).collect(Collectors.joining(","));
+        List<String> many = IntStream.rangeClosed(1, 201).mapToObj("SHOP-TC-UNIT-%04d"::formatted).toList();
+        List<XmlCase> cases = new ArrayList<>();
+        JUnitXmlReader.read(utf8("<testsuite><testcase name=\"t\"><properties><property name=\"veridger.case_id\" value=\""
+                + String.join(",", many) + "\"/></properties></testcase></testsuite>"), cases::add);
+        assertThat(cases).singleElement().satisfies(read -> assertThat(read.caseIds()).isEqualTo(many));
         for (String value : List.of("", " ", "SHOP-TC-UNIT-1", "shop-tc-unit-0001", "SHOP-TC-UNIT-0001,",
-                "SHOP-TC-UNIT-0001,SHOP-TC-UNIT-0001", many)) {
+                "SHOP-TC-UNIT-0001,SHOP-TC-UNIT-0001")) {
             IngestFormatException refused = refusal("<testsuite>\n<testcase name=\"t\"><properties>\n"
                     + "<property name=\"veridger.case_id\" value=\"" + value + "\"/></properties></testcase></testsuite>");
             assertThat(refused.problem()).as(value).isEqualTo(IngestProblem.BAD_KEY);
@@ -282,7 +285,7 @@ class TestFileReadersTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-0574")
     @Test
-    @DisplayName("TCM-ING-05 deep nesting, too many attributes, too many cases and a root that is no test suite are refused; an oversized text is cut, not kept whole")
+    @DisplayName("TCM-ING-05 deep nesting, too many attributes and a root that is no test suite are refused; an oversized text is cut, not kept whole")
     void xmlLimits() {
         String deep = "<testsuite>" + "<a>".repeat(40) + "</a>".repeat(40) + "</testsuite>";
         assertThat(refusal(deep).problem()).isEqualTo(IngestProblem.TOO_DEEP);
@@ -296,9 +299,9 @@ class TestFileReadersTest {
         assertThat(refusal("<html><body/></html>").problem()).isEqualTo(IngestProblem.NOT_JUNIT);
         assertThat(refusal("<testsuite><testcase classname=\"c\"/></testsuite>").problem()).isEqualTo(IngestProblem.BAD_FIELD);
 
-        // one name again and again: the merger holds one test, so only the limit of the reader can refuse the file
-        String many = "<testsuite>" + "<testcase name=\"t\"/>".repeat(IngestLimits.MAX_CASES + 1) + "</testsuite>";
-        assertThat(refusal(many).problem()).isEqualTo(IngestProblem.TOO_MANY_CASES);
+        // the tests of a file have no limit
+        assertThat(JUnitXmlReader.read(utf8("<testsuite>" + "<testcase name=\"t\"/>".repeat(100_001) + "</testsuite>"), _ -> { }))
+                .isEqualTo(100_001);
 
         List<XmlCase> cases = new ArrayList<>();
         JUnitXmlReader.read(utf8("<testsuite><testcase name=\"t\"><failure>" + "x".repeat(200_000)

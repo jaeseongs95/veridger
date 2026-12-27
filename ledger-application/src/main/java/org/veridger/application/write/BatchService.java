@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.validation.ViolationTranslator;
 
 /**
- * Executes up to 200 author-channel write operations atomically in a single transaction with batch-level and
+ * Executes author-channel write operations atomically in a single transaction with batch-level and
  * per-operation receipt idempotency.
  *
  * <p>To prevent AB-BA deadlocks with concurrent single writes, grant revocations, and other batches, new batches
@@ -55,9 +55,8 @@ public class BatchService {
 
     public BatchResult batch(@Nullable String actor, String operationKey, @Nullable List<@Nullable BatchOpInput> ops) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
-        if (ops == null || ops.isEmpty() || ops.size() > BatchOpKind.MAX_OPS_PER_BATCH) {
-            throw ValidationException.invalid("ops", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    String.valueOf(BatchOpKind.MAX_OPS_PER_BATCH));
+        if (ops == null || ops.isEmpty()) {
+            throw ValidationException.invalid("ops", ValidationReason.REQUIRED);
         }
         OperationKey batchKey = OperationKey.parse(operationKey);
         List<BatchOpInput> checkedOps = new ArrayList<>(ops.size());

@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 
 /**
  * The limits of a file of test results or of a test manifest that this package reads: whatever a file holds, reading it costs
- * at most these bytes, levels and records, and a file that goes past one is refused, never read half way.
+ * at most these bytes and levels, and a file that goes past one is refused, never read half way.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class IngestLimits {
@@ -20,12 +20,6 @@ public final class IngestLimits {
 
     /** The most bytes that one file may expand to, whatever its size. */
     public static final long MAX_EXPANDED_BYTES = 512L * 1024 * 1024;
-
-    /**
-     * The most test cases of one file: the elements {@code testcase}, or the lines of a manifest and the case numbers that its
-     * tests carry.
-     */
-    public static final int MAX_CASES = 100_000;
 
     /** The most levels of elements of a JUnit XML file. */
     public static final int MAX_XML_DEPTH = 32;

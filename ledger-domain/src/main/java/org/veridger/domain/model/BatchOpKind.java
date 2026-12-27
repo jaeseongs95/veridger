@@ -39,9 +39,6 @@ public enum BatchOpKind implements Token {
                     "steps", "expected_result", "postconditions", "environment", "priority", "tags", "state", "milestone_ids",
                     "milestones", "spec_ids"));
 
-    /** The most operations one batch holds (a batch has 1 to this many). */
-    public static final int MAX_OPS_PER_BATCH = 200;
-
     @Getter
     private final String token;
     private final Set<String> required;

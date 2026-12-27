@@ -62,7 +62,7 @@ class AttestationGateTest {
         LedgerException emptyOps = Expect.failure(() -> s.bean(BatchService.class).batch(author, "", List.of()),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(emptyOps).path()).isEqualTo("ops");
-        assertThat(Expect.firstIssue(emptyOps).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
+        assertThat(Expect.firstIssue(emptyOps).reason()).isEqualTo(ValidationReason.REQUIRED);
         assertThat(writtenBy(s, author)).isZero();
 
         String batchId = newOperationKey();

@@ -5,7 +5,6 @@ package org.veridger.application.ci;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -455,11 +454,8 @@ class OidcTrustAndVerifierBoundaryTest {
         // findById & list helpers
         assertThat(service.findById(null)).isEmpty();
         assertThat(service.findById("  ")).isEmpty();
-        when(trusts.listAll(anyInt())).thenReturn(List.of());
-        service.listAll(0);
-        verify(trusts).listAll(1);
-        service.listAll(999);
-        verify(trusts).listAll(500);
+        when(trusts.listAll()).thenReturn(List.of());
+        assertThat(service.listAll()).isEmpty();
 
         // Validation rejections on create
         assertThatThrownBy(() -> service.create(null, ACTOR, () -> { })).satisfies(refusal("oidc_trust", ValidationReason.REQUIRED));
@@ -511,15 +507,7 @@ class OidcTrustAndVerifierBoundaryTest {
                 true, false, null, null, null), ACTOR, () -> { }))
                 .satisfies(refusal("allow_sync", ValidationReason.CI_OIDC_SYNC_REQUIRES_PROTECTED));
 
-        // Claim rule boundaries: >20 rules, null rule, reserved claim, overlong claim/value, control char, protected + GLOB
-        List<OidcClaimRule> tooMany = new ArrayList<>();
-        for (int i = 0; i <= OidcTrustService.MAX_CLAIM_RULES; i++) {
-            tooMany.add(new OidcClaimRule("c" + i, OidcClaimMatch.EXACT, "v" + i, 0));
-        }
-        assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
-                "veridger:demo", "repo:acme/*", tooMany, false, false, null, null, null), ACTOR, () -> { }))
-                .satisfies(refusal("claim_rules", ValidationReason.MUST_HOLD_ITEMS, "0", "20"));
-
+        // Claim rule boundaries: null rule, reserved claim, overlong claim/value, control char, protected + GLOB
         List<@Nullable OidcClaimRule> listWithNull = new ArrayList<>();
         listWithNull.add(null);
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",

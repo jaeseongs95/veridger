@@ -30,8 +30,6 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class GetService {
 
-    public static final int MAX_IDS = 200;
-
     public record Item(String entity, String id, String projectId, String state, long version,
             @Nullable String mergedInto) {
     }
@@ -46,9 +44,8 @@ public class GetService {
     }
 
     public Result get(@Nullable List<@Nullable String> ids, @Nullable Set<ProjectId> allowedProjects) {
-        if (ids == null || ids.isEmpty() || ids.size() > MAX_IDS) {
-            throw ValidationException.invalid("ids", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_IDS));
+        if (ids == null || ids.isEmpty()) {
+            throw ValidationException.invalid("ids", ValidationReason.REQUIRED);
         }
         Set<String> distinct = new LinkedHashSet<>();
         for (String raw : ids) {

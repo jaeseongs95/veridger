@@ -5,7 +5,6 @@ package org.veridger.application.ci;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
@@ -440,14 +439,11 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> service.revoke(issued.token().id(), ACTOR))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "ci_token", issued.token().id()));
 
-        // findById / listAll bounds
+        // findById / listAll
         assertThat(service.findById(null)).isEmpty();
         assertThat(service.findById("  ")).isEmpty();
-        when(tokens.listAll(anyInt())).thenReturn(List.of());
-        service.listAll(0);
-        verify(tokens).listAll(1);
-        service.listAll(999);
-        verify(tokens).listAll(500);
+        when(tokens.listAll()).thenReturn(List.of(issued.token()));
+        assertThat(service.listAll()).containsExactly(issued.token());
 
         // authenticate boundaries
         assertThat(service.authenticate(null)).isEmpty();

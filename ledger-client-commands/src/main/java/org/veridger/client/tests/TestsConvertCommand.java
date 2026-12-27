@@ -130,7 +130,6 @@ public class TestsConvertCommand implements Command {
             case TOO_DEEP -> "tests.problem.TOO_DEEP";
             case TOO_MANY_ATTRIBUTES -> "tests.problem.TOO_MANY_ATTRIBUTES";
             case NOT_JUNIT -> "tests.problem.NOT_JUNIT";
-            case TOO_MANY_CASES -> "tests.problem.TOO_MANY_CASES";
             case BAD_ENCODING -> "tests.problem.BAD_ENCODING";
             case LINE_TOO_LONG -> "tests.problem.LINE_TOO_LONG";
             case BAD_JSON -> "tests.problem.BAD_JSON";

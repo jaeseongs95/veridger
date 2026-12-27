@@ -13,13 +13,9 @@ const MAX_FRAMEWORK_CHARS = 32;
 const MAX_SUITE_CHARS = 64;
 const MAX_PATH_CHARS = 1000;
 const MAX_MESSAGE_CHARS = 2000;
-/** With at most MAX_PARTS parts, whose names are at most MAX_NAME_BYTES long, a result line stays below 1 MiB. */
 const MAX_PART_MESSAGE_CHARS = 500;
-const MAX_PARTS = 200;
-const MAX_ATTEMPTS = 100;
-/** The most tests of one file, and the most test case numbers that its tests link in all. */
-const MAX_TESTS = 100000;
-const MAX_CASE_IDS = 100;
+/** What the server reads in one line: a result line lists its parts, the failed ones first, as long as it stays within it. */
+const MAX_LINE_BYTES = 1024 * 1024;
 
 const LEDGER_ID_RE = /(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])/g;
 /** The number of a test case, as the server issues it; the group is its kind. */
@@ -68,9 +64,6 @@ function checkCaseIds(value) {
   const ids = Array.isArray(value) ? value : [value];
   if (ids.length === 0) {
     throw new TypeError("veridgerCase needs at least one test case number, such as 'SHOP-TC-UNIT-0001'");
-  }
-  if (ids.length > MAX_CASE_IDS) {
-    throw new TypeError(`veridgerCase takes at most ${MAX_CASE_IDS} test case numbers`);
   }
   const seen = new Set();
   for (const id of ids) {
@@ -318,8 +311,7 @@ function addAttemptToFold(fold, attempt) {
   if (!Object.hasOwn(OUTCOME_RANK, outcome)) {
     throw new Error(`invalid outcome: ${outcome}`);
   }
-  const count = Math.max(1, Math.min(Number.isInteger(attempt.attempts) ? attempt.attempts : 1, MAX_ATTEMPTS));
-  fold.attempts = Math.min(MAX_ATTEMPTS, fold.attempts + count);
+  fold.attempts += Math.max(1, Number.isInteger(attempt.attempts) ? attempt.attempts : 1);
   const msg = sanitizeMessage(attempt.message);
   if (flaky && outcome === Outcome.PASS) {
     addOutcomeToFold(fold, Outcome.FAIL, msg);
@@ -357,7 +349,7 @@ function addOutcomeToFold(fold, outcome, msg) {
 
 /** A pass at the end after a failure is a flaky pass; a failure that no later pass follows makes the gravest attempt count. */
 function finalizeFold(fold) {
-  const tries = Math.max(1, Math.min(fold.attempts, MAX_ATTEMPTS));
+  const tries = Math.max(1, fold.attempts);
   if (fold.lastPassed || (fold.passed && !fold.failed)) {
     const flaky = fold.failed;
     const finalTries = flaky ? Math.max(2, tries) : tries;
@@ -391,7 +383,7 @@ function joinRuns(runs) {
   let passed = false;
   let skipMessage = null;
   for (const run of runs) {
-    attempts = Math.min(MAX_ATTEMPTS, attempts + run.attempts);
+    attempts += run.attempts;
     if (typeof run.durationMs === 'number') {
       durationMs = durationMs === null ? run.durationMs : Math.min(Number.MAX_SAFE_INTEGER, durationMs + run.durationMs);
     }
@@ -520,14 +512,20 @@ function formatResultLine(caseId, result) {
   addMeasures(obj, result, MAX_MESSAGE_CHARS);
   if (result.parts.length > 1) {
     obj.part_count = result.parts.length;
-    obj.parts = result.parts.slice(0, MAX_PARTS).map((part) => {
+    obj.parts = [];
+    let bytes = Buffer.byteLength(JSON.stringify(obj), 'utf8');
+    for (const part of result.parts) {
       const line = { name: part.name, outcome: part.outcome };
       if (part.flaky) {
         line.flaky = true;
       }
       addMeasures(line, part, MAX_PART_MESSAGE_CHARS);
-      return line;
-    });
+      bytes += Buffer.byteLength(JSON.stringify(line), 'utf8') + 1;
+      if (bytes > MAX_LINE_BYTES) {
+        break;
+      }
+      obj.parts.push(line);
+    }
   }
   return JSON.stringify(obj);
 }
@@ -1009,9 +1007,6 @@ class TestCollection {
       known.disabled = known.disabled && disabled;
       return known;
     }
-    if (this._tests.size >= MAX_TESTS) {
-      throw new Error(`test count exceeds limit ${MAX_TESTS}`);
-    }
     const entry = { name: shown, kind, caseIds, framework, path: relPath, disabled };
     this._tests.set(shown, entry);
     if (kind === null) {
@@ -1029,9 +1024,6 @@ class TestCollection {
         this.addProblem(`${shown}: the number ${caseId} is of the kind ${kindOfCaseId(caseId)}, but the file declares the kind ${kind}`,
           true);
       }
-    }
-    if (this._testOfCase.size > MAX_TESTS) {
-      throw new Error(`the tests have more than ${MAX_TESTS} test case numbers in all`);
     }
     return entry;
   }
@@ -1056,10 +1048,7 @@ module.exports = {
   MAX_PATH_CHARS,
   MAX_MESSAGE_CHARS,
   MAX_PART_MESSAGE_CHARS,
-  MAX_PARTS,
-  MAX_ATTEMPTS,
-  MAX_TESTS,
-  MAX_CASE_IDS,
+  MAX_LINE_BYTES,
   checkCaseIds,
   checkKind,
   isCaseId,

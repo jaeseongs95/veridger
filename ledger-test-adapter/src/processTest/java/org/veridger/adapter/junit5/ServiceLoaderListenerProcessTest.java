@@ -108,10 +108,6 @@ class ServiceLoaderListenerProcessTest {
     static final class OneTestWithoutKind {
     }
 
-    /** Selects one test more than a file may hold. */
-    static final class TooManyTests {
-    }
-
     /** An engine that finds as many tests without a class as the selected class above says. */
     static final class TestsWithoutClassEngine implements TestEngine {
 
@@ -135,8 +131,7 @@ class ServiceLoaderListenerProcessTest {
         public TestDescriptor discover(EngineDiscoveryRequest request, UniqueId uniqueId) {
             EngineDescriptor engine = new EngineDescriptor(uniqueId, "Tests without a class");
             int count = request.getSelectorsByType(ClassSelector.class).stream().map(ClassSelector::getClassName)
-                    .mapToInt(name -> name.equals(OneTestWithoutKind.class.getName()) ? 1
-                            : name.equals(TooManyTests.class.getName()) ? ManifestFormat.MAX_TESTS + 1 : 0).sum();
+                    .mapToInt(name -> name.equals(OneTestWithoutKind.class.getName()) ? 1 : 0).sum();
             for (int i = 0; i < count; i++) {
                 engine.addChild(new Case(uniqueId.append("case", Integer.toString(i))));
             }
@@ -236,19 +231,6 @@ class ServiceLoaderListenerProcessTest {
 
         assertThat(folder).isDirectory();
         assertThat(outputs.results()).doesNotExist();
-    }
-
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1620")
-    @Test
-    @DisplayName("more tests than a file may hold leave neither file")
-    void tooManyTestsLeaveNoFile() throws Exception {
-        Outputs outputs = staleOutputs();
-
-        String log = launch(TooManyTests.class, outputs.root(), outputs.manifest().toString(), outputs.results());
-
-        assertThat(outputs.manifest()).doesNotExist();
-        assertThat(outputs.results()).doesNotExist();
-        assertThat(log).contains("test count exceeds limit");
     }
 
     /** The project root and the two outputs, each holding the file of an earlier run. */

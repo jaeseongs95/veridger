@@ -7,7 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,19 +14,13 @@ import org.jspecify.annotations.Nullable;
  * them are told at once, and then nothing is written. The listener, the discovery, the merger and the static scan of
  * {@code ledger-cli} collect their tests here, so all of them judge the same tests alike.
  */
-@RequiredArgsConstructor
 public final class TestCollection {
 
-    private final int maxTests;
     private final Map<String, TestEntry> tests = new LinkedHashMap<>();
     /** The name of the test that has a number. */
     private final Map<String, String> testOfCase = new HashMap<>();
     /** Each problem, and whether it is one of a kind alone, which says nothing against the results. */
     private final Map<String, Boolean> problems = new LinkedHashMap<>();
-
-    public TestCollection() {
-        this(ManifestFormat.MAX_TESTS);
-    }
 
     /** The tests in the order they came first. */
     public List<TestEntry> tests() {
@@ -61,19 +54,11 @@ public final class TestCollection {
                 + kind + ": a class has one kind, so put the tests of another kind in a class of their own");
     }
 
-    /**
-     * Adds a test, or one more run of a test that is known, and answers the test as it is kept.
-     *
-     * @throws IllegalStateException when the test is new and the collection holds the most tests already, or when its tests link
-     *                               more numbers in all than one manifest may
-     */
+    /** Adds a test, or one more run of a test that is known, and answers the test as it is kept. */
     public TestEntry add(TestEntry found) {
         TestEntry known = tests.get(found.name());
         checkNumbersAgainstKind(found);
         if (known == null) {
-            if (tests.size() >= maxTests) {
-                throw new IllegalStateException("test count exceeds limit " + maxTests);
-            }
             tests.put(found.name(), found);
             claimNumbers(found);
             return found;
@@ -98,9 +83,6 @@ public final class TestCollection {
                 addProblem("the number " + caseId + " is on two tests, and a test case belongs to one: " + other + " and "
                         + test.name());
             }
-        }
-        if (testOfCase.size() > maxTests) {
-            throw new IllegalStateException("the tests have more than " + maxTests + " test case numbers in all");
         }
     }
 

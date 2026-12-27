@@ -208,10 +208,8 @@ def test_the_sdk_takes_the_numbers_and_the_kinds_of_the_contract_and_refuses_eve
     for entry in VECTORS["caseIds"]["invalidValues"]:
         with pytest.raises(TypeError, match="SHOP-TC-UNIT-0001"):
             veridger_sdk.veridger_case(entry["value"])
-    many = [_case(number) for number in range(1, vp.MAX_CASE_IDS + 2)]
-    with pytest.raises(ValueError, match="at most 100"):
-        veridger_sdk.veridger_case(*many)
-    assert veridger_sdk.case_ids_of(veridger_sdk.veridger_case(*many[1:])(target)) == tuple(many[1:])
+    many = [_case(number) for number in range(1, 202)]
+    assert veridger_sdk.case_ids_of(veridger_sdk.veridger_case(*many)(target)) == tuple(many)
     with pytest.raises(TypeError, match="written twice on target"):
         veridger_sdk.veridger_case(_case(1))(target)
 
@@ -263,17 +261,14 @@ def test_names_paths_messages_suites_and_limits_follow_the_contract_vectors() ->
         assert vp.setting_name(blank, "suite") is None
     assert VECTORS["limits"] == {
         "formatVersion": vp.FORMAT_VERSION,
-        "maxTests": vp.MAX_TESTS,
         "maxNameBytes": vp.MAX_NAME_BYTES,
         "maxToolChars": vp.MAX_TOOL_CHARS,
         "maxPathChars": vp.MAX_PATH_CHARS,
         "maxFrameworkChars": vp.MAX_FRAMEWORK_CHARS,
         "maxSuiteChars": vp.MAX_SUITE_CHARS,
-        "maxCaseIds": vp.MAX_CASE_IDS,
         "maxMessageChars": vp.MAX_MESSAGE_CHARS,
         "maxPartMessageChars": vp.MAX_PART_MESSAGE_CHARS,
-        "maxParts": vp.MAX_PARTS,
-        "maxAttempts": vp.MAX_ATTEMPTS,
+        "maxLineBytes": vp.MAX_LINE_BYTES,
     }
     assert vp.display_name("k" * 600) != vp.display_name("k" * 601), "two long names stay two"
     longest = "f" * vp.MAX_FRAMEWORK_CHARS
@@ -306,14 +301,15 @@ def test_the_runs_of_one_test_become_one_result_as_the_contract_vectors_say() ->
     for entry in VECTORS["results"]["tests"]:
         line = _result_line([_run_of(run["part"], run["attempts"]) for run in entry["runs"]])
         assert line == {"format_version": 3, "kind": "result", "case_id": _case(1), **entry["expect"]}, entry["name"]
-    # more parts than a line holds: the failed ones are all there, and the count tells that others are left out
+    # every part is listed, the failed ones first
     line = _result_line([_run_of(f"row {i}", [{"outcome": "FAIL" if i >= 400 else "PASS"}]) for i in range(450)])
-    assert (line["part_count"], len(line["parts"]), line["attempts"]) == (450, vp.MAX_PARTS, vp.MAX_ATTEMPTS)
+    assert (line["part_count"], len(line["parts"]), line["attempts"]) == (450, 450, 450)
     assert [part["name"] for part in line["parts"][:51]] == [*(f"row {i}" for i in range(400, 450)), "row 0"]
-    # the longest texts everywhere still make a line that the server takes
-    widest = [_run_of(f"{i}" + '"' * 505, [{"outcome": "FAIL", "message": "\U0001F600" * 3000}]) for i in range(300)]
+    # parts with the longest texts are listed as long as the server takes the line, and the count tells that others are left out
+    widest = [_run_of(f"{i}" + '"' * 505, [{"outcome": "FAIL", "message": "\U0001F600" * 3000}]) for i in range(900)]
     text = vp.format_result_line(_case(1), vp.result_of_runs(widest))
-    assert len(text.encode("utf-8")) < 1024 * 1024
+    assert vp.MAX_LINE_BYTES - 8 * 1024 < len(text.encode("utf-8")) <= vp.MAX_LINE_BYTES
+    assert json.loads(text)["part_count"] == 900
     assert len(json.loads(text)["parts"][0]["message"]) == vp.MAX_PART_MESSAGE_CHARS
 
 
@@ -329,7 +325,7 @@ def test_an_attempt_without_an_outcome_of_the_files_is_refused_and_changes_nothi
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6863")
-def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> None:
+def test_the_tests_link_as_many_numbers_as_they_have() -> None:
     def declare(groups: list[dict[str, int]]) -> None:
         declared, number = vp.DeclaredTests(), itertools.count(1)
         for group in groups:
@@ -340,9 +336,6 @@ def test_the_numbers_of_all_tests_together_are_limited_as_on_the_server() -> Non
 
     for entry in VECTORS["linkedCases"]["accepted"]:
         declare(entry["groups"])
-    for entry in VECTORS["linkedCases"]["refused"]:
-        with pytest.raises(RuntimeError, match="more than 100000 test case numbers in all"):
-            declare(entry["groups"])
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6864")
@@ -1082,26 +1075,13 @@ def test_fails(skips_at_the_end):
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6977")
-def test_a_report_of_no_known_test_is_said_and_the_number_of_tests_is_limited(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_report_of_no_known_test_is_said(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _write(tmp_path, "test_cap.py", _numbered_functions(["test_one", "test_two"]))
     plugin = _plugin(tmp_path)
     for nodeid in ("test_cap.py::test_gone", "missing/test_m.py::test_x", "data/case.yaml::step[2]"):
         plugin.pytest_runtest_logreport(_report(nodeid, "call", "passed"))
         assert f"no test is known for {nodeid}" in capsys.readouterr().err
     assert (plugin.tests, plugin.results) == ([], [])
-
-    monkeypatch.setattr(vp, "MAX_TESTS", 1)
-    plugin.pytest_runtest_logreport(_report("test_cap.py::test_one", "call", "passed"))
-    with pytest.raises(RuntimeError, match="test count exceeds limit 1"):
-        plugin.pytest_runtest_logreport(_report("test_cap.py::test_two", "call", "passed"))
-    with pytest.raises(RuntimeError, match="test count exceeds limit 1"):
-        _static_tests(tmp_path, tmp_path / "test_cap.py")
-    out = tmp_path / "static.ndjson"
-    monkeypatch.setattr(sys, "argv", ["veridger_discover.py", f"--out={out}", f"--root={tmp_path}", str(tmp_path / "test_cap.py")])
-    assert vd.main() == 2
-    assert not out.exists()
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6978")

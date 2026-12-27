@@ -4,7 +4,6 @@ package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -13,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,21 +37,17 @@ class ManifestContractTest {
     @DisplayName("The limits are the ones of the vectors")
     void limits() throws IOException {
         JsonNode limits = ContractVectors.of("limits");
-        assertThat(limits.propertyNames()).containsExactlyInAnyOrder("formatVersion", "maxTests", "maxNameBytes",
-                "maxToolChars", "maxPathChars", "maxFrameworkChars", "maxSuiteChars", "maxCaseIds", "maxMessageChars", "maxPartMessageChars", "maxParts",
-                "maxAttempts");
+        assertThat(limits.propertyNames()).containsExactlyInAnyOrder("formatVersion", "maxNameBytes", "maxToolChars",
+                "maxPathChars", "maxFrameworkChars", "maxSuiteChars", "maxMessageChars", "maxPartMessageChars", "maxLineBytes");
         assertThat(ManifestFormat.FORMAT_VERSION).isEqualTo(limits.required("formatVersion").asInt());
-        assertThat(ManifestFormat.MAX_TESTS).isEqualTo(limits.required("maxTests").asInt());
         assertThat(ManifestFormat.MAX_NAME_BYTES).isEqualTo(limits.required("maxNameBytes").asInt());
         assertThat(ManifestFormat.MAX_TOOL_CHARS).isEqualTo(limits.required("maxToolChars").asInt());
         assertThat(ManifestFormat.MAX_PATH_CHARS).isEqualTo(limits.required("maxPathChars").asInt());
         assertThat(ManifestFormat.MAX_FRAMEWORK_CHARS).isEqualTo(limits.required("maxFrameworkChars").asInt());
         assertThat(ManifestFormat.MAX_SUITE_CHARS).isEqualTo(limits.required("maxSuiteChars").asInt());
-        assertThat(ManifestFormat.MAX_CASE_IDS).isEqualTo(limits.required("maxCaseIds").asInt());
         assertThat(ManifestFormat.MAX_MESSAGE_CHARS).isEqualTo(limits.required("maxMessageChars").asInt());
         assertThat(ManifestFormat.MAX_PART_MESSAGE_CHARS).isEqualTo(limits.required("maxPartMessageChars").asInt());
-        assertThat(ManifestFormat.MAX_PARTS).isEqualTo(limits.required("maxParts").asInt());
-        assertThat(ManifestFormat.MAX_ATTEMPTS).isEqualTo(limits.required("maxAttempts").asInt());
+        assertThat(ManifestFormat.MAX_LINE_BYTES).isEqualTo(limits.required("maxLineBytes").asInt());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7263")
@@ -67,19 +63,9 @@ class ManifestContractTest {
             assertThatIllegalArgumentException().as(invalid.required("why").asString())
                     .isThrownBy(() -> ManifestFormat.checkCaseIds(ContractVectors.texts(invalid.required("ids"))));
         }
-        assertThat(ManifestFormat.checkCaseIds(numbers(ManifestFormat.MAX_CASE_IDS))).hasSize(ManifestFormat.MAX_CASE_IDS);
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> ManifestFormat.checkCaseIds(numbers(ManifestFormat.MAX_CASE_IDS + 1)))
-                .withMessageContaining("at most " + ManifestFormat.MAX_CASE_IDS);
+        List<String> many = IntStream.rangeClosed(1, 201).mapToObj("SHOP-TC-UNIT-%04d"::formatted).toList();
+        assertThat(ManifestFormat.checkCaseIds(many)).isEqualTo(many);
         assertThat(ManifestFormat.kindOfCaseId("SHOP_2-TC-IT_DB2-0001")).isEqualTo("IT_DB2");
-    }
-
-    private static List<String> numbers(int count) {
-        List<String> numbers = new ArrayList<>();
-        for (int i = 1; i <= count; i++) {
-            numbers.add("SHOP-TC-UNIT-%04d".formatted(i));
-        }
-        return numbers;
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7264")
@@ -133,21 +119,14 @@ class ManifestContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7267")
     @Test
-    @DisplayName("The numbers of all tests of a manifest are counted together, up to the count that the vectors take")
+    @DisplayName("A manifest links as many numbers as its tests have")
     void linkedCases() throws IOException {
-        JsonNode vectors = ContractVectors.of("linkedCases");
-        for (JsonNode accepted : vectors.required("accepted")) {
+        for (JsonNode accepted : ContractVectors.of("linkedCases").required("accepted")) {
             List<TestEntry> tests = ContractVectors.linkedTests(accepted);
             TestCollection collection = new TestCollection();
             tests.forEach(collection::add);
             assertThat(collection.tests()).as(accepted.required("name").asString()).isEqualTo(tests);
             assertThat(collection.problems(true)).isEmpty();
-        }
-        for (JsonNode refused : vectors.required("refused")) {
-            TestCollection collection = new TestCollection();
-            assertThatIllegalStateException().as(refused.required("why").asString())
-                    .isThrownBy(() -> ContractVectors.linkedTests(refused).forEach(collection::add))
-                    .withMessageContaining("more than " + ManifestFormat.MAX_TESTS + " test case numbers");
         }
     }
 
@@ -229,10 +208,10 @@ class ManifestContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7271")
     @Test
-    @DisplayName("At most 200 parts are listed, the failed ones first, and all are counted; the message of a part is shorter")
+    @DisplayName("Every part is listed and counted, the failed ones first, as long as the server takes the line; the message of a part is shorter")
     void manyParts() {
         List<CaseResult.Part> runs = new ArrayList<>();
-        for (int i = 0; i < ManifestFormat.MAX_PARTS + 50; i++) {
+        for (int i = 0; i < 250; i++) {
             AttemptFold run = new AttemptFold();
             run.addAttempt(i == 240 ? Outcome.FAIL : Outcome.PASS, 1L, i == 240 ? "x".repeat(3000) : null);
             runs.add(new CaseResult.Part(null, "row " + i, run.result()));
@@ -241,13 +220,25 @@ class ManifestContractTest {
         JsonNode line = JSON.readTree(ManifestFormat.formatResult(CASE_ID, CaseResult.ofRuns(runs), null));
 
         assertThat(line.required("part_count").asInt()).isEqualTo(250);
-        assertThat(line.required("attempts").asInt()).isEqualTo(ManifestFormat.MAX_ATTEMPTS);
+        assertThat(line.required("attempts").asInt()).isEqualTo(250);
         assertThat(line.required("duration_ms").asLong()).isEqualTo(250);
         assertThat(line.required("message").asString()).hasSize(ManifestFormat.MAX_MESSAGE_CHARS);
-        assertThat(line.required("parts")).hasSize(ManifestFormat.MAX_PARTS);
+        assertThat(line.required("parts")).hasSize(250);
         JsonNode first = line.required("parts").get(0);
         assertThat(first.required("name").asString()).isEqualTo("row 240");
         assertThat(first.required("message").asString()).hasSize(ManifestFormat.MAX_PART_MESSAGE_CHARS);
+
+        List<CaseResult.Part> long900 = new ArrayList<>();
+        for (int i = 0; i < 900; i++) {
+            AttemptFold run = new AttemptFold();
+            run.addAttempt(Outcome.FAIL, 1L, "\uD83D\uDE00".repeat(3000));
+            long900.add(new CaseResult.Part(null, "row " + i, run.result()));
+        }
+        String cut = ManifestFormat.formatResult(CASE_ID, CaseResult.ofRuns(long900), null);
+        assertThat(ManifestText.utf8Length(cut)).as("as many parts as the line holds, and not one more")
+                .isBetween(ManifestFormat.MAX_LINE_BYTES - 8 * 1024, ManifestFormat.MAX_LINE_BYTES);
+        assertThat(JSON.readTree(cut).required("part_count").asInt()).isEqualTo(900);
+        assertThat(JSON.readTree(cut).required("parts").size()).isLessThan(900);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7272")

@@ -21,13 +21,13 @@
 | `ledger_record_verification` | author | 이슈·명세·작업을 어떻게 점검했는지 기록합니다: 방법, 번호 매긴 점검 항목, 결과, 환경, 증빙 첨부([검증 기록](#검증-기록) 참고) |
 | `ledger_link` | author | 이슈, 명세, 작업, 테스트 케이스와 그 마일스톤·명세를 연결(`issue_task`, `issue_spec`, `spec_task`, `test_case_milestone`, `test_case_spec`, `issue_rule` 또는 이슈 `RELATION_KIND` 코드)하거나 연결을 제거합니다 |
 | `ledger_correct` | author | 이력 행이 잘못되었음을 표시합니다. 검증 기록의 `CREATE` 행에 쓰면 그 기록을 철회합니다 |
-| `ledger_batch` | author | 마일스톤 변경(`op=milestone`)과 테스트 케이스 단건 생성·수정(`op=test_case_save`), 이슈·작업 테스트 범위 선택자(`op=test_scope`), 프로젝트의 태그(`op=test_tag`, `create`, `rename`, `retire`, `restore`)를 포함한 작성자 작업을 한 트랜잭션에서 최대 200개까지 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
+| `ledger_batch` | author | 마일스톤 변경(`op=milestone`)과 테스트 케이스 단건 생성·수정(`op=test_case_save`), 이슈·작업 테스트 범위 선택자(`op=test_scope`), 프로젝트의 태그(`op=test_tag`, `create`, `rename`, `retire`, `restore`)를 포함한 작성자 작업을 한 트랜잭션에서 개수 제한 없이 처리합니다. 배치에 `operationKey` 하나를 주며 공통 `status`·`author`·`login`은 최상위에 한 번만 반환합니다 |
 | `ledger_review` | reviewer | 확정된 `attachment_id`와 함께 독립 판정, 재작업 반려, 기존 판정 철회를 기록합니다. |
 | `ledger_review_correct` | reviewer | 검수 행이 잘못되었음을 표시합니다 |
 | `ledger_adr_save` | author | 아키텍처 결정 기록을 만들거나 바꿉니다(`project_id`, `title`, `context`, `decision`, `alternatives`, `consequences`, `owner_actor_id`, `origin_ref`, `status`, `supersedes`, `superseded_by`, `links`, `id`, `expected_version`, `reason`). [아키텍처 결정 기록](#아키텍처-결정-기록)을 참고하세요 |
 | `ledger_test_case_save` | author | 프로젝트의 테스트 케이스 하나를 만들거나 수정합니다(`project_id`, `TEST_CASE_KIND`의 `kind`, `title`, `purpose`, 선택 `summary`, `preconditions`, `inputs`, `steps`, `expected_result`, `postconditions`, `environment`, `priority`, `tags`, 수정 시 `state`, 생성 시 `milestone_ids` 또는 `milestones`와 `spec_ids`, `id`, `expected_version`, `reason`). 서버가 번호 `<PROJECT_CODE>-TC-<KIND>-<NNNN>`을 주며, 이 번호를 케이스를 확인하는 테스트에 적고 결과를 보낼 때도 이 번호로 케이스를 가리킵니다 |
-| `ledger_test_sync` | author | 어느 테스트가 어느 케이스를 확인하는지 묶음(suite) 단위로 서버에 알립니다(`project_id`, 선택 `milestone_id`, `milestone`, `milestone_ids`, `milestones`, `source_ref`, `reason`). 동기화는 그 묶음에 대해 알던 테스트를 모두 바꾸고, 테스트에 적힌 번호의 케이스에 연결하며, 케이스를 만들거나 고치거나 폐기하지 않습니다. 테스트는 셋 중 하나로 줍니다: `suite`와 최대 200개의 인라인 `tests`(`name`, `case_kind`, `case_ids`, 선택 `framework`, `path`, `disabled`), `ledger-cli tests-sync send`가 뒤이어 보낼 v3 매니페스트 파일의 `size`와 `sha256`을 담은 `upload`, 또는 그 파일의 `ingest_id`입니다. `ingest_id`와 함께 `background: true`를 주면 서버가 작업을 따로 합니다([백그라운드 작업](#백그라운드-작업)) |
-| `ledger_test_results` | author | 마일스톤에 연결된 케이스에 대한 테스트 실행 하나를 기록합니다(`project_id`, `milestone_id` 또는 `milestone`, 선택 `run_key`와 `environment`, `reason`). 방법은 셋 중 하나입니다. `case_id`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`, `parts`를 가진 `results` 최대 200개를 직접 쓰거나, `upload`(`ledger-cli tests-upload`가 HTTP로 보낼 파일의 `size`, `sha256`, `format`; 답에 `ingest_id`와 서명된 `ticket`이 옵니다)를 주거나, 파일이 도착한 뒤 `ingest_id`를 주면 파일을 읽고 실행을 발행합니다. 같은 `run_key`에 같은 결과나 파일이면 그 실행을 다시 답하고(`replayed`), 다르면 거부합니다(`TEST_RUN_KEY_REUSED`). `ingest_id`와 함께 `background: true`를 주면 서버가 작업을 따로 합니다([백그라운드 작업](#백그라운드-작업)) |
+| `ledger_test_sync` | author | 어느 테스트가 어느 케이스를 확인하는지 묶음(suite) 단위로 서버에 알립니다(`project_id`, 선택 `milestone_id`, `milestone`, `milestone_ids`, `milestones`, `source_ref`, `reason`). 동기화는 그 묶음에 대해 알던 테스트를 모두 바꾸고, 테스트에 적힌 번호의 케이스에 연결하며, 케이스를 만들거나 고치거나 폐기하지 않습니다. 테스트는 셋 중 하나로 줍니다: `suite`와 인라인 `tests`(`name`, `case_kind`, `case_ids`, 선택 `framework`, `path`, `disabled`), `ledger-cli tests-sync send`가 뒤이어 보낼 v3 매니페스트 파일의 `size`와 `sha256`을 담은 `upload`, 또는 그 파일의 `ingest_id`입니다. `ingest_id`와 함께 `background: true`를 주면 서버가 작업을 따로 합니다([백그라운드 작업](#백그라운드-작업)) |
+| `ledger_test_results` | author | 마일스톤에 연결된 케이스에 대한 테스트 실행 하나를 기록합니다(`project_id`, `milestone_id` 또는 `milestone`, 선택 `run_key`와 `environment`, `reason`). 방법은 셋 중 하나입니다. `case_id`, `outcome`, `flaky`, `attempts`, `duration_ms`, `message`, `parts`를 가진 `results`를 직접 쓰거나, `upload`(`ledger-cli tests-upload`가 HTTP로 보낼 파일의 `size`, `sha256`, `format`; 답에 `ingest_id`와 서명된 `ticket`이 옵니다)를 주거나, 파일이 도착한 뒤 `ingest_id`를 주면 파일을 읽고 실행을 발행합니다. 같은 `run_key`에 같은 결과나 파일이면 그 실행을 다시 답하고(`replayed`), 다르면 거부합니다(`TEST_RUN_KEY_REUSED`). `ingest_id`와 함께 `background: true`를 주면 서버가 작업을 따로 합니다([백그라운드 작업](#백그라운드-작업)) |
 | `ledger_rule_propose` | author | 프로젝트에 새 작업 규칙 추가·기존 규칙 수정·폐기를 제안합니다(`project_id`, `set_code`, `action` `ADD`/`CHANGE`/`RETIRE`, `target_rule_id`, `title`, `body`, `level`, `phases`, `role`, `kind`, `adr_ref`, `source_quote`, `overrides_rule_id`, `reason`). `rule_propose` 권한이 필요하며 직접 게시하지 않습니다 |
 | `ledger_rules_ack` | author | 프로젝트의 현재 게시된 작업 규칙을 이 세션이 확인했음을 기록합니다(`project_id`, `rules_rev`, `rules_sha256`). 프로젝트의 유효한 권한 아무거나 있으면 됩니다(별도 권한 없음) |
 | `ledger_rule_drafts` | reviewer | 프로젝트 자체 규칙 세트의 초안, 열린 제안, 차이 미리보기, 현재 `draft_rev`를 서명 조회합니다(`project_id`, `operationKey` 없음). `rule_publish` 권한이 필요하며 규칙 본문과 제안에 `untrusted_content=true`를 표시합니다 |
@@ -51,7 +51,7 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 
 | 도구 | 내용 |
 |---|---|
-| `ledger_get` | 최대 200개 ID의 상태와 행 버전을 한 번에 조회합니다. `include_details=true`를 지정하면 최대 10개 ID의 이슈·명세·작업·ADR 상세(ADR 상세는 `adr_details`)도 받습니다 |
+| `ledger_get` | 여러 ID의 상태와 행 버전을 개수 제한 없이 한 번에 조회합니다. `include_details=true`를 지정하면 그 ID들의 이슈·명세·작업·ADR 상세(ADR 상세는 `adr_details`)도 받습니다 |
 | `ledger_issue` | 이슈 하나와 산출물, 작업, 명세, 사례(병합된 이슈 포함), 관계, `owner_actor_id`(지정된 담당자만), 최근 이력을 보여 줍니다 |
 | `ledger_spec` | 명세 하나와 요약, 수용 기준, 상위·하위 명세, 산출물, 작업, 이슈, 최근 이력을 보여 줍니다 |
 | `ledger_task` | 작업 하나의 목적, 성공 조건, 출처, 담당, 산출물과 연결 항목을 조회합니다. 변경 이력은 `ledger_history`를 사용합니다. `ledger_issue`, `ledger_spec`, `ledger_task`는 그 항목의 검증 상태 `verification`도 함께 줍니다 |
@@ -71,10 +71,13 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 | `ledger_tests` | 프로젝트의 테스트 케이스를 조회합니다(`project`, `view`): `catalog`(`kind`, `state`, `priority`, `milestone`, `spec_id`, `tag`, `without_test`, `contains` 필터와 선택 마일스톤 `tally`), `case`(`id`로 케이스 하나의 모든 본문, 마일스톤과 명세, 그것을 확인하는 테스트 조회), `runs`, `run`(실행 하나의 결과, `unmet_only`), `gaps`(마일스톤 연결 케이스 중 미충족 케이스), `scope`(이슈·작업의 선택자와 범위 안 케이스별 상태), `tags`(프로젝트의 태그를 코드순으로, 각각의 이름·상태·버전과 함께) |
 | `ledger_rules` | 프로젝트에 적용 중인 게시된 작업 규칙을 조회합니다(`project`, `format` `json` 또는 `markdown`, `lang` `ko` 또는 `en`, 선택 `since_rev`, `phase`, `role`, `include_text`). 현재 `rules_rev`, 정규 `rules_sha256`, `rules_enforce`와 정렬된 규칙 목록을 돌려줍니다 |
 
-목록형 읽기 도구는 `max_rows`(1에서 1000, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다.
+목록형 읽기 도구는 `max_rows`(1 이상, 기본 50)와 `cursor`를 받으며, 응답에 `truncated`와 `next_cursor`가 붙습니다. `ledger_search`의 `created_from`, `created_to`는 이슈, 명세, 작업에 적용됩니다.
+연산, ID, 테스트, 결과처럼 호출 하나가 담는 항목의 수에는 제한이 없습니다. 요청 본문은
+`ledger.mcp.max-request-size` 바이트까지이며([설정](installation.ko.md)), 더 큰 테스트나 결과 묶음은 파일로 보냅니다.
+
 1.x의 `execute_sql_reader`와 `search_objects_reader` 도구는 제거되었으므로 위의 읽기 도구를 사용합니다.
 
-모든 MCP 도구에서 `fields`로 `data` 안의 필요한 경로를 최대 16개 지정할 수 있습니다. 일괄 변경 전에
+모든 MCP 도구에서 `fields`로 `data` 안의 필요한 경로만 지정할 수 있습니다. 일괄 변경 전에
 `ledger_get`에 `["items.id","items.state","items.version","not_found"]`를 지정하는 식입니다.
 경로는 배열의 각 항목에 적용됩니다. `truncated`, `next_cursor`, `at_from`, `at_to`, `not_found`가 응답에 있으면 언제나 함께
 반환되고, `chain_truncated`는 `chain`과 함께 반환됩니다.
@@ -92,8 +95,8 @@ PC의 [상주 프로그램을 거쳐 연결](client-hooks.ko.md#상주-프로그
 
 `create=true`로 마일스톤을 등록하며, 새 마일스톤은 프로젝트 순서의 맨 뒤에 놓입니다. 기존 마일스톤은
 `milestone_id`(`ledger_projects(include_milestones=true)`에서 조회, 이때 `name`을 주면 새 이름)나 현재 `name`으로
-지정합니다. 다른 에이전트가 이름을 바꿔도 id는 그대로이므로 id를 알면 id를 쓰세요. 연결과 해제는 각각 같은 프로젝트의
-항목 ID를 최대 200개까지 받습니다. 항목 연결·해제에는 유형별로 `issue_update`, `spec_update`, `task_update` 권한과
+지정합니다. 다른 에이전트가 이름을 바꿔도 id는 그대로이므로 id를 알면 id를 쓰세요. 연결과 해제는 같은 프로젝트의
+항목 ID를 받습니다. 항목 연결·해제에는 유형별로 `issue_update`, `spec_update`, `task_update` 권한과
 `ACTIVE` 상태의 마일스톤이 필요합니다(`CLOSED`·`ARCHIVED` 마일스톤은 `MILESTONE_NOT_ACTIVE`로 거절됩니다). 사유는 작업의 `reason`
 또는 배치의 `default_reason`으로 지정하세요. 새 항목을 만들며 바로 `ACTIVE` 마일스톤에 연결할 때는 `ledger_issue_save`,
 `ledger_spec_save`, `ledger_task_save` 또는 `ledger_batch`의 `op=save`에 `milestone`이나 `milestone_id`(둘 다 주면 같은 마일스톤)를 지정합니다.

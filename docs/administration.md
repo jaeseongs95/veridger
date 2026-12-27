@@ -113,11 +113,11 @@ A file of the Veridger test manifest v3 is newline-delimited JSON, one object a 
 - A retry is read from the file: Surefire `flakyFailure`, `flakyError`, `rerunFailure` and `rerunError`, the element `rerun`, and a case written more than once (Gradle retries) count as attempts. A case that passed after a failed attempt is `PASS` with `flaky`; otherwise the outcome is the worst one, `ERROR`, then `FAIL`, then `SKIP`.
 - Only the message of a failure (or the first line of its text) is kept, at most 2000 characters. The test output (`system-out`, `system-err`) and the stack trace are never kept, and a ledger id in a message becomes `[id]`.
 - A file never names the project: a line with `project`, `project_id` or `projectId` is refused. The project is the argument of the command or of the call.
-- Limits: a file is at most 64 MiB, and a gzip file expands to at most 100 times its size and 512 MiB. The XML reader reads no DTD and no external entity and refuses a document type; it refuses more than 32 levels, more than 64 attributes on an element and more than 100,000 cases, and it keeps at most 64 KiB of a text. A manifest line is at most 1 MiB of valid UTF-8, nests at most 16 levels, holds strings of at most 65,536 characters and names no field twice; a missing or unknown `format_version` (anything other than `3`) is refused. A refusal names the line, never the text of the file.
+- Limits: a file is at most 64 MiB, and a gzip file expands to at most 100 times its size and 512 MiB. The XML reader reads no DTD and no external entity and refuses a document type; it refuses more than 32 levels and more than 64 attributes on an element, and it keeps at most 64 KiB of a text. A manifest line is at most 1 MiB of valid UTF-8, nests at most 16 levels, holds strings of at most 65,536 characters and names no field twice; a missing or unknown `format_version` (anything other than `3`) is refused. A refusal names the line, never the text of the file.
 
 ### Sending a large run
 
-A run of more than 200 results, or one that a CI job writes as a file, goes as a file over HTTP so that its bytes never pass through the context of a model:
+A large run, or one that a CI job writes as a file, goes as a file over HTTP so that its bytes never pass through the context of a model:
 
 1. `ledger-cli tests-upload plan target/surefire-reports/*.xml --out=results.ndjson` checks the files as the server will and prints `size`, `sha256` and `format`.
 2. Call `ledger_test_results` with `upload` set to those three values (and `run_key`, `milestone`, `reason`). The run is staged for that active milestone; save the answer privately as `staging.json`: its `upload.ticket` is the credential of the transfer.
@@ -128,7 +128,7 @@ The ticket expires with the staged file, 24 hours after the first call by defaul
 
 ### Syncing a large catalog
 
-A manifest of more than 200 tests goes the same way, with `ledger_test_sync`:
+A large manifest goes the same way, with `ledger_test_sync`:
 
 1. `ledger-cli tests-sync plan manifest.ndjson` checks the manifest as the server will and prints its `size`, `sha256` and `suite`, and how many `tests`, test case numbers (`cases`) and tests without a number (`unnumbered`) it holds.
 2. Call `ledger_test_sync` with `upload` set to `size` and `sha256` (and optional `milestone` or `milestones`, plus `reason`). The answer names the staged file without changing the catalog yet; save it privately as `staging.json`.

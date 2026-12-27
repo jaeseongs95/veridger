@@ -111,11 +111,11 @@ Veridger 테스트 매니페스트 v3 파일은 줄마다 JSON 객체 하나인 
 - 재시도는 파일에서 읽습니다. Surefire의 `flakyFailure`, `flakyError`, `rerunFailure`, `rerunError`, `rerun` 요소, 그리고 두 번 이상 쓰인 케이스(Gradle 재시도)가 시도로 셉니다. 실패한 시도 뒤에 통과한 케이스는 `flaky`가 붙은 `PASS`이고, 아니면 가장 나쁜 결과(`ERROR`, `FAIL`, `SKIP` 순)입니다.
 - 실패는 메시지(없으면 본문 첫 줄)만 최대 2000자 남깁니다. 테스트 출력(`system-out`, `system-err`)과 스택 트레이스는 남기지 않고, 메시지의 장부 ID는 `[id]`로 바뀝니다.
 - 파일은 프로젝트를 정하지 않습니다. `project`, `project_id`, `projectId`가 있는 줄은 거부하며 프로젝트는 명령이나 호출의 인자로만 정합니다.
-- 제한: 파일은 64MiB 이하, gzip 파일은 크기의 100배와 512MiB 이하로만 풀립니다. XML은 DTD와 외부 엔티티를 읽지 않고 문서 유형 선언을 거부하며, 32단계를 넘는 중첩, 속성 64개를 넘는 요소, 100,000개를 넘는 케이스를 거부하고 텍스트는 64KiB까지만 남깁니다. 매니페스트 한 줄은 1MiB 이하의 올바른 UTF-8이고 중첩 16단계, 문자열 65,536자 이하이며 같은 필드를 두 번 쓸 수 없습니다. `format_version`이 없거나 `3`이 아니면 거부합니다. 거부 메시지에는 줄 번호만 있고 파일 내용은 없습니다.
+- 제한: 파일은 64MiB 이하, gzip 파일은 크기의 100배와 512MiB 이하로만 풀립니다. XML은 DTD와 외부 엔티티를 읽지 않고 문서 유형 선언을 거부하며, 32단계를 넘는 중첩, 속성 64개를 넘는 요소를 거부하고 텍스트는 64KiB까지만 남깁니다. 매니페스트 한 줄은 1MiB 이하의 올바른 UTF-8이고 중첩 16단계, 문자열 65,536자 이하이며 같은 필드를 두 번 쓸 수 없습니다. `format_version`이 없거나 `3`이 아니면 거부합니다. 거부 메시지에는 줄 번호만 있고 파일 내용은 없습니다.
 
 ### 큰 실행 보내기
 
-결과가 200개를 넘거나 CI 작업이 파일로 쓰는 실행은 파일 그대로 HTTP로 보냅니다. 그래서 파일 내용이 모델의 컨텍스트를 거치지 않습니다.
+결과가 많거나 CI 작업이 파일로 쓰는 실행은 파일 그대로 HTTP로 보냅니다. 그래서 파일 내용이 모델의 컨텍스트를 거치지 않습니다.
 
 1. `ledger-cli tests-upload plan target/surefire-reports/*.xml --out=results.ndjson`은 서버와 같은 방식으로 파일을 검사하고 `size`, `sha256`, `format`을 출력합니다.
 2. 그 세 값을 `upload`에 넣어(`run_key`, `milestone`, `reason`과 함께) `ledger_test_results`를 호출합니다. 실행은 대상 활성 마일스톤에 대기 상태로 생성됩니다. 답을 `staging.json`으로 비공개로 저장하세요. 그 안의 `upload.ticket`이 전송의 자격입니다.
@@ -126,7 +126,7 @@ Veridger 테스트 매니페스트 v3 파일은 줄마다 JSON 객체 하나인 
 
 ### 큰 카탈로그 동기화하기
 
-테스트가 200개를 넘는 매니페스트도 같은 방식으로 `ledger_test_sync`에 보냅니다.
+큰 매니페스트도 같은 방식으로 `ledger_test_sync`에 보냅니다.
 
 1. `ledger-cli tests-sync plan manifest.ndjson`은 서버와 같은 방식으로 매니페스트를 검사하고 `size`, `sha256`, `suite`와 함께 테스트 수(`tests`), 테스트케이스 번호 수(`cases`), 번호 없는 테스트 수(`unnumbered`)를 출력합니다.
 2. `size`와 `sha256`을 `upload`에 넣어(선택 `milestone`이나 `milestones`, 그리고 `reason`과 함께) `ledger_test_sync`를 호출합니다. 답은 올린 파일을 알려 주며 아직 카탈로그를 바꾸지 않습니다. 답을 `staging.json`으로 비공개로 저장하세요.

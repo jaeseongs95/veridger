@@ -38,21 +38,10 @@ public final class XmlCaseMerger {
         file++;
     }
 
-    /** Adds one test; refuses the {@link IngestLimits#MAX_CASES}+1-th name and the same count of case numbers. */
+    /** Adds one test. */
     public void add(XmlCase found) {
-        Test test = tests.get(found.name());
-        if (test == null) {
-            if (tests.size() >= IngestLimits.MAX_CASES) {
-                throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, found.line());
-            }
-            test = new Test(found.line());
-            tests.put(found.name(), test);
-        }
-        test.add(file, found);
+        tests.computeIfAbsent(found.name(), _ -> new Test(found.line())).add(file, found);
         numbers.addAll(found.caseIds());
-        if (numbers.size() > IngestLimits.MAX_CASES) {
-            throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, found.line());
-        }
     }
 
     /** How many case numbers have a result. */
@@ -134,7 +123,7 @@ public final class XmlCaseMerger {
         }
 
         private void addAttempt(TestOutcome outcome, @Nullable String message) {
-            attempts = Math.min(TestCaseResult.MAX_ATTEMPTS, attempts + 1);
+            attempts++;
             lastPassed = outcome == TestOutcome.PASS;
             if (lastPassed) {
                 passed = true;

@@ -69,7 +69,6 @@ public class AdminProblems {
             Map.entry("confirm_reactivation.REQUIRED", "form.error.confirm_reactivation.REQUIRED"),
             Map.entry("confirmName.MUST_MATCH", "form.error.confirmName.MUST_MATCH"),
             Map.entry("family_ids.REQUIRED", "form.error.family_ids.REQUIRED"),
-            Map.entry("family_ids.MUST_HOLD_ITEMS", "form.error.family_ids.MUST_HOLD_ITEMS"),
             Map.entry("project_code.MUST_MATCH", "form.error.project_code.MUST_MATCH"),
             Map.entry("project_id.MUST_MATCH", "form.error.project_id.MUST_MATCH"),
             Map.entry("redirectUrisText.OAUTH_REDIRECT_URI_INVALID", "form.error.redirectUrisText.OAUTH_REDIRECT_URI_INVALID"),

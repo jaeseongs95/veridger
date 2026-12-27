@@ -3,7 +3,6 @@
 package org.veridger.application.read;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Size;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -51,17 +50,14 @@ import org.springframework.validation.annotation.Validated;
 @RequiredArgsConstructor
 public class HistoryService {
 
-    /** The most ids one history call may carry (they become the {@code IN} list of the SQL). */
-    public static final int MAX_IDS = 200;
-
     /** How far a list without a start goes back from its end. */
     public static final Duration DEFAULT_PERIOD = Duration.ofDays(7);
     private static final String START_SEPARATOR = " ";
 
     /** The criteria, all optional and combined with AND; a blank text is a criterion that is not given. */
     public record HistoryQuery(
-            @Size(max = MAX_IDS, message = "{reason.MUST_HOLD_ITEMS}") @Nullable List<@Nullable Long> ids,
-            @Nullable Long idFrom, @Nullable Long idTo, @Nullable String entity, @Nullable String entityId,
+            @Nullable List<@Nullable Long> ids, @Nullable Long idFrom, @Nullable Long idTo, @Nullable String entity,
+            @Nullable String entityId,
             @Nullable String project, @Nullable String op, @Nullable String authorId, @Nullable String atFrom,
             @Nullable String atTo, @Nullable Boolean includeBefore, @Nullable Number maxRows, @Nullable String cursor,
             @Nullable String milestone, @Nullable String milestoneId) {
@@ -191,8 +187,7 @@ public class HistoryService {
     private HistoryPage history(HistoryQuery q, DateRange range, boolean countMatches, @Nullable String milestoneOverride,
             @Nullable Set<ProjectId> allowedProjects, @Nullable Set<ProjectId> readable) {
         DateQuery asked = range.query();
-        // @Size counts the list and does not look at its items: an item that is null is refused here, as a blank keyword of a
-        // search is, and does not reach the filter (whose copy of the list refuses a null with a NullPointerException)
+        // an item that is null is refused here, as a blank keyword of a search is, and does not reach the filter
         List<Long> filteredIds = null;
         if (q.ids() != null) {
             filteredIds = new ArrayList<>(q.ids().size());

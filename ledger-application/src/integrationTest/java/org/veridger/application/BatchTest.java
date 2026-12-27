@@ -159,14 +159,14 @@ class BatchTest {
     }
 
     static Stream<Size> sizes() {
-        Consumer<Throwable> refused = refusal("ops", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
-        return Stream.of(new Size(0, refused), new Size(1, null), new Size(200, null), new Size(201, refused));
+        Consumer<Throwable> refused = refusal("ops", ValidationReason.REQUIRED);
+        return Stream.of(new Size(0, refused), new Size(1, null), new Size(501, null));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8110")
     @ParameterizedTest
     @MethodSource("sizes")
-    @DisplayName("SVC-BAT-07: 1 to 200 operations")
+    @DisplayName("SVC-BAT-07: a batch has at least one operation and as many as it needs")
     void bat07_sizes(Size size, Scenario s) {
         List<BatchOpInput> ops = IntStream.range(0, size.count()).<BatchOpInput>mapToObj(_ -> saveIssue(s, "x"))
                 .toList();

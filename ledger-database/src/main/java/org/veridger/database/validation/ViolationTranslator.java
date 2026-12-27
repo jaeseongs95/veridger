@@ -39,7 +39,6 @@ public final class ViolationTranslator {
     /** The constraint attributes that the arguments of a reason are made of, in the order of its placeholders. */
     private static final Map<ValidationReason, List<String>> REASON_ATTRIBUTES = Map.of(
             ValidationReason.MUST_BE_AT_MOST_CHARS, List.of("max"),
-            ValidationReason.MUST_HOLD_ITEMS, List.of("min", "max"),
             ValidationReason.MUST_BE_CHARS_RANGE, List.of("min", "max"),
             ValidationReason.OUT_OF_RANGE, List.of("min", "max"),
             ValidationReason.MUST_MATCH, List.of("regexp"));

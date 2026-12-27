@@ -38,7 +38,6 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.VerificationRepository;
-import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
@@ -242,12 +241,9 @@ public class Seeds {
                 null, null, null, "P2", null, null, null, List.of(milestone), null, REASON);
     }
 
-    /** Saves new records in their order with as few writes as the server allows, for a test that needs hundreds of them. */
+    /** Saves new records in their order with one write, for a test that needs hundreds of them. */
     public void saveAll(List<BatchOpInput> records) {
-        for (int from = 0; from < records.size(); from += BatchOpKind.MAX_OPS_PER_BATCH) {
-            int to = Math.min(records.size(), from + BatchOpKind.MAX_OPS_PER_BATCH);
-            batches.batch(AUTHOR, UUID.randomUUID().toString(), records.subList(from, to));
-        }
+        batches.batch(AUTHOR, UUID.randomUUID().toString(), records);
     }
 
     /** The fields of a save from the wire names of {@code raw}: a name that is not in it is not mentioned. */

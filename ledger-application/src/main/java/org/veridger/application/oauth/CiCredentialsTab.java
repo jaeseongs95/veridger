@@ -17,7 +17,6 @@ import org.veridger.application.ci.OidcTrustService;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CiToken;
-import org.veridger.domain.model.OidcTrustPolicy;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.Tokens;
@@ -29,23 +28,14 @@ import org.veridger.domain.value.WholeNumber;
 @RequiredArgsConstructor
 class CiCredentialsTab {
 
-    /** The most upload tokens, and the most trust policies, that the list of all projects shows. */
-    private static final int CI_LIST_LIMIT = 200;
-
     private final CiTokenService ciTokenService;
     private final OidcTrustService oidcTrustService;
     private final ChoiceLists choices;
 
     void put(Map<String, @Nullable Object> model) {
-        // one more than the lists show, so that the page can say when a list is cut
-        List<CiToken> readTokens = ciTokenService.listAll(CI_LIST_LIMIT + 1);
-        List<OidcTrustPolicy> readPolicies = oidcTrustService.listAll(CI_LIST_LIMIT + 1);
-        List<CiToken> ciTokens = readTokens.stream().limit(CI_LIST_LIMIT).toList();
+        List<CiToken> ciTokens = ciTokenService.listAll();
         model.put("ciTokens", ciTokens);
-        model.put("ciTokensCut", readTokens.size() > CI_LIST_LIMIT);
-        model.put("ciTrustPolicies", readPolicies.stream().limit(CI_LIST_LIMIT).toList());
-        model.put("ciTrustPoliciesCut", readPolicies.size() > CI_LIST_LIMIT);
-        model.put("ciListLimit", CI_LIST_LIMIT);
+        model.put("ciTrustPolicies", oidcTrustService.listAll());
         Set<String> ciMilestoneProjects = new LinkedHashSet<>();
         for (CiToken token : ciTokens) {
             if (token.milestoneId() != null) {

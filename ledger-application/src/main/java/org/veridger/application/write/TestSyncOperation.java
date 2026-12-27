@@ -17,7 +17,6 @@ import org.veridger.application.gate.Resolution;
 import org.veridger.application.gate.Target;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
-import org.veridger.testformat.IngestLimits;
 import org.veridger.application.write.SuiteTests.SuiteTest;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteResult.TestSyncResult.CaseWithoutTest;
@@ -56,8 +55,6 @@ import org.veridger.domain.value.VisibleText;
 @Component
 public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncResult> {
 
-    /** The most tests of a manifest written inline; a larger suite is sent in bulk by the command line client. */
-    public static final int MAX_TESTS = 200;
     private static final int MAX_SOURCE_REF = 200;
     /**
      * The most characters of the encoded target milestones that a staged manifest keeps: the width of
@@ -137,12 +134,12 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 throw new IllegalStateException("the tests of a manifest file are read before sync");
             }
             String ingestId = TestResultsOperation.ingestId(c.ingestId());
-            SuiteTests suite = SuiteTests.of(file.suite(), file.tests(), IngestLimits.MAX_CASES);
+            SuiteTests suite = SuiteTests.of(file.suite(), file.tests());
             String digest = suite.digest();
             return new Prepared<>(payload.text("ingest_id", ingestId).text("manifest_sha256", digest)
                     .text("source_ref", sourceRef), ctx -> fromFile(ctx, project, c, ingestId, suite, sourceRef, digest));
         }
-        SuiteTests suite = SuiteTests.of(c.suite(), c.tests(), MAX_TESTS);
+        SuiteTests suite = SuiteTests.of(c.suite(), c.tests());
         String digest = suite.digest();
         return new Prepared<>(payload.text("manifest_sha256", digest).text("source_ref", sourceRef),
                 ctx -> execute(ctx, project, c, suite, sourceRef, digest));

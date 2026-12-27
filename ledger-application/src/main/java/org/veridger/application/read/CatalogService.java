@@ -325,7 +325,7 @@ public class CatalogService {
     /** The items from {@code start} (by key, in list order), at most max rows, with the cursor when more follow. */
     private <T, R> Page<R> slice(List<T> ordered, int start, MaxRows maxRows, PageCursor.Kind kind, Object criteria,
             Function<T, String> key, Function<T, R> view) {
-        int end = Math.min(start + maxRows.value(), ordered.size());
+        int end = start + Math.min(maxRows.value(), ordered.size() - start);
         List<R> items = ordered.subList(start, end).stream().map(view).toList();
         boolean more = end < ordered.size();
         String next = more ? cursors.encode(kind, criteria, null, key.apply(ordered.get(end - 1))) : null;

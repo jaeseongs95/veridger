@@ -27,7 +27,6 @@ public class CiTokenRepository {
             + "allowed_scope, created_by, created_at, expires_at, last_used_at, revoked_at, revoked_by";
 
     private final JdbcClient jdbc;
-    private final SqlBuilder sql;
 
     public void insert(@Valid CiToken token) {
         jdbc.sql("INSERT INTO test_ci_token (" + COLUMNS + ") VALUES (:id, :projectId, :milestoneId, :label, "
@@ -71,10 +70,8 @@ public class CiTokenRepository {
                 .list();
     }
 
-    public List<CiToken> listAll(int limit) {
-        return jdbc.sql(sql.applyLimit("SELECT " + COLUMNS + " FROM test_ci_token ORDER BY created_at DESC, id ASC",
-                ":row_count"))
-                .param("row_count", limit)
+    public List<CiToken> listAll() {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token ORDER BY created_at DESC, id")
                 .query((rs, _) -> readRow(rs))
                 .list();
     }

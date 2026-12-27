@@ -48,8 +48,6 @@ import org.veridger.domain.value.VisibleText;
 @Component
 public class TestResultsOperation extends WriteOperation<TestResultsCommand, TestResultsResult> {
 
-    /** The most results of a run written inline; a larger run is sent in bulk by the command line client. */
-    public static final int MAX_RESULTS = 200;
     /** The most characters of a run key and of an environment. */
     public static final int MAX_RUN_KEY = 128;
     public static final int MAX_ENVIRONMENT = 500;
@@ -329,9 +327,8 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     }
 
     private static List<CaseResult> entries(@Nullable List<TestResultsCommand.@Nullable ResultInput> input) {
-        if (input == null || input.isEmpty() || input.size() > MAX_RESULTS) {
-            throw ValidationException.invalid("results", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_RESULTS));
+        if (input == null || input.isEmpty()) {
+            throw ValidationException.invalid("results", ValidationReason.REQUIRED);
         }
         List<CaseResult> out = new ArrayList<>(input.size());
         for (int i = 0; i < input.size(); i++) {
@@ -348,9 +345,9 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             TestOutcome outcome = Tokens.parse(path + ".outcome", r.outcome(), TestOutcome.values());
             boolean flaky = flaky(path, r.flaky(), outcome);
             int attempts = r.attempts() == null ? (flaky ? 2 : 1) : r.attempts();
-            if (attempts < 1 || attempts > TestCaseResult.MAX_ATTEMPTS || (flaky && attempts < 2)) {
+            if (attempts < (flaky ? 2 : 1)) {
                 throw ValidationException.invalid(path + ".attempts", ValidationReason.OUT_OF_RANGE,
-                        flaky ? "2" : "1", Integer.toString(TestCaseResult.MAX_ATTEMPTS));
+                        flaky ? "2" : "1", Integer.toString(Integer.MAX_VALUE));
             }
             Long duration = duration(path, r.durationMs());
             String message = ResultMessage.of(r.message());
@@ -363,10 +360,6 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
 
     private static TestCaseResult withParts(String path, TestOutcome outcome, boolean flaky, int attempts,
             @Nullable Long duration, @Nullable String message, List<TestResultsCommand.@Nullable PartInput> input) {
-        if (input.size() > TestCaseResult.MAX_PARTS) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0",
-                    Integer.toString(TestCaseResult.MAX_PARTS));
-        }
         List<TestResultPart> parts = new ArrayList<>(input.size());
         for (int i = 0; i < input.size(); i++) {
             TestResultsCommand.PartInput p = input.get(i);

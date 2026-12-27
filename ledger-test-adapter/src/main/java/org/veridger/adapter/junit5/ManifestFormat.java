@@ -46,26 +46,17 @@ public final class ManifestFormat {
     /** The most characters of a source path; a longer one is left out. */
     public static final int MAX_PATH_CHARS = 1000;
 
-    /** The most test case numbers of one test. */
-    public static final int MAX_CASE_IDS = 100;
-
     /** The most characters of the message of a result. */
     public static final int MAX_MESSAGE_CHARS = 2000;
 
-    /**
-     * The most characters of the message of a part. With at most {@link #MAX_PARTS} parts, whose names are at most
-     * {@link #MAX_NAME_BYTES} long, a result line stays below the 1 MiB that the server reads.
-     */
+    /** The most characters of the message of a part. */
     public static final int MAX_PART_MESSAGE_CHARS = 500;
 
-    /** The most parts that a result line lists. */
-    public static final int MAX_PARTS = 200;
-
-    /** The most attempts that are counted for one result. */
-    public static final int MAX_ATTEMPTS = 100;
-
-    /** The most test lines or result lines of one file, and the most test case numbers that its tests link in all. */
-    public static final int MAX_TESTS = 100_000;
+    /**
+     * The most bytes of one line, which is what the server reads. A result line lists the parts of its test case, the failed ones
+     * first, as long as it stays within them.
+     */
+    public static final int MAX_LINE_BYTES = 1024 * 1024;
 
     /** The name of a test or a part whose own name has no visible character. */
     static final String UNNAMED_TEST = "(unnamed test)";
@@ -97,9 +88,6 @@ public final class ManifestFormat {
     public static List<String> checkCaseIds(List<String> raw) {
         if (raw.isEmpty()) {
             throw new IllegalArgumentException("@VeridgerCase needs at least one test case number, " + EXAMPLE);
-        }
-        if (raw.size() > MAX_CASE_IDS) {
-            throw new IllegalArgumentException("@VeridgerCase takes at most " + MAX_CASE_IDS + " test case numbers");
         }
         Set<String> seen = new HashSet<>();
         for (String caseId : raw) {
@@ -331,9 +319,16 @@ public final class ManifestFormat {
         appendMeasures(line, result.total());
         if (listsParts) {
             line.append(",\"part_count\":").append(result.partCount()).append(",\"parts\":[");
-            for (int i = 0; i < result.parts().size(); i++) {
-                line.append(i == 0 ? "" : ",");
-                appendPart(line, result.parts().get(i), headerVariant);
+            int bytes = ManifestText.utf8Length(line.toString()) + "]}".length();
+            for (CaseResult.Part part : result.parts()) {
+                int start = line.length();
+                line.append(line.charAt(start - 1) == '[' ? "" : ",");
+                appendPart(line, part, headerVariant);
+                bytes += ManifestText.utf8Length(line.substring(start));
+                if (bytes > MAX_LINE_BYTES) {
+                    line.setLength(start);
+                    break;
+                }
             }
             line.append(']');
         }

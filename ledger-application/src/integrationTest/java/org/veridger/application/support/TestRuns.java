@@ -3,7 +3,6 @@
 package org.veridger.application.support;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -31,7 +30,6 @@ import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
-import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.testing.TestOwners;
@@ -91,13 +89,8 @@ public final class TestRuns {
                 null, "UNIT", title, null, "Verify " + title, null, null, null, null, null, null, null,
                 title.contains("::") ? List.of(tagCode(tagName(title))) : List.of(), null, null, List.of(), null,
                 Scenario.REASON)).toList();
-        List<String> ids = new ArrayList<>(titles.size());
-        for (int from = 0; from < cases.size(); from += BatchOpKind.MAX_OPS_PER_BATCH) {
-            s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                    cases.subList(from, Math.min(from + BatchOpKind.MAX_OPS_PER_BATCH, cases.size()))).results()
-                    .forEach(result -> ids.add(((TestCaseSaveResult) result).id()));
-        }
-        return ids;
+        return cases.isEmpty() ? List.of() : s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), cases).results()
+                .stream().map(result -> ((TestCaseSaveResult) result).id()).toList();
     }
 
     /** The name of the tag of a title such as {@code a::one}. */

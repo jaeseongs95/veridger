@@ -43,7 +43,6 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.read.DetailService;
-import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -191,7 +190,7 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6602")
     @Test
-    @DisplayName("MCW-045: ledger_batch counts op_index from 1 and the paths of the validation errors from 0; param ops names every kind of operation and the rename and the limit of 200 in total")
+    @DisplayName("MCW-045: ledger_batch counts op_index from 1 and the paths of the validation errors from 0; param ops names every kind of operation and the rename")
     void batchDescriptionsStateTheCounting() {
         assertThat(en("tool.ledger_batch")).contains("details.op_index", "1-based", "0-based ops[i]");
         assertThat(ko("tool.ledger_batch")).contains("details.op_index", "1부터", "0부터", "ops[i]");
@@ -199,11 +198,10 @@ class ToolDescriptionsTest {
             assertThat(ops).contains(Arrays.stream(BatchOpKind.values()).map(BatchOpKind::token).toArray(String[]::new));
             assertThat(ops).contains("milestone_id", "description", "milestone_update", "milestone_create",
                     "move_before_id", "move_after_id", "move_to").doesNotContain("original_name");
-            assertThat(ops).contains(Integer.toString(BatchOpKind.MAX_OPS_PER_BATCH), "1000");
+            assertThat(ops).contains("1000");
         }
-        assertThat(en("param.ops")).contains("in total per direction", "name is the new name");
-        assertThat(ko("param.ops")).contains("합쳐 최대 200개", "name이 새 이름");
-        assertThat(BatchOpKind.MAX_OPS_PER_BATCH).isEqualTo(200);
+        assertThat(en("param.ops")).contains("name is the new name");
+        assertThat(ko("param.ops")).contains("name이 새 이름");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6603")
@@ -370,14 +368,12 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6613")
     @Test
-    @DisplayName("MCR-014: the numbers of the detail tools are the code constants: 10 IDs of include_details, the last 5 changes")
-    void detailToolsQuoteTheirLimits() {
-        int detailIds = GetWithDetailsService.MAX_DETAIL_IDS;
-        assertThat(detailIds).isEqualTo(10);
+    @DisplayName("MCR-014: the detail tools name the tool that reads several records at once, and the number of the last changes is the constant of the code")
+    void detailToolsNameTheirCompanionAndTheirChanges() {
         assertThat(DetailService.RECENT_CHANGES).isEqualTo(5);
         for (String tool : List.of("tool.ledger_issue", "tool.ledger_spec", "tool.ledger_task")) {
-            assertThat(en(tool)).as(tool).contains("up to " + detailIds);
-            assertThat(ko(tool)).as(tool).contains("최대 " + detailIds + "개");
+            assertThat(en(tool)).as(tool).contains("ledger_get(include_details=true)");
+            assertThat(ko(tool)).as(tool).contains("ledger_get(include_details=true)");
         }
         for (String tool : List.of("tool.ledger_issue", "tool.ledger_spec")) {
             assertThat(en(tool)).as(tool).contains("the last " + DetailService.RECENT_CHANGES);
@@ -655,23 +651,17 @@ class ToolDescriptionsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6876")
     @Test
     @DisplayName("MCC-029: the limits that the test case texts quote are the constants of the code in both languages: "
-            + "framework, path, the number of tests, of their case numbers and of the parts of a result, the name of a "
-            + "suite, and the view chosen without one")
+            + "framework, path, the message of a part, the name of a suite, and the view chosen without one")
     void testCaseLimitsAreTheConstantsOfTheCode() {
         int framework = org.veridger.domain.value.TestCaseText.MAX_FRAMEWORK;
         int path = org.veridger.domain.value.TestCaseText.MAX_PATH;
-        int tests = org.veridger.application.write.TestSyncOperation.MAX_TESTS;
-        int caseIds = org.veridger.testformat.TestNdjsonReader.MAX_CASE_IDS;
-        int parts = org.veridger.domain.rule.TestCaseResult.MAX_PARTS;
         int partMessage = org.veridger.testformat.ResultMessage.MAX_PART_CHARS;
         int suite = org.veridger.testformat.TestNames.MAX_LABEL;
 
-        assertThat(en("param.sync_tests")).contains("1.." + tests, "checks, 0.." + caseIds,
-                "framework (<=" + framework + " chars)", "path (its source file, <=" + path + " chars)");
-        assertThat(ko("param.sync_tests")).contains("1.." + tests + "개", "번호 0.." + caseIds + "개",
-                "framework(" + framework + "자 이하)", "path(소스 파일, " + path + "자 이하)");
-        assertThat(en("param.test_results")).contains("parts (0.." + parts + ")", "first " + partMessage + " chars");
-        assertThat(ko("param.test_results")).contains("parts(0.." + parts + "개)", "앞 " + partMessage + "자");
+        assertThat(en("param.sync_tests")).contains("framework (<=" + framework + " chars)", "path (its source file, <=" + path + " chars)");
+        assertThat(ko("param.sync_tests")).contains("framework(" + framework + "자 이하)", "path(소스 파일, " + path + "자 이하)");
+        assertThat(en("param.test_results")).contains("first " + partMessage + " chars");
+        assertThat(ko("param.test_results")).contains("앞 " + partMessage + "자");
         assertThat(en("param.sync_suite")).contains("1.." + suite + " letters");
         assertThat(ko("param.sync_suite")).contains("1.." + suite + "자");
         // the four milestone arguments of a sync add up: each one names the union, none wins over another

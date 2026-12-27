@@ -11,7 +11,6 @@ import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -179,13 +178,12 @@ class ReadContractTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0534")
     @Test
-    void theDetailBatchLimitLeavesTheMetadataLimitUnchanged(McpSession session, Scenario scenario) {
+    void theDetailsTakeAsManyIdsAsTheRows(McpSession session, Scenario scenario) {
         List<String> ids = IntStream.rangeClosed(1, 11).mapToObj(i -> "missing-" + i).toList();
         Args lookup = Args.of().with("ids", ids).with("_hostAttestation", scenario.actorWith("reader", "read"));
         assertThat(session.ok("ledger_get", lookup, ReadOutputs.Got.class).notFound()).containsExactlyElementsOf(ids);
-        ToolError tooMany = session.failed("ledger_get", lookup.with("include_details", true));
-        assertThat(tooMany.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(tooMany.issues()).extracting(ToolError.Issue::path).containsExactly("ids");
+        assertThat(session.ok("ledger_get", lookup.with("include_details", true), ReadOutputs.Got.class).notFound())
+                .containsExactlyElementsOf(ids);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0535")
@@ -359,9 +357,7 @@ class ReadContractTest {
                 new Invalid(register.with("link_items", Map.of("criterion", List.of("PRJ-C-1"))), "link_items.criterion",
                         "is not a known argument"),
                 new Invalid(register.with("link_items", Map.of("issue", List.of(seed.task()))), "issue_id",
-                        "must match <PROJECT_CODE>-I-"),
-                new Invalid(register.with("link_items", Map.of("spec", Collections.nCopies(201, seed.spec()))), "link_items",
-                        "must hold 0..200 items"))) {
+                        "must match <PROJECT_CODE>-I-"))) {
             session.refused("ledger_batch", base.with("operationKey", Calls.freshKey()).with("ops", List.of(invalid.op())),
                     "ops[0]." + invalid.path(), invalid.reason());
         }

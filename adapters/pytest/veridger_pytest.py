@@ -38,12 +38,10 @@ MAX_TOOL_CHARS = 100
 MAX_FRAMEWORK_CHARS = 32
 MAX_SUITE_CHARS = 64
 MAX_PATH_CHARS = 1000
-MAX_CASE_IDS = veridger_sdk.MAX_CASE_IDS
 MAX_MESSAGE_CHARS = 2000
 MAX_PART_MESSAGE_CHARS = 500
-MAX_PARTS = 200
-MAX_ATTEMPTS = 100
-MAX_TESTS = 100_000
+# What the server reads in one line: a result line lists its parts, the failed ones first, as long as it stays within it.
+MAX_LINE_BYTES = 1024 * 1024
 _MAX_DURATION_MS = (1 << 63) - 1
 
 # an escape sequence of a terminal: one that sets a color or the like, or one with a text of its own, such as a link or a title
@@ -489,8 +487,6 @@ class DeclaredTests:
         name = display_name(declared.name)
         entry = self._tests.get(name)
         if entry is None:
-            if len(self._tests) >= MAX_TESTS:
-                raise RuntimeError(f"test count exceeds limit {MAX_TESTS}")
             entry = self._tests[name] = DeclaredTest(name, declared)
             self._own_numbers(entry)
         else:
@@ -516,8 +512,6 @@ class DeclaredTests:
             if other is not entry:
                 self.add_problem(Problem(f"the number {case_id} is on two tests, and a test case belongs to one: {other.name} and "
                                          f"{entry.name}"))
-        if len(self._test_of_case) > MAX_TESTS:
-            raise RuntimeError(f"the tests have more than {MAX_TESTS} test case numbers in all")
 
     def require_no_problems(self, *, with_manifest: bool) -> None:
         """Raises one ``ValueError`` with every problem that keeps these files from being written."""
@@ -536,7 +530,7 @@ def _joined(part: str, runs: Iterable[Run]) -> Run:
     passed: list[Run] = []
     skipped: list[Run] = []
     for run in runs:
-        attempts = min(MAX_ATTEMPTS, attempts + run.attempts)
+        attempts += run.attempts
         if run.duration_ms is not None:
             duration = min(_MAX_DURATION_MS, (duration or 0) + run.duration_ms)
         if run.outcome == Outcome.PASS:
@@ -591,7 +585,7 @@ class ResultFold:
     ) -> None:
         if outcome not in _OUTCOME_RANK:
             raise ValueError(f"invalid outcome: {outcome}")
-        self.attempts = min(MAX_ATTEMPTS, self.attempts + 1)
+        self.attempts += 1
         msg = sanitize_message(message)
         self.last_passed = outcome == Outcome.PASS
         if self.last_passed:
@@ -674,8 +668,8 @@ def _add_measures(obj: dict[str, Any], run: Run, max_message_chars: int) -> None
 
 
 def format_result_line(case_id: str, result: JoinedResult) -> str:
-    """The result line of one test case from the result of its test. A line holds at most ``MAX_PARTS`` parts, the failed ones
-    first, and ``part_count`` tells how many there were."""
+    """The result line of one test case from the result of its test. A line lists the parts, the failed ones first, as long as
+    it stays within ``MAX_LINE_BYTES``, and ``part_count`` tells how many there were."""
     joined = result.joined
     obj: dict[str, Any] = {
         "format_version": FORMAT_VERSION,
@@ -691,11 +685,15 @@ def format_result_line(case_id: str, result: JoinedResult) -> str:
     if len(result.parts) > 1:
         obj["part_count"] = len(result.parts)
         obj["parts"] = []
-        for part in result.parts[:MAX_PARTS]:
+        size = len(_json_line(obj).encode("utf-8"))
+        for part in result.parts:
             line: dict[str, Any] = {"name": part.part, "outcome": part.outcome}
             if part.flaky:
                 line["flaky"] = True
             _add_measures(line, part, MAX_PART_MESSAGE_CHARS)
+            size += len(_json_line(line).encode("utf-8")) + 1
+            if size > MAX_LINE_BYTES:
+                break
             obj["parts"].append(line)
     return _json_line(obj)
 

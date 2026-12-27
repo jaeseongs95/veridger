@@ -85,11 +85,4 @@ class BatchOpKindTest {
         assertThatThrownBy(() -> Tokens.parse("op", null, BatchOpKind.values()))
                 .satisfies(refusal("op", ValidationReason.UNKNOWN_VALUE, "null"));
     }
-
-    @DisplayName("DOM-025: a batch holds at most two hundred operations")
-    @Test
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2099")
-    void dom025_aBatchHoldsAtMostTwoHundredOperations() {
-        assertThat(BatchOpKind.MAX_OPS_PER_BATCH).isEqualTo(200);
-    }
 }

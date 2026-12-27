@@ -5,6 +5,7 @@ package org.veridger.testformat;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -20,12 +21,15 @@ import tools.jackson.core.json.JsonFactory;
 /**
  * Writes the Veridger test manifest v3: one JSON object a line, each with {@code format_version} 3 and its
  * {@code kind}, fields in a fixed deterministic order with the optional fields that are not given omitted. A part names its
- * environment only when it is not that of the header, as in a file joined from files of several environments.
+ * environment only when it is not that of the header, as in a file joined from files of several environments. A line lists the
+ * parts of a result from the gravest one on as long as it stays within {@link IngestLimits#MAX_LINE_BYTES}.
  */
 @RequiredArgsConstructor
 public final class TestNdjsonWriter {
 
     private static final JsonFactory JSON = JsonFactory.builder().build();
+    /** The bytes that close the parts and the object of a result. */
+    private static final int END_OF_LINE = 2;
 
     private final Writer out;
     private @Nullable String headerVariant;
@@ -59,7 +63,7 @@ public final class TestNdjsonWriter {
                         json.writeBooleanProperty(TestNdjsonReader.DISABLED, true);
                     }
                 }
-                case ResultLine reported -> result(json, reported.caseId(), reported.result());
+                case ResultLine reported -> result(json, line, reported.caseId(), reported.result());
             }
             json.writeEndObject();
         }
@@ -67,7 +71,7 @@ public final class TestNdjsonWriter {
         out.write('\n');
     }
 
-    private void result(JsonGenerator json, String caseId, TestCaseResult result) {
+    private void result(JsonGenerator json, StringWriter line, String caseId, TestCaseResult result) {
         json.writeStringProperty(TestNdjsonReader.KIND, LineKind.RESULT.token());
         json.writeStringProperty(TestNdjsonReader.CASE_ID, caseId);
         json.writeStringProperty(TestNdjsonReader.OUTCOME, result.outcome().name());
@@ -80,20 +84,39 @@ public final class TestNdjsonWriter {
         if (result.partCount() > 1 || hasOwnVariant(result.parts().getFirst())) {
             json.writeNumberProperty(TestNdjsonReader.PART_COUNT, result.partCount());
             json.writeArrayPropertyStart(TestNdjsonReader.PARTS);
+            json.flush();
+            int bytes = utf8Length(line.toString()) + END_OF_LINE;
             for (TestResultPart part : result.parts()) {
-                json.writeStartObject();
-                if (hasOwnVariant(part)) {
-                    text(json, TestNdjsonReader.VARIANT, part.variant());
+                String text = part(part);
+                bytes += utf8Length(text) + 1;
+                if (bytes > IngestLimits.MAX_LINE_BYTES) {
+                    break;
                 }
-                text(json, TestNdjsonReader.NAME, part.name());
-                json.writeStringProperty(TestNdjsonReader.OUTCOME, part.outcome().name());
-                flaky(json, part.flaky());
-                duration(json, part.durationMs());
-                text(json, TestNdjsonReader.MESSAGE, part.message());
-                json.writeEndObject();
+                json.writeRawValue(text);
             }
             json.writeEndArray();
         }
+    }
+
+    private String part(TestResultPart part) {
+        StringWriter text = new StringWriter();
+        try (JsonGenerator json = JSON.createGenerator(ObjectWriteContext.empty(), text)) {
+            json.writeStartObject();
+            if (hasOwnVariant(part)) {
+                text(json, TestNdjsonReader.VARIANT, part.variant());
+            }
+            text(json, TestNdjsonReader.NAME, part.name());
+            json.writeStringProperty(TestNdjsonReader.OUTCOME, part.outcome().name());
+            flaky(json, part.flaky());
+            duration(json, part.durationMs());
+            text(json, TestNdjsonReader.MESSAGE, part.message());
+            json.writeEndObject();
+        }
+        return text.toString();
+    }
+
+    private static int utf8Length(String text) {
+        return text.getBytes(StandardCharsets.UTF_8).length;
     }
 
     /** A part without an environment is of the one of the header, as the reader takes it. */

@@ -23,8 +23,6 @@ public enum IngestProblem {
     TOO_MANY_ATTRIBUTES,
     /** The root element is neither {@code testsuites} nor {@code testsuite}. */
     NOT_JUNIT,
-    /** The file holds more than {@link IngestLimits#MAX_CASES} cases. */
-    TOO_MANY_CASES,
     /** The bytes are not UTF-8. */
     BAD_ENCODING,
     /** A line is longer than {@link IngestLimits#MAX_LINE_BYTES}. */

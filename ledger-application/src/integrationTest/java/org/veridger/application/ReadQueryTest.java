@@ -303,42 +303,55 @@ class ReadQueryTest {
                 null, null, null));
     }
 
-    private static List<String> keywords(int count) {
-        return IntStream.range(0, count).mapToObj(i -> "k" + i).toList();
+    /** An issue whose symptom has these keywords. */
+    private static String withKeywords(Scenario s, List<String> keywords) {
+        Map<String, String> fields = s.issueFields("words");
+        fields.put("symptom", String.join(" ", keywords));
+        return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+                Fields.of(fields), Scenario.REASON)).id();
+    }
+
+    private static List<String> keywords() {
+        return IntStream.range(0, 400).mapToObj("k%03d"::formatted).toList();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8599")
     @Test
-    @DisplayName("MCR-S08: 20 keywords are accepted, 21 are refused before any SQL runs")
+    @DisplayName("MCR-S08: a search takes as many keywords as it needs: every page of ANY and of ALL is that of all keywords together")
     void s08_keywordCount(Scenario s) {
-        assertThat(search(s, keywords(20), null).items()).isEmpty();
+        List<String> all = keywords();
+        String every = withKeywords(s, all);
+        String first = withKeywords(s, all.subList(0, 200));
+        String last = withKeywords(s, all.subList(399, 400));
+        s.newIssue("none of them");
 
-        s.ctx().spy().clear();
-        LedgerException e = Expect.failure(() -> search(s, keywords(21), null), ValidationCode.VALIDATION_FAILED);
-
-        assertThat(e.args()).containsExactly("keywords");
-        assertThat(Expect.firstIssue(e).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(Expect.firstIssue(e).reasonArgs()).containsExactly("0", "20");
-        assertThat(s.ctx().spy().statements()).isEmpty();
+        assertThat(search(s, all, "ALL").items()).extracting(SearchService.Hit::id).containsExactly(every);
+        assertThat(search(s, all, "ANY").items()).extracting(SearchService.Hit::id)
+                .containsExactlyInAnyOrder(every, first, last);
+        List<String> paged = new ArrayList<>();
+        String cursor = null;
+        do {
+            Page<SearchService.Hit> page = s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, all, "ANY", null,
+                    null, null, 1, cursor));
+            assertThat(page.items()).hasSize(1);
+            paged.add(page.items().getFirst().id());
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        assertThat(paged).containsExactlyElementsOf(search(s, all, "ANY").items().stream().map(SearchService.Hit::id).toList());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8600")
     @Test
-    @DisplayName("MCR-H15: 200 ids are accepted, 201 are refused before any SQL runs")
+    @DisplayName("MCR-H15: a history takes as many ids as it needs, and answers each row once")
     void h15_idCount(Scenario s) {
-        List<Long> accepted = LongStream.rangeClosed(1, 200).boxed().toList();
-        assertThat(history(s).history(new HistoryQuery(accepted, null, null, null, null, null, null, null, null,
-                null, null, 1000, null)).items()).hasSizeLessThanOrEqualTo(200);
+        long one = s.newIssue("one").historyId();
+        long two = s.newIssue("two").historyId();
+        List<Long> ids = new ArrayList<>(List.of(two, one));
+        LongStream.rangeClosed(1, 1200).map(i -> Long.MAX_VALUE - i).forEach(ids::add);
+        ids.addAll(List.of(one, two));
 
-        s.ctx().spy().clear();
-        List<Long> tooMany = LongStream.rangeClosed(1, 201).boxed().toList();
-        LedgerException e = Expect.failure(() -> history(s).history(new HistoryQuery(tooMany, null, null, null,
-                null, null, null, null, null, null, null, 1000, null)), ValidationCode.VALIDATION_FAILED);
-
-        assertThat(e.args()).containsExactly("ids");
-        assertThat(Expect.firstIssue(e).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(Expect.firstIssue(e).reasonArgs()).containsExactly("0", "200");
-        assertThat(s.ctx().spy().statements()).isEmpty();
+        assertThat(history(s).history(new HistoryQuery(ids, null, null, null, null, null, null, null, null, null, null, 1000,
+                null)).items()).extracting(HistoryView::id).containsExactly(one, two);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8601")
@@ -762,19 +775,10 @@ class ReadQueryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8619")
     @Test
-    @DisplayName("DBN-003: get takes 200 ids and refuses 201 before any SQL runs")
+    @DisplayName("DBN-003: get takes as many ids as it needs")
     void dbn003_getIdCount(Scenario s) {
-        List<String> accepted = IntStream.rangeClosed(1, GetService.MAX_IDS).mapToObj(i -> "NONE:I" + i).toList();
-        assertThat(s.bean(GetService.class).get(accepted).notFound()).hasSize(GetService.MAX_IDS);
-
-        s.ctx().spy().clear();
-        List<String> tooMany = IntStream.rangeClosed(1, GetService.MAX_IDS + 1).mapToObj(i -> "NONE:I" + i).toList();
-        LedgerException e = Expect.failure(() -> s.bean(GetService.class).get(tooMany), ValidationCode.VALIDATION_FAILED);
-
-        assertThat(e.args()).containsExactly("ids");
-        assertThat(Expect.firstIssue(e).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(Expect.firstIssue(e).reasonArgs()).containsExactly("1", "200");
-        assertThat(s.ctx().spy().statements()).isEmpty();
+        List<String> unknown = IntStream.rangeClosed(1, 1200).mapToObj(i -> "NONE:I" + i).toList();
+        assertThat(s.bean(GetService.class).get(unknown).notFound()).containsExactlyInAnyOrderElementsOf(unknown);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8620")

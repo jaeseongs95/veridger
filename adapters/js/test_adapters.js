@@ -42,7 +42,7 @@ const BUILD_VERSION = /^version=(\S+)$/m.exec(
  *   names: {cases: Object[]}, paths: {cases: Object[]},
  *   messages: {cases: Object[]}, results: {combinations: Object[], tests: Object[]},
  *   givenPaths: {accepted: string[], refused: string[]},
- *   linkedCases: {accepted: {name: string, groups: Object[]}[], refused: {why: string, groups: Object[]}[]},
+ *   linkedCases: {accepted: {name: string, groups: Object[]}[]},
  *   suites: {valid: string[], invalid: (string|Object)[], blank: string[]},
  *   switchedOff: {tests: {name: string, disabled: boolean, outcome: string, resultLine: boolean}[]}, limits: Object}}
  */
@@ -417,9 +417,9 @@ test('the SDK takes the numbers and the kinds of the contract, gives the callbac
   for (const { why, value } of VECTORS.caseIds.invalidValues) {
     assert.throws(() => callSdk('veridgerCase', value, fn), /SHOP-TC-UNIT-0001/, why);
   }
-  const tooMany = Array.from({ length: VECTORS.limits.maxCaseIds + 1 }, (_, number) => caseNo(number + 1));
-  assert.throws(() => callSdk('veridgerCase', tooMany, fn), /at most 100/);
-  assert.strictEqual(callSdk('veridgerCase', tooMany.slice(1), fn), fn);
+  const many = Array.from({ length: 201 }, (_, number) => caseNo(number + 1));
+  assert.strictEqual(callSdk('veridgerCase', many, fn), fn);
+  assert.deepStrictEqual(manifest.checkCaseIds(many), many);
   assert.throws(() => callSdk('veridgerCase', caseNo(1), 'not-a-fn'), /callback function/);
   assert.throws(() => callSdk('veridgerCase', caseNo(1)), /callback function/);
 
@@ -454,17 +454,14 @@ test('names, paths, messages, suites and limits follow the contract vectors', ve
   const { limits } = VECTORS;
   assert.deepStrictEqual({
     formatVersion: manifest.FORMAT_VERSION,
-    maxTests: manifest.MAX_TESTS,
     maxNameBytes: manifest.MAX_NAME_BYTES,
     maxToolChars: manifest.MAX_TOOL_CHARS,
     maxPathChars: manifest.MAX_PATH_CHARS,
     maxFrameworkChars: manifest.MAX_FRAMEWORK_CHARS,
     maxSuiteChars: manifest.MAX_SUITE_CHARS,
-    maxCaseIds: manifest.MAX_CASE_IDS,
     maxMessageChars: manifest.MAX_MESSAGE_CHARS,
     maxPartMessageChars: manifest.MAX_PART_MESSAGE_CHARS,
-    maxParts: manifest.MAX_PARTS,
-    maxAttempts: manifest.MAX_ATTEMPTS
+    maxLineBytes: manifest.MAX_LINE_BYTES
   }, limits);
   assert.notStrictEqual(manifest.displayName('k'.repeat(600)), manifest.displayName('k'.repeat(601)), 'two long names stay two');
   assert.strictEqual(manifest.sanitizeFramework('f'.repeat(limits.maxFrameworkChars)).length, limits.maxFrameworkChars);
@@ -483,9 +480,6 @@ test('names, paths, messages, suites and limits follow the contract vectors', ve
   };
   for (const entry of VECTORS.linkedCases.accepted) {
     assert.doesNotThrow(() => collect(entry).requireNoProblems(true), entry.name);
-  }
-  for (const entry of VECTORS.linkedCases.refused) {
-    assert.throws(() => collect(entry), /more than 100000 test case numbers/, entry.why);
   }
 }));
 
@@ -533,23 +527,25 @@ test('the runs of one test become one result as the contract vectors say, and a 
     assert.deepStrictEqual(lineOf(runs.map((run) => ({ ...run, attempts: folded(run.attempts) }))), line, `${name}, folded`);
   }
 
-  // more parts than a line holds: the failed ones are all there, and the count tells that others are left out
+  // every part is listed, the failed ones first
   const many = Array.from({ length: 450 }, (_, index) => ({
     part: `row ${index}`, attempts: [{ outcome: index >= 400 ? 'FAIL' : 'PASS' }]
   }));
   const line = lineOf(many);
   assert.strictEqual(line.part_count, 450);
-  assert.strictEqual(line.parts.length, manifest.MAX_PARTS);
+  assert.strictEqual(line.parts.length, 450);
   assert.deepStrictEqual(line.parts.slice(0, 50).map((part) => part.name), many.slice(400).map((run) => run.part));
   assert.strictEqual(line.parts[50].name, 'row 0');
-  assert.strictEqual(line.attempts, manifest.MAX_ATTEMPTS);
+  assert.strictEqual(line.attempts, 450);
 
-  // the longest texts everywhere still make a line that the server takes
-  const widest = Array.from({ length: 300 }, (_, index) => ({
+  // parts with the longest texts are listed as long as the server takes the line, and the count tells that others are left out
+  const widest = Array.from({ length: 900 }, (_, index) => ({
     part: `${index}${'"'.repeat(505)}`, attempts: [{ outcome: 'FAIL', message: '\u{1F600}'.repeat(3000) }]
   }));
   const text = manifest.formatResultLine(caseNo(1), manifest.resultOfRuns(widest.map(runOf)));
-  assert.ok(Buffer.byteLength(text, 'utf8') < 1024 * 1024, String(Buffer.byteLength(text, 'utf8')));
+  const bytes = Buffer.byteLength(text, 'utf8');
+  assert.ok(bytes <= manifest.MAX_LINE_BYTES && bytes > manifest.MAX_LINE_BYTES - 8 * 1024, String(bytes));
+  assert.strictEqual(JSON.parse(text).part_count, 900);
   assert.strictEqual(Array.from(JSON.parse(text).parts[0].message).length, manifest.MAX_PART_MESSAGE_CHARS);
   assert.throws(() => manifest.addAttemptToFold(manifest.createFold(), { outcome: 'passed' }), /invalid outcome/);
   assert.throws(() => manifest.addAttemptToFold(manifest.createFold(), { outcome: 'toString' }), /invalid outcome/);

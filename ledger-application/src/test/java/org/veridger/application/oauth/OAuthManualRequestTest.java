@@ -119,7 +119,7 @@ class OAuthManualRequestTest {
         refusedUpdate(new UpdateManualClientCommand("oc_1", "x".repeat(201), REDIRECTS), "client_name",
                 ValidationReason.MUST_BE_AT_MOST_CHARS);
         refusedUpdate(new UpdateManualClientCommand("oc_1", "Desk", List.of()), "redirect_uris",
-                ValidationReason.MUST_HOLD_ITEMS);
+                ValidationReason.REQUIRED);
         refusedUpdate(new UpdateManualClientCommand("oc_1", "Desk", List.of("https://example.com/*")), "redirect_uris",
                 ValidationReason.OAUTH_REDIRECT_URI_INVALID);
         verifyNoInteractions(clients, audit);

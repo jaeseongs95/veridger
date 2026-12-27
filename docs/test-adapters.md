@@ -51,7 +51,7 @@ The scripts for Gradle and Maven (`adapters/gradle/`, `adapters/maven/`) are fil
 
 ### 1. Get a number for each test case
 
-Create the test cases on the server; each answer holds the number. Use `ledger_test_case_save` for one test case, or `ledger_batch` with `op=test_case_save` for up to 200 at once. The title, the purpose, the steps and every other field are kept there and are never written in the source.
+Create the test cases on the server; each answer holds the number. Use `ledger_test_case_save` for one test case, or `ledger_batch` with `op=test_case_save` for many at once. The title, the purpose, the steps and every other field are kept there and are never written in the source.
 
 A number holds the kind of its test case for good, so create the test case with the kind of the class that will check it: `UNIT` for a unit test class, `INT` for an integration test class.
 
@@ -115,7 +115,7 @@ Kinds:
 Numbers:
 
 - A number is written exactly as the server issued it, `<PROJECT_CODE>-TC-<KIND>-<NNNN>`, and its kind must be the kind of the class.
-- A test may check several test cases, at most 100, and names each once.
+- A test may check any number of test cases, and names each once.
 - A test case belongs to one test. Two tests with the same number are refused with both names.
 - A test is counted where it is declared. The rows of a parameterized test, its repetitions, and the subclasses that inherit it are parts of the result of that one test.
 - A number belongs on a test, never on a class or a `describe`.
@@ -137,7 +137,7 @@ Both files are the Veridger test manifest v3: UTF-8, one JSON object on each lin
 - Names of suites and variants have at most 64 ASCII letters, digits, `.`, `_`, and `-`, and start with a letter or a digit.
 - **Name.** The name of a test is shown to people and tells two tests with one number apart. No test case is found by it, so a test may be renamed freely.
 - **Disabled.** A test that the source turns off has `"disabled":true` in the manifest and no line in the results, because the server refuses a file with a result for a test case that is switched off. A test that decides to skip while it runs stays active and has the outcome `SKIP`.
-- **Outcome.** The result of a test case is the worst of its parts: `ERROR`, then `FAIL`, then `PASS`; it is `SKIP` when every part was skipped. At most 200 parts are listed, failed ones first, and `part_count` is the number of all.
+- **Outcome.** The result of a test case is the worst of its parts: `ERROR`, then `FAIL`, then `PASS`; it is `SKIP` when every part was skipped. The parts are listed, failed ones first, as long as the line stays within the 1 MiB that the server reads, and `part_count` is the number of all.
 - **Retries.** A test that failed and passed when it was tried again is `PASS` with `"flaky":true` and its `attempts`. A pass that a failing attempt follows is a failure. A failed row of a parameterized test is no retry and stays a failure.
 - **Failures outside a test.** A failure of a hook, a class, a file, or the `conftest.py` of a folder is an `ERROR` of every test with a number that it surrounds, as the part `(outside the test)`. When there is none, the adapter warns. When JUnit runs again in the same JVM, only a test that ran and passed there loses such an error; one that did not run keeps it.
 - **Text.** Only the first line with text of a message is kept, at most 2,000 characters (500 in a part). Stack traces and the output of tests are never written, and a ledger ID in a message becomes `[id]`.

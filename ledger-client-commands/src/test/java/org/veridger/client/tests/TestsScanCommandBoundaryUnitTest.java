@@ -76,8 +76,8 @@ class TestsScanCommandBoundaryUnitTest {
         return Calls.writing(output, messages());
     }
 
-    private TestsScanCommand command(int maxTests) {
-        return new TestsScanCommand(ciClient, json, maxTests, new ScanConfiguration().languageDiscovery(),
+    private TestsScanCommand command() {
+        return new TestsScanCommand(ciClient, json, new ScanConfiguration().languageDiscovery(),
                 new SourceFiles(Files::list));
     }
 
@@ -114,19 +114,14 @@ class TestsScanCommandBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7689")
     @Test
-    @DisplayName("more tests than the limit are refused, those of all files counted together")
-    void limits() throws IOException {
+    @DisplayName("the tests of all files are counted together")
+    void theTestsOfAllFilesAreCounted() throws IOException {
         write("repo/AlphaTest.java", ALPHA);
         write("repo/sub/BetaTest.java", BETA);
         String repo = tmp.resolve("repo").toString();
         DefaultApplicationArguments root = new DefaultApplicationArguments("--root=" + repo);
 
-        assertThatThrownBy(() -> command(1).run(List.of(repo), root, call()))
-                .isInstanceOfSatisfying(CliException.class, refused -> {
-                    assertThat(refused.code()).isEqualTo(ClientErrorCode.TESTS_FILE_INVALID);
-                    assertThat(refused.arguments()).contains("tests.problem.TOO_MANY_CASES");
-                });
-        command(2).run(List.of(repo), root, call());
+        command().run(List.of(repo), root, call());
         assertThat(json.readTree(output.info()).path("tests").asInt()).isEqualTo(2);
     }
 
@@ -139,7 +134,7 @@ class TestsScanCommandBoundaryUnitTest {
         when(ciClient.upload(any(), any())).thenReturn("{\"ok\":true}");
 
         for (Path tokenFile : List.of(token, tmp.resolve("future.jwt"))) {
-            command(10).run(List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
+            command().run(List.of(source.toString()), new DefaultApplicationArguments("--root=" + tmp, "--ci", "--project=P",
                     "--oidc", "--oidc-token-file=" + tokenFile, "--url=https://example.test",
                     "--operation-key=scan-" + tokenFile.getFileName()), call());
         }
@@ -160,7 +155,7 @@ class TestsScanCommandBoundaryUnitTest {
             "--ci --project=P --oidc-token-file=t.jwt --operation-key=k", "--project=P"})
     @DisplayName("options that are wrong or do not go together are refused before a file is read")
     void optionsThatAreRefused(String options) {
-        TestsScanCommand withoutFiles = new TestsScanCommand(ciClient, json, 10, new ScanConfiguration().languageDiscovery(),
+        TestsScanCommand withoutFiles = new TestsScanCommand(ciClient, json, new ScanConfiguration().languageDiscovery(),
                 new SourceFiles(folder -> {
                     throw new AssertionError("the folder is read: " + folder);
                 }));
@@ -177,16 +172,16 @@ class TestsScanCommandBoundaryUnitTest {
         write("repo/sub/BetaTest.java", BETA);
         String repo = tmp.resolve("repo").toString();
 
-        command(10).run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
+        command().run(List.of(repo), new DefaultApplicationArguments("--root=" + repo, "--exclude=sub"), call());
         assertThat(json.readTree(output.info()).path("firstTests")).extracting(JsonNode::asString)
                 .containsExactly("demo.AlphaTest.a()");
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10).run(List.of(java.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + repo, "--lang=js,python"), call()));
         Path otherRoot = Files.createDirectories(tmp.resolve("other-root"));
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10).run(List.of(java.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(java.toString()),
                 new DefaultApplicationArguments("--root=" + otherRoot, "--exclude=AlphaTest.java"), call()));
         Path unsafe = write("repo/Beta\u200FTest.java", BETA);
-        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command(10).run(List.of(unsafe.toString()),
+        assertRefused(ClientErrorCode.TESTS_NO_FILES, () -> command().run(List.of(unsafe.toString()),
                 new DefaultApplicationArguments("--root=" + repo), call()));
     }
 
@@ -219,7 +214,7 @@ class TestsScanCommandBoundaryUnitTest {
                 return listing.toList().stream().onClose(open::decrementAndGet);
             }
         };
-        TestsScanCommand command = new TestsScanCommand(ciClient, json, 100,
+        TestsScanCommand command = new TestsScanCommand(ciClient, json,
                 new ScanConfiguration().languageDiscovery(), new SourceFiles(counting));
 
         command.run(List.of(tmp.resolve("deep").toString()), new DefaultApplicationArguments("--root=" + tmp), call());

@@ -342,16 +342,16 @@ class TestResultRowsTest {
         refusedInline(new ResultInput(B, "FAIL", true, null, null, null, null), at + ".flaky",
                 ValidationReason.EXISTS_ONLY_FOR, "PASS");
         refusedInline(new ResultInput(B, "PASS", true, 1, null, null, null), at + ".attempts",
-                ValidationReason.OUT_OF_RANGE, "2", Integer.toString(TestCaseResult.MAX_ATTEMPTS));
-        refusedInline(new ResultInput(B, "PASS", null, TestCaseResult.MAX_ATTEMPTS + 1, null, null, null), at + ".attempts",
-                ValidationReason.OUT_OF_RANGE, "1", Integer.toString(TestCaseResult.MAX_ATTEMPTS));
+                ValidationReason.OUT_OF_RANGE, "2", Integer.toString(Integer.MAX_VALUE));
+        refusedInline(new ResultInput(B, "PASS", null, 0, null, null, null), at + ".attempts",
+                ValidationReason.OUT_OF_RANGE, "1", Integer.toString(Integer.MAX_VALUE));
         refusedInline(new ResultInput(B, "PASS", null, null, -1L, null, null), at + ".duration_ms",
                 ValidationReason.OUT_OF_RANGE, "0", Long.toString(Long.MAX_VALUE));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7756")
     @Test
-    @DisplayName("the parts of an inline result are refused at their place: a wrong environment, a flaky failure, one given twice, one graver than the result, and more than a result may have")
+    @DisplayName("the parts of an inline result are refused at their place: a wrong environment, a flaky failure, one given twice, and one graver than the result")
     void wrongPartsOfAnInlineResultAreRefusedAtTheirPlace() {
         String at = "results[1].parts";
         PartInput one = new PartInput(null, "one", "PASS", null, null, null);
@@ -362,9 +362,6 @@ class TestResultRowsTest {
         refusedParts("PASS", List.of(one, one), at, ValidationReason.TEST_PARTS_DIFFER);
         refusedParts("PASS", List.of(new PartInput(null, "one", "FAIL", null, null, null)), at,
                 ValidationReason.TEST_PARTS_DIFFER);
-        refusedParts("PASS", IntStream.rangeClosed(0, TestCaseResult.MAX_PARTS)
-                .mapToObj(i -> new PartInput(null, "p" + i, "PASS", null, null, null)).toList(), at,
-                ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestCaseResult.MAX_PARTS));
     }
 
     private void refusedParts(String outcome, List<PartInput> parts, String path, ValidationReason reason, String... args) {

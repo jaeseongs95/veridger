@@ -82,7 +82,6 @@ import org.veridger.domain.value.Reason;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.VisibleText;
 import org.veridger.testformat.TestNames;
-import org.veridger.testformat.TestNdjsonReader;
 
 @VeridgerKind("UNIT")
 class TestSyncOperationBoundaryUnitTest {
@@ -256,7 +255,7 @@ class TestSyncOperationBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7794")
     @Test
-    @DisplayName("a call that names no suite or a wrong one, no tests or too many, or a suite beside a file is refused before anything is read")
+    @DisplayName("a call that names no suite or a wrong one, no tests, or a suite beside a file is refused before anything is read")
     void aWrongCallIsRefused() {
         List<TestInput> one = List.of(test("pkg.A.one()", C1));
         for (String blank : Arrays.asList(null, " ")) {
@@ -265,9 +264,7 @@ class TestSyncOperationBoundaryUnitTest {
         }
         refused(new TestSyncCommand("op", "p1", null, null, null, null, "-x", List.copyOf(one), null, "r"), "suite",
                 ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
-        refused(inline(null), "tests", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
-        refused(inline(null, IntStream.rangeClosed(0, TestSyncOperation.MAX_TESTS).mapToObj(i -> test("t" + i))
-                .toArray(TestInput[]::new)), "tests", ValidationReason.MUST_HOLD_ITEMS, "1", "200");
+        refused(inline(null), "tests", ValidationReason.REQUIRED);
         refused(new TestSyncCommand("op", "p1", null, null, null, null, "backend", null, null, "ing-1", null, "r"), "suite",
                 ValidationReason.EXISTS_ONLY_FOR, "tests");
         refused(new TestSyncCommand("op", "p1", null, null, null, null, null, null, null, "r"), "tests",
@@ -276,7 +273,7 @@ class TestSyncOperationBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7795")
     @Test
-    @DisplayName("a test is refused at its place: no name, no kind or a wrong one, a name given twice, a number of a wrong form, one twice, of another kind, and more than a test may have")
+    @DisplayName("a test is refused at its place: no name, no kind or a wrong one, a name given twice, a number of a wrong form, one twice, and one of another kind")
     void aWrongTestIsRefusedAtItsPlace() {
         refused(inline(null, test(" ")), "tests[0].name", ValidationReason.REQUIRED);
         refused(inline(null, test("\u202E")), "tests[0].name", ValidationReason.REQUIRED);
@@ -290,9 +287,6 @@ class TestSyncOperationBoundaryUnitTest {
         refused(inline(null, test("t", C1, C1)), "tests[0].case_ids", ValidationReason.LISTED_TWICE, C1);
         refused(inline(null, test("t", "DEMO-TC-INT-0001")), "tests[0].case_ids", ValidationReason.TEST_KIND_DIFFERS,
                 "DEMO-TC-INT-0001", "INT", "UNIT");
-        refused(inline(null, test("t", IntStream.rangeClosed(0, TestNdjsonReader.MAX_CASE_IDS)
-                .mapToObj("DEMO-TC-UNIT-1%03d"::formatted).toArray(String[]::new))), "tests[0].case_ids",
-                ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(TestNdjsonReader.MAX_CASE_IDS));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7796")
@@ -516,7 +510,7 @@ class TestSyncOperationBoundaryUnitTest {
     }
 
     private static String digest(String suite, TestInput... tests) {
-        return SuiteTests.of(suite, List.of(tests), TestSyncOperation.MAX_TESTS).digest();
+        return SuiteTests.of(suite, List.of(tests)).digest();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7810")

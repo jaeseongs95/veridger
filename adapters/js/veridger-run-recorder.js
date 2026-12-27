@@ -96,7 +96,6 @@ class RunRecorder {
     this._sources = new Map();
     /** the runs of each test, and the source file and titles it ran under */
     this._runs = new Map();
-    this._runCount = 0;
     /** the message of the first failure outside the tests that no test could take, or null */
     this._lostFailure = null;
     try {
@@ -181,10 +180,6 @@ class RunRecorder {
   }
 
   _addRun(entry, titles, attempt) {
-    if (this._runCount >= manifest.MAX_TESTS) {
-      throw new Error(`test result count exceeds limit ${manifest.MAX_TESTS}`);
-    }
-    this._runCount++;
     const fold = manifest.createFold();
     manifest.addAttemptToFold(fold, attempt);
     this._runs.get(entry).runs.push({ part: discover.testName(null, titles), ...manifest.finalizeFold(fold) });

@@ -176,12 +176,9 @@ class TestOperationsBoundaryTest {
         assertThat(TestRuns.source(AuthorId.of(AuthorId.OAUTH_PREFIX + "sub-1"))).isEqualTo(TestRunSource.OAUTH);
         assertThat(TestRuns.source(AUTHOR)).isEqualTo(TestRunSource.LOCAL);
 
-        // prepare() entries validation: empty, > MAX_RESULTS, null item (the fields of a result: TestResultRowsTest).
+        // prepare() entries validation: empty, null item (the fields of a result: TestResultRowsTest).
         assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(), "r")),
-                "results", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(TestResultsOperation.MAX_RESULTS));
-        List<ResultInput> tooMany = Collections.nCopies(TestResultsOperation.MAX_RESULTS + 1, pass("ACME-TC-UNIT-0001"));
-        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, tooMany, "r")),
-                "results", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(TestResultsOperation.MAX_RESULTS));
+                "results", ValidationReason.REQUIRED);
         assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
                 Collections.singletonList(null), "r")),
                 "results[0]", ValidationReason.REQUIRED);

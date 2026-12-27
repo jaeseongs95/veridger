@@ -3,7 +3,6 @@
 package org.veridger.application.read;
 
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -44,7 +43,6 @@ import org.springframework.validation.annotation.Validated;
 @RequiredArgsConstructor
 public class SearchService {
 
-    public static final int MAX_KEYWORDS = 20;
     public static final int MAX_KEYWORD_CHARS = 200;
 
     private static final List<String> ALLOWED_KINDS = Arrays.stream(SearchQueryRepository.Kind.values())
@@ -69,9 +67,9 @@ public class SearchService {
     }
 
     public record SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
-            @Size(max = MAX_KEYWORDS, message = "{reason.MUST_HOLD_ITEMS}") @Nullable List<@Nullable String> keywords,
-            @Nullable String match, @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom,
-            @Nullable String createdTo, @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
+            @Nullable List<@Nullable String> keywords, @Nullable String match,
+            @Nullable List<@Nullable String> excludeStates, @Nullable String createdFrom, @Nullable String createdTo,
+            @Nullable Number maxRows, @Nullable String cursor, @Nullable String milestone,
             @Nullable String milestoneId) {
 
         public SearchQuery(@Nullable String project, @Nullable List<@Nullable String> entities,
@@ -166,8 +164,7 @@ public class SearchService {
             if (versionScoped) {
                 return List.of();
             }
-            throw ValidationException.invalid("keywords", ValidationReason.MUST_HOLD_ITEMS, "1",
-                    Integer.toString(MAX_KEYWORDS));
+            throw ValidationException.invalid("keywords", ValidationReason.REQUIRED);
         }
         List<String> out = new ArrayList<>(raw.size());
         for (String kw : raw) {

@@ -7,9 +7,6 @@
 <!--/*@thymesVar id="auditNextHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="authMethods" type="java.util.List<org.veridger.domain.rule.OAuthClientAuthMethod>"*/-->
 <!--/*@thymesVar id="ceilingPruneRetentionText" type="java.lang.String"*/-->
-<!--/*@thymesVar id="ciListLimit" type="java.lang.Integer"*/-->
-<!--/*@thymesVar id="ciTokensCut" type="java.lang.Boolean"*/-->
-<!--/*@thymesVar id="ciTrustPoliciesCut" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="ciTokens" type="java.util.List<org.veridger.domain.model.CiToken>"*/-->
 <!--/*@thymesVar id="ciTrustPolicies" type="java.util.List<org.veridger.domain.model.OidcTrustPolicy>"*/-->
 <!--/*@thymesVar id="clientNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
@@ -711,7 +708,6 @@
     <div th:if="${#lists.isEmpty(ciTokens)}" class="empty-state">
       <p class="empty-state-title" th:text="#{ci.tokens.none}">No CI upload tokens have been issued yet.</p>
     </div>
-    <p th:if="${ciTokensCut}" class="hint" th:text="#{oauth.ci.cut(${ciListLimit})}">Only the newest 200 are shown.</p>
     <div th:if="${!#lists.isEmpty(ciTokens)}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{ci.tokens.title}">
       <table class="adaptive-table" role="table">
         <caption class="sr-only" th:text="#{ci.tokens.title}">Upload tokens</caption>
@@ -769,7 +765,6 @@
     <div th:if="${#lists.isEmpty(ciTrustPolicies)}" class="empty-state">
       <p class="empty-state-title" th:text="#{ci.oidc.none}">No OIDC trust policies have been registered yet.</p>
     </div>
-    <p th:if="${ciTrustPoliciesCut}" class="hint" th:text="#{oauth.ci.cut(${ciListLimit})}">Only the newest 200 are shown.</p>
     <div th:if="${!#lists.isEmpty(ciTrustPolicies)}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{ci.oidc.title}">
       <table class="adaptive-table" role="table">
         <caption class="sr-only" th:text="#{ci.oidc.title}">OIDC trust policies</caption>

@@ -331,7 +331,7 @@ class OAuthServicesBoundaryTest {
             assertThat(full.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
         }
 
-        // revokeSelectedFamilies validation: null, empty, only blanks, >200, partial revoke where one returns false
+        // revokeSelectedFamilies validation: null, empty, only blanks, partial revoke where one returns false
         assertThatThrownBy(() -> full.revokeSelectedFamilies(null, ACTOR))
                 .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> full.revokeSelectedFamilies(List.of(), ACTOR))
@@ -341,12 +341,6 @@ class OAuthServicesBoundaryTest {
         onlyBlanks.add("   ");
         assertThatThrownBy(() -> full.revokeSelectedFamilies(onlyBlanks, ACTOR))
                 .satisfies(refusal("family_ids", ValidationReason.REQUIRED));
-        List<String> tooMany = new ArrayList<>();
-        for (int i = 0; i <= 200; i++) {
-            tooMany.add("fam_" + i);
-        }
-        assertThatThrownBy(() -> full.revokeSelectedFamilies(tooMany, ACTOR))
-                .satisfies(refusal("family_ids", ValidationReason.MUST_HOLD_ITEMS, "1", "200"));
 
         when(tokens.revokeFamily(eq("fam_1"), any(), eq(ACTOR.value()), eq(OAuthRevocationReason.OWNER_REVOKED))).thenReturn(true);
         when(tokens.revokeFamily(eq("fam_2"), any(), eq(ACTOR.value()), eq(OAuthRevocationReason.OWNER_REVOKED))).thenReturn(false);

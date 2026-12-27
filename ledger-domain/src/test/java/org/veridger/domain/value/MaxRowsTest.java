@@ -45,19 +45,23 @@ class MaxRowsTest {
         assertThat(MaxRows.of(50.0f).value()).isEqualTo(50);
         assertThat(MaxRows.of(null)).isEqualTo(MaxRows.DEFAULT);
         assertThat(MaxRows.DEFAULT.value()).isEqualTo(50);
-        for (Number outOfRange : new Number[] {
-            0, -1, 1001, 0L, 1001L, 0.0, 1001.0, -5.0f, 1e20,
-            BigInteger.ZERO, BigInteger.valueOf(1001),
-            new BigInteger("18446744073709551666"),
-            new BigInteger("-18446744073709551566"),
-            BigDecimal.ZERO, new BigDecimal("1001"), new BigDecimal("1e100000")
+        for (Number notPositive : new Number[] {
+            0, -1, 0L, Long.MIN_VALUE, 0.0, -5.0f, -1e20,
+            BigInteger.ZERO, new BigInteger("-18446744073709551566"),
+            BigDecimal.ZERO, new BigDecimal("-1"), new BigDecimal("-1e100000")
         }) {
-            ValidationIssue issue = onlyIssue(Expect.invalid(() -> MaxRows.of(outOfRange)));
+            ValidationIssue issue = onlyIssue(Expect.invalid(() -> MaxRows.of(notPositive)));
             assertThat(issue.path()).isEqualTo("max_rows");
-            assertThat(issue.reason()).as("out of range: %s", outOfRange).isEqualTo(ValidationReason.OUT_OF_RANGE);
+            assertThat(issue.reason()).as("not positive: %s", notPositive).isEqualTo(ValidationReason.MUST_BE_POSITIVE);
         }
-        assertThatThrownBy(() -> new MaxRows(0)).satisfies(refusal("max_rows", ValidationReason.OUT_OF_RANGE, "1", "1000"));
-        assertThatThrownBy(() -> new MaxRows(1001)).satisfies(refusal("max_rows", ValidationReason.OUT_OF_RANGE, "1", "1000"));
+        assertThatThrownBy(() -> new MaxRows(0)).satisfies(refusal("max_rows", ValidationReason.MUST_BE_POSITIVE));
+        assertThat(MaxRows.of(1_000_000).value()).isEqualTo(1_000_000);
+        for (Number large : new Number[] {
+            Integer.MAX_VALUE, Long.MAX_VALUE, 1e20, 1e20f, new BigInteger("18446744073709551666"), new BigDecimal("1e100000")
+        }) {
+            assertThat(MaxRows.of(large).value()).as("every row there is: %s", large).isEqualTo(MaxRows.MAX);
+        }
+        assertThat(new MaxRows(Integer.MAX_VALUE).value()).isEqualTo(MaxRows.MAX);
         for (Number nonIntegral : new Number[] {
             50.5, 50.25f, Double.NaN, Float.NaN,
             Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,

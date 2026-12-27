@@ -6,10 +6,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -45,7 +48,7 @@ public class SearchQueryRepository {
 
         public Filter {
             kinds = Collections.unmodifiableSortedSet(new TreeSet<>(kinds));
-            keywords = List.copyOf(keywords);
+            keywords = keywords.stream().distinct().toList();
             excludeStatuses = Collections.unmodifiableSortedSet(new TreeSet<>(excludeStatuses));
             if (allowedProjects != null) {
                 TreeSet<ProjectId> sorted = new TreeSet<>(Comparator.comparing(ProjectId::value));
@@ -53,10 +56,18 @@ public class SearchQueryRepository {
                 allowedProjects = Collections.unmodifiableSortedSet(sorted);
             }
         }
+
+        private Filter withKeywords(List<String> some) {
+            return new Filter(project, kinds, some, match, excludeStatuses, createdFrom, createdTo, allowedProjects);
+        }
     }
 
     /** One found row. */
     public record Hit(Kind kind, String id, String projectId, String title, String state, Instant createdAt) {
+
+        private Object key() {
+            return List.of(kind, id);
+        }
     }
 
     /** Position after the last row of a page. */
@@ -67,6 +78,9 @@ public class SearchQueryRepository {
             .comparing(Hit::createdAt, Comparator.reverseOrder())
             .thenComparing(Hit::id, Comparator.reverseOrder())
             .thenComparing(hit -> hit.kind().name(), Comparator.reverseOrder());
+
+    /** How often one statement over every table names a keyword: once for each text column. */
+    private static final int KEYWORD_BINDINGS = 14;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -94,7 +108,28 @@ public class SearchQueryRepository {
         return KeysetPage.of(fetch(filter, maxRows.value() + 1, after, milestoneId), maxRows.value());
     }
 
+    /** The first rows; keywords that are too many for one statement are read in chunks. */
     private List<Hit> fetch(Filter filter, int limit, @Nullable Position after, @Nullable String milestoneId) {
+        List<List<String>> chunks = InLists.chunks(filter.keywords(), KEYWORD_BINDINGS);
+        if (chunks.size() < 2) {
+            return fetchOne(filter, limit, after, milestoneId);
+        }
+        if (filter.match() == KeywordMatch.ANY) {
+            return InLists.firstRows(chunks, chunk -> fetchOne(filter.withKeywords(chunk), limit, after, milestoneId),
+                    Hit::key, TIMED_ORDER, limit);
+        }
+        // a row has to be in the answer of every chunk, and the first rows of one chunk need not be those of the others
+        Map<Object, Hit> common = new LinkedHashMap<>();
+        fetchOne(filter.withKeywords(chunks.getFirst()), Integer.MAX_VALUE, after, milestoneId)
+                .forEach(hit -> common.put(hit.key(), hit));
+        for (List<String> chunk : chunks.subList(1, chunks.size())) {
+            common.keySet().retainAll(fetchOne(filter.withKeywords(chunk), Integer.MAX_VALUE, after, milestoneId).stream()
+                    .map(Hit::key).collect(Collectors.toSet()));
+        }
+        return common.values().stream().sorted(TIMED_ORDER).limit(limit).toList();
+    }
+
+    private List<Hit> fetchOne(Filter filter, int limit, @Nullable Position after, @Nullable String milestoneId) {
         List<String> selects = new ArrayList<>();
         boolean hasAfter = after != null;
         if (filter.kinds().contains(Kind.ISSUE)) {

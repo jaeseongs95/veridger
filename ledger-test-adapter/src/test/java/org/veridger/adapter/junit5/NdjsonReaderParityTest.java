@@ -47,7 +47,7 @@ class NdjsonReaderParityTest {
     }
 
     static Stream<Sample> tests() {
-        String numbers = IntStream.rangeClosed(1, ManifestFormat.MAX_CASE_IDS + 1).mapToObj("\"SHOP-TC-UNIT-%04d\""::formatted)
+        String numbers = IntStream.rangeClosed(1, 201).mapToObj("\"SHOP-TC-UNIT-%04d\""::formatted)
                 .collect(Collectors.joining(","));
         return Stream.of(
                 test("a plain test", true, "\"name\":\"a\",\"case_ids\":[\"SHOP-TC-UNIT-0001\"],\"framework\":\"junit5\","
@@ -65,7 +65,7 @@ class NdjsonReaderParityTest {
                 test("a name longer than the limit", false, "\"name\":\"" + "x".repeat(ManifestFormat.MAX_NAME_BYTES + 1) + "\""),
                 test("a number for the name", false, "\"name\":5"),
                 test("a kind in lower case", false, "\"name\":\"a\"", TEST.replace("UNIT", "unit")),
-                test("more numbers than the limit", false, "\"name\":\"a\",\"case_ids\":[" + numbers + "]"),
+                test("two hundred and one numbers", true, "\"name\":\"a\",\"case_ids\":[" + numbers + "]"),
                 test("a number of another kind", false, "\"name\":\"a\",\"case_ids\":[\"SHOP-TC-INT-0001\"]"),
                 test("one number twice", false, "\"name\":\"a\",\"case_ids\":[\"SHOP-TC-UNIT-0001\",\"SHOP-TC-UNIT-0001\"]"),
                 test("a flag that is a text", false, "\"name\":\"a\",\"disabled\":\"true\""),
@@ -90,21 +90,11 @@ class NdjsonReaderParityTest {
                 file("one number on two tests", true, false, ManifestFiles.HEADER
                         + TEST + "\"name\":\"a\",\"case_ids\":[\"SHOP-TC-UNIT-0001\"]}\n"
                         + TEST + "\"name\":\"b\",\"case_ids\":[\"SHOP-TC-UNIT-0001\"]}\n"),
-                file("more numbers on all tests than a file may link", true, false, ManifestFiles.HEADER + tooManyNumbers()),
                 file("a vertical tab between tokens", true, false,
                         ManifestFiles.HEADER + TEST.replace(",\"kind\"", ",\u000B\"kind\"") + "\"name\":\"a\"}\n"),
                 file("two objects split by a lone CR", true, false,
                         ManifestFiles.HEADER + TEST + "\"name\":\"a\"}\r" + TEST + "\"name\":\"b\"}\n"),
                 malformedUtf8());
-    }
-
-    /** Tests that each link as many numbers as a test may, with one number more in all than a file may link. */
-    private static String tooManyNumbers() {
-        int tests = ManifestFormat.MAX_TESTS / ManifestFormat.MAX_CASE_IDS;
-        return IntStream.rangeClosed(0, tests).mapToObj(test -> TEST + "\"name\":\"%d\",\"case_ids\":[%s]}\n".formatted(test,
-                IntStream.rangeClosed(1, test == tests ? 1 : ManifestFormat.MAX_CASE_IDS)
-                        .mapToObj(n -> "\"SHOP-TC-UNIT-%04d\"".formatted(test * ManifestFormat.MAX_CASE_IDS + n))
-                        .collect(Collectors.joining(",")))).collect(Collectors.joining());
     }
 
     static Stream<Sample> headers() {
@@ -125,7 +115,7 @@ class NdjsonReaderParityTest {
     }
 
     static Stream<Sample> results() {
-        String parts = IntStream.rangeClosed(0, ManifestFormat.MAX_PARTS).mapToObj("{\"name\":\"%d\",\"outcome\":\"PASS\"}"::formatted)
+        String parts = IntStream.rangeClosed(0, 200).mapToObj("{\"name\":\"%d\",\"outcome\":\"PASS\"}"::formatted)
                 .collect(Collectors.joining(","));
         return Stream.of(
                 result("a plain result", true, "\"outcome\":\"FAIL\",\"attempts\":2,\"duration_ms\":5,\"message\":\"m\""),
@@ -158,13 +148,13 @@ class NdjsonReaderParityTest {
                 result("a flaky part of a pass that is not", false, "\"outcome\":\"PASS\",\"part_count\":1,\"parts\":["
                         + "{\"name\":\"a\",\"outcome\":\"PASS\",\"flaky\":true}]"),
                 result("a part that is no object", false, "\"outcome\":\"PASS\",\"part_count\":1,\"parts\":[1]"),
-                result("more parts than the limit", false, "\"outcome\":\"PASS\",\"part_count\":201,\"parts\":[" + parts + "]"),
+                result("two hundred and one parts", true, "\"outcome\":\"PASS\",\"part_count\":201,\"parts\":[" + parts + "]"),
                 result("a part with a name that is not cleaned", false,
                         "\"outcome\":\"PASS\",\"part_count\":1,\"parts\":[{\"name\":\"a \",\"outcome\":\"PASS\"}]"),
                 result("a flaky failure", false, "\"outcome\":\"FAIL\",\"flaky\":true"),
                 result("one attempt of a flaky pass", false, "\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":1"),
                 result("no attempt", false, "\"outcome\":\"PASS\",\"attempts\":0"),
-                result("more attempts than the limit", false, "\"outcome\":\"PASS\",\"attempts\":101"),
+                result("a hundred and one attempts", true, "\"outcome\":\"PASS\",\"attempts\":101"),
                 result("attempts as a long integer", false, "\"outcome\":\"PASS\",\"attempts\":" + "9".repeat(25)),
                 result("a negative duration", false, "\"outcome\":\"PASS\",\"duration_ms\":-1"),
                 result("no outcome", false, "\"message\":\"m\""),
@@ -192,12 +182,8 @@ class NdjsonReaderParityTest {
             samples.add(test("kind: " + kind, false, "\"name\":\"a\"",
                     TEST.replace("\"UNIT\"", kind.toString())));
         }
-        JsonNode linked = ContractVectors.of("linkedCases");
-        for (JsonNode entry : linked.required("accepted")) {
-            samples.add(linked(entry.required("name").asString(), true, entry));
-        }
-        for (JsonNode entry : linked.required("refused")) {
-            samples.add(linked(entry.required("why").asString(), false, entry));
+        for (JsonNode entry : ContractVectors.of("linkedCases").required("accepted")) {
+            samples.add(linked(entry.required("name").asString(), entry));
         }
         for (JsonNode name : ContractVectors.of("names").required("cases")) {
             samples.add(file("the cleaned name of: " + name.required("name").asString(), true, true, ManifestFiles.HEADER
@@ -284,8 +270,8 @@ class NdjsonReaderParityTest {
         return records.stream().filter(line -> !(line instanceof TestRecord.Header)).toList();
     }
 
-    private static Sample linked(String name, boolean accepted, JsonNode entry) {
-        return file("linked: " + name, true, accepted, ManifestFiles.HEADER + ContractVectors.linkedTests(entry).stream()
+    private static Sample linked(String name, JsonNode entry) {
+        return file("linked: " + name, true, true, ManifestFiles.HEADER + ContractVectors.linkedTests(entry).stream()
                 .map(test -> ManifestFormat.formatTest(test) + "\n").collect(Collectors.joining()));
     }
 
