@@ -24,9 +24,10 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -443,20 +444,27 @@ class AgentPipeTest {
         };
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         AgentPipe pipe = pipe(out, System.err, CallMemory.ofOneLargestCall(CallMemory.DEFAULT_WAIT), 2);
-        AtomicInteger threads = new AtomicInteger();
+        // the threads that a pipe starts are of the group of the thread that runs it, so only those of this pipe are counted
+        ThreadGroup ofThePipe = new ThreadGroup("the-pipe-of-this-test");
+        AtomicLong threads = new AtomicLong();
         // the end of the input is read when every message before it has been taken
         InputStream in = new SequenceInputStream(input(INITIALIZE, INITIALIZED, CALL, CALL.replace("7", "8"),
                 CALL.replace("7", "9")), new InputStream() {
                     @Override
                     public int read() {
-                        threads.set(pipe.threadsOfTheCalls());
+                        threads.set(Thread.getAllStackTraces().keySet().stream()
+                                .filter(thread -> thread.getThreadGroup() == ofThePipe
+                                        && thread.getName().startsWith("calls-to-the-server-"))
+                                .count());
                         allTaken.countDown();
                         return -1;
                     }
                 });
 
-        assertThat(pipe.run(in)).isZero();
+        FutureTask<Integer> run = new FutureTask<>(() -> pipe.run(in));
+        Thread.ofPlatform().group(ofThePipe).start(run);
 
+        assertThat(run.get(HANGS_SECONDS, TimeUnit.SECONDS)).isZero();
         assertThat(threads).hasValue(2);
         assertThat(out.toString(StandardCharsets.UTF_8).lines())
                 .containsExactlyInAnyOrder(BEGUN, RESULT, RESULT.replace("7", "8"), RESULT.replace("7", "9"));

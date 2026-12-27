@@ -4,6 +4,7 @@ package org.veridger.testformat;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
@@ -19,6 +20,9 @@ import org.veridger.domain.rule.CodeCoverage;
  * <p>Only numbers are kept: the names of the files tell the lines apart here and go nowhere.
  */
 public final class CoverageReports {
+
+    /** The byte order mark of UTF-8. */
+    private static final byte[] BYTE_ORDER_MARK = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
 
     private final Map<String, Map<Integer, Line>> files = new HashMap<>();
 
@@ -49,11 +53,12 @@ public final class CoverageReports {
      * @throws IngestFormatException when it is no such report or breaks its format, with the line
      */
     public void add(InputStream content, UnaryOperator<String> place) throws IOException {
-        content.mark(1);
-        int first = content.read();
+        content.mark(BYTE_ORDER_MARK.length + 1);
+        byte[] head = content.readNBytes(BYTE_ORDER_MARK.length + 1);
         content.reset();
-        // a byte order mark and an XML declaration are read by the parser of the XML
-        if (first == '<' || first == 0xEF) {
+        // XML and lcov may both begin with a byte order mark, which their readers pass over: what follows it tells them apart
+        int first = Arrays.mismatch(head, BYTE_ORDER_MARK) == BYTE_ORDER_MARK.length ? BYTE_ORDER_MARK.length : 0;
+        if (head.length > first && head[first] == '<') {
             CoverageXmlReader.read(content, this);
         } else {
             LcovReader.read(content, place, this);

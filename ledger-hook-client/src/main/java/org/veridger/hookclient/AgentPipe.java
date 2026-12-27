@@ -79,13 +79,8 @@ final class AgentPipe {
         this.err = err;
         this.memory = memory;
         this.calls = new ThreadPoolExecutor(callThreads, callThreads, IDLE_THREAD_SECONDS, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(), Thread.ofPlatform().daemon().factory());
+                new LinkedBlockingQueue<>(), Thread.ofPlatform().daemon().name("calls-to-the-server-", 1).factory());
         calls.allowCoreThreadTimeOut(true);
-    }
-
-    /** How many threads carry calls now. */
-    int threadsOfTheCalls() {
-        return calls.getPoolSize();
     }
 
     /** Carries the messages until the agent closes the input, and answers the exit code of the process. */
