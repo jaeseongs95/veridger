@@ -40,6 +40,9 @@ import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.TestResultsCommand;
+import org.veridger.application.write.TestResultsCommand.ResultInput;
+import org.veridger.application.write.TestSyncService;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
@@ -61,6 +64,7 @@ class DetailDialogsScriptTest {
     private final MilestoneService milestones;
     private final BatchService batch;
     private final AdrService adrs;
+    private final TestSyncService testSync;
 
     /** The browser of the tests. */
     @RegisterExtension
@@ -373,6 +377,64 @@ class DetailDialogsScriptTest {
 
         assertThat(refused).containsPattern("<dialog id=\"card-state\"[^>]*data-open-on-load=\"true\"")
                 .containsOnlyOnce("data-refusal");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-1")
+    @Test
+    @DisplayName("a test run page has the buttons of its shards and its details; each opens its card in a dialog that takes the "
+            + "focus, and Escape gives the focus back")
+    void theButtonsOfATestRunOpenItsCards() throws Exception {
+        String run = testRun(testsProject());
+        try (DevToolsBrowser browser = chrome.get().page(1280, 800)) {
+            signIn(browser);
+            browser.open(address("/tests/runs/" + run));
+
+            assertThat(headerButtons(browser)).containsExactly("card-shards-open", "card-details-open");
+            assertThat(browser.evaluate("document.querySelector('#card-shards-open .badge').textContent").asString())
+                    .isEqualTo("1");
+            assertThat(browser.evaluate("document.querySelectorAll('.detail-aside').length").asInt()).isZero();
+            for (String card : List.of("shards", "details")) {
+                assertThat(browser.evaluate("document.querySelector('#card-%s .card').checkVisibility()".formatted(card))
+                        .asBoolean()).as("%s is shown only in its open dialog", card).isFalse();
+                focus(browser, "card-" + card + "-open");
+                browser.press(Key.ENTER);
+                JsonNode opened = state(browser);
+                assertThat(texts(opened.get("open"))).containsExactly("card-" + card);
+                assertThat(opened.get("inside").asBoolean()).as("the focus in the dialog of " + card).isTrue();
+                browser.press(Key.ESCAPE);
+                JsonNode closed = state(browser);
+                assertThat(texts(closed.get("open"))).isEmpty();
+                assertThat(closed.get("focus").asString()).isEqualTo("card-" + card + "-open");
+            }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-2")
+    @Test
+    @DisplayName("without the script the cards of a test run follow its results in the order of the buttons, with their content "
+            + "in the page")
+    void withoutTheScriptTheCardsOfATestRunFollowTheResults() throws Exception {
+        Seeded project = testsProject();
+        String run = testRun(project);
+        Browser owner = Browser.signedIn(mvc);
+
+        String html = owner.perform(owner.get("/tests/runs/" + run).header(HttpHeaders.ACCEPT_LANGUAGE, "en"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(html).doesNotContain("detail-aside").containsSubsequence("class=\"detail-main\"", "A result of the run",
+                "<dialog id=\"card-shards\"", "Shard 1", "<dialog id=\"card-details\"", "rk-dialogs", "</main>");
+    }
+
+    /** A published run of one result, in one shard, of a new milestone of the project; returns its number. */
+    private String testRun(Seeded project) {
+        grants.grant(new GrantService.GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_upload"), null,
+                null),
+                TestOwners.OWNER);
+        milestones.add(project.project(), "1.0.0", null);
+        String testCase = seeds.testCase(project, "UNIT", "A result of the run", "1.0.0");
+        return testSync.results(Seeds.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), project.project(), null,
+                "1.0.0", "rk-dialogs", "linux", List.of(new ResultInput(testCase, "PASS", false, 1, 5L, null, null)),
+                Seeds.REASON)).runId();
     }
 
     /** A decision record that a newer one superseded. */

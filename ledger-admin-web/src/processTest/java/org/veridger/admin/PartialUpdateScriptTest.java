@@ -61,7 +61,7 @@ class PartialUpdateScriptTest {
                 <details id="more"><summary>More</summary><form id="note-form" method="post" action="page.html">${hidden}
                   <input id="note" name="note"><button type="submit">Save the note</button></form></details>
                 <div style="height: 1200px"></div>
-                <div class="detail-layout" data-parts><section id="facts"><p>Facts</p></section>
+                <div class="record-detail" data-parts><section id="facts"><p>Facts</p></section>
                   <section id="rows"><ul>${rows.map((row) => `<li>${row}</li>`).join("")}</ul>
                     <a id="next" href="page.html?q=${q}&amp;page=2">Next</a></section></div>
                 <dialog id="modal-add" class="modal-dialog" ${refused ? 'data-open-on-load="true"' : ""}><div class="modal-body">
