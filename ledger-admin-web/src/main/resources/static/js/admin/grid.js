@@ -5,10 +5,10 @@
 // narrow screen. Strict CSP: no eval, no inline style attribute in the markup, no <style> element.
 //
 // The width a column asks for comes from its content, measured in the font the page draws it with: the longest word that
-// must not be cut, a badge or a button kept whole, an id kept on one line, the buttons of an action column side by side, and
+// must not be cut, a badge, a button or the number of a record kept whole, an id kept on one line, the buttons of an action column side by side, and
 // the space Tabulator puts around a header title and a cell. The grid sets the widths of its columns itself, so that they
 // fill it: the room left over is shared out, and a crowded grid on a desktop shrinks its columns in steps (first a long word
-// of a long text is broken, then an id may wrap, then a row of buttons, and at last any word is broken onto two lines; a
+// of a long text is broken, then an id that is not the number of a record may wrap, then a row of buttons, and at last any word is broken onto two lines; a
 // title of a column, a badge and a button stay whole). The columns that still do not fit are collapsed: their content moves, with its title, into a list under the cells of its row. A column
 // the owner widens takes the room of the others. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom
 // level or a window size that changes the width of the grid lays the columns out again. The rows and the headers stay the
@@ -134,8 +134,9 @@ const NARROWEST = 24;
 // Text that may break anywhere (ids, addresses, hashes), and text that is not shown.
 const TOKEN_SELECTOR = ".cell-id, code, .code, .fingerprint, .session-id, kbd, samp, pre";
 const SKIPPED_SELECTOR = ".sr-only, .cell-label, [hidden], .verification-targets-full";
-// Elements kept whole on one line.
-const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button, .time-part";
+// Elements kept whole on one line. The number of a record in a list is one of them: no step of a crowded grid may wrap it,
+// however wide the font of the reader's system draws it.
+const ATOMIC_SELECTOR = ".badge, button, a.button, summary.button, .time-part, .results-table .cell-id > a";
 const ACTION_GROUP_SELECTOR = ".project-actions, .action-btn-group";
 
 function resolveReadyIfIdle() {

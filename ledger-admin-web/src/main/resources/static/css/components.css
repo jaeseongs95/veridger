@@ -2897,9 +2897,9 @@
     overflow-wrap: anywhere;
   }
 
+  /* the number of a record stays on one line: grid.js gives its column that width in every step */
   .results-table .veridger-grid [data-vg-cell].cell-id > a {
-    white-space: normal;
-    overflow-wrap: anywhere;
+    white-space: nowrap;
   }
 
   [data-vg-cell].cell-title > a {
