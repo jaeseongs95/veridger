@@ -128,6 +128,11 @@ class ProjectAttributesBoundaryTest {
         DefinitionCommand noopCmd = new DefinitionCommand("tags", null, null, "   ", "   ",
                 null, null, null, null, null, null, null, "   ", 3L);
         assertThat(service.define(noopCmd, OWNER)).isEqualTo(existingCode);
+        DefinitionCommand staleNoopCmd = new DefinitionCommand("tags", null, null, "   ", "   ",
+                null, null, null, null, null, null, null, "   ", 2L);
+        assertThatThrownBy(() -> service.define(staleNoopCmd, OWNER))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
         verify(attrs, never()).updateDefinition(any(), anyLong());
 
         // 4. Existing CODE definition inUse prevents changing type, codeGroup, or multi -> non-multi.
