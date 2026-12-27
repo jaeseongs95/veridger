@@ -37,7 +37,7 @@ public final class Deprecations {
                             "java -jar ledger-server-tool.jar")),
                     // still accepted in the configuration and no longer read
                     Stream.of("ledger.tests.ingest.staged-per-author", "ledger.tests.ingest.staged-per-project",
-                                    "ledger.mcp.max-sessions")
+                                    "ledger.mcp.max-sessions", "ledger.attachments.max-open-per-owner")
                             .map(setting -> new Deprecation(Kind.SETTING, setting, "18.2.0", "none (no limit)")))).toList());
 
     private final List<Deprecation> entries;

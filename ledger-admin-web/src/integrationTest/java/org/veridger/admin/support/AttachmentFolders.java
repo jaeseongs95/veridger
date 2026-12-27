@@ -39,7 +39,7 @@ public abstract class AttachmentFolders {
     /** Makes a key in the key folder as the CLI makes it; returns its id. */
     static String newKey(Path directory, Path keyDirectory) {
         AttachmentProperties properties = new AttachmentProperties(directory, keyDirectory, "placeholder",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4, DataSize.ofMegabytes(64),
+                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64),
                 Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
         PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
         return new AttachmentKeys(properties, files, new SecureRandom()).create();

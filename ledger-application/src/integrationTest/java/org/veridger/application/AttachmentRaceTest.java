@@ -235,24 +235,13 @@ class AttachmentRaceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8045")
     @Test
-    @DisplayName("(c): an artifact_begin that comes while the one before it, which takes the last room, is not committed yet waits for it and is refused with ARTIFACT_LIMIT: the open uploads of one author, and the staging budget of all authors")
+    @DisplayName("(c): an artifact_begin that comes while the one before it, which takes the last room, is not committed yet waits for it and is refused with ARTIFACT_LIMIT: the staging budget of all authors")
     void aBeginWaitsForTheOneThatTakesTheLastRoom(Scenario s) throws Exception {
         UploadService service = s.bean(UploadService.class);
         UploadStagingRepository uploads = s.bean(UploadStagingRepository.class);
         AttachmentProperties properties = s.bean(AttachmentProperties.class);
 
-        // 1) one author, with room for one more open upload
-        String actor = s.actorWith("issue");
-        int maxOpen = properties.maxOpenPerOwner();
-        for (int i = 1; i < maxOpen; i++) {
-            service.begin(actor, Uploads.begin(Uploads.body(64, 3000L + i)));
-        }
-        LedgerException tooMany = refusedBehind(s, actor, Uploads.begin(Uploads.body(64, 3100L)), actor,
-                Uploads.begin(Uploads.body(64, 3200L)));
-        assertThat(tooMany.details().get("limit")).containsExactly("open-uploads");
-        assertThat(uploads.countOpenBundles(actor)).isEqualTo(maxOpen);
-
-        // 2) two authors, whose bundles each take more than half of what is left of the budget
+        // two authors, whose bundles each take more than half of what is left of the budget
         long remaining = properties.stagingBudgetBytes().toBytes() - uploads.quotaCounters().stagingBytes();
         List<BeginFile> overHalf = filesOf(remaining / 2L + 1L, properties.maxFileBytes().toBytes());
         String ownerA = s.actorWith("issue");
@@ -261,8 +250,8 @@ class AttachmentRaceTest {
             LedgerException overBudget = refusedBehind(s, ownerA, Uploads.beginBundle("begin-stage-a-" + Scenario.uuid(), overHalf),
                     ownerB, Uploads.beginBundle("begin-stage-b-" + Scenario.uuid(), overHalf));
             assertThat(overBudget.details().get("limit")).containsExactly("staging-budget");
-            assertThat(uploads.countOpenBundles(ownerA)).isEqualTo(1);
-            assertThat(uploads.countOpenBundles(ownerB)).isZero();
+            assertThat(s.uploadStagingCountForOwner(ownerA)).isEqualTo(overHalf.size());
+            assertThat(s.uploadStagingCountForOwner(ownerB)).isZero();
         } finally {
             // the budget is shared by every test of the context
             s.ctx().jdbc().sql("DELETE FROM upload_staging WHERE owner IN (?, ?)").params(ownerA, ownerB).update();

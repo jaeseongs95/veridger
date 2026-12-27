@@ -58,7 +58,7 @@ class AttachmentPanelsUnitTest {
     @DisplayName("ATA-PANEL-01: overall bundle state picks first available TEXT/DOWNLOAD file instead of masking with first UNAVAILABLE file")
     void mixedBundlePicksAvailableFileState(@TempDir Path work) {
         AttachmentProperties properties = new AttachmentProperties(work.resolve("att"), work.resolve("keys"), "k1",
-                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), 4,
+                DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10),
                 DataSize.ofMegabytes(64), Duration.ofMinutes(10), Duration.ofHours(24), Duration.ofMinutes(1));
         PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
         AttachmentKeys keys = new AttachmentKeys(properties, files, new SecureRandom());

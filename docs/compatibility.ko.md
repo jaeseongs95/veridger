@@ -32,8 +32,9 @@
 없어집니다. 항목이 있어야 하는 목록이 비어 있으면 개수의 범위가 아니라 인자가 필요하다는 이유로 거부합니다. 남은 숫자는 크기나
 형식을 정하거나, 로그인하지 않고 닿을 수 있는 것(OAuth 클라이언트 동적 등록)에 속합니다. 프로젝트 하나에 대기 테스트 파일 하나라는
 상한과 서버의 MCP 세션 1000개라는 상한도 없어졌고, 작성자 한 명의 대기 테스트 파일 수와 호출자 한 명의 MCP 세션 수에도 상한이
-없습니다. 설정 `ledger.tests.ingest.staged-per-author`, `ledger.tests.ingest.staged-per-project`, `ledger.mcp.max-sessions`는 계속
-받지만 더는 읽지 않으며 지원 중단 예정입니다.
+없습니다. 작성자 한 명이 열어 두는 업로드 수의 상한도 `details.limit` 값 `open-uploads`와 함께 없어졌습니다. 설정
+`ledger.tests.ingest.staged-per-author`, `ledger.tests.ingest.staged-per-project`, `ledger.mcp.max-sessions`,
+`ledger.attachments.max-open-per-owner`는 계속 받지만 더는 읽지 않으며 지원 중단 예정입니다.
 
 18.2.0은 소유자의 결정으로 테스트케이스를 연결하던 옛 방법도 바꿉니다. `ledger_link`의 연결 종류 `test_case_spec`,
 `ledger_test_case_save`와 `op=test_case_save`의 `spec_ids`, 배치 연산 `op=test_scope`, `ledger_tests`의 `scope` 보기와 그 선택자입니다.

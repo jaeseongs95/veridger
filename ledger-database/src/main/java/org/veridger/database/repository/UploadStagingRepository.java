@@ -167,12 +167,6 @@ public class UploadStagingRepository {
                 .param(attachmentId).query(MAPPER).list();
     }
 
-    /** Open bundles of {@code owner} (one begin creates one or more rows under the same {@code attachment_id}). */
-    public long countOpenBundles(String owner) {
-        return jdbc.sql("SELECT COUNT(DISTINCT attachment_id) FROM upload_staging WHERE owner = ? AND state = ?")
-                .param(owner).param(UploadState.STAGING.name()).query(Long.class).single();
-    }
-
     /** The sum that {@link QuotaCounters#stagingBytes()} counts: a scan of the open rows, for the check that compares the two. */
     public long declaredOpenBytes() {
         return jdbc.sql("SELECT COALESCE(SUM(declared_size), 0) FROM upload_staging WHERE state = ?")

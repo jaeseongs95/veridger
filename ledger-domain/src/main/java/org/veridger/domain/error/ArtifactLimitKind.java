@@ -16,8 +16,7 @@ public enum ArtifactLimitKind {
     MANIFEST_SIZE("manifest-size", false),
     CHUNK_COUNT("chunk-count", false),
     ATTACHMENT_BUDGET("attachment-budget", false),
-    STAGING_BUDGET("staging-budget", true),
-    OPEN_UPLOADS("open-uploads", true);
+    STAGING_BUDGET("staging-budget", true);
 
     /** Wire value stored under {@link ArtifactRetry#LIMIT_KEY}. */
     private final String wireValue;
