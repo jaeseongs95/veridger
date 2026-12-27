@@ -74,6 +74,17 @@ Quality Gate가 지키는 80%의 최저선만 있으며, 이 값을 넘긴 것�
 | `python-manifest.ndjson`, `python-results.ndjson` | pytest 어댑터의 시험을 실행하는 같은 태스크 |
 | `scripts-manifest.ndjson`, `scripts-results.ndjson` | `.github/scripts`에 있는 Python 스크립트의 시험을 실행하는 같은 태스크 |
 
+JavaScript 리포터를 실제 Jest와 Vitest에서 돌리는 시험은 그 패키지가 필요해서 Gradle 태스크가 실행하지 않습니다. CI가 실행하며, 아래
+명령은 `frameworks-*.ndjson` 파일 두 개를 남깁니다. 고정한 판본의 패키지를 `ledger-test-adapter/build` 아래에 설치합니다.
+
+```sh
+VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson \
+VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson VERIDGER_SUITE=frameworks \
+node --test --test-reporter=spec --test-reporter-destination=stdout \
+  --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
+  ledger-test-adapter/src/frameworks/test_frameworks.js
+```
+
 테스트케이스 번호가 없는 시험이 있으면 `check`가 실패합니다. 그런 시험의 결과는 장부에 남지 않기 때문입니다.
 
 전송 과정에서 장부 쓰기 권한이 필요 없는 부분은 명령 하나, `veridgerSend`가 맡습니다. 이 명령은 설치된 `ledger-cli.jar`를 부릅니다.

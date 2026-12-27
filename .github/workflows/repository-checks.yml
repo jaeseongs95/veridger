@@ -204,6 +204,16 @@ jobs:
         if: matrix.group == 'core'
         run: node adapters/js/test_adapters.js
 
+      - name: Configure npm Nexus mirror
+        if: matrix.group == 'core'
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
+      - name: Run the JS adapter with every supported version of Jest and Vitest
+        if: matrix.group == 'core'
+        shell: bash
+        run: node --test ledger-test-adapter/src/frameworks/test_frameworks.js
+
       - name: Check Public Commit Message Hygiene
         if: matrix.group == 'core'
         env:
@@ -414,6 +424,16 @@ jobs:
         run: |
           node adapters/js/test_adapters.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Configure npm Nexus mirror
+        if: matrix.group == 'core'
+        shell: bash
+        run: bash .github/scripts/configure-nexus-npm-mirror.sh
+
+      - name: Run the JS adapter with every supported version of Jest and Vitest
+        if: matrix.group == 'core'
+        shell: bash
+        run: node --test ledger-test-adapter/src/frameworks/test_frameworks.js
 
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0

@@ -1,0 +1,8 @@
+{
+  "name": "veridger-jest-30",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "jest": "30.5.2"
+  }
+}

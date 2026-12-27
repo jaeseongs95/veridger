@@ -1,0 +1,8 @@
+{
+  "name": "veridger-vitest-4",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "devDependencies": {
+    "vitest": "4.1.12"
+  }
+}

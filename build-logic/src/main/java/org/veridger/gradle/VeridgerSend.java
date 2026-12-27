@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
 @UntrackedTask(because = "the ledger and the installed ledger-cli are no files of the build")
 public abstract class VeridgerSend extends DefaultTask {
 
-    private static final List<String> SUITES = List.of("java", "js", "python", "scripts");
+    private static final List<String> SUITES = List.of("java", "js", "python", "scripts", "frameworks");
 
     /** A file for the ledger and the command of ledger-cli that takes it. */
     private record LedgerFile(Path path, String command) {

@@ -257,6 +257,8 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript와 TypeScript
 
+리포터는 Jest 29와 30, Vitest 2, 3, 4, 5, Node.js 22의 `node:test`를 실제로 실행해 시험합니다.
+
 파일은 `adapters/js/`에 있고 의존성이 없습니다. 서로를 불러오므로 함께 복사하되 `test_adapters.js`, `test_jsx_samples.txt`, `sdk-calls.js`는 빼세요. 어댑터 자체를 시험하는 파일이라, 프로젝트 루트에서 목록을 수집하면 그 시험들이 프로젝트의 시험으로 들어갑니다. 폴더 안의 `package.json`이 이 파일들을 CommonJS로 정하므로, 프로젝트의 `package.json`에 `"type": "module"`이 있어도 불러올 수 있습니다.
 
 ```js
@@ -321,6 +323,8 @@ module.exports = {
 };
 ```
 
+Jest는 `beforeAll`, `beforeEach`, `afterEach`의 실패를 각 시험의 실패로 알립니다. 그래서 그런 시험은 `ERROR`가 아니라 `FAIL`입니다. `bail`로 끝날 때는 시작하지 않은 파일을 알려 주지 않으므로, 그 파일의 시험은 결과에 줄이 없습니다.
+
 ### Vitest
 
 `vitest.config.js`나 `vitest.config.ts`에 리포터를 경로로 지정합니다. import하지 않습니다. Vitest 2와 3은 설정이 import한 것을 함께 묶는데, 그렇게 묶인 리포터는 불러와지지 않습니다.
@@ -342,6 +346,8 @@ export default {
   }
 };
 ```
+
+Vitest는 `beforeEach`와 `afterEach`의 실패를 시험의 실패로 알립니다. 그래서 그런 시험은 `ERROR`가 아니라 `FAIL`입니다.
 
 ### `node:test`
 

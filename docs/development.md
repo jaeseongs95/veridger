@@ -78,6 +78,17 @@ takes: which test checks which test case, and the result of each case. A run sen
 | `python-manifest.ndjson`, `python-results.ndjson` | the same task, which runs the tests of the pytest adapter |
 | `scripts-manifest.ndjson`, `scripts-results.ndjson` | the same task, which runs the tests of the Python scripts in `.github/scripts` |
 
+The tests of the JavaScript reporters in real runs of Jest and Vitest need the packages of those, so no Gradle task runs them. The CI
+does, and this command leaves the two files `frameworks-*.ndjson`. It installs the locked packages below `ledger-test-adapter/build`:
+
+```sh
+VERIDGER_MANIFEST_OUT=build/veridger/frameworks-manifest.ndjson \
+VERIDGER_RESULTS_OUT=build/veridger/frameworks-results.ndjson VERIDGER_SUITE=frameworks \
+node --test --test-reporter=spec --test-reporter-destination=stdout \
+  --test-reporter=./adapters/js/veridger-node-reporter.js --test-reporter-destination=stdout \
+  ledger-test-adapter/src/frameworks/test_frameworks.js
+```
+
 A test without the number of a test case fails `check`, because the ledger would never hear of its result.
 
 One command, `veridgerSend`, does the part of the transfer that needs no right to write to the ledger. It calls the installed `ledger-cli.jar`:

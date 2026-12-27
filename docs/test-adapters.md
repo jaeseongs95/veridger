@@ -257,6 +257,8 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript and TypeScript
 
+The reporters are tested in real runs of Jest 29 and 30, Vitest 2, 3, 4 and 5, and `node:test` of Node.js 22.
+
 The files are in `adapters/js/` and have no dependencies. Copy them together, because they load each other, but leave out `test_adapters.js`, `test_jsx_samples.txt`, and `sdk-calls.js`: they test the adapters themselves, and a discovery from the root of your project would list those tests as yours. The `package.json` in the folder states that they are CommonJS, so they also load in a project whose own `package.json` has `"type": "module"`.
 
 ```js
@@ -321,6 +323,8 @@ module.exports = {
 };
 ```
 
+Jest reports a failed `beforeAll`, `beforeEach` or `afterEach` as a failure of each test itself, so such a test is `FAIL` and not `ERROR`. With `bail` it ends without a word on the files that it never started, so their tests have no line in the results.
+
 ### Vitest
 
 Name the reporter by its path in `vitest.config.js` or `vitest.config.ts`. Do not import it: Vitest 2 and 3 bundle what the configuration imports, and the bundled reporter does not load.
@@ -342,6 +346,8 @@ export default {
   }
 };
 ```
+
+Vitest reports a failed `beforeEach` or `afterEach` as a failure of the test itself, so the test is `FAIL` and not `ERROR`.
 
 ### `node:test`
 
