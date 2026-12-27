@@ -372,7 +372,7 @@ class TestScopeReviewTest {
         List<TestScopeRepository.Selector> selectors = scopes.selectors(owner);
 
         assertThatThrownBy(() -> move(s, task, other, batched))
-                .satisfies(refusal("project_id", ValidationReason.TEST_SCOPE_REDUCED, "1", "2", "0"));
+                .satisfies(refusal(batched ? "ops[0].project_id" : "project_id", ValidationReason.TEST_SCOPE_REDUCED, "1", "2", "0"));
 
         assertThat(s.task(task).projectId().value()).isEqualTo(s.projectId());
         assertThat(scopes.selectors(owner)).isEqualTo(selectors);

@@ -155,7 +155,7 @@ class TransitionLinkDeliverableEdgeTest {
 
         // Unknown relation kind in a batch exercises directionOf orElseThrow
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.Link("nonexistent_rel", i1.id(), i2.id(), Scenario.REASON, false))), "kind",
+                List.of(new BatchOpInput.Link("nonexistent_rel", i1.id(), i2.id(), Scenario.REASON, false))), "ops[0].kind",
                 ValidationReason.UNKNOWN_VALUE, "nonexistent_rel");
 
         // Duplicate link add -> NOTHING_CHANGES across all link kinds

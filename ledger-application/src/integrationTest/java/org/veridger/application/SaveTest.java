@@ -251,14 +251,14 @@ class SaveTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8698")
     @Test
-    @DisplayName("SVC-SAV-10: a key of another entity in a batch is refused with fields.<key> and op_index")
+    @DisplayName("SVC-SAV-10: a key of another entity in a batch is refused with ops[i].fields.<key> and op_index")
     void sav10_unknownKeyInABatchText(Scenario s) {
         List<BatchOpInput> ops = List.of(new BatchOpInput.Save("issue",
                 Fields.of(with(s.issueFields("t"), "purpose", "x")), Scenario.REASON, null, null));
         ValidationException e = (ValidationException) Expect.failure(
                 () -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e).satisfies(refusal("fields.purpose", ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "issue"));
+        assertThat(e).satisfies(refusal("ops[0].fields.purpose", ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "issue"));
         assertThat(e.details()).containsEntry("op_index", List.of("1")).containsEntry("op", List.of("save"));
         assertThat(s.issueCountInProject()).isZero();
     }

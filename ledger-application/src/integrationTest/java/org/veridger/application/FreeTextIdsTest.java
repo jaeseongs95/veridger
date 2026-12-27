@@ -75,9 +75,9 @@ class FreeTextIdsTest {
         LedgerException lowerSpec = Expect.failure(() -> create(s, "spec", spec.toLowerCase(Locale.ROOT),
                 s.specFields("sibling spec")), ConflictCode.DUPLICATE_KEY);
 
-        assertThat(lowerTask.args()).containsExactly("task " + task);
-        assertThat(sameTask.args()).containsExactly("task " + task);
-        assertThat(lowerSpec.args()).containsExactly("spec " + spec);
+        assertThat(lowerTask.args()).containsExactly("task", task);
+        assertThat(sameTask.args()).containsExactly("task", task);
+        assertThat(lowerSpec.args()).containsExactly("spec", spec);
         assertThat(s.taskCountInProject()).isEqualTo(1);
         assertThat(s.specCountInProject()).isEqualTo(1);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (?, ?)").param(task.toLowerCase(Locale.ROOT)).param(spec.toLowerCase(Locale.ROOT)).query(Long.class).single())

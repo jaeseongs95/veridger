@@ -74,8 +74,8 @@ class WriteSchemaTest {
         List<String> reviewer = input(session, "ledger_review").properties().get("to").allowed();
 
         assertThat(author).contains("OPEN", "RESOLVED", "PLANNED", "ACTIVE", "COMPLETED")
-                .doesNotContain("VERIFIED", "MET");
-        assertThat(reviewer).contains("VERIFIED", "MET");
+                .doesNotContain("VERIFIED");
+        assertThat(reviewer).contains("VERIFIED");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9937")

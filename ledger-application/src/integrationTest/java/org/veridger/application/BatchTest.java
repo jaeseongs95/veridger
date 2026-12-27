@@ -238,7 +238,7 @@ class BatchTest {
                 new BatchOpInput.Link("issue_task", i.id(), t1, Scenario.REASON, null),
                 new BatchOpInput.Link("issue_spec", i.id(), sp1, Scenario.REASON, null),
                 new BatchOpInput.Link("spec_task", sp1, t1, Scenario.REASON, null)));
-        assertThat(mixed.count()).isEqualTo(8);
+        assertThat(mixed.count()).isEqualTo(5);
 
         java.util.function.Function<String, List<BatchOpInput>> gatedOps = actor -> List.of(
                 new BatchOpInput.RecordDeliverable("issue", i.id(), "code_change", Scenario.ref('a'), Scenario.REASON,

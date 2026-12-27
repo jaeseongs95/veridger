@@ -5,14 +5,17 @@ package org.veridger.servertool.deploy;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.StringNode;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.core.ObjectReadContext;
+import tools.jackson.core.json.JsonFactory;
 
 /** Injectable loopback probe for a service {@code /healthz} endpoint. */
 @FunctionalInterface
 public interface HostUpdateHealthProbe extends AutoCloseable {
 
-    JsonMapper JSON = JsonMapper.shared();
+    /** The commands of the host updater run without the application context, so there is no mapper of Spring to use. */
+    JsonFactory JSON = new JsonFactory();
 
     /** Result of one {@code /healthz} check. */
     record ProbeResult(boolean up, String detail) {
@@ -43,8 +46,20 @@ public interface HostUpdateHealthProbe extends AutoCloseable {
         if (body == null) {
             return false;
         }
-        try {
-            return JSON.readTree(body).path("status") instanceof StringNode status && "UP".equals(status.stringValue());
+        try (JsonParser parser = JSON.createParser(ObjectReadContext.empty(), body)) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) {
+                return false;
+            }
+            boolean up = false;
+            while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                boolean status = "status".equals(parser.currentName());
+                JsonToken value = parser.nextToken();
+                if (status) {
+                    up = value == JsonToken.VALUE_STRING && "UP".equals(parser.getString());
+                }
+                parser.skipChildren();
+            }
+            return up && parser.nextToken() == null;
         } catch (JacksonException notJson) {
             return false;
         }

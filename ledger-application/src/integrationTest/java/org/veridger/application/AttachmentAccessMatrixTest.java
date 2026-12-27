@@ -90,8 +90,7 @@ class AttachmentAccessMatrixTest {
                 new Case("spec transition", s -> transition(s, "spec", s.newSpec("sp").id(), "ACTIVE", null)),
                 new Case("task transition", s -> transition(s, "task", s.newTask("t").id(), "ACTIVE", null)),
                 new Case("issue review", s -> {
-                    String id = s.newIssue("i").id();
-                    s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("issue", id, 1, "RESOLVED", Scenario.EVIDENCE));
+                    String id = s.resolvedIssue("i").id();
                     String attachment = upload(s, Scenario.REVIEWER);
                     s.bean(ReviewService.class).review(Scenario.REVIEWER, new TransitionCommand(Scenario.uuid(),
                             "issue", id, 2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null, attachment));

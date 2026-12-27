@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
+import jakarta.validation.constraints.Positive;
 import java.lang.annotation.Annotation;
 import java.util.List;
 import java.util.Locale;
@@ -44,11 +45,17 @@ public final class Expect {
             return bean.inconsistencies();
         }
         if (constraint instanceof Between range) {
-            String property = violation.getPropertyPath().toString().replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
-            return List.of(new ValidationIssue(range.path().isEmpty() ? property : range.path(), ValidationReason.OUT_OF_RANGE,
+            return List.of(new ValidationIssue(range.path().isEmpty() ? property(violation) : range.path(), ValidationReason.OUT_OF_RANGE,
                     List.of(Long.toString(range.min()), Long.toString(range.max()))));
         }
+        if (constraint instanceof Positive) {
+            return List.of(new ValidationIssue(property(violation), ValidationReason.MUST_BE_POSITIVE, List.of()));
+        }
         throw new AssertionError("a constraint that no test reads yet: " + constraint);
+    }
+
+    private static String property(ConstraintViolation<?> violation) {
+        return violation.getPropertyPath().toString().replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
     }
 
     /** Asserts that a record may not be stored, because of {@code reason} at {@code path}. */

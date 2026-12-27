@@ -27,7 +27,7 @@ class BatchOpKindTest {
                 "test_tag", "test_case_save");
         assertThat(BatchOpKind.TEST_CASE_SAVE.requiredKeys()).containsExactlyInAnyOrder("project_id", "reason");
         assertThat(BatchOpKind.TEST_CASE_SAVE.allowedKeys()).containsExactlyInAnyOrder("project_id", "reason", "id",
-                "expected_version", "kind", "title", "purpose", "preconditions", "inputs", "steps", "expected_result",
+                "expected_version", "kind", "title", "summary", "purpose", "preconditions", "inputs", "steps", "expected_result",
                 "postconditions", "environment", "priority", "tags", "state", "milestone_ids", "milestones", "spec_ids",
                 "op");
         assertThat(BatchOpKind.TEST_SCOPE.requiredKeys()).containsExactlyInAnyOrder("project_id", "entity", "id", "action",

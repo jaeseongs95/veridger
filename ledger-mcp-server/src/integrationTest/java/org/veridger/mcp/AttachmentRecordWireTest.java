@@ -200,7 +200,7 @@ class AttachmentRecordWireTest {
                 Calls.Op.recordDeliverable(seed.issue(), "missing-attachment"));
 
         session.refused("ledger_batch", Args.from(session.mapper(), batch).with("operationKey", key),
-                "ops[1].attachment_id", "must be a UUID");
+                "ops[1].attachment_id", "is required");
         assertThat(Ledger.receipts(context, key)).isZero();
     }
 
@@ -213,8 +213,8 @@ class AttachmentRecordWireTest {
         var review = Args.from(session.mapper(), Calls.Review.of("issue", seed.resolved(), 2, "VERIFIED",
                 reviewer));
         var before = Ledger.history(session, seed.project());
-        session.refused("ledger_review", review.with("evidence_uri", "D:/reports/verification.txt"), "evidence_uri",
-                "is not a known argument");
+        session.refused("ledger_review", review.with("evidence_uri", "D:/reports/verification.txt"), "attachment_id",
+                "is required");
         assertThat(Ledger.history(session, seed.project())).isEqualTo(before);
 
         String uploaded = Ledger.uploadEvidence(session, reviewer);
@@ -235,7 +235,7 @@ class AttachmentRecordWireTest {
         String attachment = Ledger.uploadEvidence(session, author);
         var call = Args.from(session.mapper(), Calls.RecordCase.of(seed.issue(), "observed", author))
                 .with("evidence", "D:/reports/trace.txt");
-        session.refused("ledger_record_case", call, "evidence", "is not a known argument");
+        session.refused("ledger_record_case", call, "attachment_id", "is required");
         assertThat(session.failed("artifact_read", AttachmentCalls.Read.of(attachment, reader)).code())
                 .isEqualTo(NOT_FOUND);
 

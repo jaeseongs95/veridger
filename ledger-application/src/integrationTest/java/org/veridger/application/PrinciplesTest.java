@@ -183,7 +183,7 @@ class PrinciplesTest {
         try (Stream<Path> files = Files.walk(Path.of("src", "main", "java"))) {
             List<String> makers = files.filter(file -> file.toString().endsWith(".java")).filter(file -> {
                 try {
-                    return Files.readString(file).contains("ConflictCode.VERSION_CONFLICT");
+                    return Files.readString(file).contains("ConflictException(ConflictCode.VERSION_CONFLICT");
                 } catch (java.io.IOException failure) {
                     throw new java.io.UncheckedIOException(failure);
                 }

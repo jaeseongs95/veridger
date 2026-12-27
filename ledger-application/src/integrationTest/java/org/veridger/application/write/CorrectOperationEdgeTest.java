@@ -238,7 +238,7 @@ class CorrectOperationEdgeTest {
 
         // BatchService invokes prepare() execute lambda on a malformed history row
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.Correct(badIssue, Scenario.REASON, null))), "issue_id",
+                List.of(new BatchOpInput.Correct(badIssue, Scenario.REASON, null))), "ops[0].issue_id",
                 ValidationReason.ISSUE_ID_FORMAT);
     }
 

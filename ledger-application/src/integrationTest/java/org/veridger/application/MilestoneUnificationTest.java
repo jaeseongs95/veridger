@@ -40,7 +40,6 @@ import org.veridger.application.write.BatchService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
-import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
@@ -272,7 +271,7 @@ class MilestoneUnificationTest {
         for (String name : List.of("한글/1.0", "release-2")) {
             SaveResult closed = saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                     Fields.of(s.issueFields("closed in " + name)), Scenario.REASON, name));
-            s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("issue", closed.id(), 1, "RESOLVED", Scenario.EVIDENCE));
+            s.deliver(Scenario.AUTHOR, closed.id(), Scenario.ref('a'));
             s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER,
                     s.move("issue", closed.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
         }

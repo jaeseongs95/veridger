@@ -108,7 +108,7 @@ class SqlBuilderRepositoryTest {
             assertPage(ctx.bean(HistoryQueryRepository.class).idsOfEntity(HistoryEntity.ISSUE, first.id().value(), 0,
                     rows), max);
             assertPage(ctx.bean(HistoryQueryRepository.class).positions(ofTheIssue, rows, DateQuery.NONE, null), max);
-            calls += 9;
+            calls += 8;
         }
         assertThat(ctx.spy().statements()).hasSize(calls).allMatch(sql -> sql.endsWith(CLAUSE));
     }

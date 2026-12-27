@@ -181,9 +181,10 @@ class HistoryOwnerReadTest {
             HistoryEntry unique = insert(own, HistoryEntity.SPEC_TASK, spec + "|" + code + "-U", null, null, null);
             JdbcClient jdbc = own.jdbc();
             own.txVoid(() -> {
-                SchemaFiles.statements("__history_owner_key.sql", "owner_key IS NULL")
+                // the statements of these rows only: those about the release criteria need tables that a later file drops
+                SchemaFiles.statements("__history_owner_key.sql", "entity = 'SPEC_TASK' AND owner_key IS NULL")
                         .forEach(statement -> jdbc.sql(statement).update());
-                SchemaFiles.statements("__query_tuning_indexes_and_history_project.sql", "project_id IS NULL")
+                SchemaFiles.statements("__query_tuning_indexes_and_history_project.sql", "entity = 'SPEC_TASK' AND project_id IS NULL")
                         .forEach(statement -> jdbc.sql(statement).update());
             });
 

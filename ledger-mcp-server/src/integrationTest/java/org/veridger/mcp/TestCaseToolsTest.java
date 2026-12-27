@@ -786,9 +786,9 @@ class TestCaseToolsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9680")
     @Test
-    @DisplayName("TCM-MCP-10: ledger_test_sync links the union of milestone_id, milestone, milestone_ids and milestones; 50 "
-            + "milestones in all are taken, 51 or 2000 copies of one name are refused on milestone_ids before any lookup")
-    void syncLinksTheUnionOfItsMilestonesUpToFifty(McpSession session, Scenario scenario) {
+    @DisplayName("TCM-MCP-10: ledger_test_sync links the union of milestone_id, milestone, milestone_ids and milestones, "
+            + "50 in all, and takes 2000 copies of one name as that one milestone")
+    void syncLinksTheUnionOfItsMilestones(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         MilestoneService milestones = scenario.bean(MilestoneService.class);
         List<String> names = java.util.stream.IntStream.rangeClosed(1, 50).mapToObj(i -> "U" + i).toList();
@@ -813,15 +813,8 @@ class TestCaseToolsTest {
                 "suite", SUITE, "tests", tests), WriteOutputs.TestSynced.class);
         assertThat(fifty.milestoneIds()).hasSize(50);
 
-        ToolError fiftyOne = session.failed("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
-                "milestone_id", a, "milestone", "U2", "milestone_ids", ids, "milestones", names.subList(25, 50),
-                "suite", SUITE, "tests", tests));
-        assertThat(fiftyOne.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(fiftyOne.issues()).extracting(ToolError.Issue::path).containsExactly("milestone_ids");
-
-        ToolError copies = session.failed("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
-                "milestones", java.util.Collections.nCopies(2000, "U1"), "suite", SUITE, "tests", tests));
-        assertThat(copies.code()).isEqualTo("VALIDATION_FAILED");
-        assertThat(copies.issues()).extracting(ToolError.Issue::path).containsExactly("milestone_ids");
+        WriteOutputs.TestSynced copies = session.ok("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
+                "milestones", java.util.Collections.nCopies(2000, "U1"), "suite", SUITE, "tests", tests), WriteOutputs.TestSynced.class);
+        assertThat(copies.milestoneIds()).containsExactly(a);
     }
 }

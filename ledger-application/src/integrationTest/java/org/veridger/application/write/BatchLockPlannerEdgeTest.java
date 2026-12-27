@@ -429,6 +429,7 @@ class BatchLockPlannerEdgeTest {
     @DisplayName("a batch rename by the milestone id to a name with Unicode white space around it stores the stripped name, which its items then read; a change by the name with such white space finds the milestone by the stripped name")
     void renameWithUnicodeWhiteSpaceRenamesTheMilestone(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_update");
+        s.ensureMilestone("M-WS");
         String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("of the milestone")), Scenario.REASON, "M-WS")).id();
         var repository = s.bean(org.veridger.database.repository.MilestoneRepository.class);

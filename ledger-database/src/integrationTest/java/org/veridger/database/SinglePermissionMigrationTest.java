@@ -63,10 +63,10 @@ class SinglePermissionMigrationTest {
         return jdbc;
     }
 
-    /** The migration of a release whose last file is V65. */
+    /** The migration of a release whose last file is V72, which closes the grants of the release criteria that V65 has made. */
     private SchemaMigrator migrator(SchemaCopy schema) {
         return SchemaFiles.migrator(schema.dataSource(), schema.name(),
-                SchemaFiles.shippedUpTo(temp.resolve("v65"), 65).toUri().toString(), NOW);
+                SchemaFiles.shippedUpTo(temp.resolve("v72"), 72).toUri().toString(), NOW);
     }
 
     private static void insert(JdbcClient jdbc, long id, String author, String scope, String token,
@@ -105,7 +105,7 @@ class SinglePermissionMigrationTest {
             // behind the largest id: the file brings it up first
             jdbc.sql("UPDATE id_counter SET issued_no = 12 WHERE name = 'SESSION_GRANT'").update();
 
-            assertThat(migrator(schema).migrate()).containsExactly(65);
+            assertThat(migrator(schema).migrate()).startsWith(65).endsWith(72);
 
             List<SessionGrant> live = live(jdbc, "claude:a");
             assertThat(live).extracting(SessionGrant::scope).containsExactlyInAnyOrderElementsOf(

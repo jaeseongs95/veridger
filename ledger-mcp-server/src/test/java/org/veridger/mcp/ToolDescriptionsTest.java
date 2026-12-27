@@ -314,8 +314,7 @@ class ToolDescriptionsTest {
         assertThat(ko("param.milestone")).contains("ledger_search", "NOT_FOUND");
         assertThat(en("param.milestone_filter_id")).contains("milestone_id", "same milestone", "NOT_FOUND");
         assertThat(ko("param.milestone_filter_id")).contains("milestone_id", "같은 마일스톤", "NOT_FOUND");
-        assertThat(en("tool.ledger_search")).contains("milestone needs project", "Omit project", "newest first",
-                "archived milestones", "no creation time");
+        assertThat(en("tool.ledger_search")).contains("milestone needs project", "Omit project", "newest first");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6610")
@@ -415,14 +414,14 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6616")
     @Test
-    @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_stats leaves out archived milestones; ledger_attention covers all three entity kinds")
+    @DisplayName("MCR-014: ledger_projects matches a display_name as a case-insensitive substring; ledger_stats counts by state and by severity; ledger_attention covers all three entity kinds")
     void listAndStatsTexts() {
         assertThat(en("tool.ledger_projects")).contains("case-insensitive substring of display_name", "list all readable projects",
                 "open/total item counts");
         assertThat(ko("tool.ledger_projects")).contains("포함된 문구", "읽기 허용된 프로젝트를 모두 나열", "미완료·전체 항목 건수");
-        assertThat(en("tool.ledger_stats")).contains("archived milestones", "by state", "by severity", "per-UTC-day",
+        assertThat(en("tool.ledger_stats")).contains("by state", "by severity", "per-UTC-day",
                 "open/total item counts");
-        assertThat(ko("tool.ledger_stats")).contains("보관 처리한 마일스톤", "심각도별", "미완료·전체 항목 건수");
+        assertThat(ko("tool.ledger_stats")).contains("심각도별", "미완료·전체 항목 건수");
         for (Class<?> readinessRecord : List.of(ReadOutputs.ReadinessSummary.class, ReadOutputs.MilestoneSummary.class)) {
             assertThat(jsonNames(readinessRecord)).contains("open_issues", "total_issues", "open_specs", "total_specs",
                     "open_tasks", "total_tasks");
@@ -609,8 +608,7 @@ class ToolDescriptionsTest {
             Map.entry("field.acceptance_criteria", TextRule.ACCEPTANCE_CRITERIA),
             Map.entry("field.priority", TextRule.PRIORITY), Map.entry("field.purpose", TextRule.PURPOSE),
             Map.entry("field.success_condition", TextRule.SUCCESS_CONDITION),
-            Map.entry("field.origin_ref", TextRule.ORIGIN_REF), Map.entry("field.origin_quote", TextRule.ORIGIN_QUOTE),
-            Map.entry("field.milestone", TextRule.MILESTONE_NAME));
+            Map.entry("field.origin_ref", TextRule.ORIGIN_REF), Map.entry("field.origin_quote", TextRule.ORIGIN_QUOTE));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6628")
     @Test
@@ -736,12 +734,12 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6630")
     @Test
-    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 50 in all, 23 write, 6 attachment, 21 read tools, and each section holds exactly those tools")
+    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 47 in all, 22 write, 6 attachment, 19 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
         List<String> lines = Arrays.asList(resource("/messages/mcp.properties").split("\\R"));
         Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.getFirst());
         assertThat(header.find()).isTrue();
-        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(50);
+        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(47);
 
         Map<String, List<String>> sections = Map.of("write tools", ToolNames.WRITE, "attachment tools",
                 Stream.concat(ToolNames.ATTACHMENT.stream(), ToolContract.DOWNLOAD.stream()).toList(), "read tools",

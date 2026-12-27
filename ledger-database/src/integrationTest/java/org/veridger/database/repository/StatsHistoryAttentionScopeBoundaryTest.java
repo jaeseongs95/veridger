@@ -105,8 +105,9 @@ class StatsHistoryAttentionScopeBoundaryTest {
         seed.task(p2, 1, "stat task 2");
 
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
-        String m1Id = milestones.find(p1.id().value(), "m1").orElseThrow().id();
+        String m1Id = "ms:" + p1.id().value() + ":m1";
         ctx.txVoid(() -> {
+            milestones.insert(p1.id().value(), m1Id, "m1", null);
             milestones.linkItem(p1.id().value(), HistoryEntity.ISSUE, i1.id().value(), m1Id);
             milestones.linkItem(p1.id().value(), HistoryEntity.SPEC, s1.id().value(), m1Id);
             milestones.linkItem(p1.id().value(), HistoryEntity.TASK, t1.id().value(), m1Id);

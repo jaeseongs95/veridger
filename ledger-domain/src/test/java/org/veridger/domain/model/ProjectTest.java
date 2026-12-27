@@ -58,7 +58,7 @@ class ProjectTest {
             assertThat(issue.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
         }
         assertThatThrownBy(() -> Project.open(ProjectId.of("p1"), ProjectCode.of("WEB"), " "))
-                .satisfies(refusal("project_name", ValidationReason.REQUIRED));
+                .satisfies(refusal("project_title", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> Project.open(ProjectId.of("p1"), ProjectCode.of("WEB"), "Web", " "))
                 .satisfies(refusal("project_name", ValidationReason.REQUIRED));
     }

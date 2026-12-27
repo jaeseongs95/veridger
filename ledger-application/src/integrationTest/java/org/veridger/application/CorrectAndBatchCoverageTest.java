@@ -89,7 +89,7 @@ class CorrectAndBatchCoverageTest {
                 new BatchOpInput.Correct(issueA.historyId(), Scenario.REASON, null),
                 new BatchOpInput.Correct(specA.historyId(), Scenario.REASON, null),
                 new BatchOpInput.Correct(taskA.historyId(), Scenario.REASON, null)));
-        assertThat(r1.count()).isEqualTo(22);
+        assertThat(r1.count()).isEqualTo(16);
         assertThat(List.of(s.spec(s.specId(3)).title(), s.task(s.taskId(2)).title(), s.issue(issueA.id()).title(),
                 s.spec(specB.id()).title(), s.task(taskA.id()).title())).containsExactly("created-spec-explicit",
                         "created-task-explicit", "updated-issue-a", "updated-spec-b", "updated-task-a");
@@ -102,7 +102,7 @@ class CorrectAndBatchCoverageTest {
         assertThat(rows(s, "SELECT task_id FROM spec_task WHERE spec_id = ?", specA.id())).containsExactly(taskA.id());
         assertThat(rows(s, "SELECT kind FROM issue_relation WHERE a = ? AND b = ?", issueA.id(), issueB.id()))
                 .containsExactly("blocks");
-        assertThat(r1.results().subList(18, 22)).extracting(result -> ((CorrectResult) result).corrects())
+        assertThat(r1.results().subList(13, 16)).extracting(result -> ((CorrectResult) result).corrects())
                 .containsExactly(issueA.historyId(), specA.historyId(), taskA.historyId());
 
         // Batch 2: Transitions across issue (MERGED with mergedInto), spec, task
@@ -115,7 +115,7 @@ class CorrectAndBatchCoverageTest {
                         null, null, null, null),
                 new BatchOpInput.Transition("task", taskA.id(), s.task(taskA.id()).version(), "ACTIVE", Scenario.REASON,
                         null, null, null, null)));
-        assertThat(r2.count()).isEqualTo(4);
+        assertThat(r2.count()).isEqualTo(3);
         assertThat(s.stateOf(HistoryEntity.ISSUE, issueMergeSrc.id())).isEqualTo("MERGED");
         assertThat(Objects.requireNonNull(s.issue(issueMergeSrc.id()).mergedInto()).value()).isEqualTo(issueMergeDst.id());
         assertThat(s.stateOf(HistoryEntity.SPEC, specA.id())).isEqualTo("ACTIVE");
@@ -124,16 +124,16 @@ class CorrectAndBatchCoverageTest {
         // Batch 3: Invalid entity/targetEntity/link kind hit BatchLockPlanner's defensive discovery/target guards
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Save("unknown_entity", Fields.of(Map.of("title", "x")), Scenario.REASON, null, 0L))),
-                "entity", ValidationReason.UNKNOWN_VALUE, "unknown_entity");
+                "ops[0].entity", ValidationReason.UNKNOWN_VALUE, "unknown_entity");
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Transition("unknown_entity", "X-1", 1L, "OPEN", Scenario.REASON,
-                        null, null, null, null))), "entity", ValidationReason.UNKNOWN_VALUE, "unknown_entity");
+                        null, null, null, null))), "ops[0].entity", ValidationReason.UNKNOWN_VALUE, "unknown_entity");
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.RecordDeliverable("unknown_target", "X-1", "code_change", Scenario.ref('4'),
-                        Scenario.REASON, "org/repo", "bad", null, null, null, null, null))), "target_entity",
+                        Scenario.REASON, "org/repo", "bad", null, null, null, null, null))), "ops[0].target_entity",
                 ValidationReason.UNKNOWN_VALUE, "unknown_target");
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
-                new BatchOpInput.Link("", issueA.id(), taskA.id(), Scenario.REASON, false))), "kind",
+                new BatchOpInput.Link("", issueA.id(), taskA.id(), Scenario.REASON, false))), "ops[0].kind",
                 ValidationReason.UNKNOWN_VALUE, "");
         Expect.refused(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Correct(null, Scenario.REASON, null))), "ops[0].history_id", ValidationReason.REQUIRED);

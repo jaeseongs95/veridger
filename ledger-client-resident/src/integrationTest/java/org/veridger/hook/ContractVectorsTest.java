@@ -112,7 +112,7 @@ class ContractVectorsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9336")
     @Test
-    @DisplayName("HK-043 the attested tools of the hook are exactly the 23 write, 5 attachment, 2 client, and 21 read tool vectors (51 total), in the same order")
+    @DisplayName("HK-043 the attested tools of the hook are exactly the 22 write, 5 attachment, 2 client, and 19 read tool vectors (48 total), in the same order")
     void writeToolsAreTheVectors() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         List<String> expected = new ArrayList<>(texts(tools.path("write")));
@@ -120,7 +120,7 @@ class ContractVectorsTest {
         expected.addAll(texts(tools.path("client")));
         expected.addAll(texts(tools.path("read")));
         assertThat(Arrays.stream(WriteTool.values()).map(WriteTool::canonicalName).toList()).isEqualTo(expected);
-        assertThat(expected).hasSize(51);
+        assertThat(expected).hasSize(48);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9792")
@@ -148,8 +148,8 @@ class ContractVectorsTest {
         List<String> known = new ArrayList<>(texts(tools.path("write")));
         known.addAll(texts(tools.path("attachment")));
 
-        assertThat(claim).as("operationKeyClaim is in the file").hasSize(21).doesNotHaveDuplicates();
-        assertThat(argument).as("operationKeyArgument is in the file").hasSize(22).doesNotHaveDuplicates();
+        assertThat(claim).as("operationKeyClaim is in the file").hasSize(20).doesNotHaveDuplicates();
+        assertThat(argument).as("operationKeyArgument is in the file").hasSize(21).doesNotHaveDuplicates();
         assertThat(known).containsAll(claim).containsAll(argument);
         assertThat(claim).doesNotContain("ledger_whoami", "ledger_rule_drafts", "artifact_begin", "artifact_chunk",
                 "artifact_finish", "artifact_status", "artifact_read");

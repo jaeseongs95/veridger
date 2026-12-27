@@ -117,10 +117,10 @@ class HostKeyServiceTest {
         String otherLabel = label();
         LedgerException sameKey = Expect.failure(() -> keys.register(command(otherLabel, pair), CLI),
                 ConflictCode.DUPLICATE_KEY);
-        assertThat(sameKey.args()).containsExactly("public key " + fingerprint(pair));
+        assertThat(sameKey.args()).containsExactly("public_key", fingerprint(pair));
         LedgerException sameLabel = Expect.failure(() -> keys.register(command(label, pair()), CLI),
                 ConflictCode.DUPLICATE_KEY);
-        assertThat(sameLabel.args()).containsExactly("host key label " + label);
+        assertThat(sameLabel.args()).containsExactly("host_key_label", label);
         assertThat(audits(ctx, "HOST_KEY_REGISTERED", otherLabel)).isZero();
         assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
         assertThat(keys.liveKeys().stream().filter(key -> key.label().equals(otherLabel))).isEmpty();

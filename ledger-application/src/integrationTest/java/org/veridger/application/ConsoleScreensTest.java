@@ -345,7 +345,7 @@ class ConsoleScreensTest {
         assertThat(issues.choice().selected()).isEqualTo(s.projectId());
         assertThat(Objects.requireNonNull(issues.page()).items()).extracting(IssueItem::id).contains(issue.id());
         assertThat(issues.data()).containsKeys("severities", "categories", "milestoneOptions", "milestoneListed")
-                .containsEntry("milestoneOptions", List.of("1.0.0", "M1")).doesNotContainKey("itemMilestones");
+                .containsEntry("milestoneOptions", List.of("1.0.0")).doesNotContainKey("itemMilestones");
         assertThat(issues.sessions()).isNotNull();
         assertThat(Objects.requireNonNull(specs.page()).items()).extracting(SpecItem::id).contains(spec.id());
         assertThat(specs.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");

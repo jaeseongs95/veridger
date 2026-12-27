@@ -159,7 +159,7 @@ class LinkedSeqBoundaryTest {
         queue(s);
         String statement = s.ctx().spy().statements().stream().filter(q -> q.contains("test_scope_member tm"))
                 .findFirst().orElseThrow();
-        assertThat(statement).endsWith("project_id = ? ORDER BY id FETCH FIRST ? ROWS ONLY");
+        assertThat(statement).endsWith("project_id = ? ORDER BY LENGTH(id), id FETCH FIRST ? ROWS ONLY");
         // its parameters (the states, the project and the row count) stay parameters: the generic plan is the plan of every
         // value they take, so the values bound here do not shape it (text for each but the last, the row count)
         long parameters = statement.chars().filter(c -> c == '?').count();

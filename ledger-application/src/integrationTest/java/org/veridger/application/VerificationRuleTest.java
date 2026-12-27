@@ -42,6 +42,7 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordVerificationResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -58,6 +59,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
+import org.veridger.testing.database.ArchivedAttachment;
 
 /**
  * VER: the completion of an issue (RESOLVED) or a task (COMPLETED) in a project that requires verification records needs a
@@ -514,10 +516,10 @@ class VerificationRuleTest {
                 "ops[0].targets", ValidationReason.REQUIRED);
         Expect.refused(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), Arrays.asList(new TargetInput("task", task), null), "Checked it.", List.of(item("a", "PASS")),
-                "PASS", Scenario.REASON, null, null, null))), "targets[1]", ValidationReason.REQUIRED);
+                "PASS", Scenario.REASON, null, null, null))), "ops[0].targets[1]", ValidationReason.REQUIRED);
         Expect.refused(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), List.of(new TargetInput("task", task)), "Checked it.", Arrays.asList(item("a", "PASS"), null),
-                "PASS", Scenario.REASON, null, null, null))), "items[1]", ValidationReason.REQUIRED);
+                "PASS", Scenario.REASON, null, null, null))), "ops[0].items[1]", ValidationReason.REQUIRED);
 
         assertThat(s.verificationCountInProject()).isZero();
     }
@@ -666,7 +668,8 @@ class VerificationRuleTest {
         List<TargetInput> targets = IntStream.rangeClosed(1, 51)
                 .mapToObj(i -> new TargetInput("issue", s.newIssue("issue " + i).id())).toList();
         List<ItemInput> items = IntStream.rangeClosed(1, 201).mapToObj(i -> item("item " + i, "PASS")).toList();
-        List<String> evidence = Stream.generate(() -> s.archivedAttachment(Scenario.AUTHOR)).limit(21).toList();
+        List<String> evidence = Stream.generate(() -> s.ctx().tx(() -> ArchivedAttachment.seed(
+                s.bean(AttachmentRepository.class), Scenario.AUTHOR))).limit(21).toList();
 
         RecordVerificationResult recorded = s.bean(RecordVerificationService.class).recordVerification(Scenario.AUTHOR,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.copyOf(targets), "Ran the whole suite once.",

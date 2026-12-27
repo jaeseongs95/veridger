@@ -209,7 +209,6 @@ class QueryRepositoriesBoundaryTest {
                 milestones.linkItem(project.id().value(), item.getKey(), item.getValue(), verId);
             }
         });
-        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(project.id().value(), "ms:" + project.id().value() + ":1.0.0", "1.0.0", null));
         String gate = project.code().value() + "-C-1";
 
         IdAllocator ids = ctx.bean(IdAllocator.class);

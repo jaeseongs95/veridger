@@ -217,11 +217,11 @@ class HistoryOwnerKeyTest {
 
         BatchService batch = s.bean(BatchService.class);
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), VERSION_OF_A,
-                Scenario.REASON, false, null,
+                Scenario.REASON, true, null,
                 items(List.of(issueA), List.of(specA, plainSpec), List.of(taskA, plainTask)),
                 null)));
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(other, VERSION_OF_B, Scenario.REASON,
-                false, null,
+                true, null,
                 items(List.of(issueB), List.of(specB, longSpec), List.of(taskB, longTask)),
                 null)));
 
@@ -270,7 +270,7 @@ class HistoryOwnerKeyTest {
         String longRef = "x".repeat(140);
 
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(
-                new BatchOpInput.Milestone(s.projectId(), "8.0.0", Scenario.REASON, false, null,
+                new BatchOpInput.Milestone(s.projectId(), "8.0.0", Scenario.REASON, true, null,
                         items(List.of(issue1), List.of(spec), List.of(task)), null),
                 new BatchOpInput.Milestone(other, "9.0.0", Scenario.REASON, true, null,
                         items(null, List.of(specOther), null), null)));

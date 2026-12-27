@@ -101,12 +101,13 @@ class WorkRuleReadRepositoryTest {
             + "apart; a project links to sets in its order")
     void setsAndTheirLinks() {
         String second = shared + "2";
+        String other = seed.project().id().value();
         ctx.txVoid(() -> {
             write.insertNamespace(second, WorkRuleSetKind.SHARED);
             write.insertSharedSet(second, "Second shared");
             write.insertSetLink(pid, second, 1);
             write.insertSetLink(pid, shared, 2);
-            write.insertSetLink(seed.project().id().value(), shared, 1);
+            write.insertSetLink(other, shared, 1);
         });
 
         assertThat(rules.findSet(own)).get().extracting(WorkRuleReadRepository.SetRow::kind, WorkRuleReadRepository.SetRow::projectId,
@@ -120,14 +121,13 @@ class WorkRuleReadRepositoryTest {
                 .doesNotContain(shared, own);
         assertThat(rules.linkedSetsOfProject(pid)).extracting(WorkRuleReadRepository.LinkedSetRow::setCode)
                 .containsExactly(second, shared);
-        String other = seed.project().id().value();
         assertThat(rules.linkedSetsOfProjects(List.of(pid, other))).containsExactlyInAnyOrder(
                 new WorkRuleReadRepository.LinkedSetRow(pid, second, 1), new WorkRuleReadRepository.LinkedSetRow(pid, shared, 2),
                 new WorkRuleReadRepository.LinkedSetRow(other, shared, 1));
         assertThat(rules.projectSets(List.of(pid, other))).containsOnlyKeys(pid)
                 .hasEntrySatisfying(pid, set -> assertThat(set.setCode()).isEqualTo(own));
-        assertThat(rules.linkedProjectsOfSet(shared)).hasSize(2).extracting(WorkRuleReadRepository.LinkedSetRow::projectId)
-                .contains(pid);
+        assertThat(rules.linkedProjectsOfSet(shared)).extracting(WorkRuleReadRepository.LinkedSetRow::projectId)
+                .containsExactlyInAnyOrder(pid, other);
         assertThat(rules.linkedProjectCountsOfSets(List.of(shared, second, own))).containsOnly(entry(shared, 2), entry(second, 1));
         assertThat(rules.allProjectIds()).contains(pid);
     }

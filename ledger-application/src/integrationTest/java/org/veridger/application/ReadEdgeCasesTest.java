@@ -292,7 +292,7 @@ class ReadEdgeCasesTest {
     private static void inMilestone(Scenario s, String actor, String project, String milestone, String issue, String spec,
             String task) {
         s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(project,
-                milestone, Scenario.REASON, false, null,
+                milestone, Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), List.of(task)),
                 null)));
     }
@@ -352,7 +352,7 @@ class ReadEdgeCasesTest {
                 s.withEvidence(Scenario.AUTHOR, s.deliverableCommand("spec", spec, Scenario.ref('w'))));
         BatchService batch = s.bean(BatchService.class);
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "4.0.0",
-                Scenario.REASON, false, null,
+                Scenario.REASON, true, null,
                 new BatchOpInput.MilestoneItems(List.of(issue), List.of(spec), null), null)));
         batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(), "5.0.0",
                 Scenario.REASON, true, null,

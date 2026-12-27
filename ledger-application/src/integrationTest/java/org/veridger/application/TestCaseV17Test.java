@@ -185,9 +185,9 @@ class TestCaseV17Test {
         save(s, withSummary(s, id, 3L, longest));
         assertThat(caseRow(s, id).summary()).isEqualTo(longest);
         Expect.refused(() -> save(s, withSummary(s, id, 4L, longest + "가")), "summary",
-                ValidationReason.MUST_BE_AT_MOST_CHARS);
+                ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(TestCaseText.MAX_SUMMARY));
         Expect.refused(() -> save(s, withSummary(s, id, 4L, "two\nlines")), "summary",
-                ValidationReason.CONTAINS_CONTROL_CHAR);
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+000A");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7387")

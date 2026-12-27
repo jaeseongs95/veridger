@@ -29,7 +29,7 @@ class UtcInstantTest {
         assertThat(UtcInstant.parse("t", "2026-11-05T10:00:00.123456Z").toString()).endsWith("Z");
         for (String bad : new @Nullable String[] {"2026-11-05T10:00:00", "2026-11-05", "", "yesterday", null}) {
             assertThatThrownBy(() -> UtcInstant.parse("observed_at", bad)).satisfies(refusal("observed_at",
-                    bad == null || bad.isEmpty() ? ValidationReason.REQUIRED : ValidationReason.MUST_BE_ISO_8601_INSTANT));
+                    bad == null ? ValidationReason.REQUIRED : ValidationReason.MUST_BE_ISO_8601_INSTANT));
         }
     }
 }

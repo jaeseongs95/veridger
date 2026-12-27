@@ -147,7 +147,7 @@ class SaveDigestTest {
         PINNED.forEach((operationKey, expected) -> digests.assertThat(digest(s, operationKey)).as(operationKey)
                 .isEqualTo(expected));
         digests.assertAll();
-        assertThat(PINNED).hasSize(11);
+        assertThat(PINNED).hasSize(10);
     }
 
     private static String digest(Scenario s, String operationKey) {
