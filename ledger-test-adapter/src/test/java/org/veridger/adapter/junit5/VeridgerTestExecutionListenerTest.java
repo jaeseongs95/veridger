@@ -789,7 +789,7 @@ class VeridgerTestExecutionListenerTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-7")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8363")
     @Test
     @DisplayName("A rerun takes back the failure around the rows of a method only when no row fails in it; an aborted row is no "
             + "failure")
@@ -885,7 +885,7 @@ class VeridgerTestExecutionListenerTest {
         assertThat(byCase.get("SHOP-TC-UNIT-0144").attempts()).isEqualTo(2);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-8")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8364")
     @Test
     @DisplayName("Whether a run passed is told by its try that finished last, also when the tries finish in another order than the "
             + "plan lists them")

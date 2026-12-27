@@ -46,7 +46,7 @@ class TestCaseRepositoryTest {
                 "user:owner", AT, "user:owner", AT);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-6")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8335")
     @Test
     @DisplayName("many updates go in batches of a thousand, and those that changed no row are answered")
     void updatesGoInBatches() {
@@ -62,7 +62,7 @@ class TestCaseRepositoryTest {
         verify(named, times(2)).batchUpdate(anyString(), any(SqlParameterSource[].class));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-7")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8336")
     @Test
     @DisplayName("an update that the driver counts no rows of is answered only when the stored row is not the one written")
     void anUncountedUpdateIsReadBack() {

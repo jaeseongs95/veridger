@@ -15,7 +15,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class DirectoryLinksTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d22-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8365")
     @Test
     @DisplayName("a path that cmd.exe would read as more than a path makes no junction command, as link and as target")
     void noCommandForAPathThatCmdWouldActOn() throws IOException {

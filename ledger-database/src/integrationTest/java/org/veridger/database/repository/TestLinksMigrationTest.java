@@ -96,7 +96,7 @@ class TestLinksMigrationTest {
         return jdbc.sql(sql).query((rs, _) -> rs.getString(1)).list();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEW-d12-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0442")
     @Test
     @DisplayName("the selectors, links to a specification and members that a record left behind when it moved to another project "
             + "do not move to the new table and members, and those of the records that stayed do")
@@ -150,7 +150,7 @@ class TestLinksMigrationTest {
                 + "VALUES ('TASK', :owner, :case, 'a', 1)").param("owner", owner).param("case", caseId).update();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-NEW-d27-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-MIG-0443")
     @Test
     @DisplayName("the drops and the requests of a case that was renumbered, also twice, move to its latest number; a milestone that "
             + "still links the old number keeps its drop, and a drop or a request that the new number has already, or a case that "

@@ -599,7 +599,7 @@ class ToolDescriptionsTest {
         assertThat(ko("catalog.empty")).contains("서버 소유자");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d3-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8337")
     @Test
     @DisplayName("no tool or refusal text calls a server command ledger-cli, except the migrate of a release before ledger-server-tool")
     void noTextCallsACommandOfTheServerLedgerCli() {
@@ -889,7 +889,7 @@ class ToolDescriptionsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8338")
     @Test
     @DisplayName("the move of a milestone, which only a batch makes, declares the two places that it can name")
     void theMoveOfAMilestoneIsAClosedSet() {

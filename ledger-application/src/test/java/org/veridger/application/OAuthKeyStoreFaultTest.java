@@ -406,7 +406,7 @@ class OAuthKeyStoreFaultTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d13-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8323")
     @Test
     @DisplayName("a key file that another file replaces between its check and the read is not read, and nothing signs")
     void aKeyFileSwappedInBeforeTheReadIsRefused() throws IOException {

@@ -137,7 +137,7 @@ class MavenProfileProcessTest {
         assertThat(caseIds(project.resolve("target/veridger/manifest.ndjson"))).containsExactlyInAnyOrder(FAST);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d11-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1703")
     @Test
     @DisplayName("veridger-discover takes excludedGroups of the command line also when no groups stand beside it")
     void theDiscoveryTakesExcludedGroupsAlone() throws Exception {

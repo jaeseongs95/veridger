@@ -1878,7 +1878,7 @@ def test_a_name_that_is_long_or_holds_a_number_of_a_ledger_never_costs_the_outpu
     assert _static_tests(tmp_path, suite) == run.tests
 
 
-@veridger_case("PG_LEDGER_MCP-TC-UNIT-NEW-d22-3")
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8366")
 def test_a_link_that_fails_for_another_reason_than_the_right_to_link_is_no_junction(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     target = tmp_path / "target"
@@ -2280,7 +2280,7 @@ def test_static_discovery_reads_a_named_mark_in_a_class_by_the_scope_that_python
         "TestMarked.test_one": False, "TestDecorated.test_one": True}
 
 
-@veridger_case("PG_LEDGER_MCP-TC-UNIT-NEW-d11-1")
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8367")
 def test_static_discovery_takes_case_for_the_module_of_unittest_only_where_it_is_that_module(tmp_path: Path) -> None:
     own = "class Own:\n    def skip(self, reason):\n        return lambda test: test\n\n\n"
     local = _write(tmp_path, "test_local.py", f"{UNIT_MODULE}{own}case = Own()\n\n\n@case.skip('r')\ndef test_one():\n    pass\n")
@@ -2293,7 +2293,7 @@ def test_static_discovery_takes_case_for_the_module_of_unittest_only_where_it_is
         "test_local.test_one": False, "test_shadowed.test_module": True, "test_shadowed.TestOwn.test_own": False}
 
 
-@veridger_case("PG_LEDGER_MCP-TC-UNIT-NEW-d11-2")
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8368")
 def test_static_discovery_refuses_a_mark_that_reads_its_own_name_before_it_has_a_value(tmp_path: Path) -> None:
     test = "@off\ndef test_one():\n    pass\n"
     in_module = _write(tmp_path, "test_module.py",

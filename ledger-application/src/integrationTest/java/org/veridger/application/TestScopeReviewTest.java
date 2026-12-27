@@ -394,7 +394,7 @@ class TestScopeReviewTest {
         assertThat(scopes.members(owner)).hasSize(2);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10434")
     @ParameterizedTest(name = "in a batch: {0}")
     @ValueSource(booleans = {false, true})
     @DisplayName("an open task whose cases are all met does not move to another project either: the scope would be emptied")
@@ -413,7 +413,7 @@ class TestScopeReviewTest {
         assertThat(s.bean(TestScopeRepository.class).members(new TestScopeRepository.Owner("TASK", task))).hasSize(2);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10435")
     @ParameterizedTest(name = "in a batch: {0}")
     @ValueSource(booleans = {false, true})
     @DisplayName("a task with a selector that picks no case, in a milestone that is closed, moves to another project without it")

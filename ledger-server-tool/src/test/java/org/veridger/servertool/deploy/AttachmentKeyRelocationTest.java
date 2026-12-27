@@ -68,7 +68,7 @@ class AttachmentKeyRelocationTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8343")
     @Test
     @DisplayName("the former key folder moves to the new one with every key unchanged, a second run does nothing, and undo moves it back")
     void movesTheFormerFolderOnce() throws IOException {
@@ -85,7 +85,7 @@ class AttachmentKeyRelocationTest {
         assertKeys(former);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8344")
     @Test
     @DisplayName("without a former key folder nothing is moved or made")
     void nothingToMove() throws IOException {
@@ -95,7 +95,7 @@ class AttachmentKeyRelocationTest {
         assertThat(former).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8345")
     @Test
     @DisplayName("both key folders at once are refused and neither is changed, also when the new one is empty")
     void refusesBothFolders() throws IOException {
@@ -109,7 +109,7 @@ class AttachmentKeyRelocationTest {
         assertThat(target).isEmptyDirectory();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8346")
     @ParameterizedTest
     @ValueSource(strings = {"key-directory", "keyDirectory"})
     @DisplayName("a key folder that local.yaml names, the former one included, is the owner's: nothing is moved")
@@ -126,7 +126,7 @@ class AttachmentKeyRelocationTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8347")
     @Test
     @DisplayName("across volumes the keys are copied through a staging folder, also over what an interrupted run left there")
     void copiesAcrossVolumes() throws IOException {
@@ -144,7 +144,7 @@ class AttachmentKeyRelocationTest {
         assertThat(target).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-6")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8348")
     @Test
     @DisplayName("a copy that fails at the second key leaves the former folder whole and no new or staging folder")
     void aFailedCopyLeavesTheFormerFolder() throws IOException {
@@ -166,7 +166,7 @@ class AttachmentKeyRelocationTest {
         assertThat(tmp.resolve("attachment-keys.moving")).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-7")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8349")
     @Test
     @DisplayName("when a former key cannot be removed after the copy, the former folder is restored and the new one removed")
     void aFailedRemovalRestoresTheFormerFolder() throws IOException {
@@ -187,7 +187,7 @@ class AttachmentKeyRelocationTest {
         assertThat(target).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-8")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8350")
     @Test
     @DisplayName("during a host update the line of application.yaml that names the former folder names the new one, and undo puts both back")
     void repointsTheSharedSettings() throws IOException {
@@ -206,7 +206,7 @@ class AttachmentKeyRelocationTest {
         assertThat(Files.readString(settings)).isEqualTo(before);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-9")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8351")
     @Test
     @DisplayName("a host update moves nothing when application.yaml names another folder or the settings folder is not the standard one")
     void leavesOtherInstallationsAlone() throws IOException {

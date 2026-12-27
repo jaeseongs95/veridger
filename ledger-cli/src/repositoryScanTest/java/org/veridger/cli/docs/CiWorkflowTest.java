@@ -371,7 +371,7 @@ class CiWorkflowTest {
                 "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-9")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8330")
     @Test
     @DisplayName("the core group on Windows tests the build logic and checks its test cases, which no check of a module reaches")
     void theWindowsChecksTestTheBuildLogic() {

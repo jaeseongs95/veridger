@@ -232,7 +232,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(calls).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8357")
     @Test
     @DisplayName("a value that a unit of the Linux updater refuses is refused before the updater script is copied")
     void refusesAValueThatAUnitRefusesBeforeTheCopy() throws IOException {
@@ -252,7 +252,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(plan.lib().resolve("veridger-updater.sh")).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8358")
     @Test
     @DisplayName("updater metadata in a folder that the system lets nothing be written into is a failure with its cause, and the "
             + "earlier files stay")
@@ -698,7 +698,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(plan.stagedServerCommands()).isEqualTo(plan.stagedCliJar());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8359")
     @Test
     @DisplayName("a folder or a link where the database password is stored is refused, and no command runs")
     void onlyARegularFileIsAStoredPassword() throws IOException {
@@ -720,7 +720,7 @@ class InstallPlatformAndMetadataTest {
         assertThat(calls).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8360")
     @Test
     @DisplayName("a step that fails or times out while the updater registration is removed is logged, and the next one still runs")
     void aFailedRemovalOfTheUpdaterIsLogged(CapturedOutput logged) throws IOException, InterruptedException {

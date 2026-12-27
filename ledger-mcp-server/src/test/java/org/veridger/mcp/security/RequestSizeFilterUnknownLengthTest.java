@@ -148,7 +148,7 @@ class RequestSizeFilterUnknownLengthTest {
         assertThat(statusOf(mcp, oneMiB + 1)).isEqualTo(200);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8340")
     @Test
     @DisplayName("a request without a body, or with a body within the configured limit, does not look up the manifest limit")
     void theManifestLimitIsReadOnlyForABodyOverTheConfiguredLimit() throws Exception {

@@ -231,7 +231,7 @@ class SystemHostCommandsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8355")
     @Test
     @DisplayName("an Error of the wait ends the child as well and stays the failure")
     void anErrorOfTheWaitEndsTheChild(@TempDir Path temp) throws IOException {
@@ -247,7 +247,7 @@ class SystemHostCommandsTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d21-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8356")
     @Test
     @DisplayName("a child without a standard input file finds its standard input at its end and finishes, captured and logged")
     void aChildWithoutAnInputFileReadsTheEnd(@TempDir Path temp) throws IOException, InterruptedException {

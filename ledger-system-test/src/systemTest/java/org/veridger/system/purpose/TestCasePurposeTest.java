@@ -348,7 +348,7 @@ class TestCasePurposeTest {
         assertThat(ofPurposes.path("records").get(0).path("standing").asString()).isEqualTo("CONFIRMED_UNSPLIT");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-NEW-d23-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0124")
     @Test
     @DisplayName("the owner opens the record coverage of a milestone in the admin web, sees a specification that no case checks, "
             + "links a case to it there, and sees it checked once the case passed")

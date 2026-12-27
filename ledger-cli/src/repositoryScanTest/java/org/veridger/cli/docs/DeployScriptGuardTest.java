@@ -129,7 +129,7 @@ class DeployScriptGuardTest {
                         "\"%VH_CERTUTIL%\" -hashfile ", "\"%VH_ICACLS%\" ", "%%~aI");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d12-7")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8331")
     @Test
     @DisplayName("the usage line of install.cmd names --download, which the script takes")
     void theUsageOfInstallCmdNamesDownload() {

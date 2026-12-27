@@ -18,7 +18,7 @@ import org.veridger.hookclient.Wire;
 @VeridgerKind("UNIT")
 class ResidentSettingsTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d6-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8333")
     @Test
     @DisplayName("the resident program answers as many requests at once as the program that hands on the messages of an agent sends")
     void answersAsManyRequestsAtOnceAsAreSent() throws IOException {

@@ -430,7 +430,7 @@ class AgentPipeTest {
         assertThat(answers.getLast()).startsWith("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{").contains("SERVER_ANSWER_TOO_LARGE: ");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d6-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10445")
     @Test
     @DisplayName("a message beyond the threads of the calls waits for one of them: no further thread is started, and it is "
             + "answered all the same")

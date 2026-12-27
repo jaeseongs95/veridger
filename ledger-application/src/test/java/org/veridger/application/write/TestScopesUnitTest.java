@@ -67,7 +67,7 @@ class TestScopesUnitTest {
 
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d26-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8329")
     @Test
     @DisplayName("a change of one case writes only the scopes whose membership changes: nothing is deleted for a scope that does "
             + "not hold the case")

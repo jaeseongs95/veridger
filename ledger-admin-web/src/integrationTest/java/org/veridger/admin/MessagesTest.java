@@ -287,7 +287,7 @@ class MessagesTest {
         assertThat(orphans).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d20-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10420")
     @Test
     @DisplayName("ADM-047: a key that only a comment of a template, a script or a class names is not used")
     void aKeyThatOnlyACommentNamesIsNotUsed() {

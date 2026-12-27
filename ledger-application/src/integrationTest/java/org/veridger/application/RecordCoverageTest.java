@@ -455,7 +455,7 @@ class RecordCoverageTest {
         assertThat(kind(outside, HistoryEntity.PURPOSE).leftOut()).isEqualTo(1);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d7-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10426")
     @Test
     @DisplayName("every record outside milestones is listed although no case is linked to it, with its title and state, and rejected "
             + "decisions, retired purposes and observed cases of what is not an issue are counted apart")
@@ -492,7 +492,7 @@ class RecordCoverageTest {
                 tuple(HistoryEntity.ISSUE_CASE, 1));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d7-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10427")
     @Test
     @DisplayName("a case names a record of another project that it checks indirectly only for a reader of that project")
     void indirectChecksNameOnlyReadableProjects(Scenario s) {
@@ -519,7 +519,7 @@ class RecordCoverageTest {
         assertThat(shown.indirect()).containsExactly(new TestReadService.CheckRef("task", foreign));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d23-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10428")
     @Test
     @DisplayName("the page of a case lists every record that view=case names, one that picks it by a rule too, and apart from them "
             + "the records it checks only through another one")
@@ -653,7 +653,7 @@ class RecordCoverageTest {
                 });
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d28-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10429")
     @Test
     @DisplayName("view=case and view=links give each case its newest published result with the commit and the time, and the page "
             + "of the case and the list of the coverage page give the same")
@@ -686,7 +686,7 @@ class RecordCoverageTest {
                 .containsEntry("lastResult", last);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d28-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10430")
     @Test
     @DisplayName("view=links tells where each item stands by its cases: met, failed, not run or without a case, the worst of the "
             + "milestones of the record deciding")

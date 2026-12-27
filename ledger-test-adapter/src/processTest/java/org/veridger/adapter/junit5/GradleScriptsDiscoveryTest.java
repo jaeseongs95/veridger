@@ -433,7 +433,7 @@ class GradleScriptsDiscoveryTest {
         assertThat(project.resolve(script.output("test", "results.ndjson"))).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d22-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1702")
     @Test
     @DisplayName("veridgerDiscoverTests of a project with source sets and no test task is skipped and writes no manifest")
     void aProjectWithoutATestTaskHasNoManifest(@TempDir Path project) throws IOException, InterruptedException {

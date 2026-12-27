@@ -545,7 +545,7 @@ class MilestoneWorkspaceTest {
                 .allMatch(m -> m.status() == MilestoneStatus.ARCHIVED);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d16-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10421")
     @Test
     @DisplayName("AWM-16: a bulk change takes more than fifty milestones in one request and changes every one of them")
     void awm16_bulkChangeTakesMoreThanFiftyMilestones() throws Exception {

@@ -123,7 +123,7 @@ class ControlTextTest {
         assertThat(none).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d1-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8322")
     @Test
     @DisplayName("no element of a template writes an ARIA name or description as a fixed value beside the one that Thymeleaf puts in "
             + "its place")

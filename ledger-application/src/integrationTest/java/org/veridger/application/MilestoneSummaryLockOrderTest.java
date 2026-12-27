@@ -129,7 +129,7 @@ class MilestoneSummaryLockOrderTest {
         assertThat(scoped).allSatisfy(task -> assertThat(scopes.members(new TestScopeRepository.Owner("TASK", task))).hasSize(1));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10423")
     @Test
     @DisplayName("two batches that make cases in milestones of two projects, in opposite orders, take the projects in one order and both commit")
     void casesOfTwoProjectsInOppositeOrdersDoNotDeadlock(Scenario s) throws Exception {

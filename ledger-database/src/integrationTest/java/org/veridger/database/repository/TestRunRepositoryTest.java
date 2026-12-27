@@ -406,7 +406,7 @@ class TestRunRepositoryTest {
         assertThat(runs.countedStates(project, later)).containsOnlyKeys(cases.get(0));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d25-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10443")
     @Test
     @DisplayName("the active, enabled cases of a milestone are counted by their result, each pass on a retry on its own, and the "
             + "first case of a run that left the milestone is named: switched off, retired or unlinked")

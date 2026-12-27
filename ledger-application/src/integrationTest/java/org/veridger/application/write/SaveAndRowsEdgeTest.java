@@ -258,7 +258,7 @@ class SaveAndRowsEdgeTest {
                 TransitionCode.NOTHING_CHANGES);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-6")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10437")
     @Test
     @DisplayName("a specification that moves twice while its own move is pinning it ends that move with CONCURRENT_MODIFICATION and "
             + "stays where the second move put it")

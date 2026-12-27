@@ -76,7 +76,7 @@ class CallAttestationsTest {
         assertThat(signed).isEqualTo(begin);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d9-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10438")
     @Test
     @DisplayName("a signature dated at the start of the epoch, as a hook whose clock was reset writes it, is taken and passed on "
             + "with the age it has: how old is too old is decided by the server")

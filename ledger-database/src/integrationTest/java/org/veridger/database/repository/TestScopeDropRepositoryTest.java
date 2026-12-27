@@ -37,7 +37,7 @@ class TestScopeDropRepositoryTest {
         project = seed.project();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d25-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10444")
     @Test
     @DisplayName("a dropped case is forgotten when its task or its milestone has it again and stays otherwise, only the named cases "
             + "are looked at when they are given, and nothing is deleted when there is no drop")

@@ -146,7 +146,7 @@ class PrepareHostCommandTest {
         assertThat(output.info()).contains("Prepared the host for the instance veridger");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d17-15")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10447")
     @Test
     @RequiresPosixPermissions
     @DisplayName("Linux: a run over an installation that keeps its attachment keys in the settings folder moves them to the new key folder, which only the service user reaches, and names it in the settings")

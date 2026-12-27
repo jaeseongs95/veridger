@@ -151,7 +151,7 @@ class CaseAndVerificationPagesScriptTest {
         browser.settle();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d31-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10396")
     @Test
     @DisplayName("without the script the pages of a test case and of a verification show every part and then every card: the "
             + "server sends each panel with its label, none hidden, and no tab")
@@ -181,7 +181,7 @@ class CaseAndVerificationPagesScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d31-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10397")
     @Test
     @DisplayName("the page of a test case shows its parts as tabs and its details and milestones as buttons of the header that "
             + "open dialogs; the next results keep the tab of the results")
@@ -218,7 +218,7 @@ class CaseAndVerificationPagesScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d31-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10398")
     @Test
     @DisplayName("a refused specification link of a test case is shown on its tab with what was typed, and a refused milestone "
             + "link opens the dialog of the milestones with the reason in it")
@@ -256,7 +256,7 @@ class CaseAndVerificationPagesScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d31-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10399")
     @Test
     @DisplayName("the link of the list to the other milestones of a test case opens its page with the dialog of the milestones")
     void theListOpensTheMilestonesOfACase() throws Exception {
@@ -276,7 +276,7 @@ class CaseAndVerificationPagesScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d31-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10400")
     @Test
     @DisplayName("the page of a verification shows its parts as tabs, the records of the same target and the details as dialogs; "
             + "the link to the targets opens their tab, and the retraction opens from any tab")

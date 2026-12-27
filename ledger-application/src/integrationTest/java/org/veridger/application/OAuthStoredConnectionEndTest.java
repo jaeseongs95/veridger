@@ -88,7 +88,7 @@ class OAuthStoredConnectionEndTest {
         assertThat(service.isFamilyLive(stored.refreshable(), ACCESS)).as("an unused refresh token").isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d14-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10424")
     @Test
     @DisplayName("the family check of many families keeps the live ones: not a revoked one, an expired one, one of a revoked client, an unknown or a blank id, and one without an unused refresh token only until its last access token expires")
     void theCheckOfManyFamiliesDecidesEachOfThem(LedgerAppContext ctx) {
@@ -123,7 +123,7 @@ class OAuthStoredConnectionEndTest {
         assertThat(service.liveFamilies(List.of(), ACCESS)).isEmpty();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d14-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10425")
     @Test
     @DisplayName("the family check of many families reads them in one statement, and one statement more for each further 500")
     void theCheckOfManyFamiliesReadsThemInOneStatement(LedgerAppContext ctx) {

@@ -746,7 +746,7 @@ class InstallWorkflowTest {
         return plan;
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-13")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8361")
     @Test
     @DisplayName("an upgrade moves the attachment keys out of the settings folder before prepare-host, while the services are stopped")
     void anUpgradeMovesTheAttachmentKeys() throws IOException {
@@ -769,7 +769,7 @@ class InstallWorkflowTest {
         assertThat(plan.etc().resolve("attachment-keys")).doesNotExist();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-14")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8362")
     @Test
     @DisplayName("an upgrade that fails after the move puts the attachment keys back into the settings folder")
     void aFailedUpgradeMovesTheAttachmentKeysBack() throws IOException {

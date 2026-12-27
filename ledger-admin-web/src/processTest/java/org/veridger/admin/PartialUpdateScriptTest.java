@@ -347,7 +347,7 @@ class PartialUpdateScriptTest {
         assertThat(result.get("dialog").asString()).isEqualTo("Your session is over.");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d16-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1698")
     @Test
     @DisplayName("a write that the server fails, refuses as outdated or answers with the sign-in page is told on its form: the "
             + "page, the dialog and what is typed stay, the loading bar goes and the form can be sent again")

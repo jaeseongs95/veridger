@@ -196,7 +196,7 @@ class TestCaseBulkPlanTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d25-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10442")
     @Test
     @DisplayName("the scope candidates of a milestone and the check of a run against it read the cases that they are about and not "
             + "the other cases of the project")

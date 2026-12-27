@@ -116,7 +116,7 @@ class OAuthUriPolicyEdgeTest {
         assertThat(OAuthUriPolicy.containsScope(" ", "mcp:tools")).isFalse();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d6-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8324")
     @ParameterizedTest(name = "[{index}]")
     @ValueSource(strings = {"\t", "\u000B", "\u2028", "\r\n"})
     @DisplayName("OAP-14: a control character at an edge of an address, a redirect host or a scope is refused, not trimmed away, "

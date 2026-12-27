@@ -116,7 +116,7 @@ class MavenWrapperProcessTest {
                 .contains("test", "-Pveridger-tests", "-Dveridger.tool.name=veridger-maven-adapter");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d22-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1704")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
     @DisplayName("a link to a file that stands at an output after the Maven run fails the wrapper")
@@ -431,7 +431,7 @@ class MavenWrapperProcessTest {
     }
 
     /** A socket is a reparse point of Windows that is no symbolic link and no junction: PowerShell names no link type for it. */
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d11-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1705")
     @Test
     @DisplayName("an output below a reparse point that PowerShell names no link type for is refused as below a link")
     void anOutputBelowAReparsePointWithoutALinkTypeIsRefused() throws Exception {

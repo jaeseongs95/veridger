@@ -20,7 +20,7 @@ import org.veridger.domain.rule.HistoryEntity;
 @VeridgerKind("UNIT")
 class RecordCoverageOutputsTest {
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d23-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8341")
     @Test
     @DisplayName("the coverage that ledger_tests answers counts, per record and per kind, the results left out by a return")
     void theResultsLeftOutByAReturnAreCounted() {
@@ -37,7 +37,7 @@ class RecordCoverageOutputsTest {
         assertThat(kind.records()).singleElement().extracting(TestOutputs.RecordRow::returnedResults).isEqualTo(2);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d28-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8342")
     @Test
     @DisplayName("view=links of ledger_tests answers the standing of each item and the last result of each case with its commit "
             + "and time")

@@ -90,7 +90,7 @@ class PlainFileTest {
         assertThatThrownBy(() -> PlainFile.inspect(file)).isInstanceOf(IOException.class);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d13-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8332")
     @Test
     @DisplayName("the channel is closed when an Error stops the check of the opened file")
     void closesTheChannelAfterAnError() throws IOException {

@@ -560,7 +560,7 @@ class TestIngestPipelineBoundaryTest {
         verify(store).remove(freeOrphan);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d26-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8327")
     @Test
     @DisplayName("a chunk file that was found to have a row is not looked up again, and a run without another old file asks nothing")
     void theReaperAsksOnceAboutAChunkFileThatHasARow() {
@@ -597,7 +597,7 @@ class TestIngestPipelineBoundaryTest {
         return new TestIngestRepository.Chunk(0, storageKey, "k1", 10, Sha256.ofText(storageKey).hex());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d11-6")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8328")
     @Test
     @DisplayName("a project with too many staged files takes no further one, whoever sends it")
     void theRoomRefusesAProjectWithTooManyStagedFiles() {

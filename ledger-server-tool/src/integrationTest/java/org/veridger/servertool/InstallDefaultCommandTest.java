@@ -62,7 +62,7 @@ class InstallDefaultCommandTest {
         assertThat(output.info()).isEqualTo(value);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d18-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10446")
     @Test
     @DisplayName("a command makes only what it needs: no secret store, driver registrar or JSON mapper is made for install-default")
     void makesOnlyWhatItNeeds() {

@@ -114,7 +114,7 @@ class ListServiceCountsTest {
                         "c"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d6-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8325")
     @Test
     @DisplayName("a blank filter of an issue, specification or task list filters nothing")
     void blankFiltersFilterNothing() {

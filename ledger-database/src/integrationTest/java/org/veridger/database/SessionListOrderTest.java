@@ -203,7 +203,7 @@ class SessionListOrderTest {
         assertThat(authors(SessionFilter.ALL.forAuthor(none))).containsExactly(none);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d5-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10440")
     @Test
     @DisplayName("the latest use and the earliest end of each session of a page come from its own grants: not from an earlier generation, a revoked or ended grant, or an author outside the page")
     void valuesOfAPageComeFromItsOwnAuthors() {

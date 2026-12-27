@@ -35,7 +35,7 @@ class VerificationDetailTest {
         assertThat(detail.itemsWithOutcome("SKIP")).isZero();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-l1-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8326")
     @Test
     @DisplayName("a verification record names the targets that had test results when it was made and counts those results")
     void namesTheTargetsWithResults() {

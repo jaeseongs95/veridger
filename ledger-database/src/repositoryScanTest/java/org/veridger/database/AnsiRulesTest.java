@@ -260,7 +260,7 @@ class AnsiRulesTest {
         return PLAIN_REST.getOrDefault(action, String::isEmpty).test(statement.group("rest"));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d12-8")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8334")
     @Test
     @DisplayName("ANSI-003/015: a drop or a table change with CASCADE, IF EXISTS, IF NOT EXISTS, USING or a reserved name is refused")
     void vendorClausesAndReservedNamesAreRefused() {

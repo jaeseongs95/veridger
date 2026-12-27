@@ -977,7 +977,7 @@ class HostUpdateApplyServiceTest {
         };
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8352")
     @Test
     @DisplayName("an update moves the attachment keys after the services stop, and keeps them there when it succeeds")
     void movesTheKeysWhileTheServicesAreStopped(@TempDir Path root) throws Exception {
@@ -990,7 +990,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.events).containsSubsequence("stop", "keys moved", "start").doesNotContain("keys back");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-11")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8353")
     @Test
     @DisplayName("an update that rolls the jars back moves the attachment keys back before the services start again")
     void aRolledBackUpdateMovesTheKeysBack(@TempDir Path root) throws Exception {
@@ -1005,7 +1005,7 @@ class HostUpdateApplyServiceTest {
         assertThat(fixture.events).containsSubsequence("keys moved", "start", "stop", "keys back", "start");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d17-12")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8354")
     @Test
     @DisplayName("an update whose move of the attachment keys fails stops with its reason, replaces no jar and starts the services again")
     void aFailedMoveOfTheKeysStopsTheUpdate(@TempDir Path root) throws Exception {

@@ -273,7 +273,7 @@ class TestCaseMigrationTest {
                 s.move("task", task, s.task(task).version(), "COMPLETED", Scenario.EVIDENCE)));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d27-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10431")
     @Test
     @DisplayName("a case that a reviewer asked back and the drop of it move to its new number: the work is complete once the new case is in its scope and passes")
     void theRequestForACaseFollowsItsNumber(Scenario s) {
@@ -314,7 +314,7 @@ class TestCaseMigrationTest {
         assertThat(s.task(task).state().name()).isEqualTo("COMPLETED");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d27-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10432")
     @Test
     @DisplayName("a drop in a milestone that was closed keeps the number that the milestone was closed with")
     void aDropOfAClosedMilestoneKeepsItsNumber(Scenario s) {

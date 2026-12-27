@@ -118,7 +118,7 @@ class DetailDialogsScriptTest {
         browser.settle();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-7")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10403")
     @Test
     @DisplayName("the header of a task page has a button for each card in one order; a button opens its card in a dialog that "
             + "takes the focus and keeps the page behind it out of reach, and Escape and the close button give the focus back")
@@ -159,7 +159,7 @@ class DetailDialogsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-8")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10404")
     @Test
     @DisplayName("a milestone linked from its dialog draws the page in place: the dialog is gone, the button counts the link, "
             + "the heading has the focus, and the page is at its top, not at the anchor inside the closed dialog")
@@ -190,7 +190,7 @@ class DetailDialogsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-9")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10405")
     @Test
     @DisplayName("a completion that the test gate refuses opens the sheet again with its alert; its link opens the tests card "
             + "above the sheet, which stays, and Escape returns to the link")
@@ -231,7 +231,7 @@ class DetailDialogsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-10")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10406")
     @Test
     @DisplayName("what is typed into a dialog that a card opens is that dialog's: the card below it closes without a question")
     void anInnerDialogKeepsItsEditsToItself() throws Exception {
@@ -264,7 +264,7 @@ class DetailDialogsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-11")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10407")
     @ParameterizedTest
     @ValueSource(ints = {390, 640})
     @DisplayName("the buttons of the header wrap and the dialog of a card stays inside the window, on a phone and at a zoom of "
@@ -285,7 +285,7 @@ class DetailDialogsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-12")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10408")
     @Test
     @DisplayName("without the script the cards follow the main content in the order of the buttons, and the style sheet shows "
             + "them there and leaves the buttons out")
@@ -311,7 +311,7 @@ class DetailDialogsScriptTest {
                 .containsPattern("main dialog\\.modal-dialog\\.card-dialog \\{\\s*display: block;");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10409")
     @Test
     @DisplayName("the header of an issue page has a button for each card in the one order, each opens its card in a dialog, and "
             + "Escape gives the focus back")
@@ -337,7 +337,7 @@ class DetailDialogsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10410")
     @Test
     @DisplayName("a decision record page has the buttons of its state and its details; the state button opens the card of a "
             + "superseded record, which has no state to move to")
@@ -359,7 +359,7 @@ class DetailDialogsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10411")
     @Test
     @DisplayName("a refused state change of a decision record without a state to move to opens the card of the state, which "
             + "says why")

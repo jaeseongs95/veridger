@@ -244,7 +244,7 @@ class BoundedTransportOAuthStreamTest {
         verify(session, never()).releaseListeningStream();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d14-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8339")
     @Test
     @DisplayName("one notification asks the token service once about the families of all listening streams, each family once, and releases exactly the streams of the families that are not live")
     void oneRoundAsksOnceForAllStreams() throws Exception {

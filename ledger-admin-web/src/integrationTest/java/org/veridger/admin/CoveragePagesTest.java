@@ -125,7 +125,7 @@ class CoveragePagesTest {
         assertThat(counts).containsEntry("NO_CASE", 2).containsEntry("NOT_RUN", 1).containsEntry("CONFIRMED", 0);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d23-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10401")
     @Test
     @DisplayName("the counts of what is left out, of the cases of a record and of its items are links to lists of that many entries")
     void theOtherCountsLeadToTheirLists() throws Exception {
@@ -150,7 +150,7 @@ class CoveragePagesTest {
                 .containsEntry("LEFT_OUT", 0).containsEntry("RETURNED_RESULTS", 0);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d23-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10402")
     @Test
     @DisplayName("the test cases can be narrowed to those that no record links, and the page of a linked case names its records")
     void theCasesOfNoRecordAreFilteredAndACaseNamesItsRecords() throws Exception {

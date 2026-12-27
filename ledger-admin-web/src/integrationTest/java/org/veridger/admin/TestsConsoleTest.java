@@ -805,7 +805,7 @@ class TestsConsoleTest {
         assertThat(rowOf(page(owner, list), id)).contains(">The export keeps").doesNotContain("Columns of the export");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d28-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10422")
     @Test
     @DisplayName("the tests card of a task shows where each item stands, its met and unmet counts lead to the lists of those "
             + "cases, and the page of a case and the list of the coverage page show the commit of its last result")

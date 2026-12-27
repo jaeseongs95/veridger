@@ -75,7 +75,7 @@ class SystemHookAutostartProcessTest {
         assertThat(folders).singleElement().satisfies(folder -> assertThat(folder).doesNotExist());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d6-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1699")
     @Test
     @DisplayName("a reader of the output that cannot be started ends the command with its descendants and deletes its input")
     void failedReaderLeavesNothingBehind() throws Exception {
@@ -110,7 +110,7 @@ class SystemHookAutostartProcessTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d6-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1700")
     @Test
     @DisplayName("a descendant that keeps the input open does not fail the command; an input that cannot be deleted then "
             + "is left with a warning")
@@ -148,7 +148,7 @@ class SystemHookAutostartProcessTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-NEW-d11-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1701")
     @Test
     @DisplayName("the input of a command is emptied when it ends, also while a descendant keeps the file open")
     void theInputDoesNotOutliveTheCommand() throws Exception {

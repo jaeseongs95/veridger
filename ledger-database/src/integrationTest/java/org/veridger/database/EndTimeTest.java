@@ -127,7 +127,7 @@ class EndTimeTest {
                 .query((rs, _) -> UtcTime.readPresent(rs, "revoked_at")).single()).isEqualTo(BEGAN);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10439")
     @Test
     @DisplayName("a refresh token that is rotated after the clock was set back is rotated at the time it was issued, not before it")
     void aRefreshTokenIsNotRotatedBeforeItWasIssued(LedgerTestContext ctx) {

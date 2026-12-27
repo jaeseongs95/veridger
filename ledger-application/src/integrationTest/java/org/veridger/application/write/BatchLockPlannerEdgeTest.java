@@ -80,7 +80,7 @@ class BatchLockPlannerEdgeTest {
         assertThat(buffer.hasPinnedProject(ProjectId.of(targetProject))).isTrue();
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d12-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10436")
     @Test
     @DisplayName("Planner refuses nothing for a specification or a task that moved away at every attempt to pin it: it leaves both unpinned")
     void plannerLeavesARecordThatKeepsMovingUnpinned(Scenario s) {

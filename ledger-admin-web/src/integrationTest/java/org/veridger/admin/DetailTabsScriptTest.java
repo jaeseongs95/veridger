@@ -84,7 +84,7 @@ class DetailTabsScriptTest {
     @RegisterExtension
     private final TestBrowser browser = TestBrowser.ofFiles(List.of(StaticAssets.THEME, StaticAssets.MODULES));
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10412")
     @Test
     @DisplayName("the parts of a task page become tabs with their roles wired, one shown at a time; arrows, Home and End move and "
             + "activate them with a roving tab stop, and the choice is written into the address without a new history entry")
@@ -126,7 +126,7 @@ class DetailTabsScriptTest {
         assertThat(result.get("clicked").get("entries").asInt()).isEqualTo(start.get("entries").asInt());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10413")
     @Test
     @DisplayName("the symptom, the root cause, the deliverables, the observed cases, the links and the recent changes of an issue "
             + "page are tabs, one shown at a time")
@@ -155,7 +155,7 @@ class DetailTabsScriptTest {
         assertThat(texts(result.get("clicked").get("shown"))).containsExactly("issue-cause");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d30-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10414")
     @Test
     @DisplayName("the four parts, the supersede chain, the related records and the recent changes of a decision record are tabs; "
             + "the address opens the chain, and the read-only notice stays above the tabs")
@@ -190,7 +190,7 @@ class DetailTabsScriptTest {
         assertThat(state.get("hash").asString()).isEqualTo("#" + panel);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-2")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10415")
     @Test
     @DisplayName("a fragment of the address opens the panel it names, or the panel that holds the element it names, on load and "
             + "when it changes")
@@ -218,7 +218,7 @@ class DetailTabsScriptTest {
         assertThat(result.get("inside").get("hash").asString()).isEqualTo("#inside-acceptance");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-3")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10416")
     @Test
     @DisplayName("a panel with a refused form is opened before the one the address names, and a form that could not be sent "
             + "shows its panel")
@@ -241,7 +241,7 @@ class DetailTabsScriptTest {
         assertThat(texts(result.get("failed").get("selected"))).containsExactly("task-success-tab");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-4")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10417")
     @Test
     @DisplayName("a partial update takes the tabs apart and builds them once again, and the same page keeps the chosen tab "
             + "though its new address has no fragment")
@@ -268,7 +268,7 @@ class DetailTabsScriptTest {
         assertThat(texts(result.get("again").get("shown"))).containsExactly("task-success");
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-5")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10418")
     @Test
     @DisplayName("without the script the pages show every part one after another: the server sends each panel with its label, "
             + "none hidden and no tab")
@@ -295,7 +295,7 @@ class DetailTabsScriptTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d29-6")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10419")
     @ParameterizedTest
     @ValueSource(ints = {390, 640, 1280})
     @DisplayName("the row of tabs wraps inside itself: the page never scrolls sideways, also in the window of a zoom of 200%")

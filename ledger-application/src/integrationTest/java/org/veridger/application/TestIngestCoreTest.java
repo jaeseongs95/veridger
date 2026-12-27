@@ -407,7 +407,7 @@ class TestIngestCoreTest {
         }
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d19-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10433")
     @Test
     @DisplayName("an author with four staged files in other projects stages a fifth: the number of staged files of one author has no limit")
     void anAuthorStagesAFifthFile(Scenario s) {

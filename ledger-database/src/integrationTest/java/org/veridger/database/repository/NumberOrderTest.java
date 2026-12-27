@@ -130,7 +130,7 @@ class NumberOrderTest {
         assertThat(paged(after -> attentionAfter(attention, null, after))).as("every kind").containsExactlyElementsOf(ids);
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d5-1")
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10441")
     @Test
     @DisplayName("the items and link candidates of a milestone and the targets of a verification follow the numbers, also past 9999")
     void milestoneItemsAndVerificationTargetsFollowTheirNumbers() {
