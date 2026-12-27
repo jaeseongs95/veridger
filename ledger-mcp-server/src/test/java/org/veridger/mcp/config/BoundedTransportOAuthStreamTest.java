@@ -100,10 +100,15 @@ class BoundedTransportOAuthStreamTest {
     private void openListening(BoundedStreamableServerTransportProvider transport, @Nullable String family, int id)
             throws Exception {
         actAs(family);
+        getListening(transport, initialize(transport, id));
+        SecurityContextHolder.clearContext();
+    }
+
+    /** Opens the next session of the transport as the current caller and answers its session ID. */
+    private static String initialize(BoundedStreamableServerTransportProvider transport, int id) throws Exception {
         ServerResponse initResponse = dispatch(transport, initRequest(id));
         assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
-        getListening(transport, Objects.requireNonNull(initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID)));
-        SecurityContextHolder.clearContext();
+        return Objects.requireNonNull(initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6690")
@@ -162,6 +167,48 @@ class BoundedTransportOAuthStreamTest {
 
         verify(session, timeout(10_000)).releaseListeningStream();
         verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-c1-1")
+    @Test
+    @DisplayName("OAP-10: a stream that opens while a keep-alive round checks the families is not pinged before its own family is checked")
+    void aStreamOpenedDuringAKeepAliveRoundIsNotPingedUnchecked() throws Exception {
+        BoundedStreamableServerTransportProvider transport = fixture.create(false, Duration.ofMillis(25),
+                Duration.ofSeconds(30), 4L, CLOCK);
+        McpStreamableServerSession live = listeningSession("s-round-live");
+        McpStreamableServerSession late = listeningSession("s-round-late");
+        installSequence(transport, live, late);
+        actAs("fam-live");
+        String liveId = initialize(transport, 1);
+        actAs("fam-gone");
+        String lateId = initialize(transport, 2);
+        SecurityContextHolder.clearContext();
+        FutureTask<@Nullable Void> open = new FutureTask<>(() -> {
+            try {
+                actAs("fam-gone");
+                getListening(transport, lateId);
+                return null;
+            } finally {
+                SecurityContextHolder.clearContext();
+            }
+        });
+        AtomicBoolean opened = new AtomicBoolean();
+        fixture.liveFamilies(transport, family -> {
+            if ("fam-live".equals(family) && opened.compareAndSet(false, true)) {
+                // the second stream opens after the round has looked at the streams and before it pings them
+                awaitEnded(Thread.ofPlatform().start(open));
+            }
+            return "fam-live".equals(family);
+        });
+
+        actAs("fam-live");
+        getListening(transport, liveId);
+        SecurityContextHolder.clearContext();
+
+        verify(late, timeout(10_000)).releaseListeningStream();
+        open.get(10, TimeUnit.SECONDS);
+        verify(late, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
+        verify(live, timeout(10_000).atLeastOnce()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8089")
