@@ -163,7 +163,7 @@ class SystemHookAutostartProcessTest {
             assertThat(result.exitCode()).isZero();
 
             Files.createFile(go);
-            ProcessHandle.of(pid(pidFile)).ifPresent(reader -> reader.onExit().join());
+            ProcessHandle.of(pid(pidFile)).ifPresent(ProcessEnds::await);
 
             assertThat(read).hasContent("0");
             // Windows keeps the file that the descendant held; no other system keeps one
@@ -171,9 +171,7 @@ class SystemHookAutostartProcessTest {
                 assertThat(left.filter(Files::isRegularFile)).allSatisfy(file -> assertThat(file).isEmptyFile());
             }
         } finally {
-            if (Files.exists(pidFile)) {
-                ProcessHandle.of(pid(pidFile)).ifPresent(ProcessHandle::destroyForcibly);
-            }
+            end(pidFile);
         }
     }
 
@@ -264,7 +262,7 @@ class SystemHookAutostartProcessTest {
         if (Files.exists(pidFile)) {
             ProcessHandle.of(pid(pidFile)).ifPresent(descendant -> {
                 descendant.destroyForcibly();
-                descendant.onExit().join();
+                ProcessEnds.await(descendant);
             });
         }
     }
