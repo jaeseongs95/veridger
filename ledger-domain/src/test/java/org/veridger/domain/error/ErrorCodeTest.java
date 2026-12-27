@@ -52,7 +52,7 @@ class ErrorCodeTest {
     private static LedgerException exceptionFor(ErrorCode code) {
         return switch (code) {
             case TrustCode c -> new TrustException(c, List.of());
-            case ValidationCode c -> new ValidationException(c, List.of(), List.of(), java.util.Map.of());
+            case ValidationCode c -> new ValidationException(c, List.of(), List.of(), java.util.Map.of(), null);
             case TransitionCode c -> new TransitionException(c, List.of());
             case ConflictCode c -> new ConflictException(c, List.of());
             case LookupCode c -> new LookupException(c, List.of());

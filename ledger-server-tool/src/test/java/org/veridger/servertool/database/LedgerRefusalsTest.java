@@ -71,7 +71,7 @@ class LedgerRefusalsTest {
                 ServerErrorCode.LEDGER_REFUSED, "INTERNAL_ERROR");
         assertRefusedAs(ValidationException.invalid("title", ValidationReason.REQUIRED), Context.GENERIC,
                 ServerErrorCode.LEDGER_REFUSED, "VALIDATION_FAILED: title REQUIRED");
-        assertRefusedAs(new ValidationException(ValidationCode.CODE_REQUIRED, List.of(), List.of(), Map.of()),
+        assertRefusedAs(new ValidationException(ValidationCode.CODE_REQUIRED, List.of(), List.of(), Map.of(), null),
                 Context.GENERIC, ServerErrorCode.LEDGER_REFUSED, "CODE_REQUIRED");
     }
 

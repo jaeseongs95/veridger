@@ -292,7 +292,7 @@ class HttpErrorAndExceptionAdviceTest {
         MockHttpServletRequest emptyIssuesReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
         AdminHttpExceptionAdvice.recoverHtml(emptyIssuesReq, "projects", Map::of, Map.of("code", "projectCode"));
         ModelAndView emptyIssuesView = (ModelAndView) advice.ledger(
-                new ValidationException(ValidationCode.REASON_INVALID, List.of(), List.of(), Map.of()), emptyIssuesReq);
+                new ValidationException(ValidationCode.REASON_INVALID, List.of(), List.of(), Map.of(), null), emptyIssuesReq);
         assertThat(emptyIssuesView.getViewName()).isEqualTo("projects");
         assertThat(emptyIssuesView.getModel()).doesNotContainKey("fieldErrors");
 
@@ -369,7 +369,7 @@ class HttpErrorAndExceptionAdviceTest {
         List<ValidationIssue> issues = List.of(new ValidationIssue("code", ValidationReason.REQUIRED, List.of()),
                 new ValidationIssue(path, ValidationReason.REQUIRED, List.of()));
         assertThat(((ModelAndView) advice.ledger(new ValidationException(ValidationCode.VALIDATION_FAILED, List.of("code"),
-                issues, Map.of()), mixed)).getModel())
+                issues, Map.of(), null), mixed)).getModel())
                 .containsEntry("fieldErrors", Map.of("projectCode", "Enter a code."))
                 .containsEntry("formErrorDetail", "Check the highlighted fields. " + told);
     }

@@ -54,7 +54,7 @@ public class FormErrors {
         List<ValidationIssue> issues = errors.getFieldErrors().stream().map(error -> issue(error, errors))
                 .sorted(Comparator.comparing(ValidationIssue::path).thenComparing(ValidationIssue::reason)).toList();
         throw new ValidationException(ValidationCode.VALIDATION_FAILED, List.of(issues.getFirst().path()), issues,
-                Map.of());
+                Map.of(), null);
     }
 
     private ValidationIssue issue(FieldError error, BindingResult errors) {

@@ -74,7 +74,7 @@ class TestTags {
         String shown = listed.size() == usable.size() ? text : text + ", ... (" + usable.size() + ")";
         return new ValidationException(ValidationCode.CODE_INVALID, List.of(field, code, TAGS_OF_PROJECT, shown),
                 List.of(new ValidationIssue(field, ValidationReason.NOT_ACTIVE_CODE, List.of(), listed)),
-                Map.of("valid", listed, "validCount", List.of(Integer.toString(usable.size()))));
+                Map.of("valid", listed, "validCount", List.of(Integer.toString(usable.size()))), null);
     }
 
     /** Gives a case the tags {@code after} in place of {@code before}. */
