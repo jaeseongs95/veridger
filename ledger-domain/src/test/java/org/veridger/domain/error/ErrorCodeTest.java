@@ -161,6 +161,10 @@ class ErrorCodeTest {
                 .format(new Object[] {"MYSQL", "POSTGRESQL"})).contains("MYSQL", "POSTGRESQL");
         assertThat(new MessageFormat(en.getString("error.DATABASE_PRODUCT_UNSUPPORTED"))
                 .format(new Object[] {"Derby"})).contains("Derby");
+        // no database was chosen for good: the refusal says what runs so far, not that only one product is supported
+        assertThat(en.getString("error.DATABASE_PRODUCT_UNSUPPORTED")).contains("so far")
+                .doesNotContain("supports only PostgreSQL");
+        assertThat(ko.getString("error.DATABASE_PRODUCT_UNSUPPORTED")).contains("아직").doesNotContain("PostgreSQL만 지원");
         for (ResourceBundle bundle : List.of(en, ko)) {
             assertThat(new MessageFormat(bundle.getString("error.DATABASE_VERSION_TOO_OLD")).format(new Object[] {"17.9", "18"}))
                     .contains("17.9", "PostgreSQL 18", "pg_upgrade");

@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.PropertyResourceBundle;
@@ -45,6 +46,8 @@ import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.read.DetailService;
 import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.Deprecation;
+import org.veridger.domain.rule.Deprecations;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
@@ -587,13 +590,29 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6627")
     @Test
-    @DisplayName("ATA-048: with no active category the text tells the caller to ask the server owner, who runs ledger-cli code-set")
+    @DisplayName("ATA-048: with no active category the text sends the caller to the server owner, who runs ledger-server-tool code-set")
     void emptyCatalogTextSendsTheCallerToTheOwner() {
         for (ResourceBundle bundle : List.of(EN, KO)) {
-            assertThat(bundle.getString("catalog.empty")).contains("ledger-cli code-set {0}", "<code> <name-ko>");
+            assertThat(bundle.getString("catalog.empty")).contains("ledger-server-tool code-set {0}", "<code> <name-ko>");
         }
         assertThat(en("catalog.empty")).contains("server owner");
         assertThat(ko("catalog.empty")).contains("서버 소유자");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-NEW-d3-1")
+    @Test
+    @DisplayName("no tool or refusal text calls a server command ledger-cli, except the migrate of a release before ledger-server-tool")
+    void noTextCallsACommandOfTheServerLedgerCli() {
+        String commands = Deprecations.PRODUCT.of(Deprecation.Kind.MOVED_CLI_COMMAND).stream()
+                .map(Deprecation::name).collect(Collectors.joining("|"));
+        Pattern former = Pattern.compile("(?<!run its )(?<!그 )ledger-cli (" + commands + ")(?![a-z-])");
+        for (String name : List.of("messages/mcp", "messages/ledger-errors")) {
+            for (Locale locale : List.of(Locale.ROOT, Locale.KOREAN)) {
+                ResourceBundle bundle = ResourceBundle.getBundle(name, locale,
+                        ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
+                assertThat(bundle.keySet()).as(name).filteredOn(key -> former.matcher(bundle.getString(key)).find()).isEmpty();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ the bundles as a whole
