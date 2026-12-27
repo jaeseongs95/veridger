@@ -24,6 +24,8 @@ export function connectGuidelinesFile(field, signal) {
     }
     input.value = "";
     if (read === null) { refuse(input, error, error.dataset.notUtf8); return; }
+    // a text box holds and counts a line break as one LF, whatever the file wrote
+    read = read.replace(/\r\n?/g, "\n");
     if (text.maxLength >= 0 && read.length > text.maxLength) { refuse(input, error, error.dataset.tooLong); return; }
     text.value = read;
     text.dispatchEvent(new Event("input", { bubbles: true }));
