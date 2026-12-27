@@ -48,7 +48,8 @@ class MilestoneSummaryRowTest {
         testRuns = mock(TestRunRepository.class);
         service = new MilestoneService(mock(ProjectPinner.class), milestones, mock(EntityLookupRepository.class),
                 mock(SaveService.class), mock(OwnerAuditWriter.class), mock(ConsoleMilestoneHistory.class), testRuns,
-                mock(ReopenedMilestones.class), mock(ProjectAttributeService.class), mock(RecordChecks.class));
+                mock(ReopenedMilestones.class),
+                new MilestoneCloseGuard(milestones, mock(ProjectAttributeService.class), mock(RecordChecks.class)));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7605")
