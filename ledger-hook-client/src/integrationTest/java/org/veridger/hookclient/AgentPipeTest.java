@@ -323,11 +323,13 @@ class AgentPipeTest {
     @Test
     @DisplayName("an agent that says again that it is ready has one stream of the messages of the server and not two: the one before is ended")
     void theStreamBeforeIsEnded() throws Exception {
+        CountDownLatch opened = new CountDownLatch(1);
         CountDownLatch ended = new CountDownLatch(1);
         CountDownLatch left = new CountDownLatch(1);
         streams = (exchange, _) -> {
             exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
             exchange.sendResponseHeaders(200, 0);
+            opened.countDown();
             try {
                 while (!left.await(20, TimeUnit.MILLISECONDS)) {
                     exchange.getResponseBody().write(":\n".getBytes(StandardCharsets.UTF_8));
@@ -346,8 +348,9 @@ class AgentPipeTest {
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try {
-            // the agent stays until then: when it leaves, the stream ends in any case
-            pipe(out).run(inputUntil(ended, INITIALIZE, INITIALIZED, INITIALIZED, CALL));
+            // said again before the first stream is open, there is only ever one; and the agent stays until the first one has
+            // ended, because it ends in any case when the agent leaves
+            pipe(out).run(new SequenceInputStream(inputUntil(opened, INITIALIZE, INITIALIZED), inputUntil(ended, INITIALIZED, CALL)));
             assertThat(out.toString(StandardCharsets.UTF_8).lines()).containsExactly(BEGUN, RESULT);
         } finally {
             left.countDown();
