@@ -190,7 +190,7 @@ class OAuthScreenLayoutTest {
                 .contains("aria-label=\"Copy family ID " + familyId + "\"")
                 .contains("aria-label=\"Copy client ID " + clientId + "\"");
         String families = html.substring(html.indexOf("oauth-families-table"));
-        assertThat(families).doesNotContain("cell-nowrap");
+        assertThat(families).doesNotContain("cell-tight");
 
         String korean = owner.perform(owner.get("/oauth").header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

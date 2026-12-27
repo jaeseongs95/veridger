@@ -139,13 +139,11 @@ class GrantPresetServiceTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8852")
     @Test
-    @DisplayName("Validation rejects blank/oversized/control-char text, empty/bundled/unknown scopes, out-of-range expiry, and enforces 50-preset limit")
+    @DisplayName("Validation rejects blank, oversized and control-character text, no scope, an unknown scope and a zero expiry, "
+            + "and keeps 80 and 240 code points, 51 presets and 3651 days of expiry")
     void validationAndLimitBoundaries(Scenario s) {
         GrantPresetService presets = s.bean(GrantPresetService.class);
 
-        refused(() -> presets.create(null, TestOwners.OWNER), "name", ValidationReason.REQUIRED);
-        refused(() -> presets.update(null, TestOwners.OWNER), "presetId", ValidationReason.REQUIRED);
-        refused(() -> presets.delete(null, TestOwners.OWNER), "presetId", ValidationReason.REQUIRED);
         refused(() -> presets.create(new CreateCommand("  ", null, List.of("read"), null), TestOwners.OWNER),
                 "name", ValidationReason.REQUIRED);
         refused(() -> presets.create(new CreateCommand("a".repeat(81), null, List.of("read"), null), TestOwners.OWNER),

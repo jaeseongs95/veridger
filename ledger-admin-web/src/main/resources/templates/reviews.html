@@ -91,7 +91,7 @@
           </td>
           <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><span th:text="${r.title()}">Title</span></td>
           <td class="col-p2" role="cell"><span class="cell-label" th:text="#{common.project}">Project</span><span th:text="${projectNames.containsKey(r.projectId())} ? ${projectNames.get(r.projectId())} : ${r.projectId()}">Project</span></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{reviews.col.state}">State</span><span class="badge" th:data-state="${r.state()}" th:text="${@labels.historyState(r.entity(), r.state())}">Resolved</span></td>
+          <td class="cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{reviews.col.state}">State</span><span class="badge" th:data-state="${r.state()}" th:text="${@labels.historyState(r.entity(), r.state())}">Resolved</span></td>
           <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="${show == 'returned'} ? #{reviews.col.by.returned} : #{reviews.col.by.waiting}">Reported by</span><th:block th:text="${@sessionNames.label(r.author(), r.at())}">author</th:block></td>
           <td class="cell-time col-p1" role="cell"><span class="cell-label" th:text="${show == 'returned'} ? #{reviews.col.at.returned} : #{reviews.col.at.waiting}">Reported at</span><time th:replace="~{fragments :: time(${r.at()})}">t</time></td>
           <td class="cell-reason col-p3" role="cell"><span class="cell-label" th:text="#{reviews.col.reason}">Reason</span><span class="review-reason" th:text="${r.reason()}">reason</span></td>

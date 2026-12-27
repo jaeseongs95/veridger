@@ -235,7 +235,7 @@
                   <span class="cell-label" th:text="#{tests.runs.run}">Run</span>
                   <a class="code" th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="${r.runId()}">PRJ-TR-0001</a>
                 </td>
-                <td class="cell-nowrap col-p1" role="cell">
+                <td class="cell-tight col-p1" role="cell">
                   <span class="cell-label" th:text="#{tests.runs.outcome}">Outcome</span>
                   <div>
                     <span th:class="${@testPages.badgeClass(r.outcome())}" th:text="${@labels.testOutcome(r.outcome())}">PASS</span>

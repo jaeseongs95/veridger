@@ -1192,7 +1192,7 @@ function buildAttentionRowData(item, includeProject) {
     safeHref ? (item.title || item.id || "") : (item.title || ""));
   const nId = linkOrText("cell-id", safeHref, item.id || "");
 
-  const nEntity = cellContent("cell-nowrap");
+  const nEntity = cellContent("cell-tight");
   nEntity.appendChild(makeBadge(item.entityLabel || item.entity || ""));
 
   const nOwner = linkOrText("cell-owner", "", item.ownerLabel || "—");

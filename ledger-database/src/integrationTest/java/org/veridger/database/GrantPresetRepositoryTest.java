@@ -3,11 +3,13 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -29,7 +31,8 @@ class GrantPresetRepositoryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9472")
     @Test
-    @DisplayName("grant presets are written, read, changed and deleted: names are found without regard to case, a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
+    @DisplayName("grant presets are written, read, changed and deleted: a name that differs only in its case is refused as taken, "
+            + "a stale version changes nothing, a deleted preset takes its scopes with it and leaves the grants of the authors")
     void presetsAreWrittenReadChangedAndDeleted() {
         try (SchemaCopy schema = SchemaCopy.latest()) {
             JdbcClient jdbc = TestSql.client(schema.dataSource());
@@ -51,9 +54,12 @@ class GrantPresetRepositoryTest {
             repo.insert(p1, GrantPreset.normalizeNameKey(p1.name()));
             repo.insert(p2, GrantPreset.normalizeNameKey(p2.name()));
 
-            assertThat(repo.existsByNameKey("audit reviewer", null)).isTrue();
-            assertThat(repo.existsByNameKey("audit reviewer", "gp-2")).isFalse();
-            assertThat(repo.existsByNameKey("audit reviewer", "gp-1")).isTrue();
+            // the unique key of the names refuses the name of another preset, on an insert and on a change
+            GrantPreset twin = new GrantPreset("gp-3", "AUDIT reviewer", null, List.of(Scope.READ), null, 1L, T0, T0);
+            assertThatThrownBy(() -> repo.insert(twin, GrantPreset.normalizeNameKey(twin.name())))
+                    .isInstanceOf(DuplicateKeyException.class);
+            assertThatThrownBy(() -> repo.update("gp-1", twin.name(), GrantPreset.normalizeNameKey(twin.name()), null, null,
+                    List.of(Scope.READ), 1L, T0)).isInstanceOf(DuplicateKeyException.class);
             List<GrantPreset> listed = repo.findAll();
             assertThat(listed).extracting(GrantPreset::id).containsExactly("gp-2", "gp-1");
             assertThat(listed.get(0).scopes()).containsExactly(Scope.READ, Scope.VERIFY);
