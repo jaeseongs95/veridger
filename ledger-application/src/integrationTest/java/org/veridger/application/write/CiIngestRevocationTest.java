@@ -123,7 +123,7 @@ class CiIngestRevocationTest {
         assertThat(count(s, "SELECT COUNT(*) FROM test_result WHERE run_id = ?", begun.runId())).isZero();
         steps.writeShard(started.get(), shard, rows);
         TestIngestSteps.Start sealing = started.get();
-        refusedBehindThePause(s, policy, "the seal", () -> steps.seal(sealing, 1));
+        refusedBehindThePause(s, policy, "the seal", () -> steps.seal(sealing, 1, null));
         TestIngestSteps.Start failing = started.get();
         refusedBehindThePause(s, policy, "a failed file", () -> steps.fail(failing, IngestProblem.NO_RESULTS, 1));
         TestIngestSteps.Start leaving = started.get();

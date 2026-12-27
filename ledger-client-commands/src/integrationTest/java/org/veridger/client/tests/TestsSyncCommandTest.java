@@ -4,7 +4,6 @@ package org.veridger.client.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -115,13 +114,13 @@ class TestsSyncCommandTest {
         Outcome missing = run(program, new RecordingOutput(), "tests-sync", "plan", tmp.resolve("missing.ndjson").toString());
         assertThat(missing.code()).contains(ClientErrorCode.TESTS_FILE_INVALID);
         assertThat(missing.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
-        assertThat(missing.refusal().orElseThrow().arguments()).hasSize(3).endsWith("the file cannot be read", "0")
-                .first(STRING).endsWith("missing.ndjson");
+        assertThat(missing.refusal().orElseThrow().arguments())
+                .containsExactly(tmp.resolve("missing.ndjson").toString(), "the file cannot be read", "0");
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
         Outcome emptyRefused = run(program, new RecordingOutput(), "tests-sync", "plan", empty.toString());
         assertThat(emptyRefused.code()).contains(ClientErrorCode.TESTS_FILE_INVALID);
-        assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3)
-                .endsWith("there is no test", "0");
+        assertThat(emptyRefused.refusal().orElseThrow().arguments())
+                .containsExactly(empty.toString(), "there is no test", "0");
         Path v2Manifest = Files.writeString(tmp.resolve("v2.ndjson"), """
                 {"format_version":2,"kind":"header","tool":"old"}
                 {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::one","title":"one","purpose":"one"}

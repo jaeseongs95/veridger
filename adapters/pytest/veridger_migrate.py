@@ -54,8 +54,8 @@ class _OldMark:
 class _OldMarkReader(vd.MarkReader):
     """Reads the marks as the discovery does, and keeps an old ``@veridger_case`` instead of refusing it."""
 
-    def __init__(self, rel: str, aliases: dict[str, ast.expr]):
-        super().__init__(rel, aliases)
+    def __init__(self, rel: str, tree: ast.Module):
+        super().__init__(rel, tree)
         self.old: dict[ast.expr, _OldMark] = {}
 
     def _case_ids(self, call: ast.Call | None, node: ast.expr) -> tuple[str, ...]:
@@ -126,7 +126,7 @@ class _OldTest:
 class _FileReader(vd.FileDiscovery):
     def __init__(self, rel: str, source: str):
         super().__init__(rel, ast.parse(source, filename=rel), None)
-        self.reader = _OldMarkReader(rel, vd.mark_aliases(self.tree))
+        self.reader = _OldMarkReader(rel, self.tree)
         self.pytestmarks = vd.PytestmarkReader(self.reader)
         self.places = _Places(source)
         self.holders: dict[str, dict[str, Any]] = {}
@@ -279,6 +279,8 @@ def _options(argv: list[str]) -> dict[str, str]:
         name, _, value = arg.partition("=")
         if name not in _OPTIONS:
             raise vd.DiscoveryError(f"unknown option: {arg!r}")
+        if name in given:
+            raise vd.DiscoveryError(f"an option given twice: {arg!r}")
         given[name] = value
     for name in _OPTIONS:
         if not given.get(name):

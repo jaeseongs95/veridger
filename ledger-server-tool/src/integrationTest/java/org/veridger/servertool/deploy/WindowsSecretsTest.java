@@ -124,7 +124,7 @@ class WindowsSecretsTest {
         assumeTrue(elevated(), "this needs an elevated prompt: only an administrator may close the home to everybody else");
         assertThat(prepareHost(cli).code()).as("the first run").isEmpty();
         Path secrets = home().resolve("etc/secrets");
-        Path keys = home().resolve("etc/attachment-keys");
+        Path keys = home().resolve("attachment-keys");
         Path folder = secrets.resolve("admin");
         Path secret = folder.resolve("ledger.admin.token");
         storeAdminToken(cli);

@@ -163,7 +163,7 @@ final class AttentionSql {
                     + " AND mi.item_kind = " + StateParameters.token(kind.entity()) + " AND mi.milestone_id = :milestoneId)";
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw new IllegalArgumentException("Unsupported attention entity: " + kind.entity());
         };
     }

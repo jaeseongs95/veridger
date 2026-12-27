@@ -27,7 +27,9 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.ActorId;
+import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.SessionKey;
+import org.veridger.domain.value.TaskId;
 import org.veridger.domain.value.VisibleText;
 import org.springframework.stereotype.Component;
 
@@ -46,6 +48,16 @@ class WorkParticipants {
     private final HistoryQueryRepository historyQueries;
     private final ReviewReversals reversals;
     private final LedgerJson json;
+
+    /** Whether the session worked on the issue or task, or reported it: then it does not judge it. */
+    boolean tookPart(HistoryEntity entity, String id, SessionKey session) {
+        if (entity == HistoryEntity.TASK) {
+            return ofTask(rows.task(TaskId.of(id)), historyRows.findByEntityAndEntityIdOrderById(HistoryEntity.TASK, id))
+                    .contains(session);
+        }
+        return deliverableContributors(DeliverableTarget.ISSUE, id).contains(session)
+                || ofIssueWork(rows.issue(IssueId.of(id))).contains(session);
+    }
 
     /** Every session that worked on the specification; {@code entries} is its whole history, oldest first. */
     List<SessionKey> ofSpec(Spec row, List<HistoryEntry> entries) {

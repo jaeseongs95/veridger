@@ -29,6 +29,7 @@ import org.veridger.admin.console.McpStatus;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.update.UpdateService;
+import org.veridger.admin.web.ScriptSource;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.domain.rule.AdrStatus;
@@ -85,6 +86,13 @@ class MessagesTest {
     private static final Pattern NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_-]+)+");
     /** A quoted text that ends with a dot: the prefix a key is built from ({@code 'issue.status.' + status}). */
     private static final Pattern PREFIX = Pattern.compile("['\"]([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)*\\.)['\"]");
+    /** A string, character or text block of a Java source (group 1) or one of its comments. */
+    private static final Pattern JAVA_TEXT_OR_COMMENT = Pattern.compile(
+            "(\"\"\"[^\"\\\\]*+(?:(?:\\\\.|\"(?!\"\"))[^\"\\\\]*+)*+\"\"\""
+                    + "|\"[^\"\\\\\\n]*+(?:\\\\.[^\"\\\\\\n]*+)*+\"|'[^'\\\\\\n]*+(?:\\\\.[^'\\\\\\n]*+)*+')"
+                    + "|//[^\\n]*|/\\*(?s:.*?)\\*/");
+    /** A comment of a template; a prototype-only block, whose opening ends in a slash, is markup that Thymeleaf renders. */
+    private static final Pattern HTML_COMMENT = Pattern.compile("<!--(?!/\\*/).*?-->", Pattern.DOTALL);
 
     private final MockMvc mvc;
 
@@ -261,7 +269,7 @@ class MessagesTest {
         Set<String> prefixes = new TreeSet<>();
         try (Stream<Path> files = Files.walk(MAIN)) {
             for (Path file : files.filter(MessagesTest::isSource).toList()) {
-                String source = Files.readString(file, StandardCharsets.UTF_8);
+                String source = code(file.getFileName().toString(), Files.readString(file, StandardCharsets.UTF_8));
                 NAME.matcher(source).results().forEach(found -> named.add(found.group()));
                 PREFIX.matcher(source).results().forEach(found -> prefixes.add(found.group(1)));
             }
@@ -277,6 +285,30 @@ class MessagesTest {
             }
         }
         assertThat(orphans).isEmpty();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10420")
+    @Test
+    @DisplayName("ADM-047: a key that only a comment of a template, a script or a class names is not used")
+    void aKeyThatOnlyACommentNamesIsNotUsed() {
+        assertThat(code("A.java", "// a.line\n/* a.block */ String s = \"http://a.text\"; /** a.doc */ char c = '\"';"))
+                .contains("http://a.text").doesNotContain("a.line", "a.block", "a.doc");
+        assertThat(code("a.js", "// a.line\nconst s = \"//a.text\"; /* a.block */ const r = /\"/g; // a.tail"))
+                .contains("//a.text").doesNotContain("a.line", "a.block", "a.tail");
+        assertThat(code("a.html", "<!-- a.plain --><!--/* a.parser */--><p th:text=\"#{a.text}\"></p><!--/*/ a.kept /*/-->"))
+                .contains("a.text", "a.kept").doesNotContain("a.plain", "a.parser");
+    }
+
+    /** The source without its comments: a name in a comment builds no sentence. */
+    private static String code(String file, String source) {
+        if (file.endsWith(".js")) {
+            return new ScriptSource(source).withoutComments();
+        }
+        if (file.endsWith(".html")) {
+            return HTML_COMMENT.matcher(source).replaceAll(" ");
+        }
+        return JAVA_TEXT_OR_COMMENT.matcher(source)
+                .replaceAll(found -> found.group(1) == null ? " " : Matcher.quoteReplacement(found.group(1)));
     }
 
     /** A template, a script of the console (not a vendored one) or a class of the main sources. */

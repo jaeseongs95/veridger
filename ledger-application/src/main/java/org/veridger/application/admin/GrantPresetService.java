@@ -34,8 +34,8 @@ import org.veridger.domain.value.VisibleText;
  *
  * <p>Presets follow strict copy-on-apply semantics: creating, updating, or deleting a preset never touches existing
  * {@code session_grant} rows. All mutations serialize through {@code Counter.OWNER_AUDIT} via
- * {@link OwnerAuditWriter#recordFirst} so the case-insensitive uniqueness of the names
- * holds atomically under concurrency.
+ * {@link OwnerAuditWriter#recordFirst}, so a change is decided by what the one before it left. The unique key of the
+ * names refuses a name that another preset has, and the conditional write on the version refuses a stale change.
  */
 @Service
 @Transactional
@@ -66,16 +66,11 @@ public class GrantPresetService {
     }
 
     /** Creates a custom permission preset, enforcing name uniqueness, scope validity and a positive expiry. */
-    public GrantPreset create(@Nullable CreateCommand command, OwnerIdentity actor) {
-        ValidatedInput input = validateInput(command == null ? null : command.name(),
-                command == null ? null : command.description(),
-                command == null ? null : command.scopes(),
-                command == null ? null : command.defaultExpiryDays());
+    public GrantPreset create(CreateCommand command, OwnerIdentity actor) {
+        ValidatedInput input = validateInput(command.name(), command.description(), command.scopes(),
+                command.defaultExpiryDays());
         String presetId = UUID.randomUUID().toString();
         return audit.recordFirst(actor, OwnerAction.GRANT_PRESET_ADD, presetId, () -> {
-            if (repository.existsByNameKey(input.nameKey(), null)) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()));
-            }
             Instant now = clock.instant();
             GrantPreset preset = new GrantPreset(presetId, input.name(), input.description(), input.scopes(),
                     input.defaultExpiryDays(), 1L, now, now);
@@ -90,8 +85,8 @@ public class GrantPresetService {
     }
 
     /** Updates a custom permission preset when {@code expectedVersion} matches the stored version. */
-    public GrantPreset update(@Nullable UpdateCommand command, OwnerIdentity actor) {
-        if (command == null || VisibleText.token(command.presetId()).isEmpty()) {
+    public GrantPreset update(UpdateCommand command, OwnerIdentity actor) {
+        if (VisibleText.token(command.presetId()).isEmpty()) {
             throw ValidationException.invalid("presetId", ValidationReason.REQUIRED);
         }
         String presetId = VisibleText.token(command.presetId());
@@ -100,12 +95,6 @@ public class GrantPresetService {
         return audit.recordFirst(actor, OwnerAction.GRANT_PRESET_EDIT, presetId, () -> {
             GrantPreset existing = repository.findById(presetId)
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("grant_preset", presetId)));
-            if (existing.version() != command.expectedVersion()) {
-                throw Rows.versionConflict("grant_preset", presetId, command.expectedVersion(), existing.version());
-            }
-            if (repository.existsByNameKey(input.nameKey(), presetId)) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()));
-            }
             Instant now = clock.instant();
             boolean changed;
             try {
@@ -124,17 +113,14 @@ public class GrantPresetService {
     }
 
     /** Deletes a custom permission preset when {@code expectedVersion} matches; never modifies issued session grants. */
-    public void delete(@Nullable DeleteCommand command, OwnerIdentity actor) {
-        if (command == null || VisibleText.token(command.presetId()).isEmpty()) {
+    public void delete(DeleteCommand command, OwnerIdentity actor) {
+        if (VisibleText.token(command.presetId()).isEmpty()) {
             throw ValidationException.invalid("presetId", ValidationReason.REQUIRED);
         }
         String presetId = VisibleText.token(command.presetId());
         audit.recordFirst(actor, OwnerAction.GRANT_PRESET_DEL, presetId, () -> {
             GrantPreset existing = repository.findById(presetId)
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("grant_preset", presetId)));
-            if (existing.version() != command.expectedVersion()) {
-                throw Rows.versionConflict("grant_preset", presetId, command.expectedVersion(), existing.version());
-            }
             if (!repository.delete(presetId, command.expectedVersion())) {
                 throw Rows.versionConflict("grant_preset", presetId, command.expectedVersion(), existing.version());
             }

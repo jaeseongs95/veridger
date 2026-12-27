@@ -2,10 +2,14 @@
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="recentChanges" type="java.util.List<org.veridger.application.read.DetailService.ChangeSummary>"*/-->
+<!--/*@thymesVar id="linkedMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
 <!--/*@thymesVar id="task" type="org.veridger.application.read.DetailService.TaskDetail"*/-->
 <!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
 <!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+<!--/*@thymesVar id="withdrawForm" type="org.veridger.application.admin.DetailScreens.WithdrawForm"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestoneFormFailed" type="java.lang.Boolean"*/-->
 <head th:replace="~{fragments :: head(${task.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('tasks')}"></th:block>
@@ -24,76 +28,106 @@
       </div>
     </div>
     <div class="page-header-actions">
+      <th:block th:if="${verification != null}">
+        <th:block th:replace="~{record-cards :: verificationButton(state=${verification})}"></th:block>
+      </th:block>
+      <th:block th:replace="~{record-cards :: stateButton(choices=${statusChoices})}"></th:block>
+      <th:block th:if="${testsCard != null}">
+        <th:block th:replace="~{record-cards :: testsButton(tc=${testsCard})}"></th:block>
+      </th:block>
+      <th:block th:replace="~{record-cards :: detailsButton}"></th:block>
+      <th:block th:replace="~{record-cards :: milestonesButton(${linkedMilestones.size()})}"></th:block>
       <a class="button secondary btn-sm" th:href="@{/issues(project=${task.projectId()}, taskId=${task.id()})}" th:text="#{nav.issues}">Issues</a>
       <a class="button secondary btn-sm" th:href="@{/history(project=${task.projectId()}, entity='task', entityId=${task.id()})}" th:text="#{item.fullHistory}">Full history</a>
     </div>
   </div>
 
-  <div class="detail-layout" data-parts>
-    <aside class="detail-aside">
-      <th:block th:if="${verification != null}">
-        <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
-      </th:block>
-
-      <th:block th:replace="~{status-panel :: panel(choices=${statusChoices})}"></th:block>
-
-      <th:block th:if="${testsCard != null}">
-        <th:block th:replace="~{tests-card :: card(tc=${testsCard})}"></th:block>
-      </th:block>
-
-      <section class="card">
-        <h2 th:text="#{item.metadata}">Details</h2>
-        <dl class="facts">
-          <dt th:text="#{common.project}">Project</dt>
-          <dd><a th:href="@{/(project=${task.projectId()})}" th:text="${@choices.projectName(task.projectId())}">p1</a></dd>
-          <dt th:text="#{common.state}">State</dt><dd><span class="badge" th:data-state="${task.state()}" th:text="${@labels.taskState(task.state())}">Active</span></dd>
-          <dt th:text="#{common.owner}">Owner</dt><dd th:text="${task.ownerActorId() != null} ? ${@sessionNames.label(task.ownerActorId())} : #{common.noneValue}">owner</dd>
-          <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(task.createdBy(), task.createdAt())}">author</dd>
-          <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${task.completedBy() != null} ? ${@sessionNames.label(task.completedBy())} : #{common.noneValue}">reporter</dd>
-          <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${task.version()}">1</dd>
-          <dt th:text="#{col.created}">Created</dt><dd class="num"><time th:replace="~{fragments :: time(${task.createdAt()})}">t</time></dd>
-          <dt th:text="#{col.updated}">Updated</dt><dd class="num"><time th:replace="~{fragments :: time(${task.updatedAt()})}">t</time></dd>
-        </dl>
-      </section>
-
-      <th:block th:replace="~{fragments :: milestonePanel(${task.id()}, ${task.projectId()}, 'task', '/tasks/milestones')}"></th:block>
-    </aside>
-
-    <div class="detail-main" data-parts>
-      <section class="card">
+  <div class="record-detail" data-parts>
+    <div class="detail-main" data-parts th:attr="data-tabs=#{detail.sections}">
+      <section class="card" id="task-purpose" th:attr="data-tab-label=#{task.purpose}">
         <h2 th:text="#{task.purpose}">Purpose</h2>
         <div th:if="${task.purpose() != null and !#strings.isEmpty(task.purpose())}" class="md-prose" th:utext="${markdown.render(task.purpose())}">purpose</div>
         <p th:unless="${task.purpose() != null and !#strings.isEmpty(task.purpose())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
-      <section class="card">
+      <section class="card" id="task-success" th:attr="data-tab-label=#{task.successCondition}">
         <h2 th:text="#{task.successCondition}">Success criterion</h2>
         <div th:if="${task.successCondition() != null and !#strings.isEmpty(task.successCondition())}" class="md-prose" th:utext="${markdown.render(task.successCondition())}">criterion</div>
         <p th:unless="${task.successCondition() != null and !#strings.isEmpty(task.successCondition())}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>
 
-      <section class="card" th:if="${task.originRef() != null or task.originQuote() != null}">
+      <section class="card" th:if="${task.originRef() != null or task.originQuote() != null}" id="task-origin"
+               th:attr="data-tab-label=#{task.origin}">
         <h2 th:text="#{task.origin}">Origin</h2>
         <p th:if="${task.originRef() != null}"><th:block th:replace="~{fragments :: evidence(${task.originRef()})}"></th:block></p>
         <blockquote class="origin-quote prewrap" th:if="${task.originQuote() != null}" th:text="${task.originQuote()}">quote</blockquote>
       </section>
 
-      <section class="card" th:if="${!#lists.isEmpty(task.deliverables())}">
+      <section class="card" th:if="${!#lists.isEmpty(task.deliverables())}" id="task-deliverables"
+               th:attr="data-tab-label=#{deliverables.title}">
         <h2 th:text="#{deliverables.title}">Deliverables</h2>
         <th:block th:replace="~{fragments :: deliverables(items=${task.deliverables()})}"></th:block>
       </section>
 
-      <details class="disclosure" open th:if="${!#lists.isEmpty(task.issues()) or !#lists.isEmpty(task.specs())}">
-        <summary th:text="#{item.links}">Links</summary>
-        <div class="disclosure-body">
-          <ul class="link-list">
-            <li th:each="i : ${task.issues()}"><a class="code" th:href="@{/issues/{id}(id=${i})}" th:text="${i}">ID</a></li>
-            <li th:each="s : ${task.specs()}"><a class="code" th:href="@{/specs/detail(id=${s})}" th:text="${s}">spec</a></li>
-          </ul>
-        </div>
-      </details>
+      <section th:if="${!#lists.isEmpty(task.issues()) or !#lists.isEmpty(task.specs())}" id="task-links"
+               th:attr="data-tab-label=#{item.links}">
+        <details class="disclosure" open>
+          <summary th:text="#{item.links}">Links</summary>
+          <div class="disclosure-body">
+            <ul class="link-list">
+              <li th:each="i : ${task.issues()}"><a class="code" th:href="@{/issues/{id}(id=${i})}" th:text="${i}">ID</a></li>
+              <li th:each="s : ${task.specs()}"><a class="code" th:href="@{/specs/detail(id=${s})}" th:text="${s}">spec</a></li>
+            </ul>
+          </div>
+        </details>
+      </section>
 
-      <section th:replace="~{fragments :: recentChanges(changes=${recentChanges}, historyHref=@{/history(project=${task.projectId()}, entity='task', entityId=${task.id()})})}"></section>
+      <div id="task-recent" th:attr="data-tab-label=#{item.recent}">
+        <section th:replace="~{fragments :: recentChanges(changes=${recentChanges}, historyHref=@{/history(project=${task.projectId()}, entity='task', entityId=${task.id()})})}"></section>
+      </div>
+    </div>
+
+    <div class="record-cards" data-parts>
+      <dialog th:if="${verification != null}" id="card-verification" class="modal-dialog card-dialog" aria-labelledby="card-verification-title">
+        <div th:replace="~{record-cards :: cardHeader('card-verification-title', #{verificationCard.title})}"></div>
+        <div class="modal-body">
+          <th:block th:replace="~{verification-card :: card(state=${verification}, id=${statusChoices.id()})}"></th:block>
+        </div>
+      </dialog>
+      <th:block th:replace="~{status-panel :: cards(choices=${statusChoices})}"></th:block>
+      <dialog th:if="${testsCard != null}" id="card-tests" class="modal-dialog card-dialog modal-dialog-wide" aria-labelledby="card-tests-title"
+              th:attr="data-open-on-load=${withdrawForm != null and formErrorDetail != null}">
+        <div th:replace="~{record-cards :: cardHeader('card-tests-title', #{testsCard.title})}"></div>
+        <div class="modal-body">
+          <th:block th:replace="~{tests-card :: card(tc=${testsCard})}"></th:block>
+        </div>
+      </dialog>
+      <dialog id="card-details" class="modal-dialog card-dialog" aria-labelledby="card-details-title">
+        <div th:replace="~{record-cards :: cardHeader('card-details-title', #{item.metadata})}"></div>
+        <div class="modal-body">
+          <section class="card">
+            <h2 th:text="#{item.metadata}">Details</h2>
+            <dl class="facts">
+              <dt th:text="#{common.project}">Project</dt>
+              <dd><a th:href="@{/(project=${task.projectId()})}" th:text="${@choices.projectName(task.projectId())}">p1</a></dd>
+              <dt th:text="#{common.state}">State</dt><dd><span class="badge" th:data-state="${task.state()}" th:text="${@labels.taskState(task.state())}">Active</span></dd>
+              <dt th:text="#{common.owner}">Owner</dt><dd th:text="${task.ownerActorId() != null} ? ${@sessionNames.label(task.ownerActorId())} : #{common.noneValue}">owner</dd>
+              <dt th:text="#{item.createdBy}">Created by</dt><dd th:text="${@sessionNames.label(task.createdBy(), task.createdAt())}">author</dd>
+              <dt th:text="#{task.completedBy}">Completed by</dt><dd th:text="${task.completedBy() != null} ? ${@sessionNames.label(task.completedBy())} : #{common.noneValue}">reporter</dd>
+              <dt th:text="#{col.version}">Version</dt><dd class="num" th:text="${task.version()}">1</dd>
+              <dt th:text="#{col.created}">Created</dt><dd class="num"><time th:replace="~{fragments :: time(${task.createdAt()})}">t</time></dd>
+              <dt th:text="#{col.updated}">Updated</dt><dd class="num"><time th:replace="~{fragments :: time(${task.updatedAt()})}">t</time></dd>
+            </dl>
+          </section>
+        </div>
+      </dialog>
+      <dialog id="card-milestones" class="modal-dialog card-dialog" aria-labelledby="card-milestones-title"
+              th:attr="data-open-on-load=${formErrorDetail != null and milestoneFormFailed != null}">
+        <div th:replace="~{record-cards :: cardHeader('card-milestones-title', #{milestones.related})}"></div>
+        <div class="modal-body">
+          <th:block th:replace="~{fragments :: milestonePanel(${task.id()}, ${task.projectId()}, 'task', '/tasks/milestones')}"></th:block>
+        </div>
+      </dialog>
     </div>
   </div>
   <th:block th:replace="~{fragments :: attachmentDialog}"></th:block>

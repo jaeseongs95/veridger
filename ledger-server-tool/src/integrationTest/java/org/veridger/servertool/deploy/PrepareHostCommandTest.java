@@ -120,16 +120,16 @@ class PrepareHostCommandTest {
         for (String folder : List.of("common", "admin", "mcp")) {
             assertThat(mode(root.resolve("etc/veridger/secrets/" + folder))).as(folder).isEqualTo("rwx------");
         }
-        // ATA-036, SPL-004: the key folder beside the secrets (in no configuration tree), the data folder and the attachment folder
+        // ATA-036, SPL-004: the key folder outside the settings (in no configuration tree), the data folder and the attachment folder
         // below it: the service user's alone
-        assertThat(mode(root.resolve("etc/veridger/attachment-keys"))).isEqualTo("rwx------");
+        assertThat(mode(root.resolve("var/lib/veridger.attachment-keys"))).isEqualTo("rwx------");
         assertThat(mode(root.resolve("etc/veridger/driver-state"))).isEqualTo("rwx------");
         assertThat(mode(root.resolve("etc/veridger/update"))).isEqualTo("rwx------");
         assertThat(mode(root.resolve("var/lib/veridger"))).isEqualTo("rwx------");
         assertThat(mode(root.resolve("var/lib/veridger/attachments"))).isEqualTo("rwx------");
         UserPrincipal serviceUser = Files.getOwner(tmp);
         for (String folder : List.of("etc/veridger/secrets", "etc/veridger/secrets/common", "etc/veridger/secrets/admin",
-                "etc/veridger/secrets/mcp", "etc/veridger/attachment-keys",
+                "etc/veridger/secrets/mcp", "var/lib/veridger.attachment-keys",
                 "etc/veridger/driver-state", "etc/veridger/update",
                 "var/lib/veridger", "var/lib/veridger/attachments")) {
             assertThat(Files.getOwner(root.resolve(folder))).as(folder).isEqualTo(serviceUser);
@@ -144,6 +144,28 @@ class PrepareHostCommandTest {
         assertThat(accounts.askedUsers()).containsExactly("veridger");
         assertThat(accounts.askedGroups()).containsExactly("veridger");
         assertThat(output.info()).contains("Prepared the host for the instance veridger");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10447")
+    @Test
+    @RequiresPosixPermissions
+    @DisplayName("Linux: a run over an installation that keeps its attachment keys in the settings folder moves them to the new key folder, which only the service user reaches, and names it in the settings")
+    void aRunMovesTheAttachmentKeys(Cli cli) throws IOException {
+        Path former = tmp.resolve("root/etc/veridger/attachment-keys");
+        Files.createDirectories(former);
+        Files.writeString(former.resolve("key-1"), "key-bytes");
+        RecordingOutput output = new RecordingOutput();
+
+        Outcome result = run(cli.withHostAccounts(testUser()), output);
+
+        assertThat(result.code()).isEmpty();
+        Path moved = tmp.resolve("root/var/lib/veridger.attachment-keys");
+        assertThat(moved.resolve("key-1")).hasContent("key-bytes");
+        assertThat(former).doesNotExist();
+        assertThat(mode(moved)).isEqualTo("rwx------");
+        assertThat(Files.readString(tmp.resolve("root/etc/veridger/application.yaml")))
+                .contains("key-directory: '/var/lib/veridger.attachment-keys'");
+        assertThat(output.info()).contains("Moved the attachment keys from");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9181")
@@ -344,7 +366,7 @@ class PrepareHostCommandTest {
             assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).containsExactlyInAnyOrder(system, administrators, service);
         }
         for (Path folder : List.of(home.resolve("etc/secrets"), home.resolve("etc/secrets/common"), home.resolve("etc/secrets/admin"),
-                home.resolve("etc/secrets/mcp"), home.resolve("etc/attachment-keys"))) {
+                home.resolve("etc/secrets/mcp"), home.resolve("attachment-keys"))) {
             List<AclEntry> acl = Files.getFileAttributeView(folder, AclFileAttributeView.class).getAcl();
             assertThat(acl).as("the installing user and the service account only: %s", folder).hasSize(2);
             assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).contains(service).doesNotContain(system, administrators);

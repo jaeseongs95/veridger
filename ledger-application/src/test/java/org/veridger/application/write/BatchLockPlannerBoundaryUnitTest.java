@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -38,7 +39,6 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.CodeCatalog;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.Project;
-import org.veridger.domain.model.Spec;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
@@ -51,7 +51,6 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.SpecId;
 
 @VeridgerKind("UNIT")
 class BatchLockPlannerBoundaryUnitTest {
@@ -95,10 +94,10 @@ class BatchLockPlannerBoundaryUnitTest {
         when(milestoneRows.milestonesForItem("p1", HistoryEntity.TASK, "DEMO-T-0001"))
                 .thenReturn(List.of(m6));
 
-        when(testScopes.selectors(new TestScopeRepository.Owner("ISSUE", "DEMO-I-0001")))
-                .thenReturn(List.of(new TestScopeRepository.Selector("p1", "ISSUE", "DEMO-I-0001", 1, "ms-1",
-                        TestSelectorMode.INCLUDE, TestPatternKind.CASE, "DEMO-TC-UNIT-0001", "u", T0)));
-        when(testScopes.selectors(new TestScopeRepository.Owner("TASK", "DEMO-T-0001")))
+        when(testScopes.links("p1", new TestScopeRepository.Owner("ISSUE", "DEMO-I-0001")))
+                .thenReturn(List.of(new TestScopeRepository.Link("p1", "ISSUE", "DEMO-I-0001", 1, "ms-1",
+                        TestSelectorMode.INCLUDE, TestPatternKind.CASE, "DEMO-TC-UNIT-0001", null, null, null, null, "u", T0)));
+        when(testScopes.links("p1", new TestScopeRepository.Owner("TASK", "DEMO-T-0001")))
                 .thenReturn(List.of());
 
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, correctOp, gate, codes, lookup,
@@ -119,25 +118,25 @@ class BatchLockPlannerBoundaryUnitTest {
                 new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", Character.toString(0x3164), "r", Boolean.FALSE),
                 new BatchOpInput.Link("test_case_milestone", "DEMO-TC-UNIT-0001", "\u0007ms-9", "r", Boolean.FALSE),
                 new BatchOpInput.TestCaseSave("p1", "DEMO-TC-UNIT-0001", 0L, null, "T", null, "P", null, null, null,
-                        null, null, null, null, null, null, null, null, null, "r"),
+                        null, null, null, null, null, null, null, null, "r"),
                 new BatchOpInput.TestCaseSave("p1", "   ", null, "UNIT", "T2", null, "P2", null, null, null,
                         null, null, null, null, null, null, java.util.Arrays.asList("ms-7", "   ", null),
-                        java.util.Arrays.asList("3.0", "   ", null), null, "r"),
-                new BatchOpInput.TestScope("p1", "task", "DEMO-T-0001", "add", "   ", "5.0", "include", "tag", "a",
+                        java.util.Arrays.asList("3.0", "   ", null), "r"),
+                new BatchOpInput.TestLink("p1", "task", "DEMO-T-0001", "add", "   ", "5.0", "include", "tag", "a", null,
                         null, "r"),
-                new BatchOpInput.TestScope("p1", "task", "DEMO-T-0001", "add", null, "   ", "include", "tag", "b",
+                new BatchOpInput.TestLink("p1", "task", "DEMO-T-0001", "add", null, "   ", "include", "tag", "b", null,
                         null, "r"),
-                new BatchOpInput.TestScope("p1", "spec", "DEMO-S-0001", "add", null, null, "include", "tag", "c",
+                new BatchOpInput.TestLink("p1", "spec", "DEMO-S-0001", "add", null, null, "include", "tag", "c", null,
                         null, "r"),
-                new BatchOpInput.TestScope("p1", "issue", "   ", "add", null, null, "include", "tag", "d",
+                new BatchOpInput.TestLink("p1", "issue", "   ", "add", null, null, "include", "tag", "d", null,
                         null, "r"),
-                new BatchOpInput.TestScope("p1", "   ", "DEMO-I-0001", "add", null, null, "include", "tag", "e",
+                new BatchOpInput.TestLink("p1", "   ", "DEMO-I-0001", "add", null, null, "include", "tag", "e", null,
                         null, "r"),
-                new BatchOpInput.TestScope("p1", "task", "none", "add", "ms-8", null, "include", "tag", "a",
+                new BatchOpInput.TestLink("p1", "task", "none", "add", "ms-8", null, "include", "tag", "a", null,
                         null, "r"),
-                new BatchOpInput.TestScope("p1", "task", "none", "add", "   ", "6.0", "include", "tag", "a",
+                new BatchOpInput.TestLink("p1", "task", "none", "add", "   ", "6.0", "include", "tag", "a", null,
                         null, "r"),
-                new BatchOpInput.TestScope("p1", "task", "none", "add", "   ", "   ", "include", "tag", "a",
+                new BatchOpInput.TestLink("p1", "task", "none", "add", "   ", "   ", "include", "tag", "a", null,
                         null, "r"),
                 new BatchOpInput.RecordVerification("p1", null, "summary", List.of(), "PASS", "r", null, null, null));
 
@@ -234,29 +233,16 @@ class BatchLockPlannerBoundaryUnitTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7725")
     @Test
-    @DisplayName("a batch pins the project and then the specifications that a new case names or that a case is linked to, and asks for the grants of both")
-    void pinsTheSpecificationsOfCases() {
+    @DisplayName("a batch pins the project of a new case, a test link and a purpose, and asks for test_sync, test_scope and spec_create; a test link pins no specification")
+    void pinsTheProjectOfTestOperations() {
         Rows rows = mock(Rows.class);
         ProjectRepository projects = mock(ProjectRepository.class);
         CommonCodeRepository codes = mock(CommonCodeRepository.class);
         TestCaseRepository testCases = mock(TestCaseRepository.class);
         WriteGate gate = mock(WriteGate.class);
         ProjectId project = ProjectId.of("p1");
-        SpecId first = SpecId.of("DEMO-S-0001");
-        SpecId second = SpecId.of("DEMO-S-0002");
         grantEverything(gate);
-        when(codes.catalog(CodeGroup.RELATION_KIND)).thenReturn(new CodeCatalog(CodeGroup.RELATION_KIND, List.of()));
         when(projects.existsById(project)).thenReturn(true);
-        when(testCases.findCase("DEMO-TC-UNIT-0001"))
-                .thenReturn(Optional.of(TestCases.active("DEMO-TC-UNIT-0001", "p1")));
-        for (SpecId id : List.of(first, second)) {
-            Spec spec = mock(Spec.class);
-            when(spec.id()).thenReturn(id);
-            when(spec.projectId()).thenReturn(project);
-            when(rows.findSpec(id)).thenReturn(Optional.of(spec));
-            when(rows.spec(id)).thenReturn(spec);
-            when(rows.pinSpec(id)).thenReturn(project);
-        }
         BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), gate, codes,
                 mock(EntityLookupRepository.class), testCases,
                 new BatchMilestonePins(testCases, mock(TestScopeRepository.class), mock(MilestoneRepository.class),
@@ -264,16 +250,17 @@ class BatchLockPlannerBoundaryUnitTest {
 
         planner.acquireLocks(AuthorId.of("claude:a"), List.of(
                 new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "T", null, "P", null, null, null, null, null, null, null,
-                        null, null, null, null, List.of("DEMO-S-0002"), "r"),
-                new BatchOpInput.Link("test_case_spec", "DEMO-TC-UNIT-0001", "DEMO-S-0001", "r", Boolean.FALSE)));
+                        null, null, null, null, "r"),
+                new BatchOpInput.TestLink("p1", "spec", "DEMO-S-0001", "add", null, null, null, "CASE", "DEMO-TC-UNIT-0001", 1,
+                        null, "r"),
+                new BatchOpInput.Purpose("p1", "propose", null, "what it is for", null, "r")));
 
-        InOrder order = inOrder(rows);
-        order.verify(rows).pinProject(project);
-        order.verify(rows).pinSpec(first);
-        order.verify(rows).pinSpec(second);
+        verify(rows).pinProject(project);
+        verify(rows, never()).tryPinSpec(any());
         ArgumentCaptor<Collection<Target>> asked = ArgumentCaptor.captor();
         verify(gate).authorizeAvailable(any(), asked.capture());
-        assertThat(asked.getValue()).contains(new Target(project, Scope.TEST_SYNC), new Target(project, Scope.SPEC_UPDATE));
+        assertThat(asked.getValue()).containsExactlyInAnyOrder(new Target(project, Scope.TEST_SYNC),
+                new Target(project, Scope.TEST_SCOPE), new Target(project, Scope.SPEC_CREATE));
     }
 
     private static void grantEverything(WriteGate gate) {

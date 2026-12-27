@@ -86,7 +86,7 @@ class WindowsPlatformTest {
         home = tmp.resolve("C/ProgramData/veridger");
         secrets = home.resolve("etc/secrets");
         folders = SecretFolder.all().stream().map(folder -> secrets.resolve(folder.directory())).toList();
-        keys = home.resolve("etc/attachment-keys");
+        keys = home.resolve("attachment-keys");
         Files.writeString(tmp.resolve("WinSW.exe"), "winsw");
         // what a read of a path finds: a record the test can recognize
         when(access.save(any())).thenAnswer(call -> new WindowsAccess.Saved(call.getArgument(0), List.of()));
@@ -95,7 +95,7 @@ class WindowsPlatformTest {
     /** The host of an earlier installation: every folder, the folders of the secrets with two secrets, the folder of the keys. */
     private void installed() throws IOException {
         for (String folder : List.of("lib", "etc", "etc/drivers", "etc/driver-state", "etc/update", "logs", "data",
-                "data/attachments", "etc/attachment-keys")) {
+                "data/attachments", "attachment-keys")) {
             Files.createDirectories(home.resolve(folder));
         }
         for (Path folder : folders) {

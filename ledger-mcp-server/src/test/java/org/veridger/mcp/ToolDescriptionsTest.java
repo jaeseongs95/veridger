@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.PropertyResourceBundle;
@@ -45,6 +46,8 @@ import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.read.DetailService;
 import org.veridger.domain.model.BatchOpKind;
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.Deprecation;
+import org.veridger.domain.rule.Deprecations;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.LifecycleState;
@@ -587,13 +590,29 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6627")
     @Test
-    @DisplayName("ATA-048: with no active category the text tells the caller to ask the server owner, who runs ledger-cli code-set")
+    @DisplayName("ATA-048: with no active category the text sends the caller to the server owner, who runs ledger-server-tool code-set")
     void emptyCatalogTextSendsTheCallerToTheOwner() {
         for (ResourceBundle bundle : List.of(EN, KO)) {
-            assertThat(bundle.getString("catalog.empty")).contains("ledger-cli code-set {0}", "<code> <name-ko>");
+            assertThat(bundle.getString("catalog.empty")).contains("ledger-server-tool code-set {0}", "<code> <name-ko>");
         }
         assertThat(en("catalog.empty")).contains("server owner");
         assertThat(ko("catalog.empty")).contains("서버 소유자");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8337")
+    @Test
+    @DisplayName("no tool or refusal text calls a server command ledger-cli, except the migrate of a release before ledger-server-tool")
+    void noTextCallsACommandOfTheServerLedgerCli() {
+        String commands = Deprecations.PRODUCT.of(Deprecation.Kind.MOVED_CLI_COMMAND).stream()
+                .map(Deprecation::name).collect(Collectors.joining("|"));
+        Pattern former = Pattern.compile("(?<!run its )(?<!그 )ledger-cli (" + commands + ")(?![a-z-])");
+        for (String name : List.of("messages/mcp", "messages/ledger-errors")) {
+            for (Locale locale : List.of(Locale.ROOT, Locale.KOREAN)) {
+                ResourceBundle bundle = ResourceBundle.getBundle(name, locale,
+                        ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES));
+                assertThat(bundle.keySet()).as(name).filteredOn(key -> former.matcher(bundle.getString(key)).find()).isEmpty();
+            }
+        }
     }
 
     // ------------------------------------------------------------------ the bundles as a whole
@@ -696,8 +715,7 @@ class ToolDescriptionsTest {
             assertThat(kind).contains(org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_task",
                     org.veridger.domain.rule.Scope.SPEC_UPDATE.token() + "(issue_spec/spec_task)",
                     org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_rule,",
-                    org.veridger.domain.rule.Scope.TEST_SYNC.token() + "(test_case_milestone,",
-                    org.veridger.domain.rule.Scope.SPEC_UPDATE.token() + "(test_case_spec,");
+                    org.veridger.domain.rule.Scope.TEST_SYNC.token() + "(test_case_milestone,");
         }
     }
 
@@ -724,12 +742,12 @@ class ToolDescriptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6630")
     @Test
-    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 47 in all, 22 write, 6 attachment, 19 read tools, and each section holds exactly those tools")
+    @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 48 in all, 22 write, 6 attachment, 20 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
         List<String> lines = Arrays.asList(resource("/messages/mcp.properties").split("\\R"));
         Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.getFirst());
         assertThat(header.find()).isTrue();
-        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(47);
+        assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(48);
 
         Map<String, List<String>> sections = Map.of("write tools", ToolNames.WRITE, "attachment tools",
                 Stream.concat(ToolNames.ATTACHMENT.stream(), ToolContract.DOWNLOAD.stream()).toList(), "read tools",
@@ -871,6 +889,19 @@ class ToolDescriptionsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8338")
+    @Test
+    @DisplayName("the move of a milestone, which only a batch makes, declares the two places that it can name")
+    void theMoveOfAMilestoneIsAClosedSet() {
+        RecordComponent moveTo = Arrays.stream(BatchOp.Milestone.class.getRecordComponents())
+                .filter(component -> "moveTo".equals(component.getName())).findFirst().orElseThrow();
+
+        Choice choice = moveTo.getAnnotation(Choice.class);
+
+        assertThat(choice.fixed()).containsExactly("first", "last");
+        assertThat(choice.readByTheTool()).isFalse();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6879")
     @Test
     @DisplayName("both languages say the same about a decision made on create, the milestone of a test scope "
@@ -883,9 +914,9 @@ class ToolDescriptionsTest {
         assertThat(en("param.adr_status")).contains("may be created ACCEPTED or REJECTED at once");
         assertThat(ko("param.adr_status")).contains("바로 ACCEPTED 또는 REJECTED로 만들 수 있다");
 
-        assertThat(en("param.ops")).contains("defaults to the one its selectors read, else the item's only one",
+        assertThat(en("param.ops")).contains("defaults to the one its links read, else the item's only one",
                 "the item must be in that milestone");
-        assertThat(ko("param.ops")).contains("선택자가 읽는 마일스톤이고, 선택자가 없으면 항목의 유일한 마일스톤",
+        assertThat(ko("param.ops")).contains("기본값은 그 연결들이 읽는 마일스톤이고, 연결이 없으면 항목의 유일한 마일스톤",
                 "항목이 그 마일스톤에 있어야 한다");
 
         for (ResourceBundle bundle : List.of(EN, KO)) {

@@ -52,7 +52,7 @@ public class EntityEditors {
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK,
                     VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw ValidationException.invalid("entity", ValidationReason.CANNOT_BE_SAVED,
                         Tokens.allowed(SAVEABLE), entity.token());
         };
@@ -79,7 +79,7 @@ public class EntityEditors {
                     input.ownerActorId(), input.originRef(), input.originQuote());
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw new IllegalStateException("keys() refused it");
         };
     }

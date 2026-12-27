@@ -51,7 +51,7 @@ class OlderPostgresTest {
     private Path root;
     private Path jar;
 
-    private record Run(int exit, String text) {
+    private record Run(int exit, String out, String err) {
     }
 
     @BeforeEach
@@ -85,10 +85,12 @@ class OlderPostgresTest {
                         "-Dledger.secrets.home=" + root.resolve("no-installation")), line.toArray(String[]::new));
         // the start reads the password of the account from its setting; this server asks for none
         ChildEnvironment.put(builder.environment(), "LEDGER_JDBC_PASSWORD", "unused");
-        Path text = root.resolve("output.txt");
-        Process process = builder.redirectErrorStream(true).redirectOutput(text.toFile()).start();
+        Path out = root.resolve("out.txt");
+        Path err = root.resolve("err.txt");
+        Process process = builder.redirectOutput(out.toFile()).redirectError(err.toFile()).start();
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as("the JVM ends").isTrue();
-        return new Run(process.exitValue(), Files.readString(text, StandardCharsets.UTF_8));
+        return new Run(process.exitValue(), Files.readString(out, StandardCharsets.UTF_8),
+                Files.readString(err, StandardCharsets.UTF_8));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1483")
@@ -97,8 +99,10 @@ class OlderPostgresTest {
     void anOlderServerIsRefused() throws Exception {
         Run refused = migrate();
 
-        assertThat(refused.exit()).as(refused.text()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(refused.text()).contains("DATABASE_VERSION_TOO_OLD: The PostgreSQL server is version "
+        assertThat(refused.exit()).as(refused.err()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(refused.out()).as("the log of a failed start is no answer of the command")
+                .doesNotContain("DATABASE_VERSION_TOO_OLD", "a statement was asked for");
+        assertThat(refused.err()).contains("DATABASE_VERSION_TOO_OLD: The PostgreSQL server is version "
                 + OlderPostgresDriver.VERSION + "; the ledger needs PostgreSQL 18 or later.").contains("upgrade the server")
                 .doesNotContain("\tat ").doesNotContain("a statement was asked for");
     }

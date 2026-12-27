@@ -50,6 +50,23 @@
     <th:block th:replace="~{fragments :: deliverableCard(items=${deliverables})}"></th:block>
   </section>
 
+  <section th:if="${!#lists.isEmpty(deliverableDetail.evidenceRuns())}" id="deliverable-runs" class="card"
+           aria-labelledby="deliverable-runs-heading">
+    <h2 id="deliverable-runs-heading" th:text="#{deliverable.runs}">Test runs on this commit</h2>
+    <ul class="link-list">
+      <li th:each="r : ${deliverableDetail.evidenceRuns()}">
+        <a th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="|#${r.runNo()}|">#1</a>
+        <span th:if="${r.commit() != null}" class="cell-id" th:text="${#strings.abbreviate(r.commit(), 12)}">abc</span>
+        <th:block th:if="${r.publishedAt() != null}"><time th:replace="~{fragments :: time(${r.publishedAt()})}">t</time></th:block>
+        <span th:each="c : ${r.results()}">
+          <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a>
+          <span th:class="${c.outcome() == 'PASS'} ? 'badge badge-PASS' : 'badge badge-FAIL'" th:text="${c.outcome()}">PASS</span>
+        </span>
+        <span th:if="${#lists.isEmpty(r.results())}" class="hint" th:text="#{deliverable.runs.noCase}">None of the cases of the record ran.</span>
+      </li>
+    </ul>
+  </section>
+
   <section id="deliverable-attachment" class="card" aria-labelledby="deliverable-attachment-heading">
     <h2 id="deliverable-attachment-heading" th:text="#{deliverable.attachment}">Attached files</h2>
     <th:block th:if="${attachment != null}"><th:block th:replace="~{attachment-details}"></th:block></th:block>

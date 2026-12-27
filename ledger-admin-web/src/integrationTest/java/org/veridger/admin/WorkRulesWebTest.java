@@ -7,13 +7,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.jayway.jsonpath.JsonPath;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
+import com.jayway.jsonpath.JsonPath;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,25 +21,29 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.servlet.FlashMap;
-import org.veridger.admin.support.FullAdminTest;
-import org.veridger.admin.support.StaticAssets;
-import org.veridger.admin.support.Browser;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.admin.support.Browser.Form;
-import org.veridger.attestation.ProductVersion;
+import org.veridger.admin.support.Browser;
+import org.veridger.admin.support.FullAdminTest;
 import org.veridger.admin.support.PasskeyCeremonies;
-import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.TestBrowser;
 import org.veridger.admin.support.TestPasskeys;
-import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
-import org.veridger.application.oauth.OAuthAdminService;
+import org.veridger.application.admin.GrantService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleModels.RuleItemView;
 import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
 import org.veridger.application.workrule.WorkRuleModels.RulesSnapshot;
 import org.veridger.application.workrule.WorkRulePublishService;
@@ -49,12 +53,10 @@ import org.veridger.application.write.RuleDecideCommand;
 import org.veridger.application.write.RuleProposeCommand;
 import org.veridger.application.write.RulesPublishCommand;
 import org.veridger.application.write.WorkRuleWriteService;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
-import org.springframework.web.util.UriComponentsBuilder;
-import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.testplatform.database.TestSql;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -104,14 +106,14 @@ class WorkRulesWebTest {
         String csrf = owner.csrfOf("/projects/" + p.project() + "/rules");
 
         owner.perform(owner.form("/projects/" + p.project() + "/rules/drafts", Form.of(
-                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "collect", "true", "action", "ADD", "operationKey", UUID.randomUUID().toString(),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
                 "title", "Run tests first", "level", "MUST", "phases", "BEFORE_COMPLETE",
                 "role", "ALL", "kindCode", "QUALITY", "sortOrder", "10", "body", "Run the full test suite before completing."), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=rules"));
 
         owner.perform(owner.form("/projects/" + p.project() + "/rules/drafts", Form.of(
-                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "collect", "true", "action", "ADD", "operationKey", UUID.randomUUID().toString(),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
                 "title", "Document changes", "level", "SHOULD", "phases", "GENERAL",
                 "role", "AUTHOR", "kindCode", "DOCS", "sortOrder", "20", "body", "Update docs when behavior changes."), csrf))
@@ -178,19 +180,33 @@ class WorkRulesWebTest {
                 "sortOrder", "10", "body", "Fix a broken build before anything else.");
     }
 
+    /** The owner on the page of the rules of a new project, with the form of a new rule and its key. */
+    private record NewRule(Seeded project, Browser owner, String rules, String csrf, MultiValueMap<String, String> form) {
+
+        ResultActions send() throws Exception {
+            return owner.perform(owner.form(rules + "/drafts", form, csrf));
+        }
+    }
+
+    private NewRule openNewRule() throws Exception {
+        Seeded project = seeds.project();
+        Browser owner = Browser.signedIn(mvc);
+        String rules = "/projects/" + project.project() + "/rules";
+        MultiValueMap<String, String> form = newRule(project.code());
+        form.add("operationKey", UUID.randomUUID().toString());
+        return new NewRule(project, owner, rules, owner.csrfOf(rules), form);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10077")
     @Test
     @DisplayName("the form of a new rule sent twice with its key stages one draft")
     void aNewRuleSentTwiceIsStagedOnce() throws Exception {
-        Seeded p = seeds.project();
-        Browser owner = Browser.signedIn(mvc);
-        String rules = "/projects/" + p.project() + "/rules";
-        String csrf = owner.csrfOf(rules);
-        MultiValueMap<String, String> form = newRule(p.code());
-        form.add("operationKey", UUID.randomUUID().toString());
+        NewRule rule = openNewRule();
+        Seeded p = rule.project();
+        rule.form().add("collect", "true");
 
-        owner.perform(owner.form(rules + "/drafts", form, csrf)).andExpect(redirectedUrl(rules + "?tab=rules"));
-        owner.perform(owner.form(rules + "/drafts", form, csrf)).andExpect(redirectedUrl(rules + "?tab=rules"));
+        rule.send().andExpect(redirectedUrl(rule.rules() + "?tab=rules"));
+        rule.send().andExpect(redirectedUrl(rule.rules() + "?tab=rules"));
 
         assertThat(workRulesRead.draftsOfSet(p.code())).extracting(DraftItemView::title)
                 .containsExactly("Keep the build green");
@@ -267,6 +283,49 @@ class WorkRulesWebTest {
 
         assertThat(workRulesRead.draftsOfSet(p.code())).extracting(DraftItemView::title)
                 .containsExactlyInAnyOrder("Published rule", "Written since");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10364")
+    @Test
+    @DisplayName("the page of the proposals shows the projects that an approved rule applies to and the rule as it is now, and one approval applies it; on the page of the rules a rule is saved and applied, or gathered; a refused form comes back with its reason")
+    void aRuleIsAppliedFromItsPage() throws Exception {
+        NewRule rule = openNewRule();
+        Seeded p = rule.project();
+        Browser owner = rule.owner();
+        String rules = rule.rules();
+        MultiValueMap<String, String> form = rule.form();
+        form.add("reason", "Short");
+
+        String refused = rule.send().andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).containsPattern("<input id=\"new-rule-reason\"[^>]* value=\"Short\"")
+                .contains("id=\"new-rule-reason-error\"");
+        assertThat(effectiveTitles(p)).isEmpty();
+        form.set("reason", "The build was red for days");
+        FlashMap applied = rule.send().andExpect(redirectedUrl(rules + "?tab=rules")).andReturn().getFlashMap();
+        assertThat(applied.get("flashKey")).isEqualTo("rules.flash.published");
+        rule.send().andExpect(redirectedUrl(rules + "?tab=rules"));
+        assertThat(effectiveTitles(p)).as("the form sent again changes nothing").containsExactly("Keep the build green");
+        assertThat(workRulesRead.draftsOfSet(p.code())).isEmpty();
+
+        String proposer = "codex:wr-apply-" + SEQ.incrementAndGet();
+        grants.grant(new GrantCommand(proposer, p.project(), List.of("rule_propose"), null, null), TestOwners.OWNER);
+        String proposal = workRuleWrites.propose(proposer, new RuleProposeCommand(UUID.randomUUID().toString(), p.project(),
+                p.code(), "CHANGE", p.code() + "-R-0001", "Keep every build green", "Fix it within the hour.", null, null, null,
+                null, null, null, null, "The rule did not say how soon")).proposalId();
+        String page = owner.perform(owner.get(rules + "?tab=proposals")).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(page).containsPattern("id=\"proposals-affected\"[\\s\\S]*title=\"" + p.project() + "\"")
+                .contains("Fix a broken build before anything else.", "Fix it within the hour.",
+                        ">The rule did not say how soon</textarea>");
+        owner.perform(owner.form(rules + "/proposals/" + proposal + "/decide", Form.of("decision", "APPLY", "expectedVersion", "0",
+                "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())), "reason", "The rule did not say how soon"), rule.csrf()))
+                .andExpect(redirectedUrl(rules + "?tab=proposals"));
+        assertThat(effectiveTitles(p)).containsExactly("Keep every build green");
+    }
+
+    private List<String> effectiveTitles(Seeded p) {
+        return workRulesRead.readRules(p.project(), null, null, true, null, "json", "en").rules().stream()
+                .map(RuleItemView::title).toList();
     }
 
     private void publishRule(String setCode) {
@@ -354,7 +413,7 @@ class WorkRulesWebTest {
 
         // Add draft & publish on /rule-sets/{code} (non-global needs no re-auth)
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "collect", "true", "action", "ADD", "operationKey", UUID.randomUUID().toString(),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "No secrets in repo", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "SECURITY", "sortOrder", "10", "body", "Never commit credentials."), csrf))
@@ -382,7 +441,9 @@ class WorkRulesWebTest {
         String p1Html = owner.perform(owner.get("/projects/" + p1.project() + "/rules"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(p1Html).contains("No secrets in repo", "/rule-sets/" + code, "Shared set rule")
-                .doesNotContain("edit-title-" + code + "-R-0001");
+                .doesNotContain("edit-title-" + code + "-R-0001")
+                // the link to the set in the sentence of a shared rule is a code link, as large to touch as the other ones
+                .containsPattern("edit in:</span>\\s*<a class=\"code\" href=\"/rule-sets/" + code + "\">" + code + "</a>");
 
         // Shared set proposal decided on /rule-sets/{code}
         String proposer = "codex:wr-shr-" + SEQ.incrementAndGet();
@@ -433,7 +494,7 @@ class WorkRulesWebTest {
 
         // Stage a draft on global set and try publishing WITHOUT re-auth (proof was single-use!) -> 403 REAUTH_REQUIRED
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "collect", "true", "action", "ADD", "operationKey", UUID.randomUUID().toString(),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "Global check rule", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "SECURITY", "sortOrder", "30", "body", "Applies to every project."), csrf))

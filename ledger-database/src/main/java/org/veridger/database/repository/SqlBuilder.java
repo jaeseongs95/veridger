@@ -25,8 +25,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Builds the SQL that the repositories do not write as one fixed text: the row limit, the long text column type, the probe that
- * proves the encoding of the database, the write lock of a table and the insert of a row whose key another row may hold. PostgreSQL
- * 18 or later is the one database the ledger supports and tests (docs/compatibility.md), so every text here is PostgreSQL's, and the
+ * proves the encoding of the database, the write lock of a table and the insert of a row whose key another row may hold. So far the
+ * ledger runs on PostgreSQL 18 or later only (docs/compatibility.md), so every text here is PostgreSQL's, and the
  * builder refuses a database that is not PostgreSQL ({@code DATABASE_PRODUCT_UNSUPPORTED}) before it gives the first text. The
  * schema migrator asks for the same check ({@link #requirePostgreSql()}) before it applies a file, so a migration never starts on
  * another product. Every value stays a bind parameter; the builder only joins fixed fragments and the names of tables and columns
@@ -136,6 +136,7 @@ public class SqlBuilder {
         TEST_CASE_ALIAS("test_case_alias", "LOCK TABLE test_case_alias IN EXCLUSIVE MODE"),
         TEST_SELECTOR("test_selector", "LOCK TABLE test_selector IN EXCLUSIVE MODE"),
         TEST_SCOPE_MEMBER("test_scope_member", "LOCK TABLE test_scope_member IN EXCLUSIVE MODE"),
+        TEST_CASE_SPEC("test_case_spec", "LOCK TABLE test_case_spec IN EXCLUSIVE MODE"),
         MILESTONE("milestone", "LOCK TABLE milestone IN EXCLUSIVE MODE"),
         MILESTONE_CRITERION("milestone_criterion", "LOCK TABLE milestone_criterion IN EXCLUSIVE MODE"),
         MILESTONE_ITEM("milestone_item", "LOCK TABLE milestone_item IN EXCLUSIVE MODE"),
@@ -324,7 +325,7 @@ public class SqlBuilder {
         return text.toString();
     }
 
-    /** Wraps a fixed lateral subquery carrying an {@code ORDER BY} clause with the row limit and enclosing fixed SQL. */
+    /** Wraps a subquery (lateral or a page) that carries an {@code ORDER BY} clause with the row limit and the enclosing SQL. */
     public String wrapLateralLimit(String prefix, String inner, String parameter, String suffix) {
         return prefix + applyLimit(inner, parameter) + suffix;
     }

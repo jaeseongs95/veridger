@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.DetailService.DeliverableView;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DeliverableQueryRepository;
 import org.veridger.database.repository.DeliverableQueryRepository.CheckFilter;
@@ -94,13 +95,14 @@ public class DeliverableService {
 
     /** One deliverable with its target, as its page shows it. */
     public record DeliverableDetail(String target, String targetId, @Nullable String projectId,
-            @Nullable String targetTitle, DeliverableView deliverable) {
+            @Nullable String targetTitle, DeliverableView deliverable, List<RecordEvidence.EvidenceRun> evidenceRuns) {
     }
 
     private final DeliverableQueryRepository queries;
     private final MilestoneRepository milestones;
     private final CommonCodeRepository codes;
     private final Cursors cursors;
+    private final RecordEvidence evidence;
 
     /**
      * A page of the deliverables that match, newest first, with the number that match. Only the date range of {@code dates} is
@@ -155,7 +157,9 @@ public class DeliverableService {
         DeliverableView view = new DeliverableView(row.id(), row.kind().value(), row.deliverableRef(), row.location(),
                 row.summary(), row.checkRef(), token(row.checkResult()), row.checkedAt(), row.attachmentId(),
                 row.recordedBy(), row.recordedAt());
-        return new DeliverableDetail(row.target().token(), row.targetId(), row.projectId(), row.targetTitle(), view);
+        List<RecordEvidence.EvidenceRun> runs = row.projectId() == null || !"code_change".equals(view.kind()) ? List.of()
+                : evidence.runsOfCommit(row.projectId(), row.target().historyEntity(), row.targetId(), view.deliverableRef());
+        return new DeliverableDetail(row.target().token(), row.targetId(), row.projectId(), row.targetTitle(), view, runs);
     }
 
     private static DeliverableItem item(Row row) {

@@ -60,6 +60,13 @@ public class IdAllocator {
                 .query(Long.class).single();
     }
 
+    /** The next number of a purpose of a project (the first is 1); only the server issues it. */
+    public long nextPurposeNo(ProjectCode code) {
+        advance("UPDATE project SET next_purpose_no = next_purpose_no + 1 WHERE code = :code", code);
+        return jdbc.sql("SELECT next_purpose_no FROM project WHERE code = :code").param("code", code.value())
+                .query(Long.class).single();
+    }
+
     /** The next verification record number of a project (the first is 1). */
     public long nextVerificationNo(ProjectCode code) {
         advance("UPDATE project SET next_ver_no = next_ver_no + 1 WHERE code = :code", code);

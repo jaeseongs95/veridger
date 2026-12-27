@@ -7,10 +7,12 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -70,8 +72,10 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
     }
 
     /**
-     * The limit of {@code request}: the configured one unless a server raises it. It is asked only for a body that declares no
-     * length or a length above the configured limit, and must be between the configured limit and {@link RequestBodyLimit#MAX_BYTES}.
+     * The limit of {@code request}: the configured one unless a server raises it. It is asked only for a body that is larger than
+     * the configured limit, by its declared length or, without one, by what was read of it, so a server may look the raised limit up
+     * without paying for that on a request without a body. It must be between the configured limit and
+     * {@link RequestBodyLimit#MAX_BYTES}.
      */
     protected long limit(HttpServletRequest request) {
         return maxBytes;
@@ -108,9 +112,8 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
             chain.doFilter(request, response);
             return;
         }
-        long limit = checkedLimit(request);
-        byte[] body = request.getInputStream().readNBytes(Math.toIntExact(limit + 1));
-        if (body.length > limit) {
+        byte[] body = readWithinLimit(request);
+        if (body == null) {
             errors.resolveException(request, response, null, tooLarge());
             return;
         }
@@ -129,6 +132,26 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
             }
         }
         chain.doFilter(new BufferedBodyRequest(request, body, charset, form), response);
+    }
+
+    /**
+     * The body of a request that declares no length, or null when it is over the limit of the request. First the configured limit
+     * plus one byte is read; only a body that reaches that far needs the limit of the request, and then the rest up to it is read.
+     */
+    private byte @Nullable [] readWithinLimit(HttpServletRequest request) throws IOException {
+        InputStream input = request.getInputStream();
+        byte[] body = input.readNBytes(Math.toIntExact(maxBytes + 1));
+        if (body.length <= maxBytes) {
+            return body;
+        }
+        long limit = checkedLimit(request);
+        byte[] rest = input.readNBytes(Math.toIntExact(limit + 1 - body.length));
+        if (body.length + (long) rest.length > limit) {
+            return null;
+        }
+        byte[] whole = Arrays.copyOf(body, body.length + rest.length);
+        System.arraycopy(rest, 0, whole, body.length, rest.length);
+        return whole;
     }
 
     private long checkedLimit(HttpServletRequest request) {

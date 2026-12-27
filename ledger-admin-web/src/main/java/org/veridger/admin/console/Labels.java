@@ -28,6 +28,7 @@ import org.veridger.domain.rule.CodeAttributeSlot;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.CoverageStanding;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
@@ -193,7 +194,8 @@ public class Labels {
             "unused_dcr_clients", "oauth.audit.subject.unused_dcr_clients",
             "grant_preset", "oauth.audit.subject.grant_preset",
             "admin_session_policy", "oauth.audit.subject.admin_session_policy",
-            "attachment_storage", "oauth.audit.subject.attachment_storage");
+            "attachment_storage", "oauth.audit.subject.attachment_storage",
+            "review_guidelines", "oauth.audit.subject.review_guidelines");
 
     private static final Map<String, String> CODE_DIRECTION_KEYS = Map.of(
             CodeDirection.GIVEN.name(), "codes.direction.GIVEN",
@@ -334,6 +336,7 @@ public class Labels {
             Map.entry("oauth", "nav.oauth"),
             Map.entry("tests", "nav.tests"),
             Map.entry("verifications", "nav.verifications"),
+            Map.entry("reviews", "nav.reviews"),
             Map.entry("rule-sets", "nav.rule-sets"),
             Map.entry("error", "nav.error"));
 
@@ -528,6 +531,7 @@ public class Labels {
             case RULE_PROPOSAL -> "entity.rule_proposal";
             case RULE_ACK -> "entity.rule_ack";
             case ISSUE_RULE_LINK -> "entity.issue_rule_link";
+            case PURPOSE -> "entity.purpose";
         };
         return message(key, token);
     }
@@ -783,6 +787,17 @@ public class Labels {
             case ABANDONED -> "tests.runState.ABANDONED";
         };
         return message(key, value);
+    }
+
+    /** Localized label for a {@link CoverageStanding}. */
+    public String coverageStanding(CoverageStanding standing) {
+        String key = switch (standing) {
+            case MET -> "coverage.standing.MET";
+            case NOT_MET -> "coverage.standing.NOT_MET";
+            case NOT_REPORTED -> "coverage.standing.NOT_REPORTED";
+            case NO_MINIMUM -> "coverage.standing.NO_MINIMUM";
+        };
+        return message(key, standing.name());
     }
 
     /** Localized label for a {@link TestRunSource}. */
@@ -1057,6 +1072,8 @@ public class Labels {
             case GRANT_PRESET_ADD -> "owner.action.GRANT_PRESET_ADD";
             case GRANT_PRESET_EDIT -> "owner.action.GRANT_PRESET_EDIT";
             case GRANT_PRESET_DEL -> "owner.action.GRANT_PRESET_DEL";
+            case REVIEW_GUIDE_SET -> "owner.action.REVIEW_GUIDE_SET";
+            case PURPOSE_DECIDE -> "owner.action.PURPOSE_DECIDE";
         };
         return message(key, action.name());
     }

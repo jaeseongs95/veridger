@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -401,8 +402,22 @@ public class UploadService {
     }
 
     @Transactional(readOnly = true)
-    public FinishPlan planFinish(String actor, String attachmentId) {
-        AuthorId caller = requireWriter(actor);
+    public FinishPlan planFinish(@Nullable String actor, String attachmentId) {
+        return planFinishFor(requireWriter(actor), attachmentId);
+    }
+
+    /**
+     * As {@link #planFinish}, for the author of a verified upload ticket whose file is stored: empty while another file of the
+     * bundle has bytes missing.
+     */
+    @Transactional(readOnly = true)
+    public Optional<FinishPlan> planTicketFinish(AuthorId owner, String attachmentId) {
+        gate.requireAnyLiveWriteGrant(owner);
+        boolean missing = uploads.findByAttachmentId(attachmentId).stream().anyMatch(row -> row.receivedBytes() < row.declaredSize());
+        return missing ? Optional.empty() : Optional.of(planFinishFor(owner, attachmentId));
+    }
+
+    private FinishPlan planFinishFor(AuthorId caller, String attachmentId) {
         if (isNoUuid(attachmentId)) {
             throw notFound(attachmentId);
         }
@@ -431,8 +446,18 @@ public class UploadService {
     }
 
     @Transactional
-    public Finished completeUpload(String actor, String attachmentId, @Nullable List<ClosedFile> closed) {
-        AuthorId caller = requireWriter(actor);
+    public Finished completeUpload(@Nullable String actor, String attachmentId, @Nullable List<ClosedFile> closed) {
+        return completeFor(requireWriter(actor), attachmentId, closed);
+    }
+
+    /** As {@link #completeUpload}, for the author of a verified upload ticket. */
+    @Transactional
+    public void completeTicketUpload(AuthorId owner, String attachmentId, List<ClosedFile> closed) {
+        gate.requireAnyLiveWriteGrant(owner);
+        completeFor(owner, attachmentId, closed);
+    }
+
+    private Finished completeFor(AuthorId caller, String attachmentId, @Nullable List<ClosedFile> closed) {
         List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
         if (rows.isEmpty()) {
             return keptAttachments.find(attachmentId)

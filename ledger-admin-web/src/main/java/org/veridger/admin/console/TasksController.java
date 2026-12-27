@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
+import org.veridger.application.admin.DetailScreens.WithdrawForm;
 import org.veridger.application.admin.ListScreens;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.OwnerIdentity;
@@ -68,6 +69,17 @@ public class TasksController {
                 new StatusForm(HistoryEntity.TASK, id, version, to, reason, operationKey, verificationWaivedReason,
                         testsWaivedReason, rulesWaivedReason),
                 pages.failure(request, "task", Pages.REASON_INPUTS)), "/tasks/detail");
+    }
+
+    /** The owner takes back the request of a reviewer for a test case; a refusal shows the page again with the reason. */
+    @PostMapping("/tasks/cases/withdraw")
+    String withdrawCase(@RequestParam("id") String id, @RequestParam long historyId, @RequestParam String caseId,
+            @RequestParam(required = false) String reason, @RequestParam(required = false) String operationKey,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
+        details.withdrawCase(owner, new WithdrawForm(HistoryEntity.TASK, id, historyId, caseId, reason, operationKey),
+                pages.failure(request, "task", Pages.REASON_INPUTS));
+        flash.addAttribute("id", id);
+        return FlashKeys.redirect(flash, "testsCard.asked.withdrawn", "/tasks/detail#tests-card");
     }
 
     @PostMapping("/tasks/milestones")

@@ -5,6 +5,7 @@ package org.veridger.application.tests;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -112,6 +113,25 @@ public class TestStandings {
         return standings(project, milestoneId, enabled, states, since, includeCi);
     }
 
+    /**
+     * The count of the standings of {@link #of(String, String)}. The database counts the cases by their result; only the passes on
+     * retry are read one by one, as the window of their newest results decides how they stand.
+     */
+    public TestTally tally(String project, String milestoneId) {
+        boolean includeCi = includeCi(project);
+        List<TestRunRepository.StateCount> counts = runs.stateCounts(project, milestoneId, includeCi);
+        List<String> flakyPasses = counts.stream().map(TestRunRepository.StateCount::flakyPassId).filter(Objects::nonNull).toList();
+        Map<String, Integer> window = flakyPasses.isEmpty() ? Map.of()
+                : runs.flakyInWindow(project, milestoneId, flakyPasses, TestStanding.UNSTABLE_WINDOW, includeCi);
+        List<TestStanding> found = new ArrayList<>();
+        for (TestRunRepository.StateCount count : counts) {
+            String flakyPass = count.flakyPassId();
+            int flakyInWindow = flakyPass == null ? 0 : window.getOrDefault(flakyPass, 0);
+            found.addAll(Collections.nCopies(count.cases(), TestStanding.of(count.outcome(), count.flaky(), flakyInWindow)));
+        }
+        return TestTally.of(found);
+    }
+
     /** How many active, enabled cases a milestone has, and how they stand. */
     public record MilestoneCounts(int members, int met, int failed, int notRun) {
 
@@ -157,6 +177,11 @@ public class TestStandings {
      * The first {@code limit} shown cases, still without their runs. A candidate that passed only on a retry may stand otherwise
      * than {@code view} shows, so a page can give fewer cases than it holds: each further page is twice as large, up to
      * {@value #MAX_CANDIDATE_PAGE} rows, so many such cases cost few queries.
+     *
+     * <p>The standing is not judged in the statement that reads the candidates. It takes the window of the latest results of a
+     * case, which goes on into the results of its earlier numbers (a chain of aliases that may lead back to itself) and which
+     * {@link TestRunRepository#flakyInWindow} reads in one of three ways, chosen by how many results a case turns out to have.
+     * One statement cannot choose so: it would read the whole history of every candidate to give one page.
      */
     private List<MilestoneCase> shownCases(String project, String milestoneId, MilestoneCaseView view,
             @Nullable String contains, String start, int limit, boolean includeCi) {
@@ -184,6 +209,14 @@ public class TestStandings {
         return out;
     }
 
+    /**
+     * The latest counted result of each of {@code caseIds} in a milestone and the run that published it, read by the same rule as
+     * the standings (the runs of CI count only when the project lets them); a case without one is left out.
+     */
+    public Map<String, TestRunRepository.CaseState> latestStates(String project, String milestoneId, Collection<String> caseIds) {
+        return caseIds.isEmpty() ? Map.of() : runs.countedStatesAmong(project, milestoneId, caseIds, includeCi(project));
+    }
+
     private boolean includeCi(String projectId) {
         return new ProjectAttributes(projectId, projectAttrs.definitions(),
                 projectAttrs.values(projectId)).testCiGate();
@@ -192,7 +225,7 @@ public class TestStandings {
     /** Counts the standings of a milestone again and updates its eager {@code test_ms_summary} row. */
     public TestTally refreshSummary(String project, String milestoneId) {
         TestRunRepository.Summary current = runs.ensureSummary(project, milestoneId);
-        TestTally tally = TestTally.of(of(project, milestoneId, null).values());
+        TestTally tally = tally(project, milestoneId);
         runs.putSummary(moved(new TestRunRepository.Summary(project, milestoneId, 0, 0, 0, 0, current.publishSeq(),
                 current.version()), TestTally.EMPTY, tally));
         return tally;

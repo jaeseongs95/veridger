@@ -110,7 +110,7 @@ class GrantTemplateTest {
                     Set.of("attachment", "attachment_file", "attachment_location", "attachment_storage", "code_namespace",
                     "driver_audit_key", "history", "history_milestone", "issue_case", "owner_audit", "owner_passkey",
                     "owner_passkey_revocation", "owner_passkey_user", "project_rules_rev", "project_rules_rev_set",
-                    "test_case_alias", "test_completion_waiver", "test_run_shard", "verification", "verification_evidence",
+                    "review_guidelines", "test_case_alias", "test_completion_waiver", "test_run_coverage", "test_run_shard", "verification", "verification_evidence",
                     "verification_item", "verification_retraction", "verification_target", "verification_waiver",
                     "work_rule_ack", "work_rule_rev", "work_rule_rev_item", "work_rule_ver", "work_rule_ver_phase",
                     "work_rule_waiver")),
@@ -123,20 +123,20 @@ class GrantTemplateTest {
                     Set.of("adr", "common_code", "deliverable", "host_key", "issue", "ledger_session", "milestone",
                     "oauth_key_request", "oauth_signing_key", "owner_passkey_code",
                     "owner_passkey_counter", "project", "project_attr_def", "project_rules_head", "request_receipt",
-                    "session_grant", "session_key", "session_token", "spec", "task", "test_case", "test_case_seq",
+                    "purpose", "session_grant", "session_key", "session_token", "spec", "task", "test_case", "test_case_seq",
                     "test_ci_token", "test_ingest", "test_ms_summary", "test_oidc_trust", "test_result", "test_run",
                     "test_tag", "work_rule", "work_rule_proposal", "work_rule_set")),
             // links and parts: replaced, never changed
             Map.entry(Set.of("SELECT", "INSERT", "DELETE"),
                     Set.of("adr_link", "grant_preset_scope", "issue_relation", "issue_rule_link", "issue_spec",
-                    "issue_task", "milestone_item", "project_attr", "spec_task", "test_case_spec", "test_case_tag",
+                    "issue_task", "milestone_item", "project_attr", "spec_task", "test_case_tag",
                     "test_ingest_file", "test_oidc_jti", "test_result_part", "test_scope_drop", "test_scope_member",
-                    "test_selector")),
+                    "test_case_demand", "test_item_drop", "test_item_demand")),
             // working state and what the retention removes
             Map.entry(Set.of("SELECT", "INSERT", "UPDATE", "DELETE"),
                     Set.of("admin_session_family", "admin_session_token", "grant_preset", "oauth_auth_code", "oauth_client",
                     "oauth_pending_consent", "oauth_refresh_token", "oauth_token_family", "test_case_milestone",
-                    "test_case_state", "test_case_test", "test_ci_exchange", "test_job", "upload_staging", "work_rule_draft",
+                    "test_case_state", "test_case_test", "test_ci_exchange", "test_job", "test_link", "upload_staging", "work_rule_draft",
                     "work_rule_set_project")));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0289")

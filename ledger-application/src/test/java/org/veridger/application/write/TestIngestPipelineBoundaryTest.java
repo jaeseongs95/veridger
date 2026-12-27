@@ -49,6 +49,7 @@ import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
+import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -113,7 +114,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
 
         String sha = Sha256.ofText("chunk").hex();
@@ -164,7 +166,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
 
         String sha = Sha256.ofText("chunk").hex();
@@ -212,7 +215,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
         TestRunRepository.Run openRun = run(TestRunState.OPEN);
 
@@ -247,7 +251,8 @@ class TestIngestPipelineBoundaryTest {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestRunRepository runs = mock(TestRunRepository.class);
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
+        TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs,
+                mock(TestRunCoverageRepository.class), new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
 
         String sha = Sha256.ofText("chunk").hex();
@@ -273,18 +278,18 @@ class TestIngestPipelineBoundaryTest {
                 .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
         // seal on SEALED: matching counts -> no-op; mismatched expectedShards or shards count -> CONCURRENT_MODIFICATION.
         when(runs.shards("ACME-TR-0001")).thenReturn(1);
-        steps.seal(openStart, 1);
-        assertThatThrownBy(() -> steps.seal(openStart, 2))
+        steps.seal(openStart, 1, null);
+        assertThatThrownBy(() -> steps.seal(openStart, 2, null))
                 .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
 
         // seal on OPEN: wrong shard count -> CONCURRENT_MODIFICATION; move returns false -> IllegalStateException.
         when(runs.run("ACME-TR-0001")).thenReturn(Optional.of(openRun));
         when(runs.shards("ACME-TR-0001")).thenReturn(0);
-        assertThatThrownBy(() -> steps.seal(openStart, 1))
+        assertThatThrownBy(() -> steps.seal(openStart, 1, null))
                 .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, "test_run", "ACME-TR-0001"));
         when(runs.shards("ACME-TR-0001")).thenReturn(1);
         when(runs.move(openRun, TestRunState.SEALED, 1)).thenReturn(false);
-        assertThatThrownBy(() -> steps.seal(openStart, 1))
+        assertThatThrownBy(() -> steps.seal(openStart, 1, null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("the run changed under its project lock: ACME-TR-0001");
 
@@ -555,6 +560,34 @@ class TestIngestPipelineBoundaryTest {
         verify(store).remove(freeOrphan);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8327")
+    @Test
+    @DisplayName("a chunk file that was found to have a row is not looked up again, and a run without another old file asks nothing")
+    void theReaperAsksOnceAboutAChunkFileThatHasARow() {
+        TestIngestSteps steps = mock(TestIngestSteps.class);
+        TestIngestStore store = mock(TestIngestStore.class);
+        TestIngestReaper reaper = new TestIngestReaper(steps, store, TestIngestProperties.defaults(), CLOCK);
+        String kept = "a".repeat(32);
+        String later = "b".repeat(32);
+        Instant old = NOW.minus(TestIngestProperties.defaults().abandonAfter()).minusSeconds(1);
+        AttachmentStore.StoredFile keptFile = new AttachmentStore.StoredFile(StorageKey.of(kept), old);
+        when(steps.due(NOW, TestIngestReaper.BATCH)).thenReturn(List.of());
+        when(store.list()).thenReturn(List.of(keptFile)).thenReturn(List.of(keptFile))
+                .thenReturn(List.of(keptFile, new AttachmentStore.StoredFile(StorageKey.of(later), old)));
+        when(steps.unrecorded(List.of(kept))).thenReturn(List.of());
+        when(steps.unrecorded(List.of(later))).thenReturn(List.of(later));
+
+        reaper.reap();
+        reaper.reap();
+        reaper.reap();
+
+        verify(steps).unrecorded(List.of(kept));
+        verify(steps).unrecorded(List.of(later));
+        verify(steps, times(2)).unrecorded(any());
+        verify(store).remove(later);
+        verify(store, never()).remove(kept);
+    }
+
     private static TestIngestRepository.Ingest read(String id) {
         return ingest(id, null, TestIngestFormat.MANIFEST_NDJSON, TestIngestState.PARSED, 10, Sha256.ofText(id).hex(),
                 CI_AUTHOR.value(), NOW);
@@ -564,19 +597,19 @@ class TestIngestPipelineBoundaryTest {
         return new TestIngestRepository.Chunk(0, storageKey, "k1", 10, Sha256.ofText(storageKey).hex());
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7739")
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8328")
     @Test
-    void theRoomRefusesAnAuthorWithTooManyStagedFiles() {
+    @DisplayName("a project with too many staged files takes no further one, whoever sends it")
+    void theRoomRefusesAProjectWithTooManyStagedFiles() {
         TestIngestRepository ingests = mock(TestIngestRepository.class);
         TestIngestRoom room = new TestIngestRoom(ingests, mock(), mock(UploadStagingRepository.class),
                 TestIngestProperties.defaults());
         TestResultsOperation.Upload upload = new TestResultsOperation.Upload(10, Sha256.ofText("x"), TestIngestFormat.TEST_NDJSON);
         TestIngestRoom.Destination run = new TestIngestRoom.Destination("M1", "ACME-TR-0001", null);
-        when(ingests.stagedInProject("P1", NOW)).thenReturn(0);
-        when(ingests.stagedByAuthor(AUTHOR.value(), NOW)).thenReturn(TestIngestProperties.defaults().stagedPerAuthor());
+        when(ingests.stagedInProject("P1", NOW)).thenReturn(TestIngestProperties.defaults().stagedPerProject());
 
         assertThatThrownBy(() -> room.stage("P1", AUTHOR.value(), upload, run, NOW))
-                .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_author"));
+                .satisfies(failedWith(ConflictCode.ARTIFACT_LIMIT, "test_ingest_project"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7740")

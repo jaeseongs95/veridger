@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -16,12 +17,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.TestCaseViews.CaseItemView;
-import org.veridger.application.admin.TestCaseViews.CaseScopeOwnerView;
 import org.veridger.application.admin.TestCaseViews.CaseSpecView;
 import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.application.read.CaseRows;
 import org.veridger.application.read.CatalogService.ProjectView;
-import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
+import org.veridger.application.read.TestReadService.CaseRow;
 import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand;
 import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
 import org.veridger.application.write.ConsoleTestService;
@@ -35,7 +36,6 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.VisibleText;
 
@@ -105,19 +105,15 @@ public class TestCaseScreens {
             Instant runAt) {
     }
 
-    /** What a cursor of the results of a case belongs to, so that one of another list or case is refused. */
-    private record ResultsOfCase(String list, String caseId) {
-    }
-
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final MilestoneRepository milestoneRepo;
     private final TestCaseRepository caseRepo;
     private final TestCaseViews caseViews;
-    private final TestRunRepository runs;
-    private final Cursors cursors;
+    private final CaseResultPages resultPages;
     private final PageSessions pageSessions;
     private final ConsoleTestService consoleTests;
+    private final CaseRows caseRows;
 
     /** Single test case detail ({@code GET /tests/{id}}); redirects 302 to the canonical v17 id if queried by pre-v17 {@code prior_id}. */
     @Transactional(readOnly = true)
@@ -151,12 +147,12 @@ public class TestCaseScreens {
         return canonical;
     }
 
-    /** Links or unlinks a single case and a specification that it checks from the detail page. */
+    /** Links a single case to a specification that it checks from the detail page, or takes one link of it away. */
     public String changeCaseSpec(OwnerIdentity owner, @Nullable String caseId, @Nullable String specId,
-            boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
+            @Nullable Integer linkNo, boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(caseId);
         failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
-        consoleTests.changeCaseSpec(owner, canonical, specId, remove, FormOperationKey.required(operationKey));
+        consoleTests.changeCaseSpec(owner, canonical, specId, linkNo, remove, FormOperationKey.required(operationKey));
         return canonical;
     }
 
@@ -184,20 +180,11 @@ public class TestCaseScreens {
                 .toList();
         List<TestCaseRepository.CaseMilestone> rawMilestones = caseRepo.caseMilestones(project, canonical);
 
-        ResultsOfCase key = new ResultsOfCase("case_results", canonical);
-        long beforeRunNo = cursors.decode(cursor, PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
-                .orElse(Long.MAX_VALUE);
-        List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> rawResults = runs.caseResultsPage(project,
-                canonical, beforeRunNo, limit + 1);
-        boolean truncated = rawResults.size() > limit;
-        List<Map.Entry<TestRunRepository.Run, TestRunRepository.Result>> resultSlice = truncated
-                ? rawResults.subList(0, limit) : rawResults;
-        String nextCursor = truncated ? cursors.encode(PageCursor.Kind.TESTS, key, null,
-                Long.toString(resultSlice.getLast().getKey().runNo())) : null;
+        CaseResultPages.ResultPage results = resultPages.page(project, canonical, limit, cursor);
 
         Set<String> milestoneIds = new LinkedHashSet<>();
         rawMilestones.forEach(m -> milestoneIds.add(m.milestoneId()));
-        resultSlice.forEach(e -> milestoneIds.add(e.getKey().milestoneId()));
+        results.rows().forEach(e -> milestoneIds.add(e.getKey().milestoneId()));
         Map<String, String> milestoneNames = milestoneIds.isEmpty() ? Map.of() : milestoneRepo.names(milestoneIds);
 
         List<TestTagRepository.Tag> caseTags = caseViews.tagsOf(project, List.of(canonical))
@@ -210,8 +197,11 @@ public class TestCaseScreens {
         List<MilestoneService.Milestone> availableMilestones = milestones.list(project, false).reversed().stream()
                 .filter(m -> !linkedIds.contains(m.id())).toList();
 
-        List<CaseScopeOwnerView> ownerViews = caseViews.scopeOwners(project, canonical, DETAIL_LIST_LIMIT);
-        List<CaseResultView> resultViews = resultSlice.stream().map(e -> {
+        // the owner of the console reads every project, so a record of any of them that the case checks is named
+        Set<String> readable = Stream.concat(Stream.of(project), choices.projects().stream().map(ProjectView::id))
+                .collect(Collectors.toUnmodifiableSet());
+        CaseRow checked = caseRows.checked(found, readable);
+        List<CaseResultView> resultViews = results.rows().stream().map(e -> {
             TestRunRepository.Run r = e.getKey();
             TestRunRepository.Result res = e.getValue();
             return new CaseResultView(r.id(), r.runNo(), r.milestoneId(),
@@ -236,7 +226,7 @@ public class TestCaseScreens {
         Map<String, String> unlinkKeys = new LinkedHashMap<>();
         rawMilestones.forEach(m -> unlinkKeys.put(m.milestoneId(), FormOperationKey.fresh()));
         Map<String, String> specUnlinkKeys = new LinkedHashMap<>();
-        specViews.forEach(s -> specUnlinkKeys.put(s.id(), FormOperationKey.fresh()));
+        specViews.forEach(s -> specUnlinkKeys.put(s.id() + "#" + s.linkNo(), FormOperationKey.fresh()));
 
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("testCase", caseView);
@@ -253,8 +243,10 @@ public class TestCaseScreens {
         model.put("priorities", List.of(TestCasePriority.values()));
         model.put("caseStates", List.of(TestCaseState.values()));
         model.put("aliases", aliasViews);
-        model.put("scopeOwners", ownerViews);
-        model.put("resultsPage", new Page<>(resultViews, truncated, nextCursor));
+        model.put("checkedRecords", checked.checks());
+        model.put("indirectRecords", checked.indirect());
+        model.put("lastResult", checked.lastResult());
+        model.put("resultsPage", new Page<>(resultViews, results.truncated(), results.nextCursor()));
         model.put("testsNavProject", project);
 
         Stream<@Nullable String> authors = Stream.of(found.createdBy(), found.updatedBy());
@@ -274,7 +266,7 @@ public class TestCaseScreens {
         String key = FormOperationKey.required(form.operationKey());
         return consoleTests.createCase(owner, new CreateCaseCommand(form.project(), form.kind(), form.title(), form.summary(),
                 form.purpose(), form.preconditions(), form.inputs(), form.steps(), form.expectedResult(),
-                form.postconditions(), form.environment(), form.priority(), form.tags(), form.milestoneIds(), null,
+                form.postconditions(), form.environment(), form.priority(), form.tags(), form.milestoneIds(),
                 key)).id();
     }
 

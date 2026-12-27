@@ -58,22 +58,24 @@ class AttachmentDeployTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6270")
     @Test
-    @DisplayName("ATA-036 the layout: Linux keeps the data in /var/lib/<name> and the attachments below it, the keys in /etc/<name>/attachment-keys (beside the secrets, SPL-004); Windows below its home (data, data/attachments); the key folder is never inside the attachment folder or the secret directory")
+    @DisplayName("ATA-036 the layout: Linux keeps the data in /var/lib/<name> and the attachments below it, the keys in /var/lib/<name>.attachment-keys (SPL-004); Windows below its home (data, data/attachments, attachment-keys); the key folder is never inside the settings, the data, the attachment folder or the secret directory")
     void ata036_theLayout() {
         DeployLayout linux = DeployLayout.linux("x");
         DeployLayout windows = DeployLayout.windows("x", "C:/ProgramData/x");
 
         assertThat(linux.data()).isEqualTo("/var/lib/x");
         assertThat(linux.attachmentDirectory()).isEqualTo("/var/lib/x/attachments");
-        assertThat(linux.attachmentKeyDirectory()).isEqualTo("/etc/x/attachment-keys");
+        assertThat(linux.attachmentKeyDirectory()).isEqualTo("/var/lib/x.attachment-keys");
         assertThat(windows.data()).isEqualTo("C:/ProgramData/x/data");
         assertThat(windows.attachmentDirectory()).isEqualTo("C:/ProgramData/x/data/attachments");
-        assertThat(windows.attachmentKeyDirectory()).isEqualTo("C:/ProgramData/x/etc/attachment-keys");
+        assertThat(windows.attachmentKeyDirectory()).isEqualTo("C:/ProgramData/x/attachment-keys");
         for (DeployLayout layout : List.of(linux, windows)) {
             assertThat(Path.of(layout.attachmentKeyDirectory()).startsWith(Path.of(layout.attachmentDirectory())))
                     .as(layout.platform().name()).isFalse();
-            assertThat(layout.attachmentKeyDirectory()).isEqualTo(layout.etc() + "/attachment-keys")
-                    .doesNotStartWith(layout.secretDirectory());
+            // a copy of the settings or of the data does not take the keys with it
+            for (String copied : List.of(layout.etc(), layout.data(), layout.secretDirectory())) {
+                assertThat(Path.of(layout.attachmentKeyDirectory()).startsWith(Path.of(copied))).as(copied).isFalse();
+            }
         }
     }
 
@@ -86,11 +88,11 @@ class AttachmentDeployTest {
 
         EnumerablePropertySource<?> unix = yaml(file(onLinux, "/etc/veridger/application.yaml"));
         assertThat(unix.getProperty("ledger.attachments.directory")).isEqualTo("/var/lib/veridger/attachments");
-        assertThat(unix.getProperty("ledger.attachments.key-directory")).isEqualTo("/etc/veridger/attachment-keys");
+        assertThat(unix.getProperty("ledger.attachments.key-directory")).isEqualTo("/var/lib/veridger.attachment-keys");
         EnumerablePropertySource<?> win = yaml(file(onWindows, "C:/ProgramData/veridger/etc/application.yaml"));
         assertThat(win.getProperty("ledger.attachments.directory")).isEqualTo("C:/ProgramData/veridger/data/attachments");
         assertThat(win.getProperty("ledger.attachments.key-directory"))
-                .isEqualTo("C:/ProgramData/veridger/etc/attachment-keys");
+                .isEqualTo("C:/ProgramData/veridger/attachment-keys");
         for (EnumerablePropertySource<?> settings : List.of(unix, win)) {
             assertThat(List.of(settings.getPropertyNames())).filteredOn(name -> name.startsWith("ledger.attachments."))
                     .containsExactlyInAnyOrder("ledger.attachments.directory", "ledger.attachments.key-directory");

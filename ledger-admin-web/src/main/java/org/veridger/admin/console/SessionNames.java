@@ -19,7 +19,9 @@ import org.springframework.web.context.annotation.RequestScope;
 /**
  * Keeps session display names consistent within a rendered page. The generations come from the page when it read them
  * ({@link #use(List)}); a page that read none has the generations of an author read when a template first asks for that author,
- * once per author and request, so the cost follows the authors the page shows, never the number of sessions.
+ * once per author and request, so the cost follows the authors the page shows, never the number of sessions. That read is meant
+ * and is no failure: a page of one record, such as the details of an attachment, names one author and reads none with its page.
+ * The screen of a list reads the generations of its rows with them.
  */
 @Component
 @RequestScope

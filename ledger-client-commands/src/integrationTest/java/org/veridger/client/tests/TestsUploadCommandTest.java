@@ -4,7 +4,6 @@ package org.veridger.client.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -174,8 +173,8 @@ class TestsUploadCommandTest {
                 "--operation-key=sync-run-1", tmp.resolve("missing-manifest.ndjson").toString());
         assertThat(missingManifest.code()).contains(ClientErrorCode.TESTS_FILE_INVALID);
         assertThat(missingManifest.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
-        assertThat(missingManifest.refusal().orElseThrow().arguments()).hasSize(3).endsWith("the file cannot be read", "0")
-                .first(STRING).endsWith("missing-manifest.ndjson");
+        assertThat(missingManifest.refusal().orElseThrow().arguments())
+                .containsExactly(tmp.resolve("missing-manifest.ndjson").toString(), "the file cannot be read", "0");
         Path resultsAsManifest = Files.writeString(tmp.resolve("results-as-manifest.ndjson"),
                 HEADER + result(ONE, "PASS"));
         Outcome wrongManifest = run(program, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
@@ -194,8 +193,9 @@ class TestsUploadCommandTest {
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
         Outcome emptyRefused = run(program, new RecordingOutput(), "tests-upload", "plan", empty.toString());
         assertThat(emptyRefused.code()).contains(ClientErrorCode.TESTS_FILE_INVALID);
-        assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3).endsWith("0").element(1, STRING)
-                .startsWith("there is no result of a test case");
+        assertThat(emptyRefused.refusal().orElseThrow().arguments()).containsExactly(empty.toString(),
+                "there is no result of a test case; in JUnit XML the number of a test case stands in the property veridger.case_id "
+                        + "of its testcase element", "0");
         assertThat(run(program, new RecordingOutput(), "tests-upload", "plan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(run(program, new RecordingOutput(), "tests-upload", "plan", file.toString(), "--staging=x").exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());

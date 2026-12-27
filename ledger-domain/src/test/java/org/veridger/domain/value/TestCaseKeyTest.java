@@ -71,5 +71,9 @@ class TestCaseKeyTest {
         assertThat(TestCaseKey.withoutLedgerIds("test_ACME-I-0001, test-ACME-I-0001 and testACME-I-0001"))
                 .as("an underscore is a boundary as a hyphen is, a letter is none")
                 .isEqualTo("test_[id], test-[id] and testACME-I-0001");
+        for (String longer : List.of("FOO_BAR_BAZ_QUX_1234567890_ABCDEFGHIJ-I-0001", "A".repeat(33) + "_B-I-0001")) {
+            assertThat(TestCaseKey.withoutLedgerIds(longer)).as("a prefix over 32 characters is no id").isEqualTo(longer);
+            assertThat(TestCaseKey.of(longer, "k").value()).isEqualTo(longer);
+        }
     }
 }

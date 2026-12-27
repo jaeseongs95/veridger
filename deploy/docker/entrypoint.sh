@@ -27,6 +27,8 @@ else
     COMPONENT="${VERIDGER_COMPONENT:-mcp-server}"
 fi
 
+# The registration of the JDBC driver is read from ETC_DIR and then from ETC_DIR/driver-state, which wins: the first file is
+# where versions before 4.3.1 wrote it, and it stays listed so an installation that was not registered again still starts.
 case "$COMPONENT" in
     mcp-server)
         JAR="${LIB_DIR}/ledger-mcp-server.jar"
@@ -81,9 +83,10 @@ case "$COMPONENT" in
     cli)
         # A command such as mcp-check runs in the client program, which keeps its files in the home folder. The user of the image
         # has none, and the root file system is read-only; the program ends with the container.
-        set -- -Duser.home=/tmp/veridger-cli "$@"
+        set -- -XX:TieredStopAtLevel=1 -Duser.home=/tmp/veridger-cli "$@"
         ;;
-    server-tool) ;;
+    # a command lives for seconds: the second compiler tier never pays back what it compiles
+    server-tool) set -- -XX:TieredStopAtLevel=1 "$@" ;;
     *) set -- -XX:+ExitOnOutOfMemoryError -XX:TieredStopAtLevel=1 "$@" ;;
 esac
 set -- -Duser.timezone=UTC "$@"

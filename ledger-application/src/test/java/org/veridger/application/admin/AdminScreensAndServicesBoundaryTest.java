@@ -33,6 +33,9 @@ import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.VerificationReadService;
+import org.veridger.application.tests.PurposeChecks;
+import org.veridger.application.tests.RecordChecks;
+import org.veridger.application.tests.RecordTexts;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
@@ -51,8 +54,11 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.SpecRepository;
+import org.veridger.database.repository.TaskRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
@@ -78,6 +84,7 @@ import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
@@ -143,11 +150,13 @@ class AdminScreensAndServicesBoundaryTest {
 
         DetailScreens screens = new DetailScreens(details, milestones, transitions, pageSessions, attachmentPanels,
                 verifications, new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), testCases,
-                        testCompletionWaivers, testGate, milestoneRepo));
+                        testCompletionWaivers, testGate, milestoneRepo, new TestsCardItems(mock(TestItemRepository.class),
+                        new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class))),
+                mock(ConsoleRetractionService.class));
 
         // 1. Empty selectors -> hasScope = false, completion still blocked by the gate, and task ruleCheckCompletion == COMPLETED
         when(attributes.of("P1")).thenReturn(enabledGateOn);
-        when(testScopes.selectors(any())).thenReturn(List.of());
+        when(testScopes.links(any(), any())).thenReturn(List.of());
         PageModel emptyScopePage = screens.task("P1-T-1");
         assertThat(emptyScopePage.attributes().get("ruleCheckCompletion")).isEqualTo(TaskState.COMPLETED.name());
         TestsCards.TestsCardView emptyCard = (TestsCards.TestsCardView) Objects.requireNonNull(
@@ -156,11 +165,15 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(emptyCard.blocks()).isTrue();
 
         // 2. Non-empty selectors with empty members and missing milestone lookup -> falls back to milestoneId, blocks = gateEnabled
-        TestScopeRepository.Selector sel = new TestScopeRepository.Selector(
-                "P1", "TASK", "P1-T-1", 1, "m-1", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", "claude:s1", T0);
-        when(testScopes.selectors(any())).thenReturn(List.of(sel));
+        TestScopeRepository.Link sel = new TestScopeRepository.Link(
+                "P1", "TASK", "P1-T-1", 1, "m-1", TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", null, null, null, null, "claude:s1", T0);
+        when(testScopes.links(any(), any())).thenReturn(List.of(sel));
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.empty());
         when(testGate.standingsOf(any(), any(), any())).thenReturn(Map.of());
+        // the status of the gate counts the standings of the scope, as the gate does
+        TestScopeRepository.Owner scoped = new TestScopeRepository.Owner("TASK", "P1-T-1");
+        when(testGate.status(HistoryEntity.TASK, "P1-T-1", ProjectId.of("P1"))).thenAnswer(_ -> new TestGate.Status(true, "m-1",
+                TestTally.of(testGate.standingsOf(scoped, "P1", "m-1").values()), List.of(), List.of(), false));
         TestsCards.TestsCardView noMembersCard = (TestsCards.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(noMembersCard.milestoneId()).isEqualTo("m-1");
@@ -295,8 +308,9 @@ class AdminScreensAndServicesBoundaryTest {
                 .thenReturn(new MilestoneService.MilestoneItems(List.of(), 0));
         MilestoneWorkspaceScreens screens = new MilestoneWorkspaceScreens(choices, milestones,
                 new MilestoneCasesTab(attributes, testStandings, mock(TestScopeDropRepository.class), new Cursors()),
-                mock(PageSessions.class), runScreens, workRules, mock(org.veridger.application.write.ConsoleTestService.class),
-                new Cursors());
+                mock(PageSessions.class), runScreens,
+                new MilestoneReleaseChecks(workRules, mock(PurposeChecks.class), mock(RecordChecks.class)),
+                mock(org.veridger.application.write.ConsoleTestService.class), new Cursors());
 
         // a project without tests has no tab of them: an address of one shows the issues
         when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));

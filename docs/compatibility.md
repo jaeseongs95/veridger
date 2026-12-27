@@ -31,7 +31,19 @@ the same fields and the ones about exceeded projects in the preview of the manag
 error codes `RULES_LIMIT`, `GRANT_PRESET_LIMIT` and `TESTS_TOO_MANY_FILES`, which nothing answers any more. The problem
 `TOO_MANY_CASES` of a refused test file is gone with the limit it told of. An empty list where an entry is needed is refused with
 the reason that the argument is required, no longer with a range of counts. The numbers that are left bound a size or a form, or
-belong to what anybody can reach without signing in: the dynamic registration of OAuth clients.
+belong to what anybody can reach without signing in (the dynamic registration of OAuth clients) or to what a server holds at
+once (the setting `ledger.mcp.max-sessions` and the staged test files of one project). The number of staged test files of one
+author and the number of MCP sessions of one caller have no limit of their own either: the setting
+`ledger.tests.ingest.staged-per-author` is still accepted, is not read any more and is deprecated.
+
+18.2.0 also replaces the old ways of linking test cases, by a decision of the owner: the link kind `test_case_spec` of `ledger_link`,
+`spec_ids` of `ledger_test_case_save` and `op=test_case_save`, the batch operation `op=test_scope` and the view `scope` of `ledger_tests`
+with its selectors. One link, `op=test_link`, now links a case to any record that it checks, and the view `links` reads it. `migrate` moves
+every existing link of a case to a specification and every selector of a test scope to the new links, so none is lost.
+
+18.2.0 moves the default key folder of the attachments out of the settings folder, by a decision of the owner. The installer and
+the host updater move the folder of an existing installation once, and a folder that `local.yaml` names stays where it is
+([the key folder moves in 18.2.0](operations.md#the-key-folder-moves-in-1820)).
 
 The test adapters of 18.2.0 write as many case numbers, parts and attempts as a test has. A server of 18.1.1 or earlier refuses a
 file with more than 100 case numbers on a test, more than 200 parts of a result or more than 100 attempts, so upgrade the server
@@ -102,7 +114,7 @@ is refused with an error that names both versions and tells you what to update.
 
 | Client | How its version is checked | When it is of another major version |
 |---|---|---|
-| Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 46 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
+| Client hook (`ledger-client-hook.jar`) | its signed proof `_hostAttestation` carries the release of the hook, inside the signature | every read, write and attachment call (all 47 attested tools) is refused with `CLIENT_VERSION_UNSUPPORTED`; a proof of an older form is refused the same way |
 | `ledger-cli attachments-upload` and `attachments-download` | sends its release in the header `X-Veridger-Client-Version` of each transfer request | the server answers `400` with `code` `CLIENT_VERSION_UNSUPPORTED` and `serverMajor`; `ledger-cli` stops with `CLIENT_VERSION_UNSUPPORTED`. A request without the header is refused the same way |
 | `ledger-cli mcp-check` | compares the version that the server announces (`serverInfo.version`) | stops with `CLIENT_VERSION_UNSUPPORTED` |
 | `ledger-server-tool` (`migrate`, `setup`, the owner commands) | they are part of the server installation and need the exact schema of their release | the start check refuses a schema of another release; run the `ledger-server-tool.jar` that was installed with the server |
@@ -117,7 +129,7 @@ does not lock them out. Direct static-token MCP clients require the client hook 
 Upgrade order for a new major version: upgrade the server first, then install the client hook and `ledger-cli` of the same major version
 on each PC and start a new session.
 
-Within `18.x`, client hook `18.0.0` or later signs all 46 attested read, write and attachment tools (22 write/session tools including `ledger_test_case_save`, 19 read tools, and 5 attachment tools); hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
+Within `18.x`, client hook `18.0.0` or later signs the attested read, write and attachment tools of its own release; the hook of `18.2.0` signs all 47 (22 write/session tools including `ledger_test_case_save`, 20 read tools, and 5 attachment tools), and `ledger_review_guidelines`, new in `18.2.0`, needs it: upgrade the hook together with the server; hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
 
 ## Deprecation
 

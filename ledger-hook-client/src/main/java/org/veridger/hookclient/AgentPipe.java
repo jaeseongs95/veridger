@@ -12,8 +12,8 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -30,11 +30,11 @@ import org.jspecify.annotations.Nullable;
  * <p>What an agent does itself when it reaches a server by HTTP is done here: the session of the server goes with every message, a
  * session that the server does not know any more is begun again, and the messages of the server that answer nothing are listened to.
  *
- * <p>The messages on their way take their share of one budget of memory ({@link CallMemory}), so their number and the number of their
- * threads have a bound. While the budget is taken no further message is read, and one that waits too long for its share is answered as
- * busy: an answer of the agent that a running call waits for can come after it.
+ * <p>The messages on their way take their share of one budget of memory ({@link CallMemory}), so their number has a bound. While
+ * the budget is taken no further message is read, and one that waits too long for its share is answered as busy: an answer of the
+ * agent that a running call waits for can come after it. The threads that carry them have a bound of their own; a message beyond it
+ * waits, with its share, for a thread.
  */
-@RequiredArgsConstructor
 final class AgentPipe {
 
     private static final String POST = "POST";
@@ -55,12 +55,15 @@ final class AgentPipe {
     private static final long LEAVE_SECONDS = 5;
     /** The pause before the next stream: a server that is not there is not asked all the time. */
     private static final long LISTEN_AGAIN_SECONDS = 30;
+    /** How long a thread for the calls stays without one. */
+    private static final long IDLE_THREAD_SECONDS = 60;
 
     private final SharedResident resident;
     private final PrintStream out;
     private final PrintStream err;
     private final CallMemory memory;
-    private final ExecutorService calls = Executors.newCachedThreadPool(Thread.ofPlatform().daemon().factory());
+    /** Its queue needs no bound of its own: every message in it holds a share of the memory. */
+    private final ThreadPoolExecutor calls;
 
     /** What the agent has begun its session with, to begin it again. */
     private volatile byte[] beginning = new byte[0];
@@ -68,6 +71,22 @@ final class AgentPipe {
     private @Nullable Listener listener;
     private @Nullable Thread listening;
     private volatile boolean outputLost;
+
+    /** A pipe that carries at most {@code callThreads} messages at once; the program has {@link Wire#REQUESTS_AT_ONCE}. */
+    AgentPipe(SharedResident resident, PrintStream out, PrintStream err, CallMemory memory, int callThreads) {
+        this.resident = resident;
+        this.out = out;
+        this.err = err;
+        this.memory = memory;
+        this.calls = new ThreadPoolExecutor(callThreads, callThreads, IDLE_THREAD_SECONDS, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(), Thread.ofPlatform().daemon().factory());
+        calls.allowCoreThreadTimeOut(true);
+    }
+
+    /** How many threads carry calls now. */
+    int threadsOfTheCalls() {
+        return calls.getPoolSize();
+    }
 
     /** Carries the messages until the agent closes the input, and answers the exit code of the process. */
     int run(InputStream in) throws IOException {
@@ -100,7 +119,7 @@ final class AgentPipe {
         }
     }
 
-    /** Carries the message on a thread of its own; when there is none to be had, the share of the message goes back. */
+    /** Carries the message beside the others; when no thread can be started for it, the share of the message goes back. */
     private void carryBeside(Message message, int share) {
         boolean begun = false;
         try {

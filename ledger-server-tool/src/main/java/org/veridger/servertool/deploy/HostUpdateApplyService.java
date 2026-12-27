@@ -93,6 +93,12 @@ public final class HostUpdateApplyService {
         void create(Path directory) throws IOException;
     }
 
+    /** The one-time move of the key folder of the attachments ({@link AttachmentKeyRelocation#relocateOnUpdate}). */
+    @FunctionalInterface
+    interface KeyRelocation {
+        Optional<AttachmentKeyRelocation.Moved> relocate(String name, Path etc) throws IOException;
+    }
+
     private final ReleaseDownloader downloader;
     private final ChecksumVerifier checksumVerifier;
     private final HostUpdateDatabaseOperations databaseOperations;
@@ -101,6 +107,7 @@ public final class HostUpdateApplyService {
     private final Clock clock;
     private final Sleeper sleeper;
     private final PrivateDirectoryCreator privateDirectoryCreator;
+    private final KeyRelocation keyRelocation;
     private final CliOutput output;
 
     /**
@@ -123,6 +130,7 @@ public final class HostUpdateApplyService {
                     Clock.systemUTC(),
                     Thread::sleep,
                     HostUpdateApplyService::createPrivateDirectory,
+                    AttachmentKeyRelocation::relocateOnUpdate,
                     output);
             return service.apply(options);
         }
@@ -137,6 +145,7 @@ public final class HostUpdateApplyService {
             Clock clock,
             Sleeper sleeper,
             PrivateDirectoryCreator privateDirectoryCreator,
+            KeyRelocation keyRelocation,
             CliOutput output) {
         this.downloader = Objects.requireNonNull(downloader, "downloader");
         this.checksumVerifier = Objects.requireNonNull(checksumVerifier, "checksumVerifier");
@@ -146,6 +155,7 @@ public final class HostUpdateApplyService {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.sleeper = Objects.requireNonNull(sleeper, "sleeper");
         this.privateDirectoryCreator = Objects.requireNonNull(privateDirectoryCreator, "privateDirectoryCreator");
+        this.keyRelocation = Objects.requireNonNull(keyRelocation, "keyRelocation");
         this.output = Objects.requireNonNull(output, "output");
     }
 
@@ -321,7 +331,7 @@ public final class HostUpdateApplyService {
                 return failAndCleanup(updPin, targetVersion, "Failed to back up the installed files: " + describe(failure));
             }
 
-            return executeSwapAndVerify(options, lib, libPin, updPin, stagedPin, new CheckedFiles(workDir, manifestDigests),
+            return executeSwapAndVerify(options, lib, etc, libPin, updPin, stagedPin, new CheckedFiles(workDir, manifestDigests),
                     previous, targetVersion, plan);
         } finally {
             closeQuietly(stagedPin, STAGED_DIR_NAME);
@@ -434,6 +444,7 @@ public final class HostUpdateApplyService {
     private HostUpdateApplyResult executeSwapAndVerify(
             HostUpdateApplyOptions options,
             Path lib,
+            Path etc,
             PinnedDirectory libPin,
             PinnedDirectory updPin,
             PinnedDirectory stagedPin,
@@ -448,10 +459,15 @@ public final class HostUpdateApplyService {
         boolean replacing = false;
         boolean schemaStarted = false;
         boolean recoveryWritten = false;
+        AttachmentKeyRelocation.@Nullable Moved keys = null;
         try {
             // set first: one of the two may be down when the other cannot be stopped
             servicesStopped = true;
             serviceControl.stopServices(mcpService, adminService);
+            keys = keyRelocation.relocate(options.name(), etc).orElse(null);
+            if (keys != null) {
+                output.info("Moved the attachment keys from " + keys.from() + " to " + keys.to());
+            }
 
             if (plan == HostUpdateDatabaseOperations.Plan.MIGRATE) {
                 try {
@@ -495,10 +511,10 @@ public final class HostUpdateApplyService {
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return handleFailure(options, libPin, updPin, previous, targetVersion, "Host update was interrupted",
+            return handleFailure(options, libPin, updPin, previous, targetVersion, "Host update was interrupted", keys,
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         } catch (IOException | RuntimeException failure) {
-            return handleFailure(options, libPin, updPin, previous, targetVersion, describe(failure),
+            return handleFailure(options, libPin, updPin, previous, targetVersion, describe(failure), keys,
                     servicesStopped, replacing, schemaStarted, recoveryWritten);
         }
 
@@ -514,6 +530,7 @@ public final class HostUpdateApplyService {
             CheckedFiles previous,
             String targetVersion,
             String reason,
+            AttachmentKeyRelocation.@Nullable Moved keys,
             boolean servicesStopped,
             boolean replacing,
             boolean schemaStarted,
@@ -532,6 +549,7 @@ public final class HostUpdateApplyService {
 
         if (replacing) {
             stopBestEffort(mcpService, adminService);
+            putKeysBack(keys);
             String restoreProblem = restoreInstalledFiles(libPin, previous);
             if (restoreProblem != null) {
                 String detail = reason + "; rollback failed (" + restoreProblem + "); backup: " + backupDir;
@@ -563,6 +581,7 @@ public final class HostUpdateApplyService {
             return HostUpdateApplyResult.rolledBack(targetVersion, reason);
         }
 
+        putKeysBack(keys);
         if (servicesStopped) {
             startBestEffort(mcpService, adminService);
         }
@@ -572,6 +591,19 @@ public final class HostUpdateApplyService {
         writeStatusSafe(updPin, UpdateState.FAILED, targetVersion, reason);
         removeRequestSafe(updPin);
         return HostUpdateApplyResult.failed(targetVersion, reason);
+    }
+
+    /** A failed update that changed no schema leaves the installation as it was, the key folder included. */
+    private void putKeysBack(AttachmentKeyRelocation.@Nullable Moved moved) {
+        if (moved == null) {
+            return;
+        }
+        try {
+            moved.undo();
+        } catch (IOException failure) {
+            output.warn("Could not move the attachment keys back to " + moved.from() + "; they are in " + moved.to() + ": "
+                    + describe(failure));
+        }
     }
 
     /** Waits for the two services, which start at the same time, no longer than the ceiling for both together. */

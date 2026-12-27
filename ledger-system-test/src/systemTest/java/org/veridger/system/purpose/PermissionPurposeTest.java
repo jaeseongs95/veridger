@@ -547,7 +547,7 @@ class PermissionPurposeTest {
             case TEST_SCOPE -> {
                 String task = colleague.does(Unit.TASK.saveTool(), with(with(Unit.TASK.fields(), created),
                         Map.of("milestone", MILESTONE))).path("id").asString();
-                yield batch(operation("test_scope", Map.of("project_id", VAULT, "entity", "task", "id", task, "action", "add",
+                yield batch(operation("test_link", Map.of("project_id", VAULT, "entity", "task", "id", task, "action", "add",
                         "kind", "CASE", "pattern", newCase(colleague))));
             }
             case RULE_PROPOSE -> call("ledger_rule_propose", with(created, rule()));

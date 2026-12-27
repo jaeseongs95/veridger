@@ -21,7 +21,6 @@ import org.veridger.application.admin.TestRunScreens.RunItemView;
 import org.veridger.application.admin.TestRunScreens.RunListRequest;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.Page;
-import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
 import org.veridger.application.write.ConsoleTestService;
 import org.veridger.domain.error.LookupCode;
@@ -87,7 +86,7 @@ public class MilestoneWorkspaceScreens {
     private final MilestoneCasesTab casesTab;
     private final PageSessions pageSessions;
     private final TestRunScreens runScreens;
-    private final WorkRuleReadService workRules;
+    private final MilestoneReleaseChecks releaseChecks;
     private final ConsoleTestService consoleTests;
     private final Cursors cursors;
 
@@ -197,10 +196,10 @@ public class MilestoneWorkspaceScreens {
         }
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("project", project);
-        model.put("beforeReleaseRules", workRules.beforeReleaseChecklist(project));
         model.put("projectName", choices.projectName(project));
         model.put("milestone", milestone);
         model.put("tests", tests);
+        releaseChecks.put(model, project, milestone.id(), tests.enabled());
         model.put("kind", kind.token());
         model.put("tabs", tabs(project, milestone, tests));
         model.put("q", TestScreens.cleanQuery(request.q()));
@@ -272,6 +271,7 @@ public class MilestoneWorkspaceScreens {
         Page<RunItemView> found = runScreens.milestoneRuns(new RunListRequest(project, milestone.id(), request.runState(),
                 request.runSource(), PAGE_SIZE, request.cursor()));
         model.put("runs", found.items());
+        model.put("coverage", runScreens.milestoneCoverage(project, milestone.id()));
         model.put("total", found.matchingCount());
         model.put("startsOver", VisibleText.token(request.cursor()).isEmpty());
         model.put("next", found.nextCursor());

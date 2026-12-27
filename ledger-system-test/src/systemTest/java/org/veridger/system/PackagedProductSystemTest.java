@@ -226,7 +226,7 @@ class PackagedProductSystemTest {
         assertThat(rendered.getLast()).contains(slash(etc) + "/secrets/common/,optional:configtree:" + slash(etc) + "/secrets/mcp/")
                 .doesNotContain("/secrets/admin").doesNotContain("/secrets/tool").doesNotEndWith("/secrets/");
         // the file names the path of a real installation on Linux (the files are below a root), not the path of this host
-        assertThat(application).contains(instance.renderedEtc() + "/attachment-keys").doesNotContain("/secrets/attachment-keys");
+        assertThat(application).contains("key-directory: '" + instance.renderedAttachmentKeys() + "'").doesNotContain("/secrets/attachment-keys");
         serverArguments.set(rendered);
     }
 

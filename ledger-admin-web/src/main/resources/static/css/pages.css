@@ -451,12 +451,23 @@
   }
 
   .milestone-toolbar,
+  .milestone-coverage,
   .milestone-toolbar-actions,
   .milestone-selection {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  .milestone-coverage {
+    column-gap: var(--space-4);
+    margin-block: var(--space-3);
+  }
+
+  .milestone-coverage > h2 {
+    margin: 0;
+    font-size: 1em;
   }
 
   /* the bar stays in view for rows that are ticked far down the list; the page scrolls a focused row out from under it */
@@ -2853,5 +2864,17 @@
     .gate-progress::-moz-progress-bar {
       background: Highlight;
     }
+  }
+
+  .reviews-table .review-reason {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .guidelines-text {
+    width: 100%;
+    min-height: 24rem;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
   }
 }

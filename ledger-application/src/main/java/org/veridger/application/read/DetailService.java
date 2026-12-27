@@ -263,8 +263,11 @@ public class DetailService {
         Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.SPEC,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
         Map<String, List<SpecCases.SpecCase>> testCases = new HashMap<>();
-        projectsOf(rawIds, rows, row -> row.projectId().value())
-                .forEach((project, ofProject) -> testCases.putAll(specCases.of(project, ofProject)));
+        projectsOf(rawIds, rows, row -> row.projectId().value()).forEach((project, ofProject) -> {
+            Map<String, @Nullable String> criteria = new HashMap<>();
+            ofProject.forEach(id -> criteria.put(id, rows.get(id).acceptanceCriteria()));
+            testCases.putAll(specCases.of(project, criteria));
+        });
         Map<String, SpecDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
             Spec s = rows.get(rawId);

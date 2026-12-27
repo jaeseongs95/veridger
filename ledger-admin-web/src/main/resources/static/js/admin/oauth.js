@@ -99,6 +99,8 @@ export function connectOAuth(signal) {
     };
     document.addEventListener("change", syncSelected, { signal });
     document.addEventListener("veridger:grids-ready", syncSelected, { signal });
+    // a page that the browser shows again (back, forward) may have its boxes ticked without a change event
+    window.addEventListener("pageshow", syncSelected, { signal });
     syncSelected();
   }
   const completeLink = document.getElementById("oauth-complete-link");

@@ -203,7 +203,11 @@ OAuth 클라이언트가 보낸 `_hostAttestation` 값은 호스트 증명으로
 
 ## 원격 클라이언트의 첨부
 
-`ledger-cli`의 첨부 명령은 클라이언트 훅이 있는 PC에서 실행합니다. 그 명령을 실행할 수 없는 원격 클라이언트는 소유자가
+원격 클라이언트는 `ledger-cli` 없이 증빙을 올립니다. 글은 `artifact_begin` 호출 한 번으로 올리고, 작업 환경이 MCP 호스트 이름에
+닿을 수 있으면(환경의 허용 목록에 추가합니다) 파일마다 보통의 `PUT` 하나로 보냅니다. 절차는 [첨부](mcp.ko.md)에 있습니다. 파일을 보낼 때는
+`--mcp-host`가 설정하는 `ledger.attachments.transfer.url`이 필요합니다.
+
+서버로 가는 HTTP 경로가 전혀 없는 클라이언트는 소유자가
 `ledger.attachments.transfer.mcp-chunks`를 `true`로 설정했을 때만 `artifact_chunk`로 파일을 올릴 수 있고, 그렇지 않으면
 `ARTIFACT_MCP_CHUNK_DISABLED`로 거부됩니다.
 

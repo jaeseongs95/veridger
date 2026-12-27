@@ -25,7 +25,8 @@ class RecordNumberColumnTest {
     private static final Pattern COLUMN = Pattern.compile("<th\\b.*?(?:th:text|label)=\"?#\\{([^}(]+)", Pattern.DOTALL);
 
     /** The titles of a column of numbers or IDs of records. */
-    private static final Set<String> NUMBERS = Set.of("col.id", "col.no", "milestones.number", "adrs.col.number");
+    private static final Set<String> NUMBERS = Set.of("col.id", "col.no", "milestones.number", "adrs.col.number",
+            "tests.runs.run");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8149")
     @Test

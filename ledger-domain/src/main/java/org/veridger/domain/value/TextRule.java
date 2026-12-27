@@ -71,7 +71,9 @@ public enum TextRule {
     TESTS_WAIVED_REASON(2000, true, Lines.MANY),
     RULES_WAIVED_REASON(1000, true, Lines.MANY),
     CHECK_WHAT(2000, true, Lines.MANY),
-    CHECK_DETAIL(4000, false, Lines.MANY);
+    CHECK_DETAIL(4000, false, Lines.MANY),
+    /** 1000: the text of a purpose of a project, and a text proposed in its place. */
+    PURPOSE_TEXT(1000, true, Lines.MANY);
 
     /** Whether a field holds one line or many. */
     public enum Lines {

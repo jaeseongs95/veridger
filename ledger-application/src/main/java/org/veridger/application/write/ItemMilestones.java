@@ -18,8 +18,6 @@ import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.ProjectId;
-import org.veridger.domain.value.SpecId;
-import org.veridger.domain.value.TaskId;
 
 /** The milestones of issues, specifications and tasks: the one a new record starts in, and those that a record leaves when it moves. */
 @Component
@@ -29,8 +27,7 @@ class ItemMilestones {
     private final WriteTools tools;
     private final MilestoneRepository milestones;
     private final MilestoneRefs milestoneRefs;
-    private final TestCaseSpecs testCaseSpecs;
-    private final TestScopeOperation testScopes;
+    private final MovedRecordLinks movedLinks;
 
     /** The milestone that the caller names by its id or its name; one that takes no more work is refused. */
     MilestoneService.Milestone requireOpen(String project, @Nullable String id, @Nullable String name) {
@@ -49,7 +46,7 @@ class ItemMilestones {
     /**
      * Takes a specification or task that moved out of {@code project} out of the milestones there (a milestone belongs to one
      * project), with one {@code UNLINK} history row per milestone in the order of the names, in the form of an unlink by
-     * {@code op=milestone}; then ends its links to test cases or its test scope there.
+     * {@code op=milestone}; then ends its links to test cases there, and the test scope of a task.
      */
     void leave(WriteContext ctx, ProjectId project, HistoryEntity entity, String id) {
         String left = project.value();
@@ -62,10 +59,6 @@ class ItemMilestones {
                         .withProject(left).unlinking(left, entity, id, milestone.id()));
             }
         }
-        if (entity == HistoryEntity.SPEC) {
-            testCaseSpecs.unlinkMoved(ctx, SpecId.of(id));
-        } else {
-            testScopes.endMoved(ctx, TaskId.of(id));
-        }
+        movedLinks.endMoved(ctx, project, entity, id);
     }
 }

@@ -26,6 +26,7 @@ import org.veridger.application.read.ListService.TasksQuery;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IssueQueryRepository;
+import org.veridger.database.repository.IssueSummary;
 import org.veridger.database.repository.KeysetPage;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.SpecQueryRepository;
@@ -47,9 +48,10 @@ class ListServiceCountsTest {
     private static final Instant T1 = Instant.parse("2026-11-05T10:00:00Z");
     private static final ProjectId P1 = ProjectId.of("p1");
 
+    private final IssueQueryRepository issues = mock(IssueQueryRepository.class);
     private final SpecQueryRepository specs = mock(SpecQueryRepository.class);
     private final TaskQueryRepository tasks = mock(TaskQueryRepository.class);
-    private final ListService service = new ListService(mock(IssueQueryRepository.class), specs, tasks,
+    private final ListService service = new ListService(issues, specs, tasks,
             new Cursors(), mock(MilestoneRepository.class), mock(EntityLookupRepository.class));
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1641")
@@ -110,6 +112,29 @@ class ListServiceCountsTest {
         assertThat(new IssuesQuery("p1", "OPEN", "P1", "BUG", null, null, "claude:a", null, "NEWEST_FIRST", 5, "c"))
                 .isEqualTo(new IssuesQuery("p1", "OPEN", "P1", "BUG", null, null, "claude:a", null, null, "NEWEST_FIRST", 5,
                         "c"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8325")
+    @Test
+    @DisplayName("a blank filter of an issue, specification or task list filters nothing")
+    void blankFiltersFilterNothing() {
+        KeysetPage<IssueSummary> noIssues = new KeysetPage<>(List.of(), false);
+        KeysetPage<SpecSummary> noSpecs = new KeysetPage<>(List.of(), false);
+        KeysetPage<TaskQueryRepository.TaskSummary> noTasks = new KeysetPage<>(List.of(), false);
+        when(issues.page(eq(P1), any(), any(), any(), any(), isNull(), isNull())).thenReturn(noIssues);
+        when(specs.page(eq(P1), any(), any(), any(), isNull(), isNull())).thenReturn(noSpecs);
+        when(tasks.page(eq(P1), any(), any(), any(), isNull(), isNull())).thenReturn(noTasks);
+
+        service.issues(new IssuesQuery("p1", " ", " ", " ", " ", " ", " ", " ", " ", " ", 1, null));
+        service.specs(new SpecsQuery("p1", " ", " ", " ", " ", " ", 1, null));
+        service.tasks(new TasksQuery("p1", " ", " ", " ", 1, null));
+
+        verify(issues).page(eq(P1), eq(new IssueQueryRepository.Filter(null, null, null, null, null, null, null, null)), any(),
+                eq(IssueQueryRepository.Order.NEWEST_FIRST), eq(DateQuery.NONE), isNull(), isNull());
+        verify(specs).page(eq(P1), eq(new SpecQueryRepository.Filter(null, null, null, null, null)), any(), eq(DateQuery.NONE),
+                isNull(), isNull());
+        verify(tasks).page(eq(P1), eq(new TaskQueryRepository.Filter(null, null, null)), any(), eq(DateQuery.NONE), isNull(),
+                isNull());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1637")

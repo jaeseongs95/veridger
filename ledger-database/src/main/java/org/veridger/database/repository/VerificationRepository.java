@@ -29,6 +29,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.VerificationVerdict;
+import org.veridger.domain.value.IdOrder;
 import org.veridger.domain.value.MaxRows;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -167,6 +168,8 @@ public class VerificationRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
+    private static final Comparator<Target> TARGET_ORDER = Comparator.comparing(Target::id, IdOrder.BY_NUMBER);
+
     /** The column of a target kind. */
     static String column(DeliverableTarget entity) {
         return switch (entity) {
@@ -236,9 +239,10 @@ public class VerificationRepository {
                 + "created_by FROM verification WHERE id = :id").param("id", id).query((rs, _) -> stored(rs)).optional();
     }
 
+    /** The targets of a record, in the order of their numbers ({@link IdOrder#BY_NUMBER}). */
     public List<Target> targets(String id) {
-        return jdbc.sql("SELECT issue_id, spec_id, task_id FROM verification_target WHERE verification_id = :id "
-                + "ORDER BY link_key").param("id", id).query((rs, _) -> target(rs)).list();
+        return jdbc.sql("SELECT issue_id, spec_id, task_id FROM verification_target WHERE verification_id = :id")
+                .param("id", id).query((rs, _) -> target(rs)).list().stream().sorted(TARGET_ORDER).toList();
     }
 
     public List<Item> items(String id) {
@@ -441,15 +445,16 @@ public class VerificationRepository {
                 Objects.requireNonNull(UtcTime.read(rs, "waived_at")));
     }
 
-    /** The targets of several records at once, keyed by record id, in the order of their link keys. */
+    /** The targets of several records at once, keyed by record id, those of a record in the order of {@link #targets}. */
     public Map<String, List<Target>> targetsOf(Collection<String> ids) {
         Map<String, List<Target>> out = new LinkedHashMap<>();
         for (List<String> chunk : InLists.chunks(ids)) {
-            jdbc.sql("SELECT verification_id, issue_id, spec_id, task_id FROM verification_target WHERE verification_id IN (:ids) "
-                    + "ORDER BY link_key").param("ids", chunk)
+            jdbc.sql("SELECT verification_id, issue_id, spec_id, task_id FROM verification_target WHERE verification_id IN (:ids)")
+                    .param("ids", chunk)
                     .query((rs, _) -> Map.entry(rs.getString("verification_id"), target(rs))).list()
                     .forEach(row -> out.computeIfAbsent(row.getKey(), _ -> new ArrayList<>()).add(row.getValue()));
         }
+        out.values().forEach(targets -> targets.sort(TARGET_ORDER));
         return out;
     }
 }

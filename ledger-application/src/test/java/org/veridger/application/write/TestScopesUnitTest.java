@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -55,14 +56,48 @@ class TestScopesUnitTest {
 
         // updateCaseInMilestone removes when disabled or retired, adds when active & enabled
         TestScopeRepository.Owner openTask = new TestScopeRepository.Owner("TASK", "P-T-0001");
-        TestScopeRepository.Selector dbSel = new TestScopeRepository.Selector("p1", "TASK", "P-T-0001", 1, "ms1",
-                TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", "user:a", T0);
-        when(scopes.selectorsOfMilestone("p1", "ms1")).thenReturn(Map.of(openTask, List.of(dbSel)));
+        TestScopeRepository.Link dbSel = new TestScopeRepository.Link("p1", "TASK", "P-T-0001", 1, "ms1",
+                TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT", null, null, null, null, "user:a", T0);
+        when(scopes.linksOfMilestone("p1", "ms1")).thenReturn(Map.of(openTask, List.of(dbSel)));
         service.updateCaseInMilestone("p1", "ms1", active, none, true);
         verify(scopes).addMember(openTask, "p1", "ms1", active.id());
+        when(scopes.ownersOfCases("p1", List.of(retired.id()))).thenReturn(Map.of(retired.id(), List.of(openTask)));
         service.updateCaseInMilestone("p1", "ms1", retired, none, true);
         verify(scopes).removeMember(openTask, retired.id());
 
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8329")
+    @Test
+    @DisplayName("a change of one case writes only the scopes whose membership changes: nothing is deleted for a scope that does "
+            + "not hold the case")
+    void onlyChangedMembershipsAreWritten() {
+        TestScopeRepository scopes = mock(TestScopeRepository.class);
+        TestScopes service = new TestScopes(mock(TestCaseRepository.class), mock(TestTagRepository.class), scopes,
+                mock(TestScopeDropRepository.class), mock(EntityLookupRepository.class), mock(TestGate.class),
+                mock(TestStandings.class));
+        TestCaseRepository.Case active = TestCases.active("P-TC-UNIT-0001", "p1");
+        TestScopeRepository.Owner gains = new TestScopeRepository.Owner("TASK", "P-T-0001");
+        TestScopeRepository.Owner keeps = new TestScopeRepository.Owner("TASK", "P-T-0002");
+        TestScopeRepository.Owner loses = new TestScopeRepository.Owner("TASK", "P-T-0003");
+        TestScopeRepository.Owner never = new TestScopeRepository.Owner("TASK", "P-T-0004");
+        when(scopes.linksOfMilestone("p1", "ms1")).thenReturn(Map.of(gains, List.of(kindRule(gains, "UNIT")),
+                keeps, List.of(kindRule(keeps, "UNIT")), loses, List.of(kindRule(loses, "INT")),
+                never, List.of(kindRule(never, "INT"))));
+        when(scopes.ownersOfCases("p1", List.of(active.id()))).thenReturn(Map.of(active.id(), List.of(keeps, loses)));
+
+        service.updateCaseInMilestone("p1", "ms1", active, Set.of(), true);
+
+        verify(scopes).linksOfMilestone("p1", "ms1");
+        verify(scopes).ownersOfCases("p1", List.of(active.id()));
+        verify(scopes).addMember(gains, "p1", "ms1", active.id());
+        verify(scopes).removeMember(loses, active.id());
+        verifyNoMoreInteractions(scopes);
+    }
+
+    private static TestScopeRepository.Link kindRule(TestScopeRepository.Owner owner, String kind) {
+        return new TestScopeRepository.Link("p1", owner.entity(), owner.id(), 1, "ms1", TestSelectorMode.INCLUDE,
+                TestPatternKind.KIND, kind, null, null, null, null, "user:a", Instant.EPOCH);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7790")

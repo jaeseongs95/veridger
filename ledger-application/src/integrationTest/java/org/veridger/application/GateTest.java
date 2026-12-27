@@ -528,7 +528,7 @@ class GateTest {
             case ISSUE_TASK -> new Ends(s.newIssue("first").id(), createIn(s, "task", second).id());
             case ISSUE_SPEC -> new Ends(s.newIssue("first").id(), createIn(s, "spec", second).id());
             case SPEC_TASK -> new Ends(s.newSpec("first").id(), createIn(s, "task", second).id());
-            case ISSUE_RULE, TEST_CASE_MILESTONE, TEST_CASE_SPEC, RELATION ->
+            case ISSUE_RULE, TEST_CASE_MILESTONE, RELATION ->
                 throw new IllegalArgumentException(kind.token());
         };
     }
@@ -578,7 +578,7 @@ class GateTest {
             case ISSUE_TASK -> new Ends(s.newIssue("one").id(), s.newTask("one").id());
             case ISSUE_SPEC -> new Ends(s.newIssue("one").id(), s.newSpec("one").id());
             case SPEC_TASK -> new Ends(s.newSpec("one").id(), s.newTask("one").id());
-            case ISSUE_RULE, TEST_CASE_MILESTONE, TEST_CASE_SPEC, RELATION ->
+            case ISSUE_RULE, TEST_CASE_MILESTONE, RELATION ->
                 throw new IllegalArgumentException(kind.kind().token());
         };
         String actor = newActor("lk");

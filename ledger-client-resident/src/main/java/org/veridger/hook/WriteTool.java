@@ -11,14 +11,14 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The fifty-one tools that carry the host attestation (the external contract). Forty-nine are tools of the server: twenty-three
- * ledger write/signed tools, five snake_case attachment tools named {@code artifact_<operation>}, and twenty-one ledger read tools.
+ * The forty-nine tools that carry the host attestation (the external contract). Forty-seven are tools of the server: twenty-two
+ * ledger write/signed tools, five snake_case attachment tools named {@code artifact_<operation>}, and twenty ledger read tools.
  * Only {@code artifact_download_chunk} (authorized by the short-lived {@code downloadTicket} issued by {@code artifact_read})
  * is deliberately absent. Two, {@code artifact_upload} and {@code artifact_download}, are tools of the resident program itself: it
  * checks the attestation of the hook and signs the calls to the server that follow ({@link CallAttestations}).
  *
  * <p>The twenty mutating ledger write tools carry the {@code operationKey} of the call in the claim. {@code ledger_whoami},
- * {@code ledger_rule_drafts}, the seven attachment tools, and the nineteen read tools do not: their claim's operation
+ * {@code ledger_rule_drafts}, the seven attachment tools, and the twenty read tools do not: their claim's operation
  * key is empty. A call of {@code artifact_begin} or {@code artifact_upload} is made idempotent by its own {@code operationKey},
  * which the digest of the arguments covers; the calls that send a chunk and finish are bound to the upload by {@code uploadId} / {@code attachmentId};
  * read tools take no {@code operationKey}.
@@ -72,7 +72,8 @@ public enum WriteTool {
     VERIFICATIONS("ledger_verifications", false),
     VERIFICATION("ledger_verification", false),
     TESTS("ledger_tests", false),
-    RULES("ledger_rules", false);
+    RULES("ledger_rules", false),
+    REVIEW_GUIDELINES("ledger_review_guidelines", false);
 
     /**
      * The canonical tool name of the server, {@code ledger_<operation>} or {@code artifact_<operation>}: what the attestation

@@ -52,8 +52,10 @@ import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
+import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.CodeCoverage;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -84,6 +86,7 @@ class MilestoneWorkspaceTest {
     private final ProjectAttributeService attributes;
     private final TestSyncService testSync;
     private final GrantService grants;
+    private final TestRunCoverageRepository coverages;
 
     static Stream<Arguments> itemForms() {
         return Stream.of(
@@ -236,7 +239,18 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
         assertThat(refused).as("the one alert that all pages share tells the refused link")
                 .containsOnlyOnce("role=\"alert\" data-refusal").contains("<div class=\"alert-title\">Could not save the form</div>")
-                .doesNotContain("role=\"alert\">");
+                .doesNotContain("role=\"alert\">")
+                .containsPattern("<dialog id=\"card-milestones\"[^>]*data-open-on-load=\"true\"");
+        assertThat(refused.indexOf("data-refusal")).as("the milestones of the item tell it")
+                .isGreaterThan(refused.indexOf("id=\"project-milestones\""));
+
+        // the page of a task keeps its milestones in a dialog, which a refused link opens again with its alert
+        String late = seeds.task(project, "Blocked task");
+        assertThat(browser.perform(browser.form("/tasks/milestones", Form.of("id", late, "name", active.name()),
+                browser.csrfOf("/tasks/detail?id=" + late)))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString())
+                .containsPattern("<dialog id=\"card-milestones\"[^>]*data-open-on-load=\"true\"")
+                .containsOnlyOnce("role=\"alert\" data-refusal");
 
         // Detaching from a CLOSED milestone remains allowed
         browser.perform(browser.form("/tasks/milestones", Form.of("id", task, "name", active.name(), "remove", "true"),
@@ -372,8 +386,13 @@ class MilestoneWorkspaceTest {
         assertThat(html(browser, "/history?project=" + project.project() + "&entity=deliverable&milestone=" + MILESTONE))
                 .contains("0 shown · 0 matching");
 
-        assertThat(html(browser, "/history?project=" + external.project() + "&entity=deliverable&milestone=" + MILESTONE))
-                .contains("1 shown · 1 matching", longer);
+        String shown = html(browser, "/history?project=" + external.project() + "&entity=deliverable&milestone=" + MILESTONE);
+        assertThat(shown).contains("1 shown · 1 matching", longer);
+        // the entry names its record and links to the page of the longer id, not to the one that the shorter id begins
+        assertThat(shown)
+                .containsPattern("<a class=\"code\" href=\"/" + kind.token() + "s/detail\\?id=[^\"]*extension\"[^>]* title=\"[^\"]*"
+                        + Pattern.quote(kind.token() + ":" + longer + "@code_change:evidence-ref") + "\"[^>]*>#\\d+</a>")
+                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\" title=\"deliverable\"[^>]*>");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7762")
@@ -526,6 +545,30 @@ class MilestoneWorkspaceTest {
                 .allMatch(m -> m.status() == MilestoneStatus.ARCHIVED);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10421")
+    @Test
+    @DisplayName("AWM-16: a bulk change takes more than fifty milestones in one request and changes every one of them")
+    void awm16_bulkChangeTakesMoreThanFiftyMilestones() throws Exception {
+        var project = seeds.project();
+        for (int i = 0; i <= 50; i++) {
+            milestones.add(project.project(), "bulk-" + i, null);
+        }
+        var chosen = milestones.list(project.project(), true);
+        Browser browser = Browser.signedIn(mvc);
+        var form = Form.of("project", project.project(), "tab", "ARCHIVED", "status", "ARCHIVED", "force", "true");
+        chosen.forEach(milestone -> {
+            form.add("milestoneIds", milestone.id());
+            form.add("versions", "0");
+        });
+
+        browser.perform(browser.form("/milestones/status/bulk", form, browser.csrfOf("/milestones?project=" + project.project())))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("flashKey", "milestones.bulkStatusSaved.ARCHIVED"));
+
+        assertThat(milestones.list(project.project(), true)).hasSize(51)
+                .allMatch(milestone -> milestone.status() == MilestoneStatus.ARCHIVED);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7765")
     @Test
     @DisplayName("AWM-10: the close button of a row posts the identifier of its own milestone, also when the name of that milestone is the identifier of another; a tampered tab of a single change is answered by the active tab after the change, never by a refused page")
@@ -630,11 +673,7 @@ class MilestoneWorkspaceTest {
     @Test
     @DisplayName("the runs tab of a milestone lists the test runs of that milestone only, and a run leads back to the tab it was opened from")
     void theRunsOfAMilestoneAreOnItsPage() throws Exception {
-        var project = seeds.project();
-        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
-                TestOwners.OWNER);
-        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_upload"), null, null),
-                TestOwners.OWNER);
+        var project = projectThatUploadsTests();
         String here = milestoneNamed(project, "runs-here");
         milestoneNamed(project, "runs-elsewhere");
         String own = run(project, "runs-here");
@@ -652,6 +691,45 @@ class MilestoneWorkspaceTest {
         String back = browser.perform(browser.get(link.group(1)).param("from", from)).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsString();
         assertThat(back).containsPattern("href=\"/milestones/workspace\\?[^\"]*" + Pattern.quote(here) + "[^\"]*runState=PUBLISHED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10368")
+    @Test
+    @DisplayName("the runs of a milestone show its code coverage, whether the minimum of the project is met and how it differs from the milestone before; the page of the run has the numbers and the commit, and a milestone without numbers never reads as met")
+    void theRunsShowTheCodeCoverage() throws Exception {
+        var project = projectThatUploadsTests();
+        String before = milestoneNamed(project, "covered-1");
+        String now = milestoneNamed(project, "covered-2");
+        String none = milestoneNamed(project, "covered-3");
+        String commit = "c".repeat(40);
+        String earlier = run(project, "covered-1");
+        String run = run(project, "covered-2");
+        jdbc.inTransaction(() -> {
+            coverages.insert(earlier, new CodeCoverage(commit, new CodeCoverage.Part(100, 70), new CodeCoverage.Part(0, 0)));
+            coverages.insert(run, new CodeCoverage(commit, new CodeCoverage.Part(1000, 799), new CodeCoverage.Part(4, 1)));
+        });
+        var browser = Browser.signedIn(mvc);
+        String tab = "/milestones/workspace?project=" + project.project() + "&kind=test_run&milestoneId=";
+
+        assertThat(html(browser, tab + now)).contains("Lines 79.9% (799 of 1,000)", "Branches 25.0% (1 of 4)", "lines +9.9 points")
+                .doesNotContain("Below the minimum", "Lines at least");
+        assertThat(html(browser, tab + before)).contains("Lines 70.0% (70 of 100)").doesNotContain("Branches 0", "Against ");
+        assertThat(html(browser, tab + none)).doesNotContain("milestone-coverage");
+
+        attributes.set(project.project(), List.of(new ProjectAttrInput("coverage_line_min", List.of("80"), null)), null, TestOwners.OWNER);
+        assertThat(html(browser, tab + now)).contains("Below the minimum", "Lines at least 80%");
+        assertThat(html(browser, tab + none)).contains("Not reported", "No run has reported a coverage.").doesNotContain("Minimum met");
+        assertThat(html(browser, "/tests/runs/" + run)).contains("Lines 79.9% (799 of 1,000)", commit);
+    }
+
+    /** A new project that uses test cases and whose author may sync and upload results. */
+    private Seeds.Seeded projectThatUploadsTests() {
+        var project = seeds.project();
+        attributes.set(project.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null,
+                TestOwners.OWNER);
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("test_sync", "test_upload"), null, null),
+                TestOwners.OWNER);
+        return project;
     }
 
     private String run(Seeds.Seeded project, String milestone) {

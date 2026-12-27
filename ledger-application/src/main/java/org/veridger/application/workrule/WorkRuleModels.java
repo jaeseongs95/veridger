@@ -242,13 +242,18 @@ public final class WorkRuleModels {
         }
     }
 
-    public record RuleDraftsView(String projectId, String setCode, long draftRev, List<DraftItemView> items,
-            DraftDiff diff, int activeRuleCount, int projectCanonicalBytes,
-            List<ProposalView> pendingProposals, boolean untrustedContent) {
+    /**
+     * What waits in the rule set of a project, for a session that may publish it, and the proposals of the session itself. A
+     * session that may only propose gets no more than its proposals: the other parts are null or empty.
+     */
+    public record RuleDraftsView(String projectId, String setCode, @Nullable Long draftRev, List<DraftItemView> items,
+            @Nullable DraftDiff diff, @Nullable Integer activeRuleCount, @Nullable Integer projectCanonicalBytes,
+            List<ProposalView> pendingProposals, List<ProposalView> ownProposals, boolean untrustedContent) {
 
-        public RuleDraftsView(String projectId, String setCode, long draftRev, @Nullable List<DraftItemView> items,
-                DraftDiff diff, int activeRuleCount, int projectCanonicalBytes,
-                @Nullable List<ProposalView> pendingProposals, boolean untrustedContent) {
+        public RuleDraftsView(String projectId, String setCode, @Nullable Long draftRev, @Nullable List<DraftItemView> items,
+                @Nullable DraftDiff diff, @Nullable Integer activeRuleCount, @Nullable Integer projectCanonicalBytes,
+                @Nullable List<ProposalView> pendingProposals, @Nullable List<ProposalView> ownProposals,
+                boolean untrustedContent) {
             this.projectId = projectId;
             this.setCode = setCode;
             this.draftRev = draftRev;
@@ -257,6 +262,7 @@ public final class WorkRuleModels {
             this.activeRuleCount = activeRuleCount;
             this.projectCanonicalBytes = projectCanonicalBytes;
             this.pendingProposals = listOf(pendingProposals);
+            this.ownProposals = listOf(ownProposals);
             this.untrustedContent = untrustedContent;
         }
     }

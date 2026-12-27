@@ -131,8 +131,8 @@
                     th:text="${d.targetTitle()}">Title</span>
             </span>
           </td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{deliverables.kind}">Kind</span><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></td>
-          <td class="cell-nowrap col-p1" role="cell">
+          <td class="cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{deliverables.kind}">Kind</span><span class="badge" th:attr="title=${d.kind()}" th:text="${@labels.codeName('DELIVERABLE_KIND', d.kind())}">Code change</span></td>
+          <td class="cell-tight col-p1" role="cell">
             <span class="cell-label" th:text="#{deliverables.check}">Check</span>
             <span th:if="${d.checkResult() != null}" class="badge" th:data-state="${d.checkResult()}"
                   th:text="${@labels.checkResult(d.checkResult())}">Passed</span>
@@ -142,7 +142,7 @@
             <span class="cell-label" th:text="#{deliverables.summary}">Summary</span>
             <th:block th:replace="~{fragments :: textPreview(${d.summary()}, 96)}"></th:block>
           </td>
-          <td class="cell-nowrap col-p3" role="cell">
+          <td class="cell-tight col-p3" role="cell">
             <span class="cell-label" th:text="#{deliverables.attachment.filter}">Attachment</span>
             <span class="attachment-actions" th:if="${d.attachmentId() != null}">
               <button type="button" class="ghost attachment-action"

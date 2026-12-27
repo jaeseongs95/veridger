@@ -46,6 +46,8 @@
 <!--/*@thymesVar id="revokeFamilyForm" type="org.veridger.admin.console.OAuthClientsController.RevokeFamilyForm"*/-->
 <!--/*@thymesVar id="revokeGrantForm" type="org.veridger.admin.console.GrantsController.RevokeForm"*/-->
 <!--/*@thymesVar id="statusFormFailed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="milestoneFormFailed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="withdrawForm" type="org.veridger.application.admin.DetailScreens.WithdrawForm"*/-->
 <!--/*@thymesVar id="syncForm" type="org.veridger.admin.console.GrantsController.SyncForm"*/-->
 <!--/*@thymesVar id="tagChoices" type="java.util.List<org.veridger.application.admin.TestCaseViews.TagChoiceView>"*/-->
 <!--/*@thymesVar id="testsNavProject" type="java.lang.String"*/-->
@@ -123,13 +125,17 @@
       <div>
         <div class="nav-group-label" th:text="#{nav.group.quality}">Quality</div>
         <ul class="nav-list">
-          <li><a th:href="@{/tests}" th:attr="aria-current=${active == 'tests'} ? 'page'">
+          <li><a th:href="@{/tests}" th:attr="aria-current=${active == 'tests' or active == 'coverage' or active == 'purposes'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 2v7.5a2 2 0 0 1-.2.9L4.7 20.6a1 1 0 0 0 .9 1.4h12.8a1 1 0 0 0 .9-1.4L14.2 10.4a2 2 0 0 1-.2-.9V2"></path><path d="M8.5 2h7"></path><path d="M7 16h10"></path></svg>
             <span th:text="#{nav.tests}">Tests</span>
           </a></li>
           <li><a th:href="@{/verifications}" th:attr="aria-current=${active == 'verifications'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3 8-8"></path><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"></path></svg>
             <span th:text="#{nav.verifications}">Verifications</span>
+          </a></li>
+          <li><a th:href="@{/reviews}" th:attr="aria-current=${active == 'reviews'} ? 'page'">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            <span th:text="#{nav.reviews}">Reviews</span>
           </a></li>
           <li><a th:href="@{/deliverables}" th:attr="aria-current=${active == 'deliverables'} ? 'page'">
             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m7.5 4.27 9 5.15"></path><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path><path d="m3.3 7 8.7 5 8.7-5"></path><path d="M12 22V12"></path></svg>
@@ -256,10 +262,11 @@
     <p th:if="${@ui.reauthErrorKey() != null}" class="alert alert-danger" role="alert" data-reauth-error
        th:text="#{${@ui.reauthErrorKey()}}">Re-authentication did not confirm a fresh sign-in.</p>
     <!--/* the one alert of a refused form that has no alert of its own: a dialog, the state panel (statusFormFailed) and the
-           milestones of an item (linkedMilestones) show theirs, and so do the settings of the
+           milestones of an item (milestoneFormFailed) show theirs, and so do the taking back of a request for a test case
+           (withdrawForm) and the settings of the
            attachments and of OAuth (refusalOf). Of the pages with an editForm only the projects always show the
            refusal in its dialog: the page of a test case has one without a refusal too, and the milestones edit in the list */-->
-    <th:block th:if="${formErrorDetail != null and projectForm == null and (editForm == null or active != 'projects') and attrForm == null and codeForm == null and codeStateForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and consentPreset == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and statusFormFailed == null and linkedMilestones == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed) and !#bools.isTrue(dialogRefused) and addDraft == null and changeDraft == null and !@ui.sentTo('/oauth/settings', '/oauth/token-policy', '/oauth/token-policy/reset', '/attachments/storage', '/attachments/storage/new', '/attachments/upload-limit')}">
+    <th:block th:if="${formErrorDetail != null and projectForm == null and (editForm == null or active != 'projects') and attrForm == null and codeForm == null and codeStateForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and consentPreset == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and statusFormFailed == null and milestoneFormFailed == null and withdrawForm == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed) and !#bools.isTrue(dialogRefused) and addDraft == null and changeDraft == null and !@ui.sentTo('/oauth/settings', '/oauth/token-policy', '/oauth/token-policy/reset', '/attachments/storage', '/attachments/storage/new', '/attachments/upload-limit')}">
       <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
     </th:block>
     <p id="passkey-status" class="alert alert-danger error" role="alert" tabindex="-1" hidden
@@ -402,7 +409,7 @@
     <a class="button secondary btn-sm" th:href="@{/milestones(project=${projectId})}"
        th:text="#{milestones.title}">Milestones</a>
   </div>
-  <th:block th:if="${formErrorDetail != null and statusFormFailed == null}">
+  <th:block th:if="${formErrorDetail != null and milestoneFormFailed != null}">
     <div th:replace="~{fragments :: refusal(${latestHref})}"></div>
   </th:block>
   <ul th:unless="${linkedMilestones.isEmpty()}" class="version-links">
@@ -711,8 +718,8 @@
       </thead>
       <tbody role="rowgroup">
         <tr th:each="h : ${changes}" role="row">
-          <td class="num cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><th:block th:text="${h.id()}">1</th:block></td>
-          <td class="cell-nowrap col-p1" role="cell"><span class="cell-label" th:text="#{history.op}">Operation</span><th:block th:text="${@labels.historyOp(h.op())}">Create</th:block></td>
+          <td class="num cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{col.id}">ID</span><th:block th:text="${h.id()}">1</th:block></td>
+          <td class="cell-tight col-p1" role="cell"><span class="cell-label" th:text="#{history.op}">Operation</span><th:block th:text="${@labels.historyOp(h.op())}">Create</th:block></td>
           <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Reason</span><th:block th:replace="~{fragments :: textPreview(${h.reason()}, 96)}"></th:block></td>
           <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{history.author}">Author</span><th:block th:text="${@sessionNames.labelHistory(h.author(), h.id())}">author</th:block></td>
           <td class="cell-time col-p1" role="cell"><span class="cell-label" th:text="#{col.at}">At</span><th:block th:replace="~{fragments :: time(${h.at()})}"></th:block></td>
@@ -819,4 +826,10 @@
   </div>
 </nav>
 </body>
+<!--/* The pages of the tests: the cases, the coverage of the records and the purposes, one tab each. */-->
+<nav th:fragment="testsTabs(current)" class="tab-list" th:attr="aria-label=#{tests.sections}">
+  <a class="tab-btn" th:href="@{/tests}" th:attr="aria-current=${current == 'tests'} ? 'page'" th:text="#{nav.tests}">Tests</a>
+  <a class="tab-btn" th:href="@{/coverage}" th:attr="aria-current=${current == 'coverage'} ? 'page'" th:text="#{nav.coverage}">Record coverage</a>
+  <a class="tab-btn" th:href="@{/purposes}" th:attr="aria-current=${current == 'purposes'} ? 'page'" th:text="#{nav.purposes}">Purposes</a>
+</nav>
 </html>

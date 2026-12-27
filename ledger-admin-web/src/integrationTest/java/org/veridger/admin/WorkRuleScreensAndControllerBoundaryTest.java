@@ -49,7 +49,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
 
         // Save then delete a project draft
         owner.perform(owner.form(projectUrl + "/drafts", Form.of(
-                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "action", "ADD", "collect", "true", "operationKey", UUID.randomUUID().toString(),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(p.code())),
                 "title", "Temporary Rule", "level", "SHOULD", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Temporary body"), csrf))
@@ -131,7 +131,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
         // Save then delete a shared draft
         csrf = owner.csrfOf("/rule-sets/" + code);
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "action", "ADD", "collect", "true", "operationKey", UUID.randomUUID().toString(),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "Shared Draft 1", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Shared body 1"), csrf))
@@ -150,7 +150,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
         // Save, publish rev 1, then revert to rev 1 via POST /rule-sets/{code}/revert
         csrf = owner.csrfOf("/rule-sets/" + code);
         owner.perform(owner.form("/rule-sets/" + code + "/drafts", Form.of(
-                "action", "ADD", "operationKey", UUID.randomUUID().toString(),
+                "action", "ADD", "collect", "true", "operationKey", UUID.randomUUID().toString(),
                 "expectedDraftRev", Long.toString(seeds.shownDraftRev(code)),
                 "title", "Published Shared Rule", "level", "MUST", "phases", "GENERAL",
                 "role", "ALL", "kindCode", "PROCESS", "sortOrder", "10", "body", "Published body"), csrf))

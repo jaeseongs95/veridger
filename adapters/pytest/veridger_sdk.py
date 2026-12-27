@@ -23,7 +23,7 @@ _CASE_IDS_ATTR = "__veridger_case_ids__"
 _KIND_ATTR = "__veridger_kind__"
 
 LEDGER_ID_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
+    r"(?<![A-Za-z0-9])(?<![A-Z0-9]_)[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
 )
 _CASE_ID_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}-TC-([A-Z][A-Z0-9_]{0,31})-[0-9]{4,18}")
 _KIND_RE = re.compile(r"[A-Z][A-Z0-9_]{0,31}")

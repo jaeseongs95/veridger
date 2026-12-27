@@ -3,6 +3,7 @@
 package org.veridger.application.oauth;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
@@ -58,6 +59,7 @@ public class OAuthKeyStore {
     private static final String KEY_SUFFIX = ".ed25519";
     private static final String PRIVATE_LINE_PREFIX = "private-pkcs8:";
     private static final String PUBLIC_LINE_PREFIX = "public-x509:";
+    private static final int MAX_KEY_FILE_BYTES = 64 * 1024;
     private static final byte[] PROBE_JSON = "{}".getBytes(StandardCharsets.UTF_8);
 
     /** Key metadata discovered or created on disk during non-transactional startup preparation. */
@@ -264,7 +266,9 @@ public class OAuthKeyStore {
             if (protectionOf(file).openExposure(file).isPresent()) {
                 throw unsafe("oauth key file permissions are exposed");
             }
-            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            // never through a link, and the file that was checked: one swapped in since then is refused
+            lines = StandardCharsets.UTF_8.newDecoder()
+                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(file, MAX_KEY_FILE_BYTES))).toString().lines().toList();
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);

@@ -152,7 +152,8 @@ public class ProjectAttributeService {
     /**
      * Sets the values of some attributes of a project, each attribute replaced as a whole (an input without values clears it, so
      * the default is in effect again). Raises the version of the project, but only while it still has {@code version} (the
-     * version now when {@code null}), and records the change in the audit trail of the owner.
+     * version now when {@code null}), and records the change in the audit trail of the owner. An older {@code version} is refused
+     * also when the values that are given are the stored ones.
      *
      * @throws ConflictException CONCURRENT_MODIFICATION when the project changed after {@code version} was read
      */
@@ -160,12 +161,15 @@ public class ProjectAttributeService {
             OwnerIdentity actor) {
         Project project = existing(projectId);
         ValuesPlan plan = plan(project.id().value(), inputs, false);
+        long expected = version != null ? version : project.version();
+        if (expected != project.version()) {
+            throw changedSince(project.id());
+        }
         if (!plan.changes()) {
             return false;
         }
-        long expected = version != null ? version : project.version();
         if (!projects.touch(project.id(), expected)) {
-            throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", project.id().value()));
+            throw changedSince(project.id());
         }
         plannedRulesEnforce(plan).ifPresent(
                 enforce -> rulesPolicy.requireConsistentAfterProjectLock(project.id(), enforce));
@@ -173,6 +177,10 @@ public class ProjectAttributeService {
         refreshStandingsIfAffected(plan);
         audit.record(actor, OwnerAction.PROJECT_EDITED, project.id().value(), String.join(", ", plan.details()));
         return true;
+    }
+
+    private static ConflictException changedSince(ProjectId project) {
+        return new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", project.value()));
     }
 
     /**
@@ -222,6 +230,9 @@ public class ProjectAttributeService {
                 String code = next.isEmpty() || next.getFirst().code() == null ? null : next.getFirst().code().value();
                 RulesEnforce.parseStored(code);
             }
+            if (!next.isEmpty()) {
+                requirePercentage(field, def.name(), next.getFirst().display());
+            }
             if (!sameRows(held, next)) {
                 rows.put(def.name(), next);
                 details.add(def.name() + "=" + display(next));
@@ -251,6 +262,17 @@ public class ProjectAttributeService {
         }
     }
 
+    /** The minimums of the code coverage are percentages from 1 to 100; a project without a value has none. */
+    private static void requirePercentage(String field, String attr, @Nullable String value) {
+        if (value == null || !List.of(ProjectAttrDef.COVERAGE_LINE_MIN, ProjectAttrDef.COVERAGE_BRANCH_MIN).contains(attr)) {
+            return;
+        }
+        long percentage = Long.parseLong(value);
+        if (percentage < 1 || percentage > 100) {
+            throw ValidationException.invalid(field, ValidationReason.OUT_OF_RANGE, "1", "100");
+        }
+    }
+
     /** Whether the value of the attribute decides which results the stored milestone test standings count. */
     private static boolean movesStandings(String attr) {
         return Objects.equals(ProjectAttrDef.TEST_CI_GATE, attr) || Objects.equals(ProjectAttrDef.TEST_CASES, attr);
@@ -268,7 +290,7 @@ public class ProjectAttributeService {
     /**
      * Adds a definition, or changes the one of that name. The {@code version} says which of the two the caller means: without
      * one the name must be free, so an add never changes a definition that is there; with one the definition must be there and
-     * still have that version. A system attribute keeps its type, code group and number of values; a definition that projects
+     * still have that version, also when the change would write nothing. A system attribute keeps its type, code group and number of values; a definition that projects
      * hold values of keeps its type and code group too. A new default that decides which test results count is applied to the
      * stored standings of every project that follows it, in the same transaction.
      *
@@ -301,6 +323,9 @@ public class ProjectAttributeService {
     private ProjectAttrDef change(DefinitionCommand command, String name, long expected, OwnerIdentity actor) {
         ProjectAttrDef current = attrs.findDefinition(name).orElseThrow(
                 () -> new LookupException(LookupCode.NOT_FOUND, List.of("project attribute", name)));
+        if (expected != current.version()) {
+            throw Rows.versionConflict("project_attr_def", name, expected, current.version());
+        }
         ProjectAttrDef wanted = build(command, name, current);
         if (Objects.equals(wanted, current)) {
             return current;
@@ -316,6 +341,7 @@ public class ProjectAttributeService {
         if (Objects.equals(ProjectAttrDef.RULES_ENFORCE, name)) {
             rulesPolicy.requireDefaultAllowed(wanted);
         }
+        requirePercentage("default_val", name, wanted.defaultValue());
         List<ProjectId> followers = movesStandings(name) && !Objects.equals(current.defaultValue(), wanted.defaultValue())
                 ? pinFollowers(name) : List.of();
         if (!attrs.updateDefinition(wanted, expected)) {

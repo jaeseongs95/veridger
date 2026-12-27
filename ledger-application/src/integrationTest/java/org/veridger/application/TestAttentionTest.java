@@ -236,7 +236,7 @@ class TestAttentionTest {
         syncSvc.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseA,
                 s.ctx().jdbc().sql("SELECT version FROM test_case WHERE project_id = ? AND id = ?")
                         .params(s.projectId(), caseA).query(Long.class).single(), null, "Shared case A, renamed", null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON));
+                null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON));
 
         List<HistoryService.HistoryView> m1Rows = history.history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();

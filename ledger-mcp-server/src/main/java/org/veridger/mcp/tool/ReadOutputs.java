@@ -14,6 +14,7 @@ import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.read.AdrReadService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.DetailService;
@@ -21,10 +22,13 @@ import org.veridger.application.read.GetService;
 import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.ListService;
+import org.veridger.application.read.Noticed;
 import org.veridger.application.read.Page;
+import org.veridger.application.read.ReviewGuidelineReadService;
 import org.veridger.application.read.SearchService;
 import org.veridger.application.read.StatsService;
 import org.veridger.application.read.VerifiedDetailService;
+import org.veridger.application.tests.RecordEvidence;
 
 /**
  * Payload records placed inside {@code data} of the {@code ApiResult.v1} envelope for the read tools.
@@ -60,18 +64,20 @@ public final class ReadOutputs {
             @JsonProperty("spec_details") @Nullable List<Spec> specDetails,
             @JsonProperty("task_details") @Nullable List<Task> taskDetails,
             @JsonProperty("adr_details") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            @Nullable List<AdrOutputs.Adr> adrDetails) {
+            @Nullable List<AdrOutputs.Adr> adrDetails,
+            @JsonProperty("review_notice") @Nullable String reviewNotice) {
 
         public Got(@Nullable List<GotItem> items, @Nullable List<String> notFound,
                 @Nullable List<Issue> issueDetails, @Nullable List<Spec> specDetails,
                 @Nullable List<Task> taskDetails,
-                @Nullable List<AdrOutputs.Adr> adrDetails) {
+                @Nullable List<AdrOutputs.Adr> adrDetails, @Nullable String reviewNotice) {
             this.items = items == null ? List.of() : List.copyOf(items);
             this.notFound = notFound == null ? List.of() : List.copyOf(notFound);
             this.issueDetails = issueDetails;
             this.specDetails = specDetails;
             this.taskDetails = taskDetails;
             this.adrDetails = adrDetails;
+            this.reviewNotice = reviewNotice;
         }
     }
 
@@ -89,7 +95,21 @@ public final class ReadOutputs {
             @JsonProperty("check_result") @Nullable String checkResult,
             @JsonProperty("checked_at") @Nullable Instant checkedAt,
             @JsonProperty("attachment_id") @Nullable String attachmentId, @JsonProperty("by") String by,
-            @JsonProperty("at") Instant at) {
+            @JsonProperty("at") Instant at,
+            @JsonProperty("evidence_runs") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<EvidenceRun> evidenceRuns) {
+    }
+
+    /**
+     * A published run of the project made on the commit of a code change, with the results of the test cases of the record in it.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record EvidenceRun(@JsonProperty("run_id") String runId, @JsonProperty("run_no") long runNo,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("commit") @Nullable String commit,
+            @JsonProperty("published_at") @Nullable Instant publishedAt, @JsonProperty("results") List<CaseOutcome> results) {
+    }
+
+    /** The result of one test case in a run. */
+    public record CaseOutcome(@JsonProperty("case_id") String caseId, @JsonProperty("outcome") String outcome) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -122,6 +142,24 @@ public final class ReadOutputs {
             @JsonProperty("by") String by, @JsonProperty("at") Instant at, @JsonProperty("reason") String reason) {
     }
 
+    /** A test case that a reviewer asked back with the return of {@code history_id}; {@code met} is true when it is back and met. */
+    public record AskedCase(@JsonProperty("case_id") String caseId, @JsonProperty("title") String title,
+            @JsonProperty("by") String by, @JsonProperty("at") Instant at, @JsonProperty("reason") String reason,
+            @JsonProperty("history_id") long historyId, @JsonProperty("met") boolean met) {
+    }
+
+    /**
+     * An item of the acceptance criteria of a specification or the success condition of a task that a save took out
+     * ({@code dropped_items}), or that a reviewer asked back with the return of {@code history_id} ({@code items_to_return}, where
+     * {@code met} tells that the text has it again with a test case linked to it). {@code key} is what {@code items_to_return} of
+     * ledger_review names.
+     */
+    public record ItemChange(@JsonProperty("key") String key, @JsonProperty("text") String text,
+            @JsonProperty("by") String by, @JsonProperty("at") Instant at, @JsonProperty("reason") String reason,
+            @JsonProperty("history_id") long historyId,
+            @JsonProperty("met") @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean met) {
+    }
+
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Issue(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
             @JsonProperty("title") String title, @JsonProperty("category") String category,
@@ -139,7 +177,9 @@ public final class ReadOutputs {
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
             @JsonProperty("verification") VerificationOutputs.@Nullable State verification,
-            @JsonProperty("dropped_cases") @Nullable List<DroppedCase> droppedCases) {
+            @JsonProperty("dropped_cases") @Nullable List<DroppedCase> droppedCases,
+            @JsonProperty("cases_to_return") @Nullable List<AskedCase> casesToReturn,
+            @JsonProperty("review_notice") @Nullable String reviewNotice) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -159,16 +199,27 @@ public final class ReadOutputs {
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
             @JsonProperty("test_cases") List<SpecCase> testCases,
-            @JsonProperty("verification") VerificationOutputs.@Nullable State verification) {
+            @JsonProperty("verification") VerificationOutputs.@Nullable State verification,
+            @JsonProperty("dropped_items") @Nullable List<ItemChange> droppedItems,
+            @JsonProperty("items_to_return") @Nullable List<ItemChange> itemsToReturn,
+            @JsonProperty("review_notice") @Nullable String reviewNotice) {
     }
 
     /**
-     * A test case that checks a specification. {@code standings} has one entry for each milestone in which the case is active and
-     * enabled; {@code without_test} tells that no test of a synced suite carries its number.
+     * A link of a test case that checks a specification ({@code link_no}, the number that {@code ledger_batch op=test_link} takes).
+     * {@code item_no} and {@code item_text} are the item of the acceptance criteria that the case checks, absent for a case that
+     * checks the whole specification; {@code recheck} tells that the text of that item changed since the link was made, so the case
+     * is to be checked again and the link carried ({@code item_text} is then the old text). {@code standings} has one entry for
+     * each milestone in which the case is active and enabled; {@code without_test} tells that no test of a synced suite carries its
+     * number.
      */
-    public record SpecCase(@JsonProperty("case_id") String caseId, @JsonProperty("kind") String kind,
-            @JsonProperty("title") String title, @JsonProperty("state") String state,
-            @JsonProperty("without_test") boolean withoutTest, @JsonProperty("standings") List<CaseStanding> standings) {
+    public record SpecCase(@JsonProperty("link_no") int linkNo, @JsonProperty("case_id") String caseId,
+            @JsonProperty("kind") String kind, @JsonProperty("title") String title, @JsonProperty("state") String state,
+            @JsonProperty("without_test") boolean withoutTest,
+            @JsonProperty("item_no") @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer itemNo,
+            @JsonProperty("item_text") @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String itemText,
+            @JsonProperty("recheck") @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean recheck,
+            @JsonProperty("standings") List<CaseStanding> standings) {
     }
 
     /** Where a test case stands in one milestone: MET, or why it does not count yet. */
@@ -190,7 +241,11 @@ public final class ReadOutputs {
             @JsonProperty("specs") List<String> specs,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
             @JsonProperty("verification") VerificationOutputs.@Nullable State verification,
-            @JsonProperty("dropped_cases") @Nullable List<DroppedCase> droppedCases) {
+            @JsonProperty("dropped_cases") @Nullable List<DroppedCase> droppedCases,
+            @JsonProperty("cases_to_return") @Nullable List<AskedCase> casesToReturn,
+            @JsonProperty("dropped_items") @Nullable List<ItemChange> droppedItems,
+            @JsonProperty("items_to_return") @Nullable List<ItemChange> itemsToReturn,
+            @JsonProperty("review_notice") @Nullable String reviewNotice) {
     }
 
     /**
@@ -369,19 +424,27 @@ public final class ReadOutputs {
         return new Items<>(page.items().stream().map(view).toList(), page.truncated(), page.nextCursor());
     }
 
-    public static Got got(GetWithDetailsService.Detailed detailed) {
-        Got got = got(detailed.result(), detailed.details());
-        return detailed.adrs() == null ? got : new Got(got.items(), got.notFound(), got.issueDetails(),
-                got.specDetails(), got.taskDetails(),
-                detailed.adrs().stream().map(AdrOutputs::adr).toList());
-    }
-
-    public static Got got(GetService.Result result, DetailService.@Nullable Details details) {
+    public static Got got(Noticed<GetWithDetailsService.Detailed> noticed) {
+        GetService.Result result = noticed.read().result();
+        DetailService.Details details = noticed.read().details();
+        List<AdrReadService.AdrDetail> adrs = noticed.read().adrs();
         return new Got(result.items().stream().map(i -> new GotItem(i.entity(), i.id(), i.state(), i.version(),
                 i.projectId(), i.mergedInto())).toList(), result.notFound(),
                 details == null ? null : details.issues().stream().map(ReadOutputs::issue).toList(),
                 details == null ? null : details.specs().stream().map(ReadOutputs::spec).toList(),
-                details == null ? null : details.tasks().stream().map(ReadOutputs::task).toList(), null);
+                details == null ? null : details.tasks().stream().map(ReadOutputs::task).toList(),
+                adrs == null ? null : adrs.stream().map(AdrOutputs::adr).toList(), noticed.reviewNotice());
+    }
+
+    /** One part of the review guidelines ({@code ledger_review_guidelines}); all parts joined in order give the text of the owner. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ReviewGuidelines(@JsonProperty("version") @Nullable Long version,
+            @JsonProperty("saved_at") @Nullable Instant savedAt, @JsonProperty("part") int part,
+            @JsonProperty("parts") int parts, @JsonProperty("text") String text) {
+    }
+
+    public static ReviewGuidelines reviewGuidelines(ReviewGuidelineReadService.Part read) {
+        return new ReviewGuidelines(read.version(), read.savedAt(), read.part(), read.parts(), read.text());
     }
 
     private static @Nullable LastChange lastChange(DetailService.@Nullable LastChange last) {
@@ -390,8 +453,16 @@ public final class ReadOutputs {
     }
 
     private static List<Deliverable> deliverables(List<DetailService.DeliverableView> list) {
+        return deliverables(list, Map.of());
+    }
+
+    private static List<Deliverable> deliverables(List<DetailService.DeliverableView> list,
+            Map<Long, List<RecordEvidence.EvidenceRun>> runs) {
         return list.stream().map(d -> new Deliverable(d.id(), d.kind(), d.deliverableRef(), d.location(), d.summary(),
-                d.checkRef(), d.checkResult(), d.checkedAt(), d.attachmentId(), d.by(), d.at())).toList();
+                d.checkRef(), d.checkResult(), d.checkedAt(), d.attachmentId(), d.by(), d.at(),
+                runs.getOrDefault(d.id(), List.of()).stream().map(r -> new EvidenceRun(r.runId(), r.runNo(), r.milestoneId(),
+                        r.commit(), r.publishedAt(), r.results().stream().map(c -> new CaseOutcome(c.caseId(), c.outcome()))
+                                .toList())).toList())).toList();
     }
 
     private static List<ChangeSummary> changes(List<DetailService.ChangeSummary> list) {
@@ -399,50 +470,69 @@ public final class ReadOutputs {
     }
 
     public static Issue issue(DetailService.IssueDetail d) {
-        return issue(d, null, null);
+        return issue(d, null, null, null, Map.of(), null);
     }
 
     /** The issue with its verification state and dropped cases ({@code ledger_issue}); {@code ledger_get} details carry none. */
     private static Issue issue(DetailService.IssueDetail d, VerificationOutputs.@Nullable State verification,
-            @Nullable List<DroppedCase> droppedCases) {
+            @Nullable List<DroppedCase> droppedCases, @Nullable List<AskedCase> casesToReturn,
+            Map<Long, List<RecordEvidence.EvidenceRun>> runs, @Nullable String reviewNotice) {
         return new Issue(d.id(), d.projectId(), d.title(), d.category(), d.severity(), d.status(), d.mergedInto(),
                 d.symptom(), d.rootCause(), d.ownerActorId(), d.version(), d.updatedAt(), d.createdBy(),
-                d.resolvedBy(), d.resolvedAt(), lastChange(d.lastChange()), deliverables(d.deliverables()),
+                d.resolvedBy(), d.resolvedAt(), lastChange(d.lastChange()), deliverables(d.deliverables(), runs),
                 d.tasks().stream().map(t -> new TaskRef(t.task(), t.state(), t.owner())).toList(),
                 d.specs(),
                 d.cases().stream().map(c -> new Case(c.source(), c.issue(), c.caseId(), c.observation(),
                         c.evidence(), c.sourceQuote(), c.observedAt(), c.by(), c.at(), c.attachmentId())).toList(),
                 d.relations().stream().map(r -> new Relation(r.kind(), r.other(), r.end().token())).toList(),
-                changes(d.recentChanges()), milestoneRefs(d.milestones()), verification, droppedCases);
+                changes(d.recentChanges()), milestoneRefs(d.milestones()), verification, droppedCases,
+                casesToReturn, reviewNotice);
     }
 
     public static Spec spec(DetailService.SpecDetail s) {
-        return spec(s, null);
+        return spec(s, null, null, null, Map.of(), null);
     }
 
     /** The specification with its verification state ({@code ledger_spec}). */
-    public static Spec spec(DetailService.SpecDetail s, VerificationOutputs.@Nullable State verification) {
+    private static Spec spec(DetailService.SpecDetail s, VerificationOutputs.@Nullable State verification,
+            @Nullable List<ItemChange> droppedItems, @Nullable List<ItemChange> itemsToReturn,
+            Map<Long, List<RecordEvidence.EvidenceRun>> runs, @Nullable String reviewNotice) {
         return new Spec(s.id(), s.projectId(), s.parentId(), s.title(), s.summary(), s.acceptanceCriteria(),
                 s.priority(), s.status(), s.ownerActorId(), s.originRef(), s.originQuote(), s.version(),
                 s.createdAt(), s.updatedAt(), s.createdBy(), s.completedBy(), lastChange(s.lastChange()),
-                deliverables(s.deliverables()), s.childSpecs(), s.tasks(), s.issues(),
+                deliverables(s.deliverables(), runs), s.childSpecs(), s.tasks(), s.issues(),
                 changes(s.recentChanges()), milestoneRefs(s.milestones()),
-                s.testCases().stream().map(c -> new SpecCase(c.caseId(), c.kind(), c.title(), c.state(), c.withoutTest(),
-                        c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
-                                .toList())).toList(), verification);
+                s.testCases().stream().map(c -> new SpecCase(c.linkNo(), c.caseId(), c.kind(), c.title(), c.state(),
+                        c.withoutTest(), c.itemNo(), c.itemText(), c.recheck(), c.standings().stream().map(t -> new CaseStanding(t.milestoneId(), t.milestone(), t.standing()))
+                                .toList())).toList(), verification, droppedItems, itemsToReturn, reviewNotice);
     }
 
     public static Task task(DetailService.TaskDetail t) {
-        return task(t, null, null);
+        return task(t, null, null, null, null, null, Map.of(), null);
     }
 
     /** The task with its verification state and dropped cases ({@code ledger_task}). */
     private static Task task(DetailService.TaskDetail t, VerificationOutputs.@Nullable State verification,
-            @Nullable List<DroppedCase> droppedCases) {
+            @Nullable List<DroppedCase> droppedCases, @Nullable List<AskedCase> casesToReturn,
+            @Nullable List<ItemChange> droppedItems, @Nullable List<ItemChange> itemsToReturn,
+            Map<Long, List<RecordEvidence.EvidenceRun>> runs, @Nullable String reviewNotice) {
         return new Task(t.id(), t.projectId(), t.title(), t.purpose(), t.successCondition(), t.originRef(),
                 t.originQuote(), t.state(), t.ownerActorId(), t.version(), t.createdAt(), t.updatedAt(),
-                t.createdBy(), t.completedBy(), deliverables(t.deliverables()), t.issues(), t.specs(),
-                milestoneRefs(t.milestones()), verification, droppedCases);
+                t.createdBy(), t.completedBy(), deliverables(t.deliverables(), runs), t.issues(), t.specs(),
+                milestoneRefs(t.milestones()), verification, droppedCases,
+                casesToReturn, droppedItems, itemsToReturn, reviewNotice);
+    }
+
+    /** The cases asked back as the tool answers them; null, so left out, when there are none. */
+    private static @Nullable List<AskedCase> casesToReturn(List<VerifiedDetailService.AskedCase> list) {
+        return list.isEmpty() ? null : list.stream().map(c -> new AskedCase(c.caseId(), c.title(), c.by(), c.at(), c.reason(),
+                c.historyId(), c.met())).toList();
+    }
+
+    /** The items lost or asked back as the tool answers them; null, so left out, when there are none. */
+    private static @Nullable List<ItemChange> itemChanges(List<VerifiedDetailService.ItemChange> list) {
+        return list.isEmpty() ? null : list.stream().map(c -> new ItemChange(c.key(), c.text(), c.by(), c.at(), c.reason(),
+                c.historyId(), c.met())).toList();
     }
 
     /** The dropped cases as the tool answers them; null, so left out, when there are none. */
@@ -451,16 +541,23 @@ public final class ReadOutputs {
                 : list.stream().map(c -> new DroppedCase(c.caseId(), c.title(), c.by(), c.at(), c.reason())).toList();
     }
 
-    public static Issue issue(VerifiedDetailService.Issue v) {
-        return issue(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()));
+    public static Issue issue(Noticed<VerifiedDetailService.Issue> noticed) {
+        VerifiedDetailService.Issue v = noticed.read();
+        return issue(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()),
+                casesToReturn(v.askedCases()), v.evidenceRuns(), noticed.reviewNotice());
     }
 
-    public static Spec spec(VerifiedDetailService.Spec v) {
-        return spec(v.detail(), VerificationOutputs.state(v.verification()));
+    public static Spec spec(Noticed<VerifiedDetailService.Spec> noticed) {
+        VerifiedDetailService.Spec v = noticed.read();
+        return spec(v.detail(), VerificationOutputs.state(v.verification()), itemChanges(v.droppedItems()),
+                itemChanges(v.askedItems()), v.evidenceRuns(), noticed.reviewNotice());
     }
 
-    public static Task task(VerifiedDetailService.Task v) {
-        return task(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()));
+    public static Task task(Noticed<VerifiedDetailService.Task> noticed) {
+        VerifiedDetailService.Task v = noticed.read();
+        return task(v.detail(), VerificationOutputs.state(v.verification()), droppedCases(v.droppedCases()),
+                casesToReturn(v.askedCases()), itemChanges(v.droppedItems()), itemChanges(v.askedItems()),
+                v.evidenceRuns(), noticed.reviewNotice());
     }
 
     /** @param includeBefore whether the caller asked for {@code before_data}: when not, the key is left out */

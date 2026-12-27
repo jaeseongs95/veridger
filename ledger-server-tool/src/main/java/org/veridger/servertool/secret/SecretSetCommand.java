@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.commandline.CliMessages;
@@ -33,7 +34,8 @@ public class SecretSetCommand implements Command {
     static final String STDIN = "stdin";
     static final String IF_ABSENT = "if-absent";
 
-    private final SecretVault store;
+    // asked for when the command runs: making it binds and validates the settings of the secrets, for every command line else
+    private final ObjectProvider<SecretVault> vault;
     private final SecretInput input;
     private final StandardInput standardInput;
     private final CliOutput output;
@@ -54,6 +56,7 @@ public class SecretSetCommand implements Command {
         String wanted = CliOptions.onlyOperand(operands);
         boolean fromStandardInput = CliOptions.flag(arguments, STDIN);
         SecretName name = new SecretName(wanted);
+        SecretVault store = vault.getObject();
         store.check(name);
         // --if-absent: an installation that is run again asks for nothing it has (the secret is never replaced by it)
         if (CliOptions.flag(arguments, IF_ABSENT) && store.exists(name)) {

@@ -225,10 +225,13 @@ class AdapterRepositoryContractTest {
         String mavenSh = Files.readString(root.resolve("adapters/maven/veridger-maven.sh"), StandardCharsets.UTF_8);
         assertThat(mavenSh)
                 .doesNotContain("exec \"$MVN_BIN\"")
-                .contains("expected manifest output was not created", "expected results output was not created");
+                .as("each named output that Maven did not write is named and fails the wrapper")
+                .contains("expected $1 output was not created", "assert_written manifest \"$MANIFEST_OUT\"",
+                        "assert_written results \"$RESULTS_OUT\"");
         String mavenPs1 = Files.readString(root.resolve("adapters/maven/veridger-maven.ps1"), StandardCharsets.UTF_8);
         assertThat(mavenPs1)
-                .contains("expected manifest output was not created", "expected results output was not created");
+                .contains("expected $Kind output was not created", "Assert-Written \"manifest\" $ManifestOut",
+                        "Assert-Written \"results\" $ResultsOut");
 
         String gradleInit = Files.readString(root.resolve("adapters/gradle/veridger-init.gradle"), StandardCharsets.UTF_8);
         assertThat(gradleInit)

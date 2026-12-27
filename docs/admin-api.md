@@ -317,7 +317,7 @@ These endpoints do what the `rules-publish`, `rules-export`, `rules-import` and 
 | `POST /api/rule-sets` | `rule-set add` | `setCode`, `name` | `201` the set |
 | `PUT /api/rule-sets/{setCode}/name` | `rule-set rename` | `name`, `expectedName` | `200` the set |
 | `POST /api/rule-sets/{setCode}/retire` | `rule-set retire` | none | `200` the set |
-| `PUT /api/rule-sets/{setCode}/all-projects` (**re-authentication required**) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
+| `PUT /api/rule-sets/{setCode}/all-projects` (**re-authentication required** for a set with published rules) | `rule-set all-projects` | `allProjects`, `reason`, `confirm` | `200` `setCode`, `affectedProjects` |
 | `POST /api/projects/{projectId}/rule-sets` | `rule-set link` | `setCode`, `sortOrder` (optional) | `201` `affectedProject` |
 | `DELETE /api/projects/{projectId}/rule-sets/{setCode}` | `rule-set unlink` | none | `200` `affectedProject` |
 | `GET /api/rule-sets/{setCode}/publications/preview` | `rules-publish --dry-run` | – | `200` `draftRev`, `diff`, the number and the size of the rules per project |

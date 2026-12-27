@@ -23,6 +23,7 @@ import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testplatform.database.TestSql;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -30,7 +31,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Directories of schema files for the tests of the schema migration and of the schema guard, and the guard started on
- * such a directory as the application starts it.
+ * such a directory as the application starts it. And the SQL files of the tests of an upgrade that write or read tables as they
+ * were before it.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SchemaFiles {
@@ -70,6 +72,32 @@ public final class SchemaFiles {
                 .filter(file -> file.fileName().endsWith(name))
                 .flatMap(file -> Arrays.stream(file.text().replaceAll("--[^\\n]*", "").split(";")))
                 .filter(statement -> statement.contains(part)).toList();
+    }
+
+    /**
+     * The statements, in their order, of the file {@code name} in {@code migration-seeds}: SQL of a test of an upgrade that names
+     * what a later schema file removed, so it is kept apart from the Java sources, whose SQL names the current schema only.
+     * A statement ends with {@code ;} and a comment runs from {@code --} to the end of its line, so no literal of a file may
+     * hold either of them. The named parameters are bound by the caller.
+     */
+    public static List<String> seedStatements(String name) {
+        try {
+            String text = new ClassPathResource("org/veridger/database/migration-seeds/" + name)
+                    .getContentAsString(StandardCharsets.UTF_8);
+            return Arrays.stream(text.replaceAll("--[^\\n]*", "").split(";")).map(String::strip)
+                    .filter(statement -> !statement.isEmpty()).toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The statement of the file {@code name} in {@code migration-seeds} that holds exactly one ({@link #seedStatements}). */
+    public static String seedStatement(String name) {
+        List<String> statements = seedStatements(name);
+        if (statements.size() != 1) {
+            throw new IllegalStateException(name + " holds " + statements.size() + " statements");
+        }
+        return statements.getFirst();
     }
 
     /** A migrator of {@code schema} over the schema files at {@code location}, on a clock fixed at {@code at}. */

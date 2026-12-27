@@ -43,8 +43,9 @@ import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
 import org.veridger.application.admin.ProjectService.ProjectCommand;
 import org.veridger.application.admin.ProjectService.RenameCommand;
-import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.gate.ProjectPinner;
+import org.veridger.application.read.CatalogService.ProjectView;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.application.write.ConsoleMilestoneHistory;
 import org.veridger.application.write.ReopenedMilestones;
 import org.veridger.application.write.SaveService;
@@ -52,13 +53,13 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.GrantStateRepository;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
-import org.veridger.database.repository.LedgerSessionRepository.SessionKey;
 import org.veridger.database.repository.SessionFilter;
-import org.veridger.database.repository.SessionSort;
 import org.veridger.database.repository.SessionGrantRepository;
+import org.veridger.database.repository.SessionSort;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
@@ -69,6 +70,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.Project;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneItemView;
@@ -316,7 +318,8 @@ class AdminServicesBranchTest {
         org.veridger.database.repository.TestRunRepository testRuns = mock(
                 org.veridger.database.repository.TestRunRepository.class);
         MilestoneService service = new MilestoneService(projectPinner, milestones, lookup, saves, audit,
-                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class));
+                mock(ConsoleMilestoneHistory.class), testRuns, mock(ReopenedMilestones.class),
+                new MilestoneCloseGuard(milestones, coverageGateOff(), mock(RecordChecks.class)));
 
         MilestoneRepository.Stored m1 = new MilestoneRepository.Stored("mid-1", "1.0.0", "First", MilestoneStatus.ACTIVE, 1L, 0L);
 
@@ -513,7 +516,7 @@ class AdminServicesBranchTest {
         MilestoneService service = new MilestoneService(mock(ProjectPinner.class), milestones,
                 mock(EntityLookupRepository.class), mock(SaveService.class), mock(OwnerAuditWriter.class),
                 mock(ConsoleMilestoneHistory.class), mock(org.veridger.database.repository.TestRunRepository.class),
-                mock(ReopenedMilestones.class));
+                mock(ReopenedMilestones.class), new MilestoneCloseGuard(milestones, coverageGateOff(), mock(RecordChecks.class)));
         String grinning = Character.toString(0x1F600);
         String widest = grinning.repeat(200);
         when(milestones.findById("p1", widest)).thenReturn(Optional.empty());
@@ -609,5 +612,12 @@ class AdminServicesBranchTest {
         // list returns repository projects ordered by code
         when(projects.findAllByOrderByCode()).thenReturn(List.of(defaultActive));
         assertThat(service.list()).containsExactly(defaultActive);
+    }
+
+    /** The attributes of a project that leaves the coverage gate off, as a project does by default. */
+    private static ProjectAttributeService coverageGateOff() {
+        ProjectAttributeService attributes = mock(ProjectAttributeService.class);
+        when(attributes.of(any())).thenAnswer(call -> new ProjectAttributes(call.getArgument(0), List.of(), List.of()));
+        return attributes;
     }
 }

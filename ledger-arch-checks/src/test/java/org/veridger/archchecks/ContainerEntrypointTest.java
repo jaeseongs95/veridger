@@ -82,9 +82,12 @@ class ContainerEntrypointTest {
     @DisplayName("Without JAVA_OPTS only the defaults of the component come before -jar, and the arguments of the program stay whole")
     void theArgumentsOfTheProgramStayWhole() throws IOException, InterruptedException {
         assertThat(javaArguments("", "cli", "mcp-check", "--name=two words", "*"))
-                .containsExactly("-Duser.timezone=UTC", "-Duser.home=/tmp/veridger-cli", "-jar", jar("cli"), "mcp-check", "--name=two words", "*");
+                .containsExactly("-Duser.timezone=UTC", "-XX:TieredStopAtLevel=1", "-Duser.home=/tmp/veridger-cli",
+                        "-jar", jar("cli"),
+                        "mcp-check", "--name=two words", "*");
         assertThat(javaArguments("", "server-tool", "migrate", "--stdin"))
-                .containsExactly("-Duser.timezone=UTC", "-jar", jar("server-tool"), "migrate", "--stdin");
+                .containsExactly("-Duser.timezone=UTC", "-XX:TieredStopAtLevel=1", "-jar", jar("server-tool"), "migrate",
+                        "--stdin");
         assertThat(javaArguments("   ", "admin-web")).containsExactly("-Duser.timezone=UTC", "-XX:+ExitOnOutOfMemoryError",
                 "-XX:TieredStopAtLevel=1", "-jar", jar("admin-web"));
     }

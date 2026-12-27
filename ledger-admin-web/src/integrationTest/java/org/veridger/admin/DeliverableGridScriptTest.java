@@ -113,6 +113,12 @@ class DeliverableGridScriptTest extends AttachmentFolders {
                       await new Promise((resolve) => { setTimeout(resolve, 20); });
                     }
                     const grid = document.querySelector(".item-deliverables-table");
+                    // the deliverables are one tab of the page; the grid draws its rows when its panel is shown
+                    document.getElementById("task-deliverables-tab").click();
+                    while (grid.querySelectorAll(".tabulator-row").length === 0) {
+                      await new Promise((resolve) => { setTimeout(resolve, 20); });
+                    }
+                    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
                     result.grid = grid.classList.contains("veridger-grid");
                     result.rows = grid.querySelectorAll(".tabulator-row").length;
                     result.files = [...grid.querySelectorAll(".attached-file")]
@@ -140,6 +146,7 @@ class DeliverableGridScriptTest extends AttachmentFolders {
                 """.formatted(JsonMapper.shared().writeValueAsString(view)));
         Path file = folder.resolve("page.html");
         Files.writeString(file, StaticAssets.relative(html).replaceFirst("<head>", "<head><script src=\"before.js\"></script>"));
-        return ScenarioResults.of(browser.get(), file, "grid-results", "the scenario", width, 900);
+        // in real time: the grid draws the rows of the tab that is shown in a frame
+        return ScenarioResults.inRealTime(browser.get(), file, "grid-results", "the scenario", width, 900);
     }
 }

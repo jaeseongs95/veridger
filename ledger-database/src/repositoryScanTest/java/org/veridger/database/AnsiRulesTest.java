@@ -69,7 +69,7 @@ class AnsiRulesTest {
     private static final Pattern NEW_COLUMN_TYPE = Pattern.compile(
             "(?i)SET\\s+DATA\\s+TYPE\\s+(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)");
     /** What a schema file takes away: a table or an index, by its plain name (ANSI-003). */
-    private static final Pattern DROP = Pattern.compile("(?i)DROP\\s+(TABLE|INDEX)\\s+[a-z][a-z0-9_]{0,29}");
+    private static final Pattern DROP = Pattern.compile("(?i)DROP\\s+(TABLE|INDEX)\\s+(?<name>[a-z][a-z0-9_]{0,29})");
     /** A plain column type, then the options (default, NOT NULL) of the column. */
     private static final Pattern COLUMN_DEFINITION = Pattern.compile(
             "(?is)(VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?)(\\s.*)?");
@@ -108,7 +108,11 @@ class AnsiRulesTest {
 
     /** All string literals and text blocks of a Java source file, joined ones as one (separated by {@code ;}). */
     private static SqlText javaLiterals(Path file) {
-        return new SqlText(file.getFileName().toString(), new JavaSource(read(file)).strings());
+        return javaLiterals(file.getFileName().toString(), read(file));
+    }
+
+    private static SqlText javaLiterals(String name, String source) {
+        return new SqlText(name, new JavaSource(source).strings());
     }
 
     /** Read once: nearly every rule goes over all of them. */
@@ -230,7 +234,13 @@ class AnsiRulesTest {
                 .allMatch(kind -> "TABLE".equals(kind) || "INDEX".equals(kind) || "UNIQUE".equals(kind));
         assertThat(Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("DROP")))
-                .allMatch(s -> DROP.matcher(s).matches());
+                .allMatch(AnsiRulesTest::isPlainDrop);
+    }
+
+    /** A drop of a table or an index under a plain name that is no reserved word, with nothing after the name. */
+    private static boolean isPlainDrop(String statement) {
+        Matcher drop = DROP.matcher(statement);
+        return drop.matches() && !RESERVED.contains(drop.group("name").toLowerCase(Locale.ROOT));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6454")
@@ -240,16 +250,32 @@ class AnsiRulesTest {
     void alterStatements(SqlText sql) {
         List<String> alters = Stream.of(sql.stripped().split(";")).map(String::strip)
                 .filter(s -> s.toUpperCase(Locale.ROOT).startsWith("ALTER")).toList();
-        for (String alter : alters) {
-            Matcher statement = ALTER_TABLE.matcher(alter);
-            assertThat(statement.matches()).as(sql.name() + ": " + alter).isTrue();
-            assertThat(Stream.of(statement.group("table"), statement.group("name")))
-                    .as(sql.name() + ": the names of " + alter)
-                    .allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30 && !RESERVED.contains(n));
-            String action = WHITESPACE.matcher(statement.group("action")).replaceAll(" ").toUpperCase(Locale.ROOT);
-            String rest = statement.group("rest");
-            assertThat(PLAIN_REST.getOrDefault(action, String::isEmpty).test(rest)).as(alter).isTrue();
+        assertThat(alters).as(sql.name()).allMatch(AnsiRulesTest::isPlainAlter);
+    }
+
+    /** An {@code ALTER TABLE} of one of the allowed actions, under plain names, with nothing but what the action takes. */
+    private static boolean isPlainAlter(String alter) {
+        Matcher statement = ALTER_TABLE.matcher(alter);
+        if (!statement.matches() || !Stream.of(statement.group("table"), statement.group("name"))
+                .allMatch(n -> IDENTIFIER.matcher(n).matches() && n.length() <= 30 && !RESERVED.contains(n))) {
+            return false;
         }
+        String action = WHITESPACE.matcher(statement.group("action")).replaceAll(" ").toUpperCase(Locale.ROOT);
+        return PLAIN_REST.getOrDefault(action, String::isEmpty).test(statement.group("rest"));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8334")
+    @Test
+    @DisplayName("ANSI-003/015: a drop or a table change with CASCADE, IF EXISTS, IF NOT EXISTS, USING or a reserved name is refused")
+    void vendorClausesAndReservedNamesAreRefused() {
+        assertThat(List.of("DROP TABLE t", "DROP INDEX ix_t")).allMatch(AnsiRulesTest::isPlainDrop);
+        assertThat(List.of("DROP TABLE t CASCADE", "DROP TABLE IF EXISTS t", "DROP INDEX IF EXISTS ix_t", "DROP TABLE user",
+                "DROP INDEX order")).noneMatch(AnsiRulesTest::isPlainDrop);
+        assertThat(List.of("ALTER TABLE t DROP COLUMN c", "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT"))
+                .allMatch(AnsiRulesTest::isPlainAlter);
+        assertThat(List.of("ALTER TABLE t DROP COLUMN c CASCADE", "ALTER TABLE t DROP CONSTRAINT IF EXISTS c",
+                "ALTER TABLE t ADD COLUMN IF NOT EXISTS c TEXT", "ALTER TABLE t ALTER COLUMN c SET DATA TYPE TEXT USING c",
+                "ALTER TABLE t DROP COLUMN user")).noneMatch(AnsiRulesTest::isPlainAlter);
     }
 
     private static boolean isPlainConstraint(String definition) {
@@ -464,6 +490,7 @@ class AnsiRulesTest {
                 new Corpus(Banned.IDENTITY, "CREATE TABLE t (id BIGINT GENERATED ALWAYS AS IDENTITY)"),
                 new Corpus(Banned.DO_BLOCK, "DO $$ BEGIN END $$"),
                 new Corpus(Banned.SET_STATEMENT, "SET search_path = x"),
+                new Corpus(Banned.SET_STATEMENT, "SELECT 1 FROM t; SET search_path = x"),
                 new Corpus(Banned.ALTER_SESSION, "ALTER SESSION SET x = 1"),
                 new Corpus(Banned.PRAGMA, "PRAGMA foreign_keys = ON"),
                 new Corpus(Banned.COMMENT_ON, "COMMENT ON TABLE t IS 'x'"),
@@ -495,6 +522,12 @@ class AnsiRulesTest {
     void noStatementChangesOrDeletesAnAttachment() {
         Pattern changes = Pattern.compile("(?i)\\bUPDATE\\s+attachment(_file)?\\b|\\bDELETE\\s+FROM\\s+attachment(_file)?\\b"
                 + "|\\bTRUNCATE\\b[^;]*\\battachment(_file)?\\b|\\bREFERENCES\\s+attachment(_file)?\\b");
+        // a quote or the start of a comment in one string hides nothing of the strings between it and the next one
+        for (List<String> around : List.of(List.of("it's", "'"), List.of("src/*", "*/"))) {
+            String planted = "class X { String a = \"%s\"; String b = \"UPDATE attachment SET size_bytes = 0\"; String c = \"%s\"; }"
+                    .formatted(around.getFirst(), around.getLast());
+            assertThat(changes.matcher(javaLiterals("X.java", planted).stripped()).find()).as(planted).isTrue();
+        }
         List<Path> mainSources = mainSourcesOfEveryModule();
         assertThat(mainSources).as("the main sources of the modules were found").hasSizeGreaterThan(10)
                 .contains(Path.of("..", "ledger-database", "src", "main", "java"));
@@ -542,6 +575,7 @@ class AnsiRulesTest {
         return Stream.of("SELECT limit_value, stop_value FROM desktop WHERE topic = 'top'",
                 "SELECT id FROM defect WHERE created_at < :c ORDER BY id",
                 "UPDATE project SET next_defect_no = next_defect_no + 1 WHERE code = :c",
+                "UPDATE project\nSET next_defect_no = 1\nWHERE code = :c",
                 "SELECT note FROM merge_log WHERE returning_flag = 'RETURNING'");
     }
 

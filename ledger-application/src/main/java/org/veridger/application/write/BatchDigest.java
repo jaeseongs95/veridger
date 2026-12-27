@@ -62,14 +62,18 @@ final class BatchDigest {
                     .text("attachment_id", c.attachmentId());
             case BatchOpInput.Milestone m -> milestonePayload(m);
             case BatchOpInput.RecordVerification v -> verificationPayload(v);
-            case BatchOpInput.TestScope t -> CanonicalPayload.Fields.empty().text("op", "test_scope")
+            case BatchOpInput.TestLink t -> CanonicalPayload.Fields.empty().text("op", "test_link")
                     .text("project_id", t.projectId()).text("entity", t.entity()).text("id", t.id())
                     .text("action", t.action()).text("milestone_id", t.milestoneId()).text("milestone", t.milestone())
                     .text("mode", t.mode()).text("kind", t.kind()).text("pattern", t.pattern())
-                    .text("selector_no", text(t.selectorNo())).text("reason", t.reason());
+                    .text("item", text(t.item())).text("link_no", text(t.linkNo())).text("reason", t.reason());
             case BatchOpInput.TestTag t -> CanonicalPayload.Fields.empty().text("op", "test_tag")
                     .text("project_id", t.projectId()).text("action", t.action()).text("code", t.code())
                     .text("name", t.name()).text("expected_version", text(t.expectedVersion())).text("reason", t.reason());
+            case BatchOpInput.Purpose p -> CanonicalPayload.Fields.empty().text("op", "purpose")
+                    .text("project_id", p.projectId()).text("action", p.action()).text("id", p.id())
+                    .text("purpose_text", p.purposeText()).text("expected_version", text(p.expectedVersion()))
+                    .text("reason", p.reason());
             case BatchOpInput.TestCaseSave tc -> CanonicalPayload.Fields.empty().text("op", "test_case_save")
                     .text("project_id", tc.projectId()).text("id", TestCaseSaveCommand.digestId(tc.id()))
                     .text("expected_version", TestCaseSaveCommand.digestVersion(tc.id(), tc.expectedVersion()))
@@ -79,7 +83,7 @@ final class BatchDigest {
                     .text("postconditions", tc.postconditions()).text("environment", tc.environment())
                     .text("priority", tc.priority()).with("tags", ids(tc.tags())).text("state", tc.state())
                     .with("milestone_ids", ids(tc.milestoneIds())).with("milestones", ids(tc.milestones()))
-                    .with("spec_ids", ids(tc.specIds())).text("reason", tc.reason());
+                    .text("reason", tc.reason());
         };
     }
 

@@ -213,9 +213,10 @@ class HiddenRecordsTest {
                 of("link from an issue to a rule", issue, w -> id -> link("issue_rule", id, w.s().code() + "-R-0001")),
                 of("link from a test case to a milestone", kase,
                         _ -> id -> link("test_case_milestone", id, UUID.randomUUID().toString())),
-                of("link from an own test case to a specification", spec, w -> {
+                of("link an own test case to a specification", spec, w -> {
                     String own = w.ownCase();
-                    return id -> link("test_case_spec", own, id);
+                    return id -> new BatchOpInput.TestLink(w.own(), "spec", id, "add", null, null, null, "CASE", own, null, null,
+                            Scenario.REASON);
                 }),
                 of("correct an entry of an issue", w -> Long.toString(w.s().newIssue("hidden").historyId()),
                         _ -> HiddenRecordsTest::correction),
@@ -234,12 +235,9 @@ class HiddenRecordsTest {
                 of("record a verification of an issue", issue, w -> id -> verification(w.own(), "issue", id)),
                 of("record a verification of a specification", spec, w -> id -> verification(w.own(), "spec", id)),
                 of("record a verification of a task", task, w -> id -> verification(w.own(), "task", id)),
-                of("choose the tests of a task", task, w -> id -> new BatchOpInput.TestScope(w.own(), "task", id, "add",
-                        null, MILESTONE, null, "CASE", "X-TC-UNIT-0001", null, Scenario.REASON)),
+                of("choose the tests of a task", task, w -> id -> new BatchOpInput.TestLink(w.own(), "task", id, "add",
+                        null, MILESTONE, null, "CASE", "X-TC-UNIT-0001", null, null, Scenario.REASON)),
                 of("edit a test case", kase, w -> id -> batched(caseOf(w.own(), id))),
-                of("make a test case for a specification", spec, w -> id -> new BatchOpInput.TestCaseSave(w.own(), null, null,
-                        "UNIT", "Total", null, "Checks the total", null, null, null, null, null, null, null, null, null, null, null,
-                        List.of(id), Scenario.REASON)),
                 of("put an issue into an own milestone", issue, w -> id -> new BatchOpInput.Milestone(w.own(), "Mine",
                         Scenario.REASON, true, null, new BatchOpInput.MilestoneItems(List.of(id), null, null), null)));
     }
@@ -328,10 +326,12 @@ class HiddenRecordsTest {
                         new RuleDecideCommand(Scenario.uuid(), p, "ANY-P-0001", "ACCEPT", Scenario.REASON, 0L))),
                 new Named<>("publish the rules", w -> p -> w.s().bean(WorkRuleWriteService.class).publish(w.outsider(),
                         new RulesPublishCommand(Scenario.uuid(), p, 0L, Scenario.REASON))),
-                batched("choose tests", p -> new BatchOpInput.TestScope(p, "task", "any", "add", null, MILESTONE, null,
-                        "CASE", "X-TC-UNIT-0001",
+                batched("choose tests", p -> new BatchOpInput.TestLink(p, "task", "any", "add", null, MILESTONE, null,
+                        "CASE", "X-TC-UNIT-0001", null,
                         null, Scenario.REASON)),
                 batched("make a tag", p -> new BatchOpInput.TestTag(p, "create", "slow", "Slow", null, Scenario.REASON)),
+                batched("propose a purpose", p -> new BatchOpInput.Purpose(p, "propose", null, "What it is for", null,
+                        Scenario.REASON)),
                 batched("make a milestone", p -> new BatchOpInput.Milestone(p, "New", Scenario.REASON, true, null, null, null)));
     }
 
@@ -434,9 +434,9 @@ class HiddenRecordsTest {
                             o.reason(), null, null, null));
             case BatchOpInput.TestCaseSave o -> s.bean(TestSyncService.class).saveCase(actor, new TestCaseSaveCommand(key,
                     o.projectId(), o.id(), o.expectedVersion(), o.kind(), o.title(), null, o.purpose(), null, null, null, null, null,
-                    null, null, null, null, null, null, o.specIds(), o.reason()));
+                    null, null, null, null, null, null, o.reason()));
             // these are written in a batch only
-            case BatchOpInput.Milestone _, BatchOpInput.TestScope _, BatchOpInput.TestTag _ ->
+            case BatchOpInput.Milestone _, BatchOpInput.TestLink _, BatchOpInput.TestTag _, BatchOpInput.Purpose _ ->
                 s.bean(BatchService.class).batch(actor, key, List.of(op));
         };
     }
@@ -474,12 +474,12 @@ class HiddenRecordsTest {
 
     private static TestCaseSaveCommand caseOf(String project, @Nullable String id) {
         return new TestCaseSaveCommand(Scenario.uuid(), project, id, id == null ? null : 0L, id == null ? "UNIT" : null, "Total", null,
-                "Checks the total", null, null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON);
+                "Checks the total", null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON);
     }
 
     private static BatchOpInput batched(TestCaseSaveCommand c) {
         return new BatchOpInput.TestCaseSave(Objects.requireNonNull(c.projectId()), c.id(), c.expectedVersion(), c.kind(), c.title(), null,
-                c.purpose(), null, null, null, null, null, null, null, null, null, null, null, null, c.reason());
+                c.purpose(), null, null, null, null, null, null, null, null, null, null, null, c.reason());
     }
 
     private static AdrSaveCommand decision(@Nullable String id, @Nullable String project, List<@Nullable String> supersedes,

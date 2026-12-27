@@ -112,6 +112,21 @@ public class WorkRulePublishService {
      */
     public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
             OwnerIdentity actor, Runnable requireGlobalReauth) {
+        return publish(rawSetCode, null, rawReason, expectedDraftRev, actor, requireGlobalReauth);
+    }
+
+    /**
+     * Owner publish of the draft of one rule alone: the other drafts of the set stay where they are. The caller staged the draft
+     * in the same transaction, so there is no preview to compare. {@code requireGlobalReauth} is asked as in
+     * {@link #publishAsOwner(String, String, Long, OwnerIdentity, Runnable)}.
+     */
+    PublishResult publishRuleAsOwner(String setCode, String ruleId, String reason, OwnerIdentity actor,
+            Runnable requireGlobalReauth) {
+        return publish(setCode, ruleId, reason, null, actor, requireGlobalReauth);
+    }
+
+    private PublishResult publish(String rawSetCode, @Nullable String onlyRule, @Nullable String rawReason,
+            @Nullable Long expectedDraftRev, OwnerIdentity actor, Runnable requireGlobalReauth) {
         Objects.requireNonNull(requireGlobalReauth, "requireGlobalReauth");
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         String reason = Reason.validated(rawReason);
@@ -122,7 +137,8 @@ public class WorkRulePublishService {
         if (set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
-        List<DraftRow> drafts = read.draftsOfSet(code.value());
+        List<DraftRow> drafts = read.draftsOfSet(code.value()).stream()
+                .filter(draft -> onlyRule == null || Objects.equals(draft.ruleId(), onlyRule)).toList();
         PublishPlan plan = planner.planPublish(set, drafts, true);
         if (plan.noChange()) {
             throw new TransitionException(TransitionCode.NO_CHANGE, List.of(code.value()));
@@ -133,6 +149,7 @@ public class WorkRulePublishService {
 
         Instant now = clock.instant();
         List<PublishedRuleVer> newVersions = persistSetRevision(plan, actor.value(), reason, false, now);
+        clearDrafts(code.value(), onlyRule);
         List<AffectedProjectRev> affected = advanceAllAffectedHeads(plan, false, now);
 
         audit.record(actor, OwnerAction.RULE_PUBLISH, code.value(),
@@ -200,6 +217,7 @@ public class WorkRulePublishService {
 
         Instant now = clock.instant();
         List<PublishedRuleVer> newVersions = persistSetRevision(plan, publisherAuthorId, reason, true, now);
+        clearDrafts(setCode, null);
         List<AffectedProjectRev> affected = advanceAllAffectedHeads(plan, true, now);
         PublishResult result = new PublishResult(setCode, plan.nextRevNo(), plan.setSha256(), affected, newVersions);
         return new DelegatedPublishOutcome(result, newVersions, plan.retiredRuleIds());
@@ -279,9 +297,16 @@ public class WorkRulePublishService {
         for (RuleEntry rule : plan.activeRules()) {
             mut.insertSetRevItem(setCode, plan.nextRevNo(), rule.ruleId(), rule.verNo());
         }
-        // 5. Clear staged drafts
-        mut.deleteAllDraftsOfSet(setCode);
         return List.copyOf(newVersions);
+    }
+
+    /** Removes the drafts that were published: that of {@code onlyRule}, or all of the set. */
+    private void clearDrafts(String setCode, @Nullable String onlyRule) {
+        if (onlyRule == null) {
+            mut.deleteAllDraftsOfSet(setCode);
+        } else {
+            mut.deleteDraft(onlyRule, setCode);
+        }
     }
 
     private List<AffectedProjectRev> advanceAllAffectedHeads(PublishPlan plan, boolean headAlreadyLocked, Instant now) {

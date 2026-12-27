@@ -23,12 +23,12 @@ import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.McpStreamableServerTransport;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -81,7 +81,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Verifies authenticated OAuth MCP session recovery after restart or idle eviction while rejecting arbitrary or forged
- * session IDs, isolating distinct OAuth clients sharing an author, enforcing per-principal caps, and deduplicating
+ * session IDs, isolating distinct OAuth clients sharing an author, holding every caller to the one global capacity, and deduplicating
  * concurrent recovery of the same session ID.
  */
 @VeridgerKind("UNIT")
@@ -217,26 +217,20 @@ class BoundedTransportSessionRecoveryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6702")
     @Test
-    @DisplayName("Per-principal session cap prevents a single OAuth client from exhausting global maxSessions")
-    void perPrincipalCapIsolatesOtherCallers() throws Exception {
-        OAuthCallerAuthentication greedy = oauthAuth("oauth:greedy", "client-greedy", "fam-greedy");
-        OAuthCallerAuthentication other = oauthAuth("oauth:other", "client-other", "fam-other");
+    @DisplayName("One OAuth client holds 17 sessions at once and none is reclaimed: the sessions of one principal have no limit of their own")
+    void oneClientHoldsMoreThanSixteenSessions() throws Exception {
+        OAuthCallerAuthentication client = oauthAuth("oauth:greedy", "client-greedy", "fam-greedy");
 
-        // Global maxSessions=2, maxSessionsPerPrincipal=1
-        BoundedStreamableServerTransportProvider transport = newTransport(2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider transport = newTransport(1000L, SHARED_SECRET);
         transport.setSessionFactory(mockFactory());
-        fixture.liveFamilies(transport, ignored -> true);
 
-        String greedySession1 = initializeSession(transport, greedy);
-        String greedySession2 = initializeSession(transport, greedy);
-        assertThat(greedySession2).isNotEqualTo(greedySession1);
-        // Greedy caller's second session reclaimed its own first idle session, leaving the second global slot free
-        assertThat(transport.activeSessionCount()).isEqualTo(1);
+        List<String> issued = new ArrayList<>();
+        for (int number = 0; number < 17; number++) {
+            issued.add(initializeSession(transport, client));
+        }
 
-        // Other caller can still initialize its own session without starvation
-        String otherSession = initializeSession(transport, other);
-        assertThat(otherSession).isNotBlank();
-        assertThat(transport.activeSessionCount()).isEqualTo(2);
+        assertThat(issued).doesNotHaveDuplicates();
+        assertThat(transport.activeSessionCount()).isEqualTo(17);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6703")
@@ -250,7 +244,7 @@ class BoundedTransportSessionRecoveryTest {
         fixture.liveFamilies(beforeRestart, "fam-live"::equals);
         String issuedSessionId = initializeSession(beforeRestart, caller);
 
-        // Tight capacity: maxSessions=1, maxSessionsPerPrincipal=1
+        // Tight capacity: maxSessions=1
         BoundedStreamableServerTransportProvider afterRestart = newTransport(1L, SHARED_SECRET);
         CountDownLatch enteredStartSession = new CountDownLatch(1);
         CountDownLatch releaseStartSession = new CountDownLatch(1);
@@ -358,7 +352,7 @@ class BoundedTransportSessionRecoveryTest {
             }
         }
 
-        // Because pendingAdmissions and pendingByPrincipal were released, a retry succeeds under maxSessions=1
+        // Because pendingAdmissions was released, a retry succeeds under maxSessions=1
         shouldFail.set(false);
         assertThat(sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value()).isEqualTo(202);
         assertThat(afterRestart.activeSessionCount()).isEqualTo(1);
@@ -423,8 +417,8 @@ class BoundedTransportSessionRecoveryTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6706")
     @Test
-    @DisplayName("Recovery and initialize enforce per-principal and global capacity eviction and reject when all sessions are busy in-flight")
-    void recoveryAndInitializeEnforcePerPrincipalAndGlobalCapacity() throws Exception {
+    @DisplayName("Recovery and initialize reclaim only at the global capacity, not per principal, and reject when all sessions are busy in-flight")
+    void recoveryAndInitializeEnforceTheGlobalCapacity() throws Exception {
         OAuthCallerAuthentication callerA = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-a");
         OAuthCallerAuthentication callerB = oauthAuth("oauth:bbbb2222cccc", "client-b", "fam-b");
 
@@ -439,27 +433,23 @@ class BoundedTransportSessionRecoveryTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
         Clock mutableClock = mutableClock(now);
 
-        // Case 1: Per-principal eviction during recovery (maxSessions=4, maxSessionsPerPrincipal=2)
-        BoundedStreamableServerTransportProvider perPrincipalTarget = fixture.create(false, null,
+        // Case 1: below the global capacity one principal recovers a third session and none is reclaimed
+        BoundedStreamableServerTransportProvider belowCapacity = fixture.create(false, null,
                 Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock);
-        perPrincipalTarget.setSessionFactory(mockFactory());
-        fixture.liveFamilies(perPrincipalTarget, ignored -> true);
+        belowCapacity.setSessionFactory(mockFactory());
+        fixture.liveFamilies(belowCapacity, ignored -> true);
 
-        assertThat(sendPost(perPrincipalTarget, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
+        assertThat(sendPost(belowCapacity, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
         now.set(now.get().plusSeconds(10));
-        assertThat(sendPost(perPrincipalTarget, issuedA2, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
-        assertThat(perPrincipalTarget.activeSessionCount()).isEqualTo(2);
-
-        // Recovering 3rd session for callerA evicts oldest idle session (issuedA1) and keeps count at 2
+        assertThat(sendPost(belowCapacity, issuedA2, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
         now.set(now.get().plusSeconds(10));
-        assertThat(sendGet(perPrincipalTarget, issuedA3, callerA).statusCode().value()).isEqualTo(200);
-        assertThat(perPrincipalTarget.activeSessionCount()).isEqualTo(2);
-        // with a family that is not live any more the evicted session is not recovered by the request that looks for it
-        fixture.liveFamilies(perPrincipalTarget, _ -> false);
-        assertThat(sendPost(perPrincipalTarget, issuedA2, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
-        assertThat(sendPost(perPrincipalTarget, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(404);
+        assertThat(sendGet(belowCapacity, issuedA3, callerA).statusCode().value()).isEqualTo(200);
+        assertThat(belowCapacity.activeSessionCount()).isEqualTo(3);
+        // with a family that is not live any more a session that had been evicted would not be recovered: the first is there
+        fixture.liveFamilies(belowCapacity, _ -> false);
+        assertThat(sendPost(belowCapacity, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
 
-        // Case 2: Global capacity eviction during recovery (maxSessions=1, maxSessionsPerPrincipal=1)
+        // Case 2: Global capacity eviction during recovery (maxSessions=1)
         BoundedStreamableServerTransportProvider globalTarget = fixture.create(false, null,
                 Duration.ofMinutes(5), 1L, SHARED_SECRET, mutableClock);
         CountDownLatch inAccept = new CountDownLatch(1);
@@ -530,8 +520,8 @@ class BoundedTransportSessionRecoveryTest {
         HandlerFunction<ServerResponse> route = nullSecret1.getRouterFunction().route(sr).orElseThrow();
         assertThat(route.handle(sr).statusCode().value()).isEqualTo(202);
 
-        // OAuth initialize failure cleans up pendingByPrincipal reservation
-        BoundedStreamableServerTransportProvider failingInit = newTransport(2L, SHARED_SECRET);
+        // OAuth initialize failure cleans up its reservation
+        BoundedStreamableServerTransportProvider failingInit = newTransport(1L, SHARED_SECRET);
         McpStreamableServerSession.Factory brokenFactory = mock(McpStreamableServerSession.Factory.class);
         when(brokenFactory.startSession(any()))
                 .thenThrow(McpError.builder(McpSchema.ErrorCodes.INVALID_PARAMS).message("bad init").build())
@@ -539,7 +529,7 @@ class BoundedTransportSessionRecoveryTest {
                         mockSession("ok-after-fail"), Mono.just(initResult())));
         failingInit.setSessionFactory(brokenFactory);
         assertThat(sendPost(failingInit, null, INITIALIZE, caller).statusCode().value()).isEqualTo(400);
-        // Second attempt succeeds under maxSessionsPerPrincipal=1 because reservation was decremented
+        // Second attempt succeeds under maxSessions=1 because the reservation was given back
         assertThat(initializeSession(failingInit, caller)).isNotBlank();
 
         // The family check of a recovery is isFamilyLive with OAuthEndpointPolicy.existingTokenRetentionWindow()
@@ -583,10 +573,10 @@ class BoundedTransportSessionRecoveryTest {
     /** Creates a transport for 2 sessions whose family check is the given token service and OAuth policy. */
     private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokenService,
             OAuthEndpointPolicy endpointPolicy) {
-        return fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(rawMapper,
+        return fixture.closedAfterTest(TransportFixture.transport(rawMapper,
                 TransportFixture.streamable(false, null),
                 TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5), 2L), clock, tokenService,
-                endpointPolicy, new SecureRandom()));
+                endpointPolicy));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6708")
@@ -766,7 +756,7 @@ class BoundedTransportSessionRecoveryTest {
         OAuthCallerAuthentication callerA = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-a");
         OAuthCallerAuthentication callerB = oauthAuth("oauth:bbbb2222cccc", "client-b", "fam-b");
 
-        // 1. Two concurrent OAuth initialize calls for the same principal increment pendingByPrincipal to 2 and decrement cleanly
+        // 1. Two concurrent OAuth initialize calls for the same principal take a place each and give it back
         BoundedStreamableServerTransportProvider concurrentInit = newTransport(6L, SHARED_SECRET);
         CountDownLatch bothEntered = new CountDownLatch(2);
         CountDownLatch releaseInits = new CountDownLatch(1);
@@ -799,19 +789,19 @@ class BoundedTransportSessionRecoveryTest {
         }
         assertThat(issuedA1).isNotEqualTo(issuedA2);
         assertThat(concurrentInit.activeSessionCount()).isEqualTo(2);
-        // 6 sessions allow 3 per principal, and both initializations have given their places back
+        // both initializations have given their places back
         initializeSession(concurrentInit, callerA);
         assertThat(concurrentInit.activeSessionCount()).as("a third session evicts none").isEqualTo(3);
 
         // 2. Non-monotonic lastActivity eviction alongside another principal's session:
-        //    Touch issuedA1 later than issuedA2 while callerB also holds a session -> 3rd session for callerA evicts issuedA2
+        //    At a full capacity of 3, callerB and issuedA1 are touched later than issuedA2 -> the next session evicts issuedA2
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
         BoundedStreamableServerTransportProvider orderTarget = fixture.create(false, null,
-                Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock(now));
+                Duration.ofMinutes(5), 3L, SHARED_SECRET, mutableClock(now));
         orderTarget.setSessionFactory(mockFactory());
         fixture.liveFamilies(orderTarget, ignored -> true);
 
-        initializeSession(orderTarget, callerB);
+        String issuedB = initializeSession(orderTarget, callerB);
         now.set(now.get().plusSeconds(5));
         assertThat(sendPost(orderTarget, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
         now.set(now.get().plusSeconds(5));
@@ -819,7 +809,9 @@ class BoundedTransportSessionRecoveryTest {
         // Touch issuedA1 again so issuedA1 is newer than issuedA2
         now.set(now.get().plusSeconds(5));
         assertThat(sendPost(orderTarget, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
-        now.set(now.get().plusSeconds(5));
+        assertThat(sendPost(orderTarget, issuedB, NOTIFICATION, callerB).statusCode().value()).isEqualTo(202);
+        // past the grace that a session is kept at full capacity
+        now.set(now.get().plusSeconds(90));
         String issuedA3 = initializeSession(orderTarget, callerA);
         assertThat(issuedA3).isNotBlank();
         assertThat(orderTarget.activeSessionCount()).isEqualTo(3);
@@ -912,7 +904,7 @@ class BoundedTransportSessionRecoveryTest {
         return new StaticListableBeanFactory().getBeanProvider(McpServerStreamableHttpProperties.class);
     }
 
-    /** Creates a transport for {@code maxSessions} sessions, half of them (at most 16) per principal. */
+    /** Creates a transport for {@code maxSessions} sessions. */
     private BoundedStreamableServerTransportProvider newTransport(long maxSessions, @Nullable String secret) {
         return fixture.create(false, null, Duration.ofMinutes(5), maxSessions, secret, clock);
     }

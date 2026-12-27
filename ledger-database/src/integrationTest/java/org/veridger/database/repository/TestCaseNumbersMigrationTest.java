@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -15,13 +16,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.schema.SchemaMigrator;
-import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.Parallel;
@@ -43,6 +44,8 @@ class TestCaseNumbersMigrationTest {
     private static final int BEFORE = 60;
     private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
 
+    @TempDir
+    Path temp;
     private DataSource owner;
     private DataSource app;
     private JdbcClient jdbc;
@@ -55,7 +58,8 @@ class TestCaseNumbersMigrationTest {
         jdbc = TestSql.client(owner);
         String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
         app = SchemaDataSource.of(copy.app(), schema);
-        migrator = SchemaFiles.migrator(owner, schema, SchemaProperties.DEFAULT_LOCATION, T0);
+        // the files up to the one of the numbers: a later file moves the selectors into another table
+        migrator = SchemaFiles.migrator(owner, schema, SchemaFiles.shippedUpTo(temp.resolve("v61"), 61).toUri().toString(), T0);
     }
 
     /** A project with one milestone and three cases. */
@@ -71,8 +75,7 @@ class TestCaseNumbersMigrationTest {
     }
 
     private void selector(String task, int number, String mode, String kind, String pattern, String author) {
-        jdbc.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, sel_mode, pattern_kind, "
-                + "pattern, created_by, created_at) VALUES ('a', 'TASK', :task, :no, 'a|1.0', :mode, :kind, :pattern, :author, :at)")
+        jdbc.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-selector.sql"))
                 .param("task", task).param("no", number).param("mode", mode).param("kind", kind).param("pattern", pattern)
                 .param("author", author).param("at", UtcTime.toDb(T0.plusSeconds(number))).update();
     }
@@ -83,8 +86,7 @@ class TestCaseNumbersMigrationTest {
     }
 
     private List<String> selectors() {
-        return texts("SELECT owner_id || ' ' || selector_no || ' ' || sel_mode || ' ' || pattern_kind || ' ' || pattern || ' ' "
-                + "|| created_by || ' ' || milestone_id FROM test_selector ORDER BY owner_id, selector_no");
+        return texts(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-selector-rows.sql"));
     }
 
     private List<String> members() {
@@ -120,7 +122,7 @@ class TestCaseNumbersMigrationTest {
                 "by-PREFIX 1 INCLUDE CASE a-1 claude:a a|1.0", "by-PREFIX 2 INCLUDE CASE a-3 claude:a a|1.0",
                 "by-GLOB 1 INCLUDE CASE a-1 claude:a a|1.0", "by-GLOB 2 INCLUDE CASE a-3 claude:a a|1.0",
                 "by-PATH 1 INCLUDE CASE a-1 claude:a a|1.0", "by-PATH 2 INCLUDE CASE a-3 claude:a a|1.0",
-                "by-tag 2 INCLUDE TAG SMOKE claude:a a|1.0", "by-tag 7 EXCLUDE KIND E2E claude:b a|1.0");
+                "by-tag 2 INCLUDE TAG smoke claude:a a|1.0", "by-tag 7 EXCLUDE KIND E2E claude:b a|1.0");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9967")
@@ -154,19 +156,20 @@ class TestCaseNumbersMigrationTest {
         try (Connection connection = app.getConnection()) {
             account = connection.getMetaData().getUserName();
         }
-        for (String grant : List.of("GRANT USAGE ON SCHEMA %s TO %s", "GRANT SELECT, INSERT, DELETE ON %s.test_selector TO %s")) {
-            jdbc.sql(String.format(grant, jdbc.sql("SELECT current_schema()").query(String.class).single(), account)).update();
-        }
+        String schema = jdbc.sql("SELECT current_schema()").query(String.class).single();
+        jdbc.sql(String.format("GRANT USAGE ON SCHEMA %s TO %s", schema, account)).update();
+        jdbc.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-selector-grant.sql")
+                .replace("application_account", account)).update();
 
         migrator.migrate();
 
         JdbcClient application = TestSql.client(app);
-        assertThat(application.sql("SELECT pattern FROM test_selector WHERE owner_id = 'by-name'").query(String.class).list())
-                .containsExactly("a-2");
-        assertThat(application.sql("INSERT INTO test_selector (project_id, owner_entity, owner_id, selector_no, milestone_id, "
-                + "sel_mode, pattern_kind, pattern, created_by, created_at) VALUES ('a', 'TASK', 'by-name', 2, 'a|1.0', 'INCLUDE', "
-                + "'CASE', 'a-3', 'claude:a', :at)").param("at", UtcTime.toDb(T0)).update()).isEqualTo(1);
-        assertThat(application.sql("DELETE FROM test_selector WHERE owner_id = 'by-name'").update()).isEqualTo(2);
+        assertThat(application.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-account-read.sql"))
+                .query(String.class).list()).containsExactly("a-2");
+        assertThat(application.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-account-insert.sql"))
+                .param("at", UtcTime.toDb(T0)).update()).isEqualTo(1);
+        assertThat(application.sql(SchemaFiles.seedStatement("TestCaseNumbersMigrationTest-account-delete.sql")).update())
+                .isEqualTo(2);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9970")

@@ -53,12 +53,11 @@ public class LedgerTestCaseSaveTool implements ToolAdapter {
             @Choice(from = TestCaseState.class) @Nullable String state,
             @McpToolParam(description = "param.tc_milestone_ids", required = false) @Nullable List<String> milestone_ids,
             @McpToolParam(description = "param.tc_milestones", required = false) @Nullable List<String> milestones,
-            @McpToolParam(description = "param.tc_spec_ids", required = false) @Nullable List<String> spec_ids,
             @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) @Nullable String _hostAttestation) {
         return WriteOutputs.testCaseSaved(tests.saveCase(_hostAttestation, new TestCaseSaveCommand(operationKey,
                 project_id, id, expected_version, kind, title, summary, purpose, preconditions, inputs, steps, expected_result,
-                postconditions, environment, priority, tags, state, milestone_ids, milestones, spec_ids, reason)));
+                postconditions, environment, priority, tags, state, milestone_ids, milestones, reason)));
     }
 }

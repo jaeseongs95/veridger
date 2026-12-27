@@ -11,6 +11,7 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TrustCode;
 
 /**
  * What an error text is about, in the language of the reader. The texts of some codes begin with what was refused and which one
@@ -23,7 +24,9 @@ public final class ErrorSubjects {
     /** The codes whose first argument is what the text is about. */
     private static final Set<ErrorCode> WITH_SUBJECT = Set.of(LookupCode.NOT_FOUND, ConflictCode.DUPLICATE_KEY,
             ConflictCode.CHANGED_SINCE_READ, ConflictCode.VERSION_CONFLICT, ConflictCode.CONCURRENT_MODIFICATION,
-            TransitionCode.VERIFICATION_REQUIRED, TransitionCode.TESTS_INCOMPLETE, TransitionCode.RULES_UNCHECKED);
+            TransitionCode.VERIFICATION_REQUIRED, TransitionCode.TESTS_INCOMPLETE, TransitionCode.CASES_NOT_RETURNED,
+            TransitionCode.RULES_UNCHECKED, TransitionCode.COVERAGE_INCOMPLETE, TransitionCode.ITEMS_NOT_RETURNED,
+            TrustCode.ATTESTATION_BINDING_MISMATCH);
 
     /** The arguments of the text of {@code code}: {@code args} as they are, except for a subject, which is a text of its own. */
     public static Object[] arguments(ErrorCode code, List<String> args) {

@@ -51,7 +51,9 @@ public enum HistoryEntity implements Token {
     /** An author's acknowledgement of a project's published work rules revision. */
     RULE_ACK("rule_ack"),
     /** A link recording an issue as a violation of a work rule. */
-    ISSUE_RULE_LINK("issue_rule_link");
+    ISSUE_RULE_LINK("issue_rule_link"),
+    /** A purpose of a project: what the product must let its users do, which end-to-end test cases check. */
+    PURPOSE("purpose");
 
     @Getter
     private final String token;
@@ -59,7 +61,7 @@ public enum HistoryEntity implements Token {
     public Scope createScope() {
         return switch (this) {
             case ISSUE -> Scope.ISSUE_CREATE;
-            case SPEC -> Scope.SPEC_CREATE;
+            case SPEC, PURPOSE -> Scope.SPEC_CREATE;
             case TASK -> Scope.TASK_CREATE;
             case DELIVERABLE -> Scope.DELIVERABLE_ADD;
             case MILESTONE -> Scope.MILESTONE_CREATE;
@@ -77,6 +79,7 @@ public enum HistoryEntity implements Token {
         return switch (this) {
             case ISSUE, ISSUE_TASK, ISSUE_RELATION, ISSUE_CASE, ISSUE_RULE_LINK -> Scope.ISSUE_UPDATE;
             case SPEC, ISSUE_SPEC, SPEC_TASK -> Scope.SPEC_UPDATE;
+            case PURPOSE -> Scope.SPEC_CREATE;
             case TASK -> Scope.TASK_UPDATE;
             case DELIVERABLE -> Scope.DELIVERABLE_EDIT;
             case MILESTONE, CRITERION, CRITERION_LINK -> Scope.MILESTONE_UPDATE;

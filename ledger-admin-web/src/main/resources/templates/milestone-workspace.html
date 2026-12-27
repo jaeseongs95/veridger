@@ -1,5 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="recordCoverage" type="org.veridger.application.tests.RecordChecks.Coverage"*/-->
+<!--/*@thymesVar id="purposeChecks" type="java.util.List<org.veridger.application.tests.PurposeChecks.PurposeCheck>"*/-->
 <!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
 <!--/*@thymesVar id="beforeReleaseRules" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleItemView>"*/-->
@@ -8,6 +10,7 @@
 <!--/*@thymesVar id="caseSources" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
 <!--/*@thymesVar id="categories" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
 <!--/*@thymesVar id="dropped" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="coverage" type="org.veridger.application.tests.CoverageReads.MilestoneCoverage"*/-->
 <!--/*@thymesVar id="droppedCases" type="java.util.List<org.veridger.application.admin.MilestoneCasesTab.DroppedCase>"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.admin.console.MilestoneWorkspaceController.EditForm"*/-->
 <!--/*@thymesVar id="firstRow" type="java.lang.Long"*/-->
@@ -137,6 +140,37 @@
     </details>
   </section>
 
+  <section th:if="${recordCoverage != null}" id="milestone-record-coverage" class="card"
+           aria-labelledby="milestone-record-coverage-title">
+    <div class="card-header">
+      <h2 id="milestone-record-coverage-title" th:text="#{milestones.recordCoverage}">Record coverage</h2>
+      <a class="button secondary btn-sm" th:href="@{/coverage(project=${project},milestone=${milestone.name()})}" th:text="#{recordCoverage.title}">Record coverage</a>
+    </div>
+    <ul class="link-list">
+      <li th:each="k : ${recordCoverage.kinds()}">
+        <span th:text="#{'entity.' + ${k.kind().token()}}">Issue</span>
+        <th:block th:each="e : ${k.counts()}" th:if="${e.value > 0}">
+          <a th:href="@{/coverage(project=${project},milestone=${milestone.name()},kind=${k.kind().token()},standing=${e.key.name()})}"
+             th:text="|#{'coverage.standing.' + ${e.key.name()}} ${e.value}|">Checked 1</a>
+        </th:block>
+      </li>
+    </ul>
+  </section>
+
+  <section th:unless="${purposeChecks.isEmpty()}" id="milestone-purposes" class="card" aria-labelledby="milestone-purposes-title">
+    <div class="card-header">
+      <h2 id="milestone-purposes-title" th:text="#{milestones.purposes}">Purposes</h2>
+      <a class="button secondary btn-sm" th:href="@{/purposes(project=${project},milestone=${milestone.name()})}" th:text="#{milestones.purposes.open}">All purposes</a>
+    </div>
+    <ul class="link-list">
+      <li th:each="c : ${purposeChecks}">
+        <span th:text="#{'purposes.standing.' + ${c.standing().name()}}">No test</span>
+        <span class="cell-id" th:text="${c.purpose().id()}">P-0001</span>
+        <span th:text="${c.purpose().text()}">text</span>
+      </li>
+    </ul>
+  </section>
+
   <nav class="tab-row" data-tab-row th:attr="aria-label=#{milestones.contentTabs}">
     <a th:each="t : ${tabs}" th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${t.kind()})}"
        th:attr="aria-current=${t.kind() == kind} ? 'page'" th:text="|#{${'milestones.tabs.' + t.kind()}} ${t.count()}|">Issues 0</a>
@@ -153,20 +187,24 @@
         <input type="hidden" name="project" th:value="${project}">
         <input type="hidden" name="kind" th:value="${kind}">
         <th:block th:if="${kind != 'test_run'}">
-          <select name="view" aria-label="Show" th:aria-label="#{milestones.view}">
+          <label for="milestone-view" class="sr-only" th:text="#{milestones.view}">Show</label>
+          <select id="milestone-view" name="view">
             <option th:each="v : ${views}" th:value="${v.token()}" th:selected="${v.token() == view}"
                     th:text="#{${'milestones.view.' + v.token()}(${v.count()})}">Left 1</option>
           </select>
-          <input type="search" name="q" maxlength="200" autocomplete="off"
-                 th:placeholder="#{milestones.find}" aria-label="Number or title" th:aria-label="#{milestones.find}" th:value="${q}">
+          <label for="milestone-find" class="sr-only" th:text="#{milestones.find}">Number or title</label>
+          <input id="milestone-find" type="search" name="q" maxlength="200" autocomplete="off"
+                 th:placeholder="#{milestones.find}" th:value="${q}">
         </th:block>
         <th:block th:if="${kind == 'test_run'}">
-          <select name="runState" aria-label="State" th:aria-label="#{common.state}">
+          <label for="milestone-run-state" class="sr-only" th:text="#{common.state}">State</label>
+          <select id="milestone-run-state" name="runState">
             <option value="" th:text="#{milestones.runs.any.state}">State: all</option>
             <option th:each="s : ${runStates}" th:value="${s.name()}" th:text="${@labels.testRunState(s.name())}"
                     th:selected="${s.name() == shown.runState()}">PUBLISHED</option>
           </select>
-          <select name="runSource" aria-label="Source" th:aria-label="#{tests.runs.source}">
+          <label for="milestone-run-source" class="sr-only" th:text="#{tests.runs.source}">Source</label>
+          <select id="milestone-run-source" name="runSource">
             <option value="" th:text="#{milestones.runs.any.source}">Source: all</option>
             <option th:each="s : ${runSources}" th:value="${s.name()}" th:text="${@labels.testRunSource(s.name())}"
                     th:selected="${s.name() == shown.runSource()}">LOCAL</option>
@@ -185,6 +223,9 @@
         </th:block>
       </div>
     </div>
+    <th:block th:if="${kind == 'test_run' and coverage != null}">
+      <section th:replace="~{milestone-parts :: coverage(coverage=${coverage})}"></section>
+    </th:block>
     <p th:if="${kind == 'test_run'}" class="hint">
       <span th:text="#{milestones.runs.rule}">How the state of a case is chosen.</span>
       <span th:unless="${tests.ciCounted()}" th:text="#{milestones.runs.ciOff}">CI runs are not counted.</span>

@@ -29,7 +29,17 @@
 `rules-publish --dry-run`의 미리 보기에 있던 같은 필드와 초과한 프로젝트 필드, 이제 어디에서도 답하지 않는 오류 코드
 `RULES_LIMIT`, `GRANT_PRESET_LIMIT`, `TESTS_TOO_MANY_FILES`입니다. 거부된 테스트 파일의 문제 `TOO_MANY_CASES`도 그 상한과 함께
 없어집니다. 항목이 있어야 하는 목록이 비어 있으면 개수의 범위가 아니라 인자가 필요하다는 이유로 거부합니다. 남은 숫자는 크기나
-형식을 정하거나, 로그인하지 않고 닿을 수 있는 OAuth 클라이언트 동적 등록에 속합니다.
+형식을 정하거나, 로그인하지 않고 닿을 수 있는 것(OAuth 클라이언트 동적 등록) 또는 서버가 한 번에 담는 것(설정
+`ledger.mcp.max-sessions`와 프로젝트 하나의 대기 테스트 파일)에 속합니다. 작성자 한 명의 대기 테스트 파일 수와 호출자 한
+명의 MCP 세션 수에도 따로 상한이 없습니다. 설정 `ledger.tests.ingest.staged-per-author`는 계속 받지만 더는 읽지 않으며 지원 중단
+예정입니다.
+
+18.2.0은 소유자의 결정으로 테스트케이스를 연결하던 옛 방법도 바꿉니다. `ledger_link`의 연결 종류 `test_case_spec`,
+`ledger_test_case_save`와 `op=test_case_save`의 `spec_ids`, 배치 연산 `op=test_scope`, `ledger_tests`의 `scope` 보기와 그 선택자입니다.
+이제 연결 하나(`op=test_link`)가 케이스를 그것이 확인하는 어느 기록에든 연결하고, `links` 보기가 그것을 읽습니다. `migrate`는
+케이스와 명세의 기존 연결과 테스트 범위의 선택자를 모두 새 연결로 옮기므로 잃는 것이 없습니다.
+
+18.2.0은 소유자의 결정에 따라 첨부 키 폴더의 기본 위치를 설정 폴더 밖으로 옮깁니다. 설치기와 호스트 업데이터가 기존 설치의 폴더를 한 번 옮기며, `local.yaml`이 지정한 폴더는 그대로 둡니다([18.2.0에서 키 폴더가 옮겨집니다](operations.ko.md#1820에서-키-폴더가-옮겨집니다)).
 
 18.2.0의 테스트 어댑터는 테스트가 가진 만큼 케이스 번호, 부분, 시도 횟수를 적습니다. 18.1.1 이하의 서버는 테스트 하나에 케이스
 번호가 100개를 넘거나, 결과의 부분이 200개를 넘거나, 시도가 100번을 넘는 파일을 거부하므로 어댑터보다 서버를 먼저 업그레이드합니다.
@@ -94,7 +104,7 @@
 
 | 클라이언트 | 버전 확인 방법 | 주 버전이 다를 때 |
 |---|---|---|
-| 클라이언트 훅(`ledger-client-hook.jar`) | 서명된 증명 `_hostAttestation`이 서명 안에 훅의 릴리스를 담습니다 | 모든 읽기·쓰기·첨부 호출(서명 대상 46개 도구 전체)이 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다. 예전 형식의 증명도 같은 방식으로 거부됩니다 |
+| 클라이언트 훅(`ledger-client-hook.jar`) | 서명된 증명 `_hostAttestation`이 서명 안에 훅의 릴리스를 담습니다 | 모든 읽기·쓰기·첨부 호출(서명 대상 47개 도구 전체)이 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다. 예전 형식의 증명도 같은 방식으로 거부됩니다 |
 | `ledger-cli attachments-upload`와 `attachments-download` | 전송 요청마다 `X-Veridger-Client-Version` 헤더로 릴리스를 보냅니다 | 서버가 `code` `CLIENT_VERSION_UNSUPPORTED`와 `serverMajor`를 담아 `400`으로 응답하고, `ledger-cli`는 `CLIENT_VERSION_UNSUPPORTED`로 멈춥니다. 헤더가 없는 요청도 같은 방식으로 거부됩니다 |
 | `ledger-cli mcp-check` | 서버가 알리는 버전(`serverInfo.version`)과 비교합니다 | `CLIENT_VERSION_UNSUPPORTED`로 멈춥니다 |
 | `ledger-server-tool`(`migrate`, `setup`, 소유자 명령) | 서버 설치의 일부이며 자기 릴리스의 스키마와 정확히 같아야 합니다 | 시작 점검이 다른 릴리스의 스키마를 거부합니다. 서버와 함께 설치한 `ledger-server-tool.jar`를 실행합니다 |
@@ -109,7 +119,7 @@
 새 주 버전으로 올리는 순서: 서버를 먼저 업그레이드하고, 각 PC에 같은 주 버전의 클라이언트 훅과 `ledger-cli`를 설치한 뒤 새 세션을
 시작합니다.
 
-`18.x` 안에서는 `18.0.0` 이상의 클라이언트 훅이 서명 대상 46개 읽기·쓰기·첨부 도구 전체(`ledger_test_case_save` 포함 쓰기·세션 22종, 읽기 19종, 첨부 5종)에 서명하며, `17.x` 이하 훅은 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다.
+`18.x` 안에서는 `18.0.0` 이상의 클라이언트 훅이 자기 릴리스의 서명 대상 읽기·쓰기·첨부 도구에 서명합니다. `18.2.0` 훅은 47개 전체(`ledger_test_case_save` 포함 쓰기·세션 22종, 읽기 20종, 첨부 5종)에 서명하며, `18.2.0`에 새로 생긴 `ledger_review_guidelines`에는 이 훅이 필요하므로 훅을 서버와 함께 올립니다. `17.x` 이하 훅은 `CLIENT_VERSION_UNSUPPORTED`로 거부됩니다.
 
 ## 지원 중단
 

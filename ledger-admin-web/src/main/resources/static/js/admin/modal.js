@@ -290,8 +290,10 @@ export function closeModal(dialog, { force = false } = {}) {
 export function bindDialogBehavior(dialog) {
   if (dialog.dataset.modalBound === "true") { return; }
   dialog.dataset.modalBound = "true";
+  // what happens in a dialog inside this one (the confirmation that a card opens) is that dialog's own
+  const own = (event) => event.target instanceof Element && event.target.closest("dialog") === dialog;
   const markDirty = (event) => {
-    if (dialog.open && event.target instanceof Element && event.target.closest("form")) {
+    if (dialog.open && own(event) && event.target.closest("form")) {
       dialog.dataset.dirty = "true";
     }
   };
@@ -300,13 +302,14 @@ export function bindDialogBehavior(dialog) {
   // edits that are being sent are no unsaved edits, until the write turns out not to have been done
   let sentEdits = false;
   dialog.addEventListener("submit", (event) => {
-    if (event.defaultPrevented) { return; }
+    if (event.defaultPrevented || !own(event)) { return; }
     sentEdits = dialog.dataset.dirty === "true";
     delete dialog.dataset.dirty;
     const opener = dialogTriggers.get(dialog);
     sentFrom = opener ? { dialog: dialog.id, opener: nameOf(opener) } : null;
   });
-  dialog.addEventListener("veridger:write-failed", () => {
+  dialog.addEventListener("veridger:write-failed", (event) => {
+    if (!own(event)) { return; }
     if (sentEdits) { dialog.dataset.dirty = "true"; }
     sentEdits = false;
   });
@@ -464,7 +467,11 @@ export function connectModals(signal) {
   });
   listen("click", (event) => {
     const trigger = event.target.closest("[data-modal-open]");
-    if (trigger) { openFromTrigger(trigger); }
+    if (!trigger) { return; }
+    // a link to what its dialog holds opens the dialog only: the browser would go to the fragment, which is no place that takes
+    // the focus, and take the focus out of the dialog
+    if (trigger instanceof HTMLAnchorElement) { event.preventDefault(); }
+    openFromTrigger(trigger);
   });
 }
 
@@ -478,6 +485,8 @@ export function connectAutoOpen() {
     .filter((dialog) => !wasKept(dialog));
   autoOpenModals.forEach((dialog) => {
     openModal(dialog, openerOfRefused(dialog));
+    // the card of a record holds nothing typed: what a dialog inside it refused is that dialog's
+    if (dialog.matches(".card-dialog:not(.modal-dialog-sheet)")) { return; }
     if (dialog.querySelector('[data-refusal], [aria-invalid="true"]')) { dialog.dataset.dirty = "true"; }
   });
   sentFrom = null;

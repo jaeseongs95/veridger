@@ -28,7 +28,7 @@ public final class CommandClient {
 
     /** The commands that work on the computer of the agents and the sources; the others work on the installation of the server. */
     private static final Set<String> COMMANDS = Set.of("attachments-prepare", "attachments-send", "attachments-upload",
-            "attachments-download", "tests-convert", "tests-scan", "tests-upload", "tests-status", "tests-sync", "tests-migrate",
+            "attachments-download", "tests-convert", "tests-scan", "tests-coverage", "tests-upload", "tests-status", "tests-sync", "tests-migrate",
             "mcp-check");
     private static final String TESTS_MIGRATE = "tests-migrate";
     /** The steps of {@code tests-migrate} that work on the ledger database. */

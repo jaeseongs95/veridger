@@ -157,12 +157,18 @@ public sealed interface WriteResult {
     }
 
     /**
-     * A change of the test scope of an issue or a task: the selector added or taken away, the milestone whose linked cases it picks
-     * from, and how many cases the scope holds after it.
+     * A change of the links of a record to the test cases that check it: the link added, taken away or carried, the milestone that
+     * judges an issue or a task (null for the other records), and for an issue or a task how many cases its test scope holds after
+     * the change and how many it lost (0 for the other records).
      */
-    record TestScopeResult(WriteStatus status, String projectId, String entity, String id, String milestoneId,
-            String action, int selectorNo, int members, int left, long historyId, String author, String login)
+    record TestLinkResult(WriteStatus status, String projectId, String entity, String id, @Nullable String milestoneId,
+            String action, int linkNo, int members, int left, long historyId, String author, String login)
             implements WriteResult {
+    }
+
+    /** A purpose of a project proposed or changed: its id, and its state and version after the call. */
+    record PurposeResult(WriteStatus status, String projectId, String id, String state, long version, long historyId,
+            String author, String login) implements WriteResult {
     }
 
     /** A tag of the test cases of a project made or changed: its code, and its name, state and version after the call. */

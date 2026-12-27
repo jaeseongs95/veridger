@@ -46,8 +46,16 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
     public static final String TEST_GATE = "test_gate";
     /** Whether CI test runs count toward test gate satisfaction ({@code N} unless set). */
     public static final String TEST_CI_GATE = "test_ci_gate";
+    /**
+     * Whether completions and milestone closes need every record checked by its test cases, or waived ({@code N} unless set).
+     */
+    public static final String COVERAGE_GATE = "coverage_gate";
     /** Whether a sync that holds a test without a case number is refused ({@code N} unless set). */
     public static final String TEST_CASE_ID_REQUIRED = "test_case_id_required";
+    /** The least percentage of lines that the tests of a milestone should run, 1 to 100 (none unless set). */
+    public static final String COVERAGE_LINE_MIN = "coverage_line_min";
+    /** The least percentage of branches that the tests of a milestone should run, 1 to 100 (none unless set). */
+    public static final String COVERAGE_BRANCH_MIN = "coverage_branch_min";
     /** Work-rule enforcement mode of the project ({@code NONE}, {@code ACK}, {@code CHECK}; default {@code NONE}). */
     public static final String RULES_ENFORCE = "rules_enforce";
 

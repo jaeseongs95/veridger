@@ -134,7 +134,7 @@
       white-space: normal;
     }
 
-    td.cell-nowrap {
+    td.cell-tight {
       padding-inline: var(--space-2);
     }
   }

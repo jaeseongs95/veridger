@@ -34,6 +34,7 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.ValidationReason;
@@ -76,13 +77,13 @@ class UserTextInputTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7812")
     @Test
-    @DisplayName("the specifications of a new case are named by visible ids: a blank filler is a missing id, a control character is refused")
-    void specificationsOfACase() {
-        assertThat(TestCaseSpecs.ids(List.of("\u00A0P-S-0001 "))).containsExactly(SpecId.of("P-S-0001"));
-        assertThatThrownBy(() -> TestCaseSpecs.ids(List.of("P-S-0001", FILLER)))
-                .satisfies(refusal("spec_ids[1]", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> TestCaseSpecs.ids(List.of("P-S-0001\t")))
-                .satisfies(refusal("spec_ids[0]", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
+    @DisplayName("the record of a test link is named by a visible id: a blank filler is a missing id, a control character is refused")
+    void theRecordOfALink() {
+        assertThat(TestLinkOperation.owner("spec", "\u00A0P-S-0001 "))
+                .isEqualTo(new TestScopeRepository.Owner("SPEC", SpecId.of("P-S-0001").value()));
+        assertThatThrownBy(() -> TestLinkOperation.owner("spec", FILLER)).satisfies(refusal("id", ValidationReason.REQUIRED));
+        assertThatThrownBy(() -> TestLinkOperation.owner("spec", "P-S-0001\t"))
+                .satisfies(refusal("id", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7813")
@@ -90,8 +91,8 @@ class UserTextInputTest {
     @DisplayName("the merge target of a transition and the time of a case are left out when they show nothing and refused with a control character")
     void optionalFieldsOfATransitionAndACase() {
         TransitionOperation transition = new TransitionOperation(tools, mock(HistoryRepository.class), attachments,
-                mock(ReviewReversals.class), mock(WorkParticipants.class), mock(VerificationGate.class), mock(TestGate.class),
-                mock(WorkRuleCheckGate.class));
+                mock(ReviewReversals.class), mock(WorkParticipants.class), mock(CompletionGates.class), mock(CaseDemands.class),
+                mock(ItemChecks.class));
         assertThat(transition.prepare(transition(FILLER)).payload()).isEqualTo(transition.prepare(transition(null)).payload());
         assertThatThrownBy(() -> transition.prepare(transition("\t")))
                 .satisfies(refusal("merged_into", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009"));
@@ -150,11 +151,11 @@ class UserTextInputTest {
     @DisplayName("the console hands the texts of a test case on as they were typed, so that the save refuses a control character at an edge; a reason that shows nothing is the reason of the console")
     void consoleKeepsTheTypedTexts() {
         TestCaseSaveOperation saves = mock(TestCaseSaveOperation.class);
-        ConsoleTestCaseOperation console = new ConsoleTestCaseOperation(rows, saves, mock(LinkOperation.class),
+        ConsoleTestCaseOperation console = new ConsoleTestCaseOperation(rows, saves, mock(LinkOperation.class), mock(TestLinkOperation.class),
                 mock(TestMilestones.class), mock(TestCaseRepository.class), mock(CaseMilestones.class), history, CLOCK);
         OwnerIdentity owner = OwnerIdentity.of("token:owner");
         console.create(owner, new CreateCaseCommand("P1", "FUN", "T", null, "Purpose", null, null, "\u001Fstep", null, null, null, null,
-                Arrays.asList(FILLER, null, " UI ", "\u001FAPI"), null, null, "op-1"));
+                Arrays.asList(FILLER, null, " UI ", "\u001FAPI"), null, "op-1"));
         console.edit(owner, edit(FILLER));
 
         ArgumentCaptor<TestCaseSaveCommand> sent = ArgumentCaptor.forClass(TestCaseSaveCommand.class);

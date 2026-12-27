@@ -12,6 +12,7 @@ import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneWorkspaceScreens.CasesLinked;
 import org.veridger.application.admin.MilestoneTab;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
+import org.veridger.application.admin.WorkRuleScreens.SavedRule;
 import org.veridger.application.attachment.AttachmentLocations.Change;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
@@ -92,6 +93,16 @@ final class FlashKeys {
     static FlashMessage rulePublished(PublishResult result) {
         return new FlashMessage("rules.flash.published",
                 List.of(result.setCode(), result.setRevNo(), result.affectedProjects().size(), named(result.affectedProjects())));
+    }
+
+    /** A rule that took effect is told with its projects; one that was gathered is told as a saved draft. */
+    static FlashMessage ruleSaved(SavedRule saved) {
+        PublishResult published = saved.published();
+        return published == null ? FlashMessage.of("rules.flash.draftSaved") : rulePublished(published);
+    }
+
+    static FlashMessage ruleProposalDecided(@Nullable PublishResult published) {
+        return published == null ? FlashMessage.of("rules.flash.proposalDecided") : rulePublished(published);
     }
 
     static FlashMessage ruleReverted(RevertResult result) {

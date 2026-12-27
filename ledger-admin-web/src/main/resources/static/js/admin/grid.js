@@ -7,9 +7,9 @@
 // The width a column asks for comes from its content, measured in the font the page draws it with: the longest word that
 // must not be cut, a badge or a button kept whole, an id kept on one line, the buttons of an action column side by side, and
 // the space Tabulator puts around a header title and a cell. The grid sets the widths of its columns itself, so that they
-// fill it: the room left over is shared out, and a crowded grid on a desktop shrinks its columns in steps (an id may wrap,
-// then a row of buttons, and at last a word is broken onto two lines; a title, a badge and a button stay whole). The columns
-// that still do not fit are collapsed: their content moves, with its title, into a list under the cells of its row. A column
+// fill it: the room left over is shared out, and a crowded grid on a desktop shrinks its columns in steps (first a long word
+// of a long text is broken, then an id may wrap, then a row of buttons, and at last any word is broken onto two lines; a
+// title of a column, a badge and a button stay whole). The columns that still do not fit are collapsed: their content moves, with its title, into a list under the cells of its row. A column
 // the owner widens takes the room of the others. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom
 // level or a window size that changes the width of the grid lays the columns out again. The rows and the headers stay the
 // same elements then, so a focused button keeps its focus.
@@ -437,6 +437,7 @@ function limitsOf(wrap) {
   const ch = (name) => px(style.getPropertyValue(name));
   return {
     word: ch("--vg-word-max-ch"),
+    longWord: ch("--vg-long-word-ch"),
     token: ch("--vg-token-max-ch"),
     actions: ch("--vg-actions-max-ch"),
     column: ch("--vg-col-min-ch"),
@@ -446,8 +447,9 @@ function limitsOf(wrap) {
 
 /**
  * The widths of one column on a desktop, from the widest to the narrowest step: {@code base} (an id on one line, the buttons
- * side by side), {@code wordSafe} (no word, badge or switch is cut), {@code buttonsWrap} (the buttons of a row may wrap) and
- * {@code last} (a word of a cell may be broken onto two lines; what would be cut off instead, a word of the header, a badge, a
+ * side by side), {@code longWordsBreak} (a column of long texts may break a word longer than an ordinary one, so that the ids of
+ * the other columns stay whole), {@code wordSafe} (no word, badge or switch is cut; an id may wrap), {@code buttonsWrap} (the
+ * buttons of a row may wrap) and {@code last} (a word of a cell may be broken onto two lines; what would be cut off instead, a word of the header, a badge, a
  * button, a switch and a row of buttons that does not wrap, never is).
  */
 function columnWidths(spec, limits) {
@@ -468,12 +470,18 @@ function columnWidths(spec, limits) {
   }
   if (spec.hasToggle) { return unshrinking(base); }
   const last = Math.max(uncut, limits.column > 0 ? Math.min(buttonsWrap, cell(limits.column * content.zero)) : buttonsWrap);
-  return { base, wordSafe, buttonsWrap, last };
+  let longWordsBreak = wordSafe;
+  if (spec.isToken) {
+    longWordsBreak = base;
+  } else if (spec.isWide) {
+    longWordsBreak = Math.max(uncut, cell(cap(content.whole, limits.longWord)));
+  }
+  return { base, longWordsBreak, wordSafe, buttonsWrap, last };
 }
 
 /** The steps of a column that keeps {@code width}, down to {@code last} once the other columns have no more to give. */
 function unshrinking(width, last = width) {
-  return { base: width, wordSafe: width, buttonsWrap: width, last };
+  return { base: width, longWordsBreak: width, wordSafe: width, buttonsWrap: width, last };
 }
 
 function classify(th, sampleCells) {
@@ -641,7 +649,7 @@ function columnLayout(record, containerWidth) {
     add(wholeShares(readable, first));
     add(wholeShares(weights, -excess - first));
   } else {
-    for (const step of ["wordSafe", "buttonsWrap", "last"]) {
+    for (const step of ["longWordsBreak", "wordSafe", "buttonsWrap", "last"]) {
       excess = shrink(widths, columns.map(({ steps }) => steps[step]), excess);
     }
     // the first column alone in a grid that is narrower than it: it has the width of the grid
@@ -692,6 +700,8 @@ function placeContent(record, row) {
 function syncTableRoles(host) {
   const setRole = (selector, role) => host.querySelectorAll(selector).forEach((el) => el.setAttribute("role", role));
   host.setAttribute("role", "table");
+  // a table owns its rows by where they stand; Tabulator says so once more, as a grid would
+  host.removeAttribute("aria-owns");
   setRole(".tabulator-header, .tabulator-table", "rowgroup");
   setRole(".tabulator-header > *, .tabulator-header-contents, .tabulator-col-resize-handle, .tabulator-tableholder", "none");
   setRole(".tabulator-headers", "row");
@@ -1192,7 +1202,7 @@ function buildAttentionRowData(item, includeProject) {
     safeHref ? (item.title || item.id || "") : (item.title || ""));
   const nId = linkOrText("cell-id", safeHref, item.id || "");
 
-  const nEntity = cellContent("cell-nowrap");
+  const nEntity = cellContent("cell-tight");
   nEntity.appendChild(makeBadge(item.entityLabel || item.entity || ""));
 
   const nOwner = linkOrText("cell-owner", "", item.ownerLabel || "—");

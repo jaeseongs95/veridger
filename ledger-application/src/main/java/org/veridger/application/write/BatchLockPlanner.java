@@ -98,8 +98,8 @@ class BatchLockPlanner {
             }
         }
         Map<String, ProjectId> specProjects = new HashMap<>();
-        // A specification that another transaction moved meanwhile stays unpinned: nobody is authorized yet, so the refusal is
-        // left to its operation, which answers a caller without a grant there as it does for an id that no record has.
+        // A specification or a task that another transaction moved meanwhile stays unpinned: nobody is authorized yet, so the
+        // refusal is left to its operation, which answers a caller without a grant there as it does for an id that no record has.
         List<SpecId> movedAway = new ArrayList<>();
         for (SpecId s : specIds) {
             ProjectId expected = hierarchySpecs.get(s);
@@ -115,14 +115,16 @@ class BatchLockPlanner {
                     }
                 }
             } else {
-                specProjects.put(s.value(), rows.pinSpec(s));
+                rows.tryPinSpec(s).ifPresentOrElse(project -> specProjects.put(s.value(), project), () -> movedAway.add(s));
             }
         }
         movedAway.forEach(specIds::remove);
         Map<String, ProjectId> taskProjects = new HashMap<>();
+        List<TaskId> movedTasks = new ArrayList<>();
         for (TaskId t : taskIds) {
-            taskProjects.put(t.value(), rows.pinTask(t));
+            rows.tryPinTask(t).ifPresentOrElse(project -> taskProjects.put(t.value(), project), () -> movedTasks.add(t));
         }
+        movedTasks.forEach(taskIds::remove);
 
         // Phase 1.5: collect all (project, scope) targets after Phase 1 pins and lock live grants once in canonical order
         List<Set<Target>> targetsByOp = collectGrantTargets(ops, issueProjects, specProjects, taskProjects);
@@ -180,20 +182,13 @@ class BatchLockPlanner {
                 discoverMilestoneItems(project, m, issueIds, specIds, taskIds);
             });
             case BatchOpInput.RecordVerification v -> discoverVerification(v, projectIds, issueIds, specIds, taskIds);
-            // a test scope, tag, or case save writes under the row of its project
-            case BatchOpInput.TestScope t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            // a test link, tag, or case save writes under the row of its project
+            case BatchOpInput.TestLink t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestTag t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
-            case BatchOpInput.TestCaseSave tc -> {
-                projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
-                specIds(tc).forEach(raw -> BatchMilestonePins.given(raw).ifPresent(id -> addSpecIfPresent(id, specIds)));
-            }
+            case BatchOpInput.Purpose p -> projectId(p.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            case BatchOpInput.TestCaseSave tc ->
+                    projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
         }
-    }
-
-    /** The specifications that a new case is linked to, as given. */
-    private static List<String> specIds(BatchOpInput.TestCaseSave tc) {
-        return tc.specIds() == null ? List.of()
-                : tc.specIds().stream().filter(Objects::nonNull).map(Objects::requireNonNull).toList();
     }
 
     /**
@@ -287,7 +282,7 @@ class BatchLockPlanner {
             }
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE -> {
             }
         }
     }
@@ -307,7 +302,7 @@ class BatchLockPlanner {
             case TASK -> addTaskIfPresent(t.id(), taskIds);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE -> {
             }
         }
     }
@@ -349,10 +344,6 @@ class BatchLockPlanner {
             }
             case ISSUE_RULE -> addIssueIfPresent(l.a(), issueIds);
             case TEST_CASE_MILESTONE -> findCaseProject(l.a()).ifPresent(projectIds::add);
-            case TEST_CASE_SPEC -> {
-                findCaseProject(l.a()).ifPresent(projectIds::add);
-                addSpecIfPresent(l.b(), specIds);
-            }
         }
     }
 
@@ -392,17 +383,14 @@ class BatchLockPlanner {
                         .ifPresent(p -> targets.addAll(MilestoneLinks.from(m).targets(p, m)));
                 case BatchOpInput.RecordVerification v -> projectId(v.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.VERIFICATION_REC)));
-                case BatchOpInput.TestScope t -> projectId(t.projectId())
+                case BatchOpInput.TestLink t -> projectId(t.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
                 case BatchOpInput.TestTag t -> projectId(t.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
+                case BatchOpInput.Purpose pu -> projectId(pu.projectId())
+                        .ifPresent(p -> targets.add(new Target(p, Scope.SPEC_CREATE)));
                 case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId())
-                        .ifPresent(p -> {
-                            targets.add(new Target(p, Scope.TEST_SYNC));
-                            if (!specIds(tc).isEmpty()) {
-                                targets.add(new Target(p, Scope.SPEC_UPDATE));
-                            }
-                        });
+                        .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
             }
             targetsByOp.add(targets);
         }
@@ -429,7 +417,7 @@ class BatchLockPlanner {
                         case TASK -> taskProjects.put(s.id(), p);
                         case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK,
                                 ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                                TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                                TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE -> {
                         }
                     }
                 }
@@ -449,7 +437,7 @@ class BatchLockPlanner {
                 case TASK -> taskProjects.put(s.id(), dest);
                 case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK,
                         ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
-                        TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
+                        TEST_SCOPE, TEST_TAG, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE -> {
                 }
             }
         }
@@ -464,7 +452,7 @@ class BatchLockPlanner {
             case TASK -> resolveTaskProject(id, taskProjects);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 Optional.empty();
         };
     }
@@ -530,10 +518,6 @@ class BatchLockPlanner {
                     .ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
             case TEST_CASE_MILESTONE -> resolveCaseProject(l.a())
                     .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
-            case TEST_CASE_SPEC -> {
-                resolveCaseProject(l.a()).ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
-                resolveSpecProject(l.b(), specProjects).ifPresent(p -> targets.add(new Target(p, Scope.SPEC_UPDATE)));
-            }
         }
     }
 

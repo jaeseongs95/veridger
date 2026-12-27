@@ -8,32 +8,53 @@
 <!--/*@thymesVar id="statusForm" type="org.veridger.application.admin.DetailScreens.StatusForm"*/-->
 <!--/*@thymesVar id="statusFormFailed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="statusOperationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.TestsCards.TestsCardView"*/-->
 <!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
 <body>
-<!--/* The summary action card and state-change sheet/dialog on a detail page. Model: statusChoices, statusOperationKey, statusForm, and formErrorCode after a refusal. */-->
-<div th:fragment="panel" th:remove="tag"
+<!--/* The state of a page that opens its cards from the header (record-cards.html): the card is a dialog of its own, which opens
+       when the record has no state to move to; the sheet of the change opens from the header. Without the script both follow the
+       main content. Model: statusOperationKey, statusForm, and formErrorCode after a refusal. The caller names choices: a
+       parameter in th:fragment would have no type. */-->
+<div th:fragment="cards" th:remove="tag">
+  <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+  <dialog id="card-state" class="modal-dialog card-dialog" aria-labelledby="card-state-title"
+          th:attr="data-open-on-load=${statusFormFailed != null and #lists.isEmpty(choices.targets())}">
+    <div th:replace="~{record-cards :: cardHeader('card-state-title', #{status.title})}"></div>
+    <div class="modal-body">
+      <th:block th:replace="~{status-panel :: stateCard(choices=${choices}, opener=false)}"></th:block>
+    </div>
+  </dialog>
+  <th:block th:replace="~{status-panel :: stateSheet(choices=${choices}, dialogClass='card-dialog')}"></th:block>
+</div>
+
+<!--/* the card of the state; opener: whether it has the button that opens the sheet (else the page header has it) */-->
+<section th:fragment="stateCard" id="status-change" class="card status-summary-card"
+         th:with="reloadHref=${choices.entity() == 'issue'} ? @{/issues/{id}(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/detail(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/detail(id=${choices.id()})} : (@{/adrs/{id}(id=${choices.id()})})))">
+  <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+  <!--/*@thymesVar id="opener" type="java.lang.Boolean"*/-->
+  <div class="card-header">
+    <h2 th:text="#{status.title}">Change the state</h2>
+    <span class="badge" th:data-state="${choices.state()}" th:text="${@labels.historyState(choices.entity(), choices.state())}">Open</span>
+  </div>
+  <p th:if="${choices.reopen() != null}" class="hint" th:text="#{status.verified(${@labels.historyState(choices.entity(), choices.reopen())})}">Verified.</p>
+  <p th:if="${#lists.isEmpty(choices.targets())}" class="hint" th:text="#{status.none}">No other state.</p>
+  <!--/* without a state to move to there is no dialog that could show why the move was refused */-->
+  <th:block th:if="${#lists.isEmpty(choices.targets()) and statusFormFailed != null and formErrorDetail != null}">
+    <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
+  </th:block>
+  <div th:if="${opener and !#lists.isEmpty(choices.targets())}" class="status-summary-actions">
+    <button type="button" id="status-open-sheet" data-modal-open="modal-status-change" th:text="#{status.openSheet}">Change state</button>
+  </div>
+</section>
+
+<!--/* the sheet that changes the state; dialogClass is added to its classes */-->
+<dialog th:fragment="stateSheet" th:unless="${#lists.isEmpty(choices.targets())}" id="modal-status-change"
+          class="modal-dialog modal-dialog-sheet" th:classappend="${dialogClass}" aria-labelledby="modal-status-change-title"
+          th:attr="data-open-on-load=${statusFormFailed != null ? 'true' : 'false'}"
           th:with="action=${choices.entity() == 'issue'} ? @{/issues/{id}/status(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/status(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/status(id=${choices.id()})} : (@{/adrs/{id}/status(id=${choices.id()})}))),
                    reloadHref=${choices.entity() == 'issue'} ? @{/issues/{id}(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/detail(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/detail(id=${choices.id()})} : (@{/adrs/{id}(id=${choices.id()})})))">
   <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
-  <section id="status-change" class="card status-summary-card">
-    <div class="card-header">
-      <h2 th:text="#{status.title}">Change the state</h2>
-      <span class="badge" th:data-state="${choices.state()}" th:text="${@labels.historyState(choices.entity(), choices.state())}">Open</span>
-    </div>
-    <p th:if="${choices.reopen() != null}" class="hint" th:text="#{status.verified(${@labels.historyState(choices.entity(), choices.reopen())})}">Verified.</p>
-    <p th:if="${#lists.isEmpty(choices.targets())}" class="hint" th:text="#{status.none}">No other state.</p>
-    <!--/* without a state to move to there is no dialog that could show why the move was refused */-->
-    <th:block th:if="${#lists.isEmpty(choices.targets()) and statusFormFailed != null and formErrorDetail != null}">
-      <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
-    </th:block>
-    <div th:unless="${#lists.isEmpty(choices.targets())}" class="status-summary-actions">
-      <button type="button" id="status-open-sheet" data-modal-open="modal-status-change" th:text="#{status.openSheet}">Change state</button>
-    </div>
-  </section>
-
-  <dialog th:unless="${#lists.isEmpty(choices.targets())}" id="modal-status-change"
-          class="modal-dialog modal-dialog-sheet" aria-labelledby="modal-status-change-title"
-          th:attr="data-open-on-load=${statusFormFailed != null ? 'true' : 'false'}">
+  <!--/*@thymesVar id="dialogClass" type="java.lang.String"*/-->
     <div class="modal-header">
       <div class="modal-title-group">
         <h2 id="modal-status-change-title" th:text="#{status.title}">Change the state</h2>
@@ -61,11 +82,11 @@
           <li><a href="#status-waiver" th:text="#{status.refused.waive}">Give a waiver reason and try again</a></li>
         </ul>
       </div>
-      <div th:if="${statusFormFailed != null and formErrorCode == 'TESTS_INCOMPLETE'}" id="status-tests-refused"
-           tabindex="-1" th:with="formErrorDetail=#{status.tests.refused.title}">
+      <div th:if="${statusFormFailed != null and (formErrorCode == 'TESTS_INCOMPLETE' or formErrorCode == 'CASES_NOT_RETURNED')}" id="status-tests-refused"
+           tabindex="-1" th:with="formErrorDetail=${formErrorCode == 'CASES_NOT_RETURNED'} ? #{status.tests.askedBack} : #{status.tests.refused.title}">
         <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
         <ul class="plain-list">
-          <li><a th:href="@{#tests-card}" th:text="#{status.tests.refused.view}">Review the test scope</a></li>
+          <li><a th:href="@{#tests-card}" data-modal-open="card-tests" data-keep-parent="true" th:text="#{status.tests.refused.view}">Review the test scope</a></li>
           <li><a href="#status-tests-waiver" th:text="#{status.tests.refused.waive}">Give a test waiver reason and try again</a></li>
         </ul>
       </div>
@@ -76,7 +97,7 @@
           <li><a href="#status-rules-waiver" th:text="#{status.rules.refused.waive}">Give a rule waiver reason and try again</a></li>
         </ul>
       </div>
-      <th:block th:if="${statusFormFailed != null and formErrorDetail != null and formErrorCode != 'VERIFICATION_REQUIRED' and formErrorCode != 'TESTS_INCOMPLETE' and formErrorCode != 'RULES_UNCHECKED'}">
+      <th:block th:if="${statusFormFailed != null and formErrorDetail != null and formErrorCode != 'VERIFICATION_REQUIRED' and formErrorCode != 'TESTS_INCOMPLETE' and formErrorCode != 'CASES_NOT_RETURNED' and formErrorCode != 'RULES_UNCHECKED'}">
         <div th:replace="~{fragments :: refusal(${reloadHref})}"></div>
       </th:block>
       <form id="status-change-form" method="post" th:action="${action}" class="form-wide" data-spa-anchor="status-change">
@@ -99,7 +120,7 @@
         <p th:if="${choices.testsBlocked()}" id="status-tests-note" class="alert alert-warning status-verification-note"
            aria-live="polite" th:attr="data-completion-state=${choices.completion()}"
            th:hidden="${statusForm == null or statusForm.to() != choices.completion()}"
-           th:text="${choices.testsMembers() == 0} ? #{status.tests.emptyScope} : #{status.tests.unmet(${choices.testsUnmet()}, ${choices.testsMembers()})}">Unmet test cases.</p>
+           th:text="${testsCard != null and testsCard.owes()} ? #{status.tests.askedBack} : (${choices.testsMembers() == 0} ? #{status.tests.emptyScope} : #{status.tests.unmet(${choices.testsUnmet()}, ${choices.testsMembers()})})">Unmet test cases.</p>
         <div th:if="${ruleCheckWarning != null}" id="status-rules-note" class="alert alert-warning"
              aria-live="polite" th:attr="data-completion-state=${ruleCheckCompletion}"
              th:hidden="${statusForm == null or statusForm.to() != ruleCheckCompletion}">
@@ -160,7 +181,6 @@
         </div>
       </form>
     </div>
-  </dialog>
-</div>
+</dialog>
 </body>
 </html>

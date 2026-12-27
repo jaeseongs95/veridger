@@ -133,7 +133,7 @@ class GrantAndDeliverableEdgeTest {
         AttachmentPanels panels = mock(AttachmentPanels.class);
         DeliverableScreens screens = new DeliverableScreens(choices, deliverables, pageSessions, panels);
         DeliverableView view = new DeliverableView(5L, "TEST", "ref-1", null, "ran", null, null, null, null, "claude:a", NOW);
-        when(deliverables.deliverable("5")).thenReturn(new DeliverableDetail("task", "PRJ-T-0001", null, "t", view));
+        when(deliverables.deliverable("5")).thenReturn(new DeliverableDetail("task", "PRJ-T-0001", null, "t", view, List.of()));
         when(pageSessions.of(any())).thenReturn(List.of());
 
         PageModel page = screens.deliverable("5");

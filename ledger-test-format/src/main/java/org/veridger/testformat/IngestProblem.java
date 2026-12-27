@@ -44,6 +44,14 @@ public enum IngestProblem {
     NO_HEADER,
     /** A second header. */
     HEADER_TWICE,
+    /** A second line with a code coverage. */
+    COVERAGE_TWICE,
+    /** The file is none of the coverage reports that are read: JaCoCo XML, coverage.py XML (Cobertura) or lcov. */
+    NOT_COVERAGE,
+    /** A line of a coverage report does not say what its format has there. */
+    BAD_COVERAGE,
+    /** The coverage reports measure no line. */
+    NO_LINES,
     /** A line of an unknown {@code kind}. */
     UNKNOWN_KIND,
     /** A line names a project: the project is given by the call, never by the file. */

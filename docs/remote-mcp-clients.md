@@ -220,8 +220,11 @@ backup that holds the database (see [Back up and restore](operations.md#back-up-
 
 ## Attachments from a remote client
 
-The attachment commands of `ledger-cli` run on a PC with the client hook. A remote client that cannot run them uploads files with
-`artifact_chunk` only if the owner sets `ledger.attachments.transfer.mcp-chunks` to `true`; otherwise it is refused with
+A remote client needs no `ledger-cli` for its evidence. It gives a text to `artifact_begin` in one call, and where its environment may
+reach the MCP host name (add it to the allow list of the environment), it sends files with one plain `PUT` each. The steps are in
+[attachments](mcp.md). Sending files needs `ledger.attachments.transfer.url`, which `--mcp-host` sets.
+
+A client without any HTTP path to the server sends file bytes with `artifact_chunk` only if the owner sets `ledger.attachments.transfer.mcp-chunks` to `true`; otherwise it is refused with
 `ARTIFACT_MCP_CHUNK_DISABLED`.
 
 ## Troubleshooting

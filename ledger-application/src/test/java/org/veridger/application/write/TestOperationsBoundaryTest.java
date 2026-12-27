@@ -47,18 +47,23 @@ import org.veridger.application.write.ConsoleTestCaseOperation.CreateCaseCommand
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestResultsCommand.UploadInput;
 import org.veridger.apptest.TestCases;
+import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.PurposeRepository;
+import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestCaseRepository;
-import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestIngestRepository;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestTagRepository;
 import org.veridger.database.repository.UploadStagingRepository;
+import org.veridger.database.repository.WorkRuleReadRepository;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
@@ -83,6 +88,7 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelector;
 import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
@@ -240,7 +246,7 @@ class TestOperationsBoundaryTest {
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.PURGED, null, null, AUTHOR.value(), NOW, NOW);
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(pubSame));
         when(ingests.ofRun("P1", "ACME-TR-0002")).thenReturn(Optional.of(purgedFile));
-        when(standings.of("P1", "M1")).thenReturn(Map.of());
+        when(standings.tally("P1", "M1")).thenReturn(TestTally.EMPTY);
         assertThat(prepBegin.execute().apply(ctx()).replayed()).isTrue();
 
         // OPEN run with PURGED ingest -> refused as TEST_RUN_KEY_REUSED!
@@ -299,16 +305,20 @@ class TestOperationsBoundaryTest {
         final MilestoneRepository milestoneRows = mock(MilestoneRepository.class);
         final TestCaseRepository catalog = mock(TestCaseRepository.class);
         final TestScopeRepository scopes = mock(TestScopeRepository.class);
-        final TestScopeOperation operation;
+        final TestLinkOperation operation;
 
         ScopeBench() {
             TestScopes scoping = mock(TestScopes.class);
-            operation = new TestScopeOperation(new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class),
-                    CLOCK), milestones, milestoneRows, catalog, new TestTags(mock(TestTagRepository.class)), scopes, scoping,
-                    new CaseMilestones(catalog, mock(TestRunRepository.class), mock(TestMilestonePin.class), milestoneRows, scoping,
-                            mock(TestStandings.class)));
+            WriteTools tools = new WriteTools(gate, mock(ReceiptService.class), rows, mock(HistoryWriter.class), CLOCK);
+            NewLinks newLinks = new NewLinks(tools, catalog, new TestTags(mock(TestTagRepository.class)), scopes);
+            LinkSubjects subjects = new LinkSubjects(tools, mock(IssueCaseRepository.class), mock(AdrRepository.class),
+                    mock(WorkRuleReadRepository.class), mock(WorkRuleAckGate.class), mock(PurposeRepository.class));
+            CaseMilestones caseMilestones = new CaseMilestones(catalog, mock(TestRunRepository.class),
+                    mock(TestMilestonePin.class), milestoneRows, scoping, mock(TestStandings.class));
+            operation = new TestLinkOperation(tools, milestones, scopes, mock(TestItemRepository.class), subjects, newLinks,
+                    new ScopeLinkChange(tools, milestones, milestoneRows, scopes, scoping, caseMilestones, newLinks));
             when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
-            when(scopes.selectors(OWNER)).thenReturn(List.of());
+            when(scopes.links("P1", OWNER)).thenReturn(List.of());
             issueOf("P1");
         }
 
@@ -323,21 +333,21 @@ class TestOperationsBoundaryTest {
                     new MilestoneRepository.Stored("M1", "1.0", null, status, 1, 0L)));
         }
 
-        void run(TestScopeCommand command) {
+        void run(TestLinkCommand command) {
             operation.prepare(command).execute().apply(ctx());
         }
 
         /** Adds the case ACME-TC-UNIT-0001 to the scope of the issue in the milestone M1. */
         void addTheCase() {
-            run(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", "M1", null, "   ", "CASE",
-                    " ACME-TC-UNIT-0001 ", null, null));
+            run(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", "M1", null, "   ", "CASE",
+                    " ACME-TC-UNIT-0001 ", null, null, null));
         }
     }
 
     /** A rule of the scope of the issue ACME-I-0001. */
-    private static TestScopeRepository.Selector rule(int number, String milestone, TestPatternKind kind, String pattern) {
-        return new TestScopeRepository.Selector("P1", "ISSUE", "ACME-I-0001", number, milestone, TestSelectorMode.INCLUDE, kind,
-                pattern, AUTHOR.value(), NOW);
+    private static TestScopeRepository.Link rule(int number, String milestone, TestPatternKind kind, String pattern) {
+        return new TestScopeRepository.Link("P1", "ISSUE", "ACME-I-0001", number, milestone, TestSelectorMode.INCLUDE, kind,
+                pattern, null, null, null, null, AUTHOR.value(), NOW);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7743")
@@ -345,40 +355,40 @@ class TestOperationsBoundaryTest {
     @DisplayName("a test scope command that lacks a value, holds a wrong one or one of the other action is refused with the name of the field")
     void wrongScopeCommandsAreRefused() {
         ScopeBench bench = new ScopeBench();
-        record BadScope(TestScopeCommand cmd, String path, ValidationReason reason, String... args) {
+        record BadScope(TestLinkCommand cmd, String path, ValidationReason reason, String... args) {
         }
         List<BadScope> badScopeCmds = List.of(
-                new BadScope(new TestScopeCommand("op", "P1", "   ", "ACME-I-0001", "add", null, null, null, "TAG", "a", null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "   ", "ACME-I-0001", "add", null, null, null, "TAG", "a", null, null, null),
                         "entity", ValidationReason.REQUIRED),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "   ", "add", null, null, null, "TAG", "a", null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "   ", "add", null, null, null, "TAG", "a", null, null, null),
                         "id", ValidationReason.REQUIRED),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", null, null, null, null, "TAG", "a", null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", null, null, null, null, "TAG", "a", null, null, null),
                         "action", ValidationReason.UNKNOWN_VALUE, ""),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a", 1, null),
-                        "selector_no", ValidationReason.EXISTS_ONLY_FOR, "remove"),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, null, "a", null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a", null, 1, null),
+                        "link_no", ValidationReason.EXISTS_ONLY_FOR, "remove, carry"),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, null, "a", null, null, null),
                         "kind", ValidationReason.REQUIRED),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "   ", "a", null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "   ", "a", null, null, null),
                         "kind", ValidationReason.REQUIRED),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "PREFIX", "pkg.", null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "PREFIX", "pkg.", null, null, null),
                         "kind", ValidationReason.UNKNOWN_VALUE, "PREFIX"),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", "pkg.A.t1()", null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", "pkg.A.t1()", null, null, null),
                         "pattern", ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", null, null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "CASE", null, null, null, null),
                         "pattern", ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KIND", "unit", null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KIND", "unit", null, null, null),
                         "pattern", ValidationReason.TEST_CASE_KIND_FORMAT),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a".repeat(201), null, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "TAG", "a".repeat(201), null, null, null),
                         "pattern", ValidationReason.MUST_BE_AT_MOST_CHARS, "200"),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, null),
-                        "selector_no", ValidationReason.REQUIRED),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, 0, null),
-                        "selector_no", ValidationReason.MUST_BE_POSITIVE),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, "p", 1, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, null, null),
+                        "link_no", ValidationReason.REQUIRED),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, 0, null),
+                        "link_no", ValidationReason.MUST_BE_POSITIVE),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, "p", null, 1, null),
                         "pattern", ValidationReason.EXISTS_ONLY_FOR, "add"),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, "TAG", null, 1, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, "TAG", null, null, 1, null),
                         "kind", ValidationReason.EXISTS_ONLY_FOR, "add"),
-                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, "INCLUDE", null, null, 1, null),
+                new BadScope(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, "INCLUDE", null, null, null, 1, null),
                         "mode", ValidationReason.EXISTS_ONLY_FOR, "add"));
         for (BadScope bad : badScopeCmds) {
             assertValidation(() -> bench.operation.prepare(bad.cmd()), bad.path(), bad.reason(), bad.args());
@@ -399,16 +409,16 @@ class TestOperationsBoundaryTest {
         assertThatThrownBy(bench::addTheCase).satisfies(failedWith(TransitionCode.MILESTONE_NOT_ACTIVE, "1.0", "CLOSED"));
 
         bench.milestoneOfTheIssue(MilestoneStatus.ACTIVE);
-        when(bench.scopes.selectors(ScopeBench.OWNER)).thenReturn(List.of(rule(1, "M2", TestPatternKind.KIND, "UNIT")));
+        when(bench.scopes.links("P1", ScopeBench.OWNER)).thenReturn(List.of(rule(1, "M2", TestPatternKind.KIND, "UNIT")));
         assertThatThrownBy(bench::addTheCase)
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "1.0"));
 
-        when(bench.scopes.selectors(ScopeBench.OWNER)).thenReturn(List.of());
+        when(bench.scopes.links("P1", ScopeBench.OWNER)).thenReturn(List.of());
         when(bench.milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of());
-        assertThatThrownBy(() -> bench.run(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
-                "KIND", "UNIT", null, null)))
+        assertThatThrownBy(() -> bench.run(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
+                "KIND", "UNIT", null, null, null)))
                 .satisfies(refusal("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, "-"));
-        verify(bench.scopes, never()).insertSelector(any());
+        verify(bench.scopes, never()).insertLink(any());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8303")
@@ -417,9 +427,9 @@ class TestOperationsBoundaryTest {
     void aRuleNamesACaseThatExists() {
         ScopeBench bench = new ScopeBench();
         bench.milestoneOfTheIssue(MilestoneStatus.ACTIVE);
-        when(bench.scopes.selectors(ScopeBench.OWNER)).thenReturn(IntStream.rangeClosed(1, 500)
+        when(bench.scopes.links("P1", ScopeBench.OWNER)).thenReturn(IntStream.rangeClosed(1, 500)
                 .mapToObj(no -> rule(no, "M1", TestPatternKind.CASE, "ACME-TC-UNIT-1%03d".formatted(no))).toList());
-        when(bench.scopes.nextSelectorNo(ScopeBench.OWNER)).thenReturn(501);
+        when(bench.scopes.nextLinkNo("P1", ScopeBench.OWNER)).thenReturn(501);
         when(bench.catalog.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.empty());
         assertThatThrownBy(bench::addTheCase).isInstanceOfSatisfying(LookupException.class,
                 e -> assertThat(e.args()).containsExactly("test_case", "ACME-TC-UNIT-0001"));
@@ -427,7 +437,7 @@ class TestOperationsBoundaryTest {
         when(bench.catalog.findCase("P1", "ACME-TC-UNIT-0001"))
                 .thenReturn(Optional.of(TestCases.active("ACME-TC-UNIT-0001", "P1")));
         bench.addTheCase();
-        verify(bench.scopes).insertSelector(rule(501, "M1", TestPatternKind.CASE, "ACME-TC-UNIT-0001"));
+        verify(bench.scopes).insertLink(rule(501, "M1", TestPatternKind.CASE, "ACME-TC-UNIT-0001"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8304")
@@ -437,10 +447,10 @@ class TestOperationsBoundaryTest {
         ScopeBench bench = new ScopeBench();
         bench.milestoneOfTheIssue(MilestoneStatus.ACTIVE);
 
-        assertThatThrownBy(() -> bench.run(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", "M1", null, null,
-                null, null, 99, null))).isInstanceOfSatisfying(LookupException.class, e -> {
+        assertThatThrownBy(() -> bench.run(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "remove", "M1", null, null,
+                null, null, null, 99, null))).isInstanceOfSatisfying(LookupException.class, e -> {
                     assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
-                    assertThat(e.args()).containsExactly("test_selector", "ACME-I-0001#99");
+                    assertThat(e.args()).containsExactly("test_link", "ACME-I-0001#99");
                 });
     }
 
@@ -473,18 +483,19 @@ class TestOperationsBoundaryTest {
         TestScopes chosen = scopesOn(rules);
         TestCaseRepository.Case active = TestCases.active("ACME-TC-UNIT-0001", "P1");
         TestScopeRepository.Owner task = new TestScopeRepository.Owner("TASK", "ACME-T-0001");
-        when(rules.selectorsOfMilestone("P1", "M1"))
+        when(rules.linksOfMilestone("P1", "M1"))
                 .thenReturn(Map.of(task, List.of(rule(1, "M1", TestPatternKind.KIND, "UNIT"))));
 
         chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), true);
         verify(rules).addMember(task, "P1", "M1", "ACME-TC-UNIT-0001");
+        when(rules.ownersOfCases("P1", List.of("ACME-TC-UNIT-0001"))).thenReturn(Map.of("ACME-TC-UNIT-0001", List.of(task)));
         chosen.updateCaseInMilestone("P1", "M1", active, Set.of(), false);
         verify(rules).removeMember(task, "ACME-TC-UNIT-0001");
     }
 
     private static ConsoleTestCaseOperation consoleOn(TestCaseSaveOperation saves) {
         TestCaseRepository cases = mock(TestCaseRepository.class);
-        return new ConsoleTestCaseOperation(mock(Rows.class), saves, mock(LinkOperation.class), mock(TestMilestones.class), cases,
+        return new ConsoleTestCaseOperation(mock(Rows.class), saves, mock(LinkOperation.class), mock(TestLinkOperation.class), mock(TestMilestones.class), cases,
                 new CaseMilestones(cases, mock(TestRunRepository.class), mock(TestMilestonePin.class),
                         mock(MilestoneRepository.class), mock(TestScopes.class), mock(TestStandings.class)),
                 mock(HistoryWriter.class), CLOCK);
@@ -505,7 +516,7 @@ class TestOperationsBoundaryTest {
         TestCaseSaveOperation saves = mock(TestCaseSaveOperation.class);
 
         consoleOn(saves).create(OwnerIdentity.of("admin"), new CreateCaseCommand("P1", "MANUAL", "T1", null, "Purpose", null,
-                null, null, null, null, null, null, Arrays.asList(" ", null, "SMOKE"), List.of(), List.of(), "op-create-1"));
+                null, null, null, null, null, null, Arrays.asList(" ", null, "SMOKE"), List.of(), "op-create-1"));
 
         verify(saves).runAsConsole(assertArg(saved -> assertThat(saved.tags()).containsExactly("SMOKE")));
     }
@@ -535,10 +546,14 @@ class TestOperationsBoundaryTest {
                     List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"),
                             ProjectAttrValue.ofText(ProjectAttrDef.TEST_GATE, "Y"))));
             TestScopeRepository scopes = mock(TestScopeRepository.class);
-            when(scopes.selectors(ScopeBench.OWNER)).thenReturn(List.of(rule(1, "M1", TestPatternKind.KIND, "UNIT")));
+            when(scopes.links("P1", ScopeBench.OWNER)).thenReturn(List.of(rule(1, "M1", TestPatternKind.KIND, "UNIT")));
             when(scopes.members(ScopeBench.OWNER)).thenReturn(Set.of());
-            gate = new TestGate(attributes, scopes, mock(TestStandings.class), pin, mock(ReviewReversals.class),
-                    mock(TestCompletionWaiverRepository.class), CLOCK);
+            // the issue is in the milestone that its links read
+            MilestoneRepository milestones = mock(MilestoneRepository.class);
+            when(milestones.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of(
+                    new MilestoneRepository.Stored("M1", "1.0", null, MilestoneStatus.ACTIVE, 1, 0L)));
+            gate = new TestGate(attributes, scopes, mock(TestCaseRepository.class), milestones, mock(TestStandings.class), pin, mock(ReviewReversals.class),
+                    mock(TestCaseDemandRepository.class), mock(TestScopeDropRepository.class));
         }
 
         private static ProjectAttrDef flag(String code, int position) {
@@ -597,22 +612,20 @@ class TestOperationsBoundaryTest {
     @DisplayName("a value of a control character is refused for that character in every field of a test scope, a milestone and a staged file, not taken for one that was left out")
     void aControlCharacterIsNoMissingValue() {
         TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
-        TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestScopeOperation scope = new TestScopeOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
-                mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(MilestoneRepository.class), cases,
-                new TestTags(mock(TestTagRepository.class)), mock(TestScopeRepository.class), mock(TestScopes.class),
-                mock(CaseMilestones.class));
+        TestLinkOperation scope = new TestLinkOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
+                mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(TestScopeRepository.class),
+                mock(TestItemRepository.class), mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class));
 
-        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
-                "KIND", "UNIT", null, null)), "entity");
-        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "issue", "\t", "add", null, null, null,
-                "KIND", "UNIT", null, null)), "id");
-        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, "\t",
-                "KIND", "UNIT", null, null)), "mode");
-        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
-                "\t", "UNIT", null, null)), "kind");
-        refusedForTab(() -> scope.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
-                "CASE", "\t", null, null)), "pattern");
+        refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
+                "KIND", "UNIT", null, null, null)), "entity");
+        refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "issue", "\t", "add", null, null, null,
+                "KIND", "UNIT", null, null, null)), "id");
+        refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, "\t",
+                "KIND", "UNIT", null, null, null)), "mode");
+        refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
+                "\t", "UNIT", null, null, null)), "kind");
+        refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null,
+                "CASE", "\t", null, null, null)), "pattern");
         refusedForTab(() -> milestones.milestone("P1", "\t", null), "milestone_id");
         refusedForTab(() -> milestones.milestone("P1", null, "\t"), "milestone");
         refusedForTab(() -> TestResultsOperation.ingestId("\t"), "ingest_id");

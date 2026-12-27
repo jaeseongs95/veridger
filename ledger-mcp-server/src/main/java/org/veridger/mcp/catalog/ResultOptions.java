@@ -75,8 +75,9 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             }
             Map<String, Object> source = mapper.convertValue(output, DATA_OBJECT);
             Map<String, @Nullable Object> selected = takeProperties(source);
-            // what says that the answer is not the whole: more rows, the period of a page of history rows, the IDs not found
-            keep(source, selected, "truncated", "next_cursor", "at_from", "at_to", "not_found");
+            // what says that the answer is not the whole: more rows, the period of a page of history rows, the IDs not found,
+            // and what a reviewer has to read before a verdict
+            keep(source, selected, "truncated", "next_cursor", "at_from", "at_to", "not_found", "review_notice");
             if (source.containsKey("totalBytes") && (children.containsKey("text") || children.containsKey("data"))) {
                 keep(source, selected, "offsetBytes", "size", "totalBytes");
             }

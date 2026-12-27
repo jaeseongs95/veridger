@@ -236,11 +236,25 @@ def display_name(raw: str) -> str:
     return encoded[:MAX_NAME_BYTES - len(digest)].decode("utf-8", "ignore") + digest
 
 
+def _file_end(nodeid: str) -> int:
+    """Where the ".py::" that ends the file of a nodeid stands, or -1. A folder may hold that text too, and so may parameters.
+    Behind the one of the file stand names, and no name holds a "/" (up to the parameters, or to the group of xdist behind an
+    "@", which may hold one): the first such place is it."""
+    at = nodeid.find(".py::")
+    while at >= 0:
+        names = nodeid[at + 5:].partition("[")[0].partition("@")[0]
+        if names and "/" not in names:
+            return at
+        at = nodeid.find(".py::", at + 1)
+    return -1
+
+
 def split_nodeid(nodeid: str) -> tuple[str, str]:
     """The Python file of a nodeid, and the names below it with their parameters. The names stay one text, since a parameter
     may hold a '::', a '[' or a ']': only the names that the file declares tell where one ends (``is_run_of``)."""
-    file_part, below, names = nodeid.partition(".py::")
-    file_part = (file_part + ".py" if below else file_part).replace("\\", "/")
+    end = _file_end(nodeid)
+    file_part, names = (nodeid, "") if end < 0 else (nodeid[:end + 3], nodeid[end + 5:])
+    file_part = file_part.replace("\\", "/")
     while file_part.startswith("./"):
         file_part = file_part[2:]
     return file_part, names
@@ -249,7 +263,7 @@ def split_nodeid(nodeid: str) -> tuple[str, str]:
 def without_group(nodeid: str) -> str:
     """The nodeid of a Python test without the group of xdist (``--dist loadgroup``), which stands behind the names after an '@'.
     Some reports of one run have it and others do not, such as the one of a worker that crashed."""
-    names_at = nodeid.find(".py::")
+    names_at = _file_end(nodeid)
     group_at = nodeid.find("@", max(names_at, nodeid.rfind("]")))
     return nodeid if names_at < 0 or group_at < 0 else nodeid[:group_at]
 

@@ -31,8 +31,10 @@ if ([string]::IsNullOrWhiteSpace($ManifestOut) -and [string]::IsNullOrWhiteSpace
     throw "veridger-maven: at least one of -ManifestOut or -ResultsOut is required"
 }
 
+# Every reparse point is a link here, as for the adapter, which refuses each one below the path: PowerShell names a LinkType only for
+# some of them (a symbolic link, a junction).
 function Test-Link([System.IO.FileSystemInfo]$Item) {
-    return [bool](($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and $Item.LinkType)
+    return [bool]($Item.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
 }
 
 # Refuses the text of a path as the adapter does (givenPaths in adapters/contract/manifest-vectors.json).
@@ -166,12 +168,22 @@ $rc = $LASTEXITCODE
 if ($rc -ne 0) {
     exit $rc
 }
-if (-not [string]::IsNullOrWhiteSpace($ManifestOut) -and -not (Test-Path -LiteralPath $ManifestOut -PathType Leaf)) {
-    [Console]::Error.WriteLine("veridger-maven: expected manifest output was not created: $ManifestOut (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)")
-    exit 1
+# The run passes only with files of its own at the named paths: a link there stands for a file somewhere else.
+function Assert-Written([string]$Kind, [string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Ignore
+    if ($null -ne $item -and (Test-Link $item)) {
+        [Console]::Error.WriteLine("veridger-maven: expected $Kind output is a link, not a file: $Path")
+        exit 1
+    }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        [Console]::Error.WriteLine("veridger-maven: expected $Kind output was not created: $Path (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)")
+        exit 1
+    }
 }
-if (-not [string]::IsNullOrWhiteSpace($ResultsOut) -and -not (Test-Path -LiteralPath $ResultsOut -PathType Leaf)) {
-    [Console]::Error.WriteLine("veridger-maven: expected results output was not created: $ResultsOut (the output of the tests names what the adapter refused; without such a message, ensure ledger-test-adapter is on the Maven test classpath, e.g. via -Pveridger-tests)")
-    exit 1
+if (-not [string]::IsNullOrWhiteSpace($ManifestOut)) {
+    Assert-Written "manifest" $ManifestOut
+}
+if (-not [string]::IsNullOrWhiteSpace($ResultsOut)) {
+    Assert-Written "results" $ResultsOut
 }
 exit 0

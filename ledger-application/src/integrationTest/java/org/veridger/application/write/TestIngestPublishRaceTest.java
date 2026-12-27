@@ -54,7 +54,7 @@ class TestIngestPublishRaceTest {
                 long version = s.bean(TestCaseRepository.class).findCase(s.projectId(), id).orElseThrow().version();
                 s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(),
                         s.projectId(), id, version, null, null, null, null, null, null, null, null, null, null, null, null,
-                        "RETIRED", null, null, null, Scenario.REASON));
+                        "RETIRED", null, null, Scenario.REASON));
             }
         },
         UNLINKED {

@@ -12,10 +12,12 @@ import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.attestation.AttestationClaims;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.TrustCode;
 
 @VeridgerKind("UNIT")
 class ErrorSubjectsTest {
@@ -36,8 +38,18 @@ class ErrorSubjectsTest {
         assertThat(text(Locale.KOREAN, LookupCode.NOT_FOUND, "work_rule_set", "DEMO"))
                 .isEqualTo("규칙 세트 DEMO을(를) 찾을 수 없습니다.");
         assertThat(text(Locale.KOREAN, LookupCode.NOT_FOUND, "host key", "work-pc")).startsWith("호스트 키 work-pc");
+        assertThat(text(Locale.KOREAN, LookupCode.NOT_FOUND, "history", "42")).startsWith("이력 항목 42");
+        assertThat(text(Locale.ENGLISH, LookupCode.NOT_FOUND, "history", "42")).startsWith("history entry 42");
         assertThat(text(Locale.KOREAN, ConflictCode.CHANGED_SINCE_READ, "oauth-setting", "1")).contains("OAuth 설정 1의");
         assertThat(text(Locale.KOREAN, TransitionCode.TESTS_INCOMPLETE, "task", "T-1", "unmet=1", "1.0")).startsWith("작업 T-1");
+        assertThat(text(Locale.KOREAN, TransitionCode.COVERAGE_INCOMPLETE, "issue", "I-1", "1.0", "NO_CASE", "1", "0"))
+                .startsWith("이슈 I-1");
+        assertThat(text(Locale.KOREAN, TransitionCode.ITEMS_NOT_RETURNED, "task", "T-1", "item")).startsWith("작업 T-1");
+        assertThat(text(Locale.KOREAN, TrustCode.ATTESTATION_BINDING_MISMATCH, "session")).endsWith("다른 부분: 세션.");
+        for (AttestationClaims.Field field : AttestationClaims.Field.values()) {
+            assertThat(text(Locale.KOREAN, TrustCode.ATTESTATION_BINDING_MISMATCH, field.token())).containsPattern(
+                    "다른 부분: (도구|operationKey|호출 인자)\\.$");
+        }
         assertThat(text(Locale.ENGLISH, ConflictCode.DUPLICATE_KEY, "common_code", "ISSUE_CATEGORY/SEC"))
                 .isEqualTo("common code ISSUE_CATEGORY/SEC already exists.");
 

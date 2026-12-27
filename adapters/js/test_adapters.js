@@ -2356,6 +2356,16 @@ test('the fields that earlier versions read from the meta of a Vitest test are r
     assert.deepStrictEqual([v2.tests, v2.exitCode], [null, 1], field);
   }
   assert.strictEqual(run({ title: { of: 'the project' }, tags: 'x', kind: 'any' }).tests.size, 1);
+  // a run that asks for the results alone is refused the same
+  const resultsOut = path.join(root, 'out', 'results-alone.ndjson');
+  const alone = observed(() => {
+    const reporter = new VeridgerVitestReporter({ resultsOut });
+    reporter.onInit({ config: { root } });
+    const meta = { veridger: { kind: 'SEC' } };
+    reporter.onTestRunEnd([vitestModule({ moduleId, children: [{ test: 't', state: 'passed', meta }] })], [], 'passed');
+  });
+  assert.deepStrictEqual([fs.existsSync(resultsOut), alone.exitCode], [false, 1]);
+  assert.ok(alone.said.includes("m.spec.js > t: the meta field 'veridger'"), alone.said);
 }));
 
 test('the Vitest 3/4 reporter reads the TestModule, TestSuite and TestCase objects of both versions as static discovery names them', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6848', () => {

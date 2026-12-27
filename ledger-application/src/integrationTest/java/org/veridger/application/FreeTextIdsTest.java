@@ -32,11 +32,13 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.database.repository.ProjectRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.value.ProjectId;
 
 /**
  * The ids of a task or spec on the PostgreSQL of the test PC: free text in any case, the refusal of ids that differ
@@ -89,7 +91,7 @@ class FreeTextIdsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9611")
     @ParameterizedTest
     @ValueSource(strings = {"task", "spec"})
-    @DisplayName("a create whose id a record of another project has, in other letters, names the id as that record writes it only to a session with a grant in that project; any other session gets back the id it gave")
+    @DisplayName("a create whose id a record of another project has, in other letters, is DUPLICATE_KEY naming that record only for a session that may read that project; any other, with or without a write grant there, gets the answer of an id of another project's numbered form, which names no record")
     void aTakenIdOfAHiddenProjectIsNotSpelledOut(String entity, Scenario s) {
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "task", "spec");
@@ -101,16 +103,22 @@ class FreeTextIdsTest {
         String given = s.code() + ":mixedcase";
         SaveService saves = s.bean(SaveService.class);
 
-        assertThatThrownBy(() -> saves.save(stranger, s.create(entity, given, fields)))
-                .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, entity, given));
-        assertThatThrownBy(() -> saves.save(Scenario.AUTHOR, s.create(entity, given, fields)))
+        String prefix = s.code() + Map.of("task", "-T-", "spec", "-S-").get(entity);
+        String reader = s.actorWith("task", "spec");
+        s.grant(reader, other, "read");
+
+        for (String unreading : List.of(stranger, Scenario.AUTHOR)) {
+            assertThatThrownBy(() -> saves.save(unreading, s.create(entity, given, fields)))
+                    .satisfies(failedWith(ValidationCode.ID_PREFIX_MISMATCH, given, prefix));
+        }
+        assertThatThrownBy(() -> saves.save(reader, s.create(entity, given, fields)))
                 .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, entity, existing));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8232")
     @ParameterizedTest
     @ValueSource(strings = {"task", "spec"})
-    @DisplayName("a create whose id, in other letters, a create in another project has written and not committed waits for that one, and is then DUPLICATE_KEY with the id it gave")
+    @DisplayName("a create whose id, in other letters, a create in another project has written and not committed waits for that one, is then CONCURRENT_MODIFICATION with the id it gave, and sent again is answered by what its session may read")
     void id05_aCreateWaitsForTheUncommittedOneOfItsId(String entity, Scenario s) throws Exception {
         String other = s.otherProject();
         s.bean(MilestoneService.class).add(other, "r", null);
@@ -126,7 +134,11 @@ class FreeTextIdsTest {
                 () -> create(s, entity, s.code() + ":MixedCase", fields));
         assertThat(first.commitBefore(() -> catchThrowable(() -> saves.save(second,
                 s.create(entity, given, inProject(fields, other))))))
-                .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, entity, given));
+                .satisfies(failedWith(ConflictCode.CONCURRENT_MODIFICATION, entity, given));
+        String prefix = s.bean(ProjectRepository.class).findById(ProjectId.of(other)).orElseThrow().code().value()
+                + Map.of("task", "-T-", "spec", "-S-").get(entity);
+        assertThatThrownBy(() -> saves.save(second, s.create(entity, given, inProject(fields, other))))
+                .satisfies(failedWith(ValidationCode.ID_PREFIX_MISMATCH, given, prefix));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8233")

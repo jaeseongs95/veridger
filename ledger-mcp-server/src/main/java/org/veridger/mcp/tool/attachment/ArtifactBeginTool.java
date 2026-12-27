@@ -37,7 +37,7 @@ public class ArtifactBeginTool implements ToolAdapter {
             @McpToolParam(description = "param.artifact_purpose", required = false) String purpose,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.begun(
-                flow.begin(_hostAttestation, BeginFileInput.command(operationKey, files, purpose)), uploads,
+                flow.start(_hostAttestation, operationKey, BeginFileInput.files(files), purpose), uploads,
                 transfer.url());
     }
 }

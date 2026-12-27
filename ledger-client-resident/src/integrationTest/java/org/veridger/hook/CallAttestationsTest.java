@@ -26,6 +26,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationToken;
 import org.veridger.attestation.Ed25519Jws;
+import org.veridger.hook.keys.HostKey;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -48,6 +49,16 @@ class CallAttestationsTest {
         return new CallAttestations(HookContext.bean(JsonCodec.class), clock, TestStores.open(keys));
     }
 
+    /** The signature for artifact_begin of {@code begin}, made ten minutes after the program took the call. */
+    private static ObjectNode signedTenMinutesLater(HookFixture fixture, JsonNode call, AtomicReference<Instant> now,
+            ObjectNode begin) {
+        InstantSource time = now::get;
+        CallAttestations attestations = attestations(fixture.keyDirectory(), time.withZone(ZoneOffset.UTC));
+        CallAttestations.Session session = attestations.verified(WriteTool.ARTIFACT_UPLOAD, call);
+        now.set(now.get().plusSeconds(600));
+        return session.signed(WriteTool.ARTIFACT_BEGIN, begin);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10165")
     @ParameterizedTest
     @ValueSource(longs = {-30, 0, 60, 3600})
@@ -55,18 +66,33 @@ class CallAttestationsTest {
     void theCallsThatFollowAreSignedForTheSameSession(long age, HookFixture fixture) {
         JsonNode call = signedByTheHook(fixture);
         AtomicReference<Instant> now = new AtomicReference<>(HookFixture.NOW.plusSeconds(age));
-        InstantSource time = now::get;
-        CallAttestations attestations = attestations(fixture.keyDirectory(), time.withZone(ZoneOffset.UTC));
         ObjectNode begin = (ObjectNode) Json.of("{\"operationKey\":\"k-1\",\"files\":[{\"size\":3}]}");
 
-        CallAttestations.Session session = attestations.verified(WriteTool.ARTIFACT_UPLOAD, call);
-        now.set(now.get().plusSeconds(600));
-        ObjectNode signed = session.signed(WriteTool.ARTIFACT_BEGIN, begin);
+        ObjectNode signed = signedTenMinutesLater(fixture, call, now, begin);
 
         Attestations.verify(fixture.keyDirectory(), Attestations.Window.at(now.get().minusSeconds(age)), HOST.server(),
                 HOST.author(HookFixture.HOST_ID), "artifact_begin", begin, signed);
         signed.remove(Json.RESERVED_KEY);
         assertThat(signed).isEqualTo(begin);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10438")
+    @Test
+    @DisplayName("a signature dated at the start of the epoch, as a hook whose clock was reset writes it, is taken and passed on "
+            + "with the age it has: how old is too old is decided by the server")
+    void aSignatureOfTheEpochIsPassedOnAsOldAsItIs(HookFixture fixture) {
+        ObjectNode call = signedByTheHook(fixture);
+        AttestationClaims claims = AttestationToken.parse(call.path(Json.RESERVED_KEY).asString()).claims();
+        HostKey key = TestStores.load(TestStores.open(fixture.keyDirectory()), HOST.server());
+        call.put(Json.RESERVED_KEY,
+                key.sign(claims.author(), claims.tool(), claims.operationKey(), claims.argumentsDigest(), 0).text());
+        AtomicReference<Instant> now = new AtomicReference<>(HookFixture.NOW);
+        ObjectNode begin = (ObjectNode) Json.of("{\"operationKey\":\"k-1\",\"files\":[{\"size\":3}]}");
+
+        ObjectNode signed = signedTenMinutesLater(fixture, call, now, begin);
+
+        Attestations.verify(fixture.keyDirectory(), Attestations.Window.at(Instant.ofEpochSecond(600)), HOST.server(),
+                HOST.author(HookFixture.HOST_ID), "artifact_begin", begin, signed);
     }
 
     private static Arguments refused(String what, String code, WriteTool tool, UnaryOperator<ObjectNode> changed) {

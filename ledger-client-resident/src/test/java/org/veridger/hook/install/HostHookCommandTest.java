@@ -66,7 +66,7 @@ class HostHookCommandTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6957")
     @ParameterizedTest
-    @ValueSource(strings = {"C:\\100%\\x", "C:\\%PATH%\\x", "C:\\a\"b\\x"})
+    @ValueSource(strings = {"C:\\100%\\x", "C:\\%PATH%\\x", "C:\\a\"b\\x", "C:\\!PATH!\\x"})
     @DisplayName("a path that cmd.exe would read as more than a path is refused, for Java and for the jar")
     void cmdRefusesPath(String path) {
         assertThatThrownBy(() -> HostHookCommand.cmdLine(path, "C:\\h.jar", Client.ANTIGRAVITY))

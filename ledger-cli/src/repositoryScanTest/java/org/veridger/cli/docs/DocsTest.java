@@ -34,6 +34,8 @@ import org.veridger.cli.Bundles;
 import org.veridger.cli.CliCommand;
 import org.veridger.commandline.InstallDefaults;
 import org.veridger.commandline.PackagedSeed;
+import org.veridger.domain.rule.Deprecation;
+import org.veridger.domain.rule.Deprecations;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.RenderDeployCommand;
@@ -343,10 +345,13 @@ class DocsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6099")
     @ParameterizedTest
     @EnumSource(Language.class)
-    @DisplayName("DOC-015 every configuration key written as a code span exists: its prefix is a @ConfigurationProperties prefix and each further segment is a component of the declaring file")
+    @DisplayName("DOC-015 every configuration key written as a code span exists: its prefix is a @ConfigurationProperties prefix and each further segment is a component of the declaring file, or it is a deprecated setting of Deprecations")
     void documentedConfigurationKeysExist(Language language) {
         List<Declaration> declarations = declarations();
+        // a deprecated setting is still accepted and no longer has a component: the list of deprecations declares it
+        List<String> deprecated = Deprecations.PRODUCT.of(Deprecation.Kind.SETTING).stream().map(Deprecation::name).toList();
         List<String> unknown = language.guide().codeSpans().stream().filter(span -> KEY.matcher(span).matches())
+                .filter(key -> !deprecated.contains(key))
                 .filter(key -> declarations.stream().noneMatch(declaration -> declaration.declares(key))).toList();
 
         assertThat(unknown).isEmpty();

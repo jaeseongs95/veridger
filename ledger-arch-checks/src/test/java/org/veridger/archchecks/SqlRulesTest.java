@@ -10,12 +10,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -47,10 +49,16 @@ class SqlRulesTest {
     /** What stands where a table is expected and is no name that the scan can read; the group is the expression. */
     private static final String UNREADABLE = "(?:\\w*+\" ?\\+ ?)?([\\w.]+(?![\\w.%{$])|\\S+)";
     // The patterns below read the text that sqlText makes: one space for any white space, no comments.
-    /** In lower case, "update" is also a word of messages and a name in Java: there a table name or a SET must follow it. */
+    /**
+     * In lower case, "update" is also a word of messages and a name in Java: there a SET must follow it, or it starts a literal
+     * that ends with the verb or its table, so the statement goes on elsewhere. A parenthesis may follow a verb without a space; after a
+     * single lower-case word that is read as SQL only at the start of a literal, because it is a call in Java.
+     */
     private static final Pattern MUTATING_VERB = Pattern.compile(
-            "(?i)\\b((?<!\\bfor )(?<!\\bkey )(?:(?-i:UPDATE)|update(?= [a-z_]|[^;]*\\bset ))|delete from|merge into"
-                    + "|truncate(?: table)?)(?= )");
+            "(?i)\\b((?<!\\bfor )(?<!\\bkey )(?:(?-i:UPDATE)|update(?=[^;]*\\bset )"
+                    + "|(?<=\" ?)update(?= (?:only )?(?:[\\w.]++(?: (?:as )?\\w++)?)? ?\"))"
+                    + "|delete from|merge into|truncate(?: table)?)"
+                    + "(?= |(?=\\()(?<=(?-i:UPDATE|TRUNCATE)|delete from|merge into|truncate table|\" ?update|\" ?truncate))");
     private static final Pattern TARGET = Pattern.compile(
             "(?i)\\G ?(?:only\\b ?)?(?:\\( ?)?(?:" + TABLE + "|" + UNREADABLE + ")");
     private static final Pattern NEXT_TARGET = Pattern.compile("\\G ?\\*? ?\\)? ?,");
@@ -61,13 +69,18 @@ class SqlRulesTest {
             "(?i)\\bgenerateUpsert ?\\( ?(?:\"" + TABLE + "\" ?,|(?!String )([^,]+),)");
     private static final Pattern STRING_CONSTANT = Pattern.compile(
             "\\b(?:static\\s+final|final\\s+static)\\s+String\\s+(\\w+)\\s*=\\s*\"([^\"]*)\"\\s*;");
+    /** What follows a name that is given a value: an assignment or an append, up to the semicolon outside the literals. */
+    private static final String ASSIGNED_OR_APPENDED =
+            "\\s*(?:\\+?=(?!=)|\\.\\s*append\\s*\\()((?:\"[^\"]*\"|[^\";])*+);";
     private static final Pattern JAVA_ESCAPE = Pattern.compile("(?s)\\\\(?:u+([0-9a-fA-F]{4})|[0-7]{1,3}|.)");
     private static final Pattern LITERAL = Pattern.compile("\"[^\"]*\"");
     /** A literal, or a name that is neither qualified, called nor assigned. */
     private static final Pattern LITERAL_OR_NAME = Pattern.compile(
             "\"[^\"]*\"|(?<![\\w.])[A-Za-z_]\\w*+(?!\\s*\\()(?!\\s*=[^=])");
     private static final Pattern CONCATENATION = Pattern.compile("\"\\s*\\+\\s*\"");
-    private static final Pattern SQL_TEXT_OR_COMMENT = Pattern.compile("(?s)'[^']*'|/\\*.*?\\*/|--[^\\n\\r]*");
+    /** A quoted value, a comment to the end of the line, or the start of a block comment. */
+    private static final Pattern SQL_TEXT_OR_COMMENT = Pattern.compile("'[^']*'|--[^\\n\\r]*|/\\*");
+    private static final Pattern COMMENT_MARK = Pattern.compile("/\\*|\\*/");
     private static final Pattern NOT_ON_TABLES = Pattern.compile("^(?:schema|sequence|database|function|all) ");
     private static final Pattern COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\n]*");
     private static final Pattern INCLUDE_CALL = Pattern.compile("\\binclude\\s*\\(([^)]*)\\)");
@@ -169,8 +182,36 @@ class SqlRulesTest {
 
     /** The SQL without its comments; a semicolon inside a quoted value becomes a space, so each one left ends a statement. */
     private static String withoutSqlComments(String sql) {
-        return SQL_TEXT_OR_COMMENT.matcher(sql).replaceAll(part -> part.group().startsWith("'")
-                ? Matcher.quoteReplacement(part.group().replace(';', ' ')) : " ");
+        StringBuilder kept = new StringBuilder();
+        Matcher part = SQL_TEXT_OR_COMMENT.matcher(sql);
+        int from = 0;
+        while (part.find(from)) {
+            kept.append(sql, from, part.start());
+            from = part.end();
+            if (part.group().startsWith("'")) {
+                kept.append(part.group().replace(';', ' '));
+            } else if (part.group().startsWith("-")) {
+                kept.append(' ');
+            } else {
+                int end = blockCommentEnd(sql, from);
+                kept.append(end < 0 ? part.group() : " ");
+                from = end < 0 ? from : end;
+            }
+        }
+        return kept.append(sql.substring(from)).toString();
+    }
+
+    /** The place behind the block comment that is open at {@code from}, or -1; PostgreSQL nests block comments. */
+    private static int blockCommentEnd(String sql, int from) {
+        Matcher mark = COMMENT_MARK.matcher(sql);
+        int depth = 1;
+        for (boolean found = mark.find(from); found; found = mark.find()) {
+            depth += mark.group().startsWith("/") ? 1 : -1;
+            if (depth == 0) {
+                return mark.end();
+            }
+        }
+        return -1;
     }
 
     /**
@@ -196,9 +237,13 @@ class SqlRulesTest {
             }
         }
         // an INSERT reaches to the next one: its conflict clause may be appended by a later statement of the code
+        long quotes = 0;
         for (String insert : text.split("(?i)(?=\\binsert into )")) {
+            // a part that starts inside a literal gets its opening quote back, so that the names behind it are read as code
+            String code = quotes % 2 == 0 ? insert : "\"" + insert;
+            quotes += insert.chars().filter(c -> c == '"').count();
             Matcher into = INSERT.matcher(insert);
-            if (into.find() && CONFLICT_UPDATE.matcher(insert).find()) {
+            if (into.find() && CONFLICT_UPDATE.matcher(insert + " " + namedValues(code, text)).find()) {
                 addForbidden(mutated, "UPSERT", into.group(1), into.group(2), appendOnlyTables);
             }
         }
@@ -207,6 +252,44 @@ class SqlRulesTest {
             addForbidden(mutated, "UPSERT", upsert.group(1), upsert.group(2), appendOnlyTables);
         }
         return List.copyOf(mutated);
+    }
+
+    /**
+     * What the source gives to the names that stand behind an INSERT, however they are declared and wherever: a conflict clause
+     * may wait in a local variable.
+     */
+    private static String namedValues(String insert, String text) {
+        StringBuilder values = new StringBuilder();
+        Set<String> read = new HashSet<>();
+        for (String name : namesIn(insert)) {
+            if (read.add(name)) {
+                values.append(valueOf(name, text, read));
+            }
+        }
+        return values.toString();
+    }
+
+    /**
+     * All that the source gives to the name, in the order of the source. A name inside such a value is replaced by its own value
+     * in its place, so that the words of a statement keep their order; each name is replaced once. A value that is an INSERT of
+     * its own is read as its own statement.
+     */
+    private static String valueOf(String name, String text, Set<String> read) {
+        StringBuilder values = new StringBuilder();
+        Matcher value = Pattern.compile("(?<![\\w.])" + name + ASSIGNED_OR_APPENDED).matcher(text);
+        while (value.find()) {
+            String given = value.group(1);
+            if (!INSERT.matcher(given).find()) {
+                values.append(LITERAL_OR_NAME.matcher(given).replaceAll(part -> Matcher.quoteReplacement(
+                        part.group().startsWith("\"") || !read.add(part.group())
+                                ? part.group() : valueOf(part.group(), text, read))));
+            }
+        }
+        return values.toString();
+    }
+
+    private static List<String> namesIn(String code) {
+        return LITERAL_OR_NAME.matcher(code).results().map(MatchResult::group).filter(part -> !part.startsWith("\"")).toList();
     }
 
     private static void addForbidden(Set<Mutation> mutated, String verb, @Nullable String table, @Nullable String expression,
@@ -329,7 +412,14 @@ class SqlRulesTest {
                 Map.entry("static final String T = \"test_result\"; void f() { b.generateUpsert(T, COLUMNS, KEY, UPDATED); }",
                         new Mutation("UPSERT", "test_result")),
                 Map.entry("b.generateUpsert(Tables.RESULT, COLUMNS, KEY, UPDATED)", new Mutation("UPSERT", "Tables.RESULT")),
-                Map.entry("b.generateUpsert(\"ledger.test_result\", COLUMNS, KEY, UPDATED)", new Mutation("UPSERT", "test_result")));
+                Map.entry("b.generateUpsert(\"ledger.test_result\", COLUMNS, KEY, UPDATED)", new Mutation("UPSERT", "test_result")),
+                Map.entry("DELETE FROM(history)", new Mutation("DELETE", "history")),
+                Map.entry("UPDATE(history) SET x=1", new Mutation("UPDATE", "history")),
+                Map.entry("sql(\"update(history) set x = 1\")", new Mutation("UPDATE", "history")),
+                Map.entry("sb.append(\"update history h \"); sb.append(\"set x = 1\");", new Mutation("UPDATE", "history")),
+                Map.entry("MERGE INTO(history) t USING s ON t.id = s.id", new Mutation("MERGE", "history")),
+                Map.entry("sql(\"truncate(history)\")", new Mutation("TRUNCATE", "history")),
+                Map.entry("sql(\"DELETE /* outer /* inner */ */ FROM history\")", new Mutation("DELETE", "history")));
 
         assertThat(forms).allSatisfy((source, mutation) ->
                 assertThat(findAppendOnlyMutations(source, appendOnly)).containsExactly(mutation));
@@ -342,7 +432,7 @@ class SqlRulesTest {
         Set<String> appendOnly = Set.of("history");
 
         assertThat(List.of("TRUNCATE task, history", "TRUNCATE TABLE task, history", "TRUNCATE ONLY task, ledger.history",
-                "TRUNCATE task *, ONLY (issue), history CASCADE"))
+                "TRUNCATE task *, ONLY (issue), history CASCADE", "TRUNCATE(task),history", "TRUNCATE TABLE(task),history"))
                 .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, appendOnly))
                         .containsExactly(new Mutation("TRUNCATE", "history")));
         assertThat(List.of("sql(\"DELETE\\tFROM\\thistory\")", "sql(\"DELETE\\r\\nFROM\\r\\nhistory\")",
@@ -355,6 +445,12 @@ class SqlRulesTest {
         assertThat(findAppendOnlyMutations("StringBuilder sb = new StringBuilder(\"INSERT INTO history (id) VALUES (1)\"); "
                 + "sb.append(\" ON CONFLICT (id) DO UPDATE SET x = 1\");", appendOnly))
                 .containsExactly(new Mutation("UPSERT", "history"));
+        assertThat(List.of("String tail = \" ON CONFLICT (id) DO UPDATE SET x = 1\"; "
+                        + "sql(\"INSERT INTO history (id) VALUES (1)\" + tail); log(\"done\");",
+                "var head = \" ON CONFLICT (id) \"; var tail = head + \"DO UPDATE SET x = 1\"; "
+                        + "sb.append(\"INSERT INTO history (id) VALUES (1)\").append(tail);"))
+                .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, appendOnly))
+                        .containsExactly(new Mutation("UPSERT", "history")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7025")
@@ -376,6 +472,10 @@ class SqlRulesTest {
         assertThat(List.of("sql(\"UPDATE \").append(table)", "sql(\"update %s set x = 1\".formatted(table))"))
                 .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, Set.of("history")))
                         .singleElement().extracting(Mutation::verb).isEqualTo("UPDATE"));
+        assertThat(findAppendOnlyMutations(
+                "StringBuilder sb = new StringBuilder(\"update \"); sb.append(\"history\"); sb.append(\" set x = 1\");",
+                Set.of("history")))
+                .singleElement().extracting(Mutation::verb).isEqualTo("UPDATE");
         assertThat(findAppendOnlyMutations("sql(\"TRUNCATE task, \" + table)", Set.of("history")))
                 .containsExactly(new Mutation("TRUNCATE", "table"));
     }
@@ -392,7 +492,11 @@ class SqlRulesTest {
                 "sql(\"INSERT INTO history (id) VALUES (1) ON CONFLICT (id) DO NOTHING\")",
                 "static final String T = \"task\"; void f() { sql(\"DELETE FROM ONLY \" + T); b.generateUpsert(T, C, K, U); }",
                 "LOG.info(\"staged the update {} of {}\", update + 1, name);",
-                "public String generateUpsert(String table, List<String> columns) { return null; }"))
+                "throw new IllegalStateException(\"remove the other one and run the update again.\");",
+                "public String generateUpsert(String table, List<String> columns) { return null; }",
+                "repository.update(history); audit.add(truncate(history)); set.add(history);",
+                "String tail = \" RETURNING id\"; sql(\"INSERT INTO history (id) VALUES (1)\" + tail);",
+                "String tail = \" ON CONFLICT (id) DO UPDATE SET n = 1\"; sql(\"INSERT INTO task (id) VALUES (1)\" + tail);"))
                 .allSatisfy(source -> assertThat(findAppendOnlyMutations(source, appendOnly)).isEmpty());
     }
 

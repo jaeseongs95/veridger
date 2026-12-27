@@ -82,22 +82,17 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     private final IdAllocator ids;
     private final HistoryRepository historyRows;
     private final AttachmentLinks attachments;
-    private final VerificationGate verificationGate;
-    private final TestGate testGate;
-    private final WorkRuleCheckGate workRuleCheckGate;
+    private final CompletionGates gates;
 
-    public RecordDeliverableOperation(WriteTools tools, CodeRules codeRules, DeliverableRepository deliverables, IdAllocator ids,
-            AttachmentLinks attachments, HistoryRepository historyRows, VerificationGate verificationGate, TestGate testGate,
-            WorkRuleCheckGate workRuleCheckGate) {
+    RecordDeliverableOperation(WriteTools tools, CodeRules codeRules, DeliverableRepository deliverables, IdAllocator ids,
+            AttachmentLinks attachments, HistoryRepository historyRows, CompletionGates gates) {
         super(tools, ReceiptOperation.RECORD_DELIVERABLE, RecordDeliverableResult.class);
         this.codeRules = codeRules;
         this.deliverables = deliverables;
         this.ids = ids;
         this.historyRows = historyRows;
         this.attachments = attachments;
-        this.verificationGate = verificationGate;
-        this.testGate = testGate;
-        this.workRuleCheckGate = workRuleCheckGate;
+        this.gates = gates;
     }
 
     @Override
@@ -215,12 +210,10 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         };
 
         Long transitionHistoryId = null;
-        if (targetUpdate.completed()) {
-            ChangeSet changes = ChangeSet.empty().with("deliverable", null, deliverableRef)
-                    .withIfChanged("owner_actor_id", targetUpdate.oldOwner(), targetUpdate.newOwner());
-            if (targetUpdate.testsWaived() != null) {
-                changes = changes.with(TransitionOperation.TESTS_WAIVED, null, mark.testsWaiver());
-            }
+        if (targetUpdate.completion() != null) {
+            CompletionGates.Passed passed = targetUpdate.passed();
+            ChangeSet changes = passed.addTo(ChangeSet.empty().with("deliverable", null, deliverableRef)
+                    .withIfChanged("owner_actor_id", targetUpdate.oldOwner(), targetUpdate.newOwner()), mark.testsWaiver());
             transitionHistoryId = append(ctx, HistoryWriter.Entry.of(target.historyEntity(), targetId,
                     HistoryOp.TRANSITION, changes)
                     .withStates(targetUpdate.fromState(), targetUpdate.toState())
@@ -228,11 +221,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
                     .withBefore(targetUpdate.before())
                     .withAttachment(write.historyId() == null ? attachment : null)
                     .withProject(targetUpdate.projectId().value()));
-            if (targetUpdate.testsWaived() != null) {
-                testGate.recordWaiver(ctx, transitionHistoryId, target.historyEntity(), targetId,
-                        targetUpdate.projectId(), targetUpdate.toState(), Objects.requireNonNull(mark.testsWaiver()),
-                        targetUpdate.testsWaived());
-            }
+            gates.recordWaivers(ctx, transitionHistoryId, Objects.requireNonNull(targetUpdate.completion()), passed,
+                    mark.testsWaiver());
         }
 
         Long historyId = Objects.requireNonNull(write.historyId() == null ? transitionHistoryId : write.historyId());
@@ -303,14 +293,18 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         return byRef.size() == 1 ? Optional.of(byRef.getFirst()) : Optional.empty();
     }
 
-    /** What the call did to its target: {@code completed} it, which also makes the author its owner, or neither. */
-    private record TargetUpdate(ProjectId projectId, boolean completed, String fromState, String toState,
-            @Nullable String oldOwner, @Nullable String newOwner, long version, Snapshot before, Known known,
-            TestGate.@Nullable Status testsWaived) {
+    /**
+     * What the call did to its target: completed it ({@code completion}), which also makes the author its owner, or neither.
+     * {@code passed} is what the gates of the completion let through.
+     */
+    private record TargetUpdate(ProjectId projectId, CompletionGates.@Nullable Completion completion, String fromState,
+            String toState, @Nullable String oldOwner, @Nullable String newOwner, long version, Snapshot before, Known known,
+            CompletionGates.Passed passed) {
 
         static TargetUpdate recorded(ProjectId projectId, String state, @Nullable String owner, long version,
                 Snapshot before, Known known) {
-            return new TargetUpdate(projectId, false, state, state, owner, owner, version, before, known, null);
+            return new TargetUpdate(projectId, null, state, state, owner, owner, version, before, known,
+                    CompletionGates.Passed.NONE);
         }
     }
 
@@ -333,15 +327,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         String oldOwner = row.ownerActorId() == null ? null : row.ownerActorId().value();
         Snapshot before = Snapshot.IssueRow.of(row);
         if (row.status() == IssueStatus.OPEN && mark.done()) {
-            verificationGate.requireForCompletion(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(),
-                    IssueStatus.RESOLVED, null);
-            TestGate.Status testsWaived = testGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(),
-                    IssueStatus.RESOLVED, mark.testsWaiver());
-            workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), IssueStatus.RESOLVED, null);
+            var completion = new CompletionGates.Completion(HistoryEntity.ISSUE, id.value(), row.projectId(),
+                    IssueStatus.RESOLVED);
+            var passed = gates.check(ctx, completion, null, CompletionGates.Reasons.ofTests(mark.testsWaiver()));
             Issue after = row.transitioned(IssueStatus.RESOLVED, null, now).ownedBy(author, now);
             long version = rows().saveIssue(after).version();
-            return new TargetUpdate(row.projectId(), true, IssueStatus.OPEN.name(),
-                    IssueStatus.RESOLVED.name(), oldOwner, author.value(), version, before, known, testsWaived);
+            return new TargetUpdate(row.projectId(), completion, IssueStatus.OPEN.name(), IssueStatus.RESOLVED.name(), oldOwner,
+                    author.value(), version, before, known, passed);
         }
         known.requireNews();
         // the deliverable is a write to the issue: its version goes up, and its state and owner stay
@@ -366,10 +358,14 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         boolean canComplete = row.status() == SpecStatus.DRAFT || row.status() == SpecStatus.PLANNED
                 || row.status() == SpecStatus.ACTIVE || row.status() == SpecStatus.BLOCKED;
         if (canComplete && mark.done()) {
+            var completion = new CompletionGates.Completion(HistoryEntity.SPEC, id.value(), pinnedProject,
+                    SpecStatus.COMPLETED);
+            var passed = gates.check(ctx, completion, row.acceptanceCriteria(),
+                    CompletionGates.Reasons.ofTests(mark.testsWaiver()));
             Spec after = row.transitioned(SpecStatus.COMPLETED, now).ownedBy(author, now);
             long version = rows().saveSpec(after).version();
-            return new TargetUpdate(row.projectId(), true, row.status().name(), SpecStatus.COMPLETED.name(), oldOwner,
-                    author.value(), version, before, known, null);
+            return new TargetUpdate(row.projectId(), completion, row.status().name(), SpecStatus.COMPLETED.name(), oldOwner,
+                    author.value(), version, before, known, passed);
         }
         known.requireNews();
         long version = rows().saveSpec(row.ownedBy(row.ownerActorId(), now)).version();
@@ -393,14 +389,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         boolean canComplete = row.state() == TaskState.PLANNED || row.state() == TaskState.ACTIVE
                 || row.state() == TaskState.BLOCKED;
         if (canComplete && mark.done()) {
-            verificationGate.requireForCompletion(ctx, HistoryEntity.TASK, id.value(), pinnedProject,
-                    TaskState.COMPLETED, null);
-            TestGate.Status testsWaived = testGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject,
-                    TaskState.COMPLETED, mark.testsWaiver());
-            workRuleCheckGate.waiverOf(ctx, HistoryEntity.TASK, id.value(), pinnedProject, TaskState.COMPLETED, null);
+            var completion = new CompletionGates.Completion(HistoryEntity.TASK, id.value(), pinnedProject,
+                    TaskState.COMPLETED);
+            var passed = gates.check(ctx, completion, row.successCondition(),
+                    CompletionGates.Reasons.ofTests(mark.testsWaiver()));
             long version = rows().saveTask(written(row, TaskState.COMPLETED, author, now)).version();
-            return new TargetUpdate(row.projectId(), true, row.state().name(), TaskState.COMPLETED.name(), oldOwner,
-                    author.value(), version, before, known, testsWaived);
+            return new TargetUpdate(row.projectId(), completion, row.state().name(), TaskState.COMPLETED.name(), oldOwner,
+                    author.value(), version, before, known, passed);
         }
         known.requireNews();
         long version = rows().saveTask(written(row, row.state(), row.ownerActorId(), now)).version();

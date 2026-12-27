@@ -47,11 +47,6 @@ public final class TransferHttp {
             return new Chunk(TEST_FILE_PATH, "ingestId", ingestId, sequence, AttachmentCalls.sha256(bytes), bytes);
         }
 
-        /** The same chunk that claims another digest. */
-        public Chunk claiming(String otherSha256) {
-            return new Chunk(path, idField, id, sequence, otherSha256, bytes);
-        }
-
         /** Makes the request a POST of this chunk as a multipart form. */
         public HttpRequest.Builder on(HttpRequest.Builder request) {
             String boundary = UUID.randomUUID().toString();
@@ -91,6 +86,12 @@ public final class TransferHttp {
     /** Sends one chunk with the ticket, or without any for null. */
     public HttpResponse<String> post(@Nullable String ticket, Chunk chunk) throws IOException, InterruptedException {
         return send(chunk.on(withTicket(request(chunk.path()), TransferHeaders.UPLOAD, ticket)));
+    }
+
+    /** Sends a whole file as the body of one plain request, as {@code curl -T} does: it names no client version. */
+    public HttpResponse<String> put(@Nullable String ticket, byte[] file) throws IOException, InterruptedException {
+        return send(withTicket(requestWithoutVersion(UPLOAD_PATH), TransferHeaders.UPLOAD, ticket)
+                .PUT(BodyPublishers.ofByteArray(file)));
     }
 
     /** Asks for the progress of the upload of an attachment file. */

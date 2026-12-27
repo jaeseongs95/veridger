@@ -231,6 +231,38 @@ class SystemHostCommandsTest {
         }
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8355")
+    @Test
+    @DisplayName("an Error of the wait ends the child as well and stays the failure")
+    void anErrorOfTheWaitEndsTheChild(@TempDir Path temp) throws IOException {
+        Process child = new ProcessBuilder(childCommand("hang")).directory(temp.toFile()).start();
+        LinkageError waitFailure = new LinkageError("wait failure");
+        try {
+            assertThatThrownBy(() -> SystemHostCommands.awaitExit(child, Duration.ofSeconds(30), true, (_, _) -> {
+                throw waitFailure;
+            })).isSameAs(waitFailure);
+            assertThat(child.isAlive()).isFalse();
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8356")
+    @Test
+    @DisplayName("a child without a standard input file finds its standard input at its end and finishes, captured and logged")
+    void aChildWithoutAnInputFileReadsTheEnd(@TempDir Path temp) throws IOException, InterruptedException {
+        CommandResult captured = commands.run(CommandSpec.forJava(childCommand("stdin"), temp, Duration.ofSeconds(30), 4096));
+        assertThat(captured.succeeded()).isTrue();
+        assertThat(captured.stdout()).isEmpty();
+        assertThat(captured.stderr()).isEqualTo("stderr-stdin");
+
+        Path logFile = temp.resolve("child.log");
+        CommandResult logged = commands.run(new CommandSpec(childCommand("stdin"), temp, Map.of(),
+                CommandSpec.JAVA_OPTION_PREFIXES, Duration.ofSeconds(30), 4096, logFile, null));
+        assertThat(logged.succeeded()).isTrue();
+        assertThat(Files.readString(logFile, StandardCharsets.UTF_8)).isEqualTo("stderr-stdin");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7428")
     @Test
     @DisplayName("when both streams of a child cannot be read, the failure of the standard output carries the one of the error output")

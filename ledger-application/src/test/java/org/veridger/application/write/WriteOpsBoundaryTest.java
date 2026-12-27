@@ -224,7 +224,8 @@ class WriteOpsBoundaryTest {
                 P1.value());
         when(historyRows.findById(99L)).thenReturn(Optional.of(ruleHistory));
         CorrectOperation correctOp = new CorrectOperation(tools, historyRows, mock(AttachmentLinks.class),
-                mock(LedgerJson.class), mock(VerificationRepository.class), mock(AdrRepository.class));
+                mock(LedgerJson.class), mock(VerificationRepository.class), mock(AdrRepository.class),
+                mock(CaseDemands.class), mock(WorkParticipants.class));
         var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason"));
         assertThat(resolution.failure()).satisfies(refusal("history_id", ValidationReason.CANNOT_BE_SAVED, HistoryEntity.RULE.token()));
         assertThat(resolution.found()).containsExactly(new Resolution.Found(P1, "history", "99"));

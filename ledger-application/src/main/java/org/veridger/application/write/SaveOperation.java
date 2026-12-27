@@ -68,9 +68,15 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     private final TaskRepository tasks;
     private final NewItemIds newIds;
     private final ItemMilestones itemMilestones;
+    private final ItemChecks itemChecks;
+
+    /** The text whose items test cases check, before and after an edit. */
+    private record ItemTexts(@Nullable String before, @Nullable String after) {
+    }
 
     SaveOperation(WriteTools tools, EntityEditors editors, CodeRules codeRules, IssueRepository issues,
-            SpecRepository specs, TaskRepository tasks, NewItemIds newIds, ItemMilestones itemMilestones) {
+            SpecRepository specs, TaskRepository tasks, NewItemIds newIds, ItemMilestones itemMilestones,
+            ItemChecks itemChecks) {
         super(tools, ReceiptOperation.SAVE, SaveResult.class);
         this.editors = editors;
         this.codeRules = codeRules;
@@ -79,6 +85,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         this.tasks = tasks;
         this.newIds = newIds;
         this.itemMilestones = itemMilestones;
+        this.itemChecks = itemChecks;
     }
 
     @Override
@@ -100,7 +107,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             case TASK -> rows().taskTarget(TaskId.of(id), scope);
             case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
                     ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, TEST_TAG,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK, PURPOSE ->
                 throw new IllegalStateException("entity() refused it");
         };
         // an issue stays in its project: an edit that names one is refused for that, not for a grant in the other project
@@ -129,9 +136,6 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             fields.requireCreatable();
         } else {
             fields.requireEditable();
-            if (fields instanceof IssueFields i && i.projectId().mentioned()) {
-                throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
-            }
         }
         Map<String, @Nullable String> mentioned = editors.mentioned(fields);
         CanonicalPayload.Fields payloadFields = CanonicalPayload.Fields.empty();
@@ -180,6 +184,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                     ctx.pinProject(rows(), project.id());
                 }
                 validateSpecParent(ctx, specId, project.id(), f.parentId().orNull());
+                ItemChecks.requireDistinct("acceptance_criteria", f.acceptanceCriteria().orNull());
                 Spec saved = inserted(() -> specs.save(Spec.create(specId, f, now)), HistoryEntity.SPEC,
                         project, specId.value(), issued);
                 ctx.markCreatedSpec(saved.id());
@@ -188,6 +193,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             }
             case TaskFields f -> {
                 TaskId taskId = newIds.task(ctx, project, explicitId);
+                ItemChecks.requireDistinct("success_condition", f.successCondition().orNull());
                 Task saved = inserted(() -> tasks.save(Task.plan(taskId, f, now)), HistoryEntity.TASK,
                         project, taskId.value(), issued);
                 ctx.markCreatedTask(saved.id());
@@ -343,11 +349,17 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         long version;
         ProjectId savedProject;
         ProjectId left = null;
+        // an issue has no items
+        ItemTexts itemTexts = null;
         switch (fields) {
             case IssueFields f -> {
                 IssueId issueId = IssueId.of(id);
                 ctx.requirePinnedIssue(issueId);
                 Issue row = rows().issueForWrite(issueId, expectedVersion);
+                // an issue stays in its project: naming that project again is no move
+                if (f.projectId().mentioned() && !Objects.equals(row.projectId(), f.projectId().orNull())) {
+                    throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
+                }
                 row.requireNotVerified();
                 Issue after = row.edited(f, now);
                 if (after.category() == null || after.severity() == null) {
@@ -389,6 +401,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 Spec row = rows().specForWrite(specId, expectedVersion);
                 row.requireNotVerified();
                 Spec after = row.edited(f, now);
+                ItemChecks.requireDistinct("acceptance_criteria", after.acceptanceCriteria());
+                itemTexts = new ItemTexts(row.acceptanceCriteria(), after.acceptanceCriteria());
                 boolean moved = !Objects.equals(row.projectId(), after.projectId());
                 // a completion was decided on the conditions of the project it was reported in, so it does not count in another
                 if (moved && (row.id().number().isPresent() || row.status() == SpecStatus.COMPLETED
@@ -417,6 +431,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 Task row = rows().taskForWrite(taskId, expectedVersion);
                 row.requireNotVerified();
                 Task after = row.edited(f, now);
+                ItemChecks.requireDistinct("success_condition", after.successCondition());
+                itemTexts = new ItemTexts(row.successCondition(), after.successCondition());
                 boolean moved = !Objects.equals(row.projectId(), after.projectId());
                 // as for a specification: a completion counts only in the project whose conditions it met
                 if (moved && (row.id().number().isPresent() || row.state() == TaskState.COMPLETED)) {
@@ -440,6 +456,9 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         HistoryWriter.Entry edited = HistoryWriter.Entry.of(entity, id, HistoryOp.EDIT, changes).withBefore(before)
                 .withProject(savedProject.value());
         long historyId = append(ctx, edited);
+        if (itemTexts != null && !Objects.equals(itemTexts.before(), itemTexts.after())) {
+            itemChecks.saved(ctx, entity, id, savedProject.value(), itemTexts.before(), itemTexts.after(), historyId);
+        }
         if (left != null) {
             itemMilestones.leave(ctx, left, entity, id);
         }
@@ -465,7 +484,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         try {
             return insert.get();
         } catch (DuplicateKeyException e) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(entity.token(), id), e);
+            // A specification or task id that was free a moment ago was taken by another request, maybe in a project that the
+            // session may not read: the request is sent again, and NewItemIds then answers by what the session may read. An
+            // issue id that a caller chooses is of the project of the create.
+            ConflictCode code = entity == HistoryEntity.ISSUE ? ConflictCode.DUPLICATE_KEY
+                    : ConflictCode.CONCURRENT_MODIFICATION;
+            throw new ConflictException(code, List.of(entity.token(), id), e);
         }
     }
 

@@ -146,7 +146,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 null, 0L);
         return new WorkRuleModels.RuleDraftsView("p1", "S", 1L,
                 List.of(fullDraft, retiringDraft), new WorkRuleModels.DraftDiff(List.of(), List.of(), List.of("S-R-0001")), 1,
-                0, List.of(retireProp), true);
+                0, List.of(retireProp), List.of(retireProp), true);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6769")
@@ -256,6 +256,6 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                         author, null, null),
                 new WriteOutputs.Batched(WriteStatus.COMMITTED, 3, author, null, List.of(
                         new WriteOutputs.MilestoneChanged("p1", "M1", "v1", true, 1L, 0L, 0, 0),
-                        new WriteOutputs.TestScopeChanged("p1", "task", "E-T-0001", "M1", "ADD", 1, 1, 0, 22L)), null));
+                        new WriteOutputs.TestLinkChanged("p1", "task", "E-T-0001", "M1", "ADD", 1, 1, 0, 22L)), null));
     }
 }

@@ -10,7 +10,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 TMPDIR=/tmp
 export TMPDIR
-JVM_OPTS=-Duser.timezone=UTC
+JVM_OPTS='-Duser.timezone=UTC -XX:TieredStopAtLevel=1'
 
 NAME=veridger
 MCP_PORT=8765

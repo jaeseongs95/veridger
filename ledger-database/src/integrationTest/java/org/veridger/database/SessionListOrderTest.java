@@ -3,11 +3,13 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.assertj.core.groups.Tuple;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -199,6 +201,47 @@ class SessionListOrderTest {
         assertThat(authors(byHost.forAuthor(granted.toUpperCase(java.util.Locale.ROOT)))).as("exact author").isEmpty();
         assertThat(authors(byHost.withStatus(SessionStatus.NONE).forAuthor(granted))).isEmpty();
         assertThat(authors(SessionFilter.ALL.forAuthor(none))).containsExactly(none);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10440")
+    @Test
+    @DisplayName("the latest use and the earliest end of each session of a page come from its own grants: not from an earlier generation, a revoked or ended grant, or an author outside the page")
+    void valuesOfAPageComeFromItsOwnAuthors() {
+        Project p = seed.project();
+        Authors by = Authors.onANewHost();
+        session(by.a(), "a");
+        SessionGrant earlier = grant(p, by.a(), Scope.SPEC_CREATE, NOW.plusSeconds(60));
+        assertThat(ctx.tx(() -> state.markUsed(AuthorId.of(by.a()), p.id(), Scope.SPEC_CREATE, NOW.minusSeconds(10))))
+                .isTrue();
+        ctx.tx(() -> state.revoke(earlier.id(), NOW));
+        ctx.txVoid(() -> sessions.insert(AuthorId.of(by.a()), 2, "a", true, null));
+        Instant endOfA = NOW.plusSeconds(7200);
+        ctx.tx(() -> store.insert(SessionGrant.issue(ids.next(Counter.SESSION_GRANT), AuthorId.of(by.a()), p.id(),
+                Scope.ISSUE_CREATE, AuthorId.OWNER, GRANTED, endOfA, null, 2)));
+        used(p, by.a(), NOW.minusSeconds(3600));
+        session(by.b(), "b");
+        grant(p, by.b(), Scope.ISSUE_CREATE, NOW);
+        SessionFilter byHost = new SessionFilter(null, by.host(), null, null);
+        List<Tuple> expected = List.of(tuple(by.a(), NOW.minusSeconds(3600), endOfA), tuple(by.b(), null, null));
+        assertValues(byHost, expected);
+
+        session(by.c(), "c");
+        grant(p, by.c(), Scope.ISSUE_CREATE, NOW.plusSeconds(60));
+        used(p, by.c(), NOW.minusSeconds(1));
+
+        assertValues(byHost.forAuthor(by.a()), expected.subList(0, 1));
+        assertThat(sessions.listedPage(byHost, NOW, SessionSort.ALIAS, null, 2))
+                .extracting(row -> row.session().author(), ListedSession::lastUsedAt, ListedSession::earliestExpiry)
+                .containsExactlyElementsOf(expected);
+    }
+
+    /** Every order gives each session of {@code filter} these values. */
+    private void assertValues(SessionFilter filter, List<Tuple> expected) {
+        for (SessionSort sort : SessionSort.values()) {
+            assertThat(sessions.listedPage(filter, NOW, sort, null, 10)).as("%s", sort)
+                    .extracting(row -> row.session().author(), ListedSession::lastUsedAt, ListedSession::earliestExpiry)
+                    .containsExactlyInAnyOrderElementsOf(expected);
+        }
     }
 
     private List<String> authors(SessionFilter filter) {

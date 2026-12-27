@@ -179,7 +179,8 @@
 
   /* The current page of a row of page links (sub-section tabs, version kinds): one look for both,
      with a bar under it that does not depend on color; as specific as a secondary button, which the links are */
-  :is(.tab-btn, .version-kinds .button)[aria-current="page"] {
+  :is(.tab-btn, .version-kinds .button)[aria-current="page"],
+  .tab-btn[aria-selected="true"] {
     border-color: var(--accent);
     background: var(--accent-soft);
     color: var(--accent);
@@ -1101,8 +1102,10 @@
   /* Adaptive Tables (Single <table>: Compact stacked row cards -> Medium+ semantic table) */
   .table-wrap {
     /* The most a column of a data grid asks for, in widths of "0" of its cells: to keep a word or a badge whole, an id on
-       one line, a row of action buttons side by side; and the narrowest a column of a crowded desktop grid gets (grid.js). */
+       one line, a row of action buttons side by side; the word of a long text that stays whole while an id of the same
+       grid keeps its line; and the narrowest a column of a crowded desktop grid gets (grid.js). */
     --vg-word-max-ch: 23;
+    --vg-long-word-ch: 16;
     --vg-token-max-ch: 20;
     --vg-actions-max-ch: 48;
     --vg-col-min-ch: 5;
@@ -2194,9 +2197,93 @@
       color var(--dur-fast) var(--ease-standard);
   }
 
+  /* The tabs of the parts of one page (tabs.js): the group that holds them spaces the row, and a jump to a panel keeps it in sight */
+  .section-tabs {
+    margin-bottom: 0;
+  }
+
+  /* The cards of a record, opened from the page header (record-cards.html) */
+  .record-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+
+  .record-cards {
+    display: contents;
+  }
+
+  .card-button {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    max-width: 100%;
+  }
+
+  /* in its dialog a card is the content of the dialog: no box of its own, and its title is the one of the dialog */
+  @media (scripting: enabled) {
+    .card-dialog .modal-body > .card {
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .card-dialog .modal-body > .card > h2,
+    .card-dialog .modal-body > .card > .card-header > h2 {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  /* without the script nothing opens a dialog: the cards follow the main content, and their buttons are left out */
+  @media (scripting: none) {
+    .card-button,
+    .card-dialog .modal-header,
+    .card-dialog [data-modal-close] {
+      display: none;
+    }
+
+    main dialog.modal-dialog.card-dialog {
+      display: block;
+      position: static;
+      width: auto;
+      max-width: none;
+      height: auto;
+      max-height: none;
+      margin: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+      overflow: visible;
+    }
+
+    .card-dialog .modal-body {
+      padding: 0;
+      overflow: visible;
+    }
+
+    .card-dialog .modal-body > .card {
+      margin-bottom: 0;
+    }
+  }
+
+  [role="tabpanel"] {
+    scroll-margin-top: calc(var(--topbar-height) + var(--space-8));
+  }
+
   /* Hover states restricted to fine pointers */
   @media (hover: hover) and (pointer: fine) {
-    .tab-btn:not([aria-current="page"]):hover {
+    .tab-btn:not([aria-current="page"], [aria-selected="true"]):hover {
       background: var(--bg-surface-subtle);
       border-color: var(--border-strong);
       color: var(--text-primary);
@@ -3157,7 +3244,8 @@
     /* every link has the color of a link here, so the chosen one is filled; the focus ring and the dot are drawn on that fill */
     .filter-pill[aria-pressed="true"],
     .count-pill[aria-current="true"],
-    :is(.tab-btn, .version-kinds .button)[aria-current="page"] {
+    :is(.tab-btn, .version-kinds .button)[aria-current="page"],
+    .tab-btn[aria-selected="true"] {
       forced-color-adjust: none;
       border-color: Highlight;
       background: Highlight;
@@ -3166,7 +3254,8 @@
 
     .filter-pill[aria-pressed="true"]:focus-visible,
     .count-pill[aria-current="true"]:focus-visible,
-    :is(.tab-btn, .version-kinds .button)[aria-current="page"]:focus-visible {
+    :is(.tab-btn, .version-kinds .button)[aria-current="page"]:focus-visible,
+    .tab-btn[aria-selected="true"]:focus-visible {
       outline-color: HighlightText;
       outline-offset: -5px;
     }

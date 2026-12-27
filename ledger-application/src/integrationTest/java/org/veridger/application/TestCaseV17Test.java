@@ -107,21 +107,21 @@ class TestCaseV17Test {
     private static TestCaseSaveCommand unitCase(Scenario s, @Nullable Long version, @Nullable List<@Nullable String> tags,
             @Nullable String state, @Nullable List<@Nullable String> milestoneIds) {
         return new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, version, "UNIT", "T", null, "P", null, null, null,
-                null, null, null, null, tags, state, milestoneIds, null, null, Scenario.REASON);
+                null, null, null, null, tags, state, milestoneIds, null, Scenario.REASON);
     }
 
     /** An edit of the kind, title and purpose of a case. */
     private static TestCaseSaveCommand edit(Scenario s, String id, @Nullable Long version, @Nullable String kind,
             @Nullable String title, @Nullable String purpose) {
         return new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), id, version, kind, title, null, purpose, null, null, null,
-                null, null, null, null, null, null, null, null, null, Scenario.REASON);
+                null, null, null, null, null, null, null, null, Scenario.REASON);
     }
 
     /** An edit of what counts a case: its state and its tags. */
     private static TestCaseSaveCommand change(Scenario s, String id, long version, @Nullable String state,
             @Nullable List<@Nullable String> tags) {
         return new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), id, version, null, null, null, null, null, null, null,
-                null, null, null, null, tags, state, null, null, null, Scenario.REASON);
+                null, null, null, null, tags, state, null, null, Scenario.REASON);
     }
 
     /** A new case with this summary, or an edit of the case {@code id} at {@code version} that gives the summary alone. */
@@ -130,7 +130,7 @@ class TestCaseV17Test {
         boolean create = id == null;
         return new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), id, version, create ? "UNIT" : null,
                 create ? "A long title of the case" : null, summary, create ? "Why it is checked" : null, null, null, null, null,
-                null, null, null, null, null, null, null, null, Scenario.REASON);
+                null, null, null, null, null, null, null, Scenario.REASON);
     }
 
     private static TestCaseRepository.Case stored(Scenario s, String id) {
@@ -149,7 +149,7 @@ class TestCaseV17Test {
     private static List<String> savedTags(Scenario s, String id, @Nullable List<@Nullable String> tags) {
         TestCaseRepository.Case before = stored(s, id);
         save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), id, before.version(), null, before.title() + "+", null,
-                null, null, null, null, null, null, null, null, tags, null, null, null, null, Scenario.REASON));
+                null, null, null, null, null, null, null, null, tags, null, null, null, Scenario.REASON));
         return TestRuns.tagsOf(s, id);
     }
 
@@ -210,7 +210,7 @@ class TestCaseV17Test {
                 "The session of " + issueRef + " is closed",
                 "Staging with " + specRef,
                 "P1", List.of(TestRuns.tag(s, "qa"), TestRuns.tag(s, "manual")), null,
-                null, List.of(MS1), null, Scenario.REASON));
+                null, List.of(MS1), Scenario.REASON));
         assertThat(manual.id()).isEqualTo(s.code() + "-TC-MANUAL-0001");
         assertThat(manual.kind()).isEqualTo("MANUAL");
         assertThat(manual.state()).isEqualTo("ACTIVE");
@@ -256,7 +256,7 @@ class TestCaseV17Test {
         TestCaseSaveResult editedManual = save(s, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), manual.id(), 0L, null,
                 null, null, "Updated purpose tracking " + issueRef + " and " + specRef,
-                "", "", "", "", "", "", "", List.of(), null, null, null, null, Scenario.REASON));
+                "", "", "", "", "", "", "", List.of(), null, null, null, Scenario.REASON));
         assertThat(editedManual.version()).isEqualTo(1L);
         TestCaseRepository.Case afterManual = stored(s, manual.id());
         assertThat(afterManual.title()).isEqualTo("Verify fix for " + issueRef);
@@ -296,7 +296,7 @@ class TestCaseV17Test {
         BatchResult batchRes = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.TestCaseSave(s.projectId(), null, null, "E2E",
                         "Batched E2E case", null, "Created inside batch", null, null, null, null, null, null, "P2",
-                        List.of(TestRuns.tag(s, "e2e")), null, List.of(ms1Id), null, null, Scenario.REASON),
+                        List.of(TestRuns.tag(s, "e2e")), null, List.of(ms1Id), null, Scenario.REASON),
                 new BatchOpInput.Link("test_case_milestone", existing.id(), ms2Id, Scenario.REASON, false)));
         assertThat(batchRes.count()).isEqualTo(2);
         TestCaseSaveResult batchedCase = (TestCaseSaveResult) batchRes.results().get(0);
@@ -377,11 +377,11 @@ class TestCaseV17Test {
 
         var saveLower = Expect.failure(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null,
                 "perf", "Lowercase kind", null, "Verify unified format error", null, null, null, null, null, null, null, null,
-                null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+                null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertRefused(saveLower, "kind", ValidationReason.TEST_CASE_KIND_FORMAT);
 
         // The tokens of the structural links of a case are refused in RELATION_KIND
-        for (String token : List.of("test_case_milestone", "test_case_spec")) {
+        for (String token : List.of("test_case_milestone", "issue_rule")) {
             var reserved = Expect.failure(() -> codes.set(new CodeCommand("RELATION_KIND", token,
                     "예약 토큰", "Reserved", null, null, 90, null), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
             assertRefused(reserved, "code", ValidationReason.RESERVED_LINK_TOKEN, token);
@@ -393,7 +393,7 @@ class TestCaseV17Test {
                 TestOwners.OWNER);
         TestCaseSaveResult created = save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null, null, customKind,
                 "Latency budget check", null, "Verify p95 latency stays within SLA", null, null, null, null, null, null, "P2",
-                null, null, null, null, null, Scenario.REASON));
+                null, null, null, null, Scenario.REASON));
         assertThat(created.id()).isEqualTo(s.code() + "-TC-" + customKind + "-0001");
     }
 
@@ -430,7 +430,7 @@ class TestCaseV17Test {
         Expect.refused(() -> save(s, edit(s, failing.id(), -1L, null, "T", "P")), "expected_version",
                 ValidationReason.MUST_NOT_BE_NEGATIVE);
         Expect.refused(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), failing.id(),
-                0L, null, "T", null, "P", null, null, null, null, null, null, null, null, null, List.of(ms1Id), null, null,
+                0L, null, "T", null, "P", null, null, null, null, null, null, null, null, null, List.of(ms1Id), null,
                 Scenario.REASON)), "milestone_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
 
         // A blank tag is refused, never skipped
@@ -482,7 +482,7 @@ class TestCaseV17Test {
         long histBeforeNoOp = s.historyCount();
         Expect.fails(() -> save(s, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null,
                 "core::alpha", null, "Verify core::alpha", null, null, null, null, null, null, null, List.of("CORE"), "ACTIVE",
-                null, null, null, Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
+                null, null, Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
         assertThat(stored(s, c1.id()).version()).isEqualTo(c1.version());
         assertThat(s.historyCount()).isEqualTo(histBeforeNoOp);
 
@@ -553,7 +553,7 @@ class TestCaseV17Test {
                 () -> save(s, change(s, met.id(), met.version(), "RETIRED", null)),
                 () -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestCaseSave(s.projectId(),
                         met.id(), met.version(), null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED",
-                        null, null, null, Scenario.REASON))),
+                        null, null, Scenario.REASON))),
                 () -> TestRuns.sync(s, MS1, TestRuns.tests(s, "in::met")),
                 () -> pass(s, "in::met"),
                 () -> tests.resultsAsCi(ci, new TestResultsCommand(Scenario.uuid(), s.projectId(), ms1Id, null, null, "ci",
@@ -669,8 +669,7 @@ class TestCaseV17Test {
 
     private static TestCaseSaveCommand inMilestones(Scenario s, String key, List<@Nullable String> milestones) {
         return new TestCaseSaveCommand(key, s.projectId(), null, null, "UNIT", "Receipt test", null,
-                "Verify comma-safe receipt digest", null, null, null, null, null, null, null, null, null, null, milestones,
-                null, Scenario.REASON);
+                "Verify comma-safe receipt digest", null, null, null, null, null, null, null, null, null, null, milestones, Scenario.REASON);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9997")

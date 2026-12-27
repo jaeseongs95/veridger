@@ -10,6 +10,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -266,6 +268,48 @@ class IndependentReviewPurposeTest {
     }
 
     /** Reports the work on a record as done. */
+    @VeridgerCase("PG_LEDGER_MCP-TC-E2E-0122")
+    @Test
+    @DisplayName("the owner writes guidelines for the review in the admin web; a session that may judge, signed by the hook or "
+            + "signed in with OAuth, is told to read them and reads them unchanged, and a session that may not is told nothing and "
+            + "cannot read them")
+    void everyReviewerIsToldTheGuidelinesOfTheOwner() {
+        Session worker = hooked("guided worker", Ledger.WORK);
+        Session hookedReviewer = hooked("guided reviewer", Ledger.REVIEW);
+        Session cloudReviewer = sessions.computeIfAbsent("guided cloud reviewer", _ -> ledger.session(SHOP, Ledger.REVIEW));
+        String guidelines = "# Review\nOpen every attachment and compare it with the record before a verdict.\n";
+        String record = worker.creates(Unit.ISSUE);
+        reports(worker, Unit.ISSUE, record);
+        saveGuidelines(guidelines);
+        try {
+            for (Session reviewer : List.of(hookedReviewer, cloudReviewer)) {
+                assertThat(reviewer.does("ledger_whoami", Map.of()).path("review_notice").asString())
+                        .contains("ledger_review_guidelines");
+                assertThat(reviewer.reads(Unit.ISSUE, record).path("review_notice").asString()).contains("ledger_review_guidelines");
+                JsonNode read = reviewer.does("ledger_review_guidelines", Map.of());
+                assertThat(read.path("parts").asInt()).isEqualTo(1);
+                assertThat(read.path("text").asString()).isEqualTo(guidelines);
+            }
+            assertThat(worker.does("ledger_whoami", Map.of()).has("review_notice")).isFalse();
+            assertThat(worker.reads(Unit.ISSUE, record).has("review_notice")).isFalse();
+            assertThat(worker.ask("ledger_review_guidelines", Map.of()).refusal()).isEqualTo("SESSION_NOT_GRANTED");
+            assertThat(ledger.product().tools().keySet()).filteredOn(tool -> tool.contains("guideline"))
+                    .as("no tool changes the guidelines").containsExactly("ledger_review_guidelines");
+        } finally {
+            saveGuidelines("");
+        }
+        assertThat(hookedReviewer.does("ledger_whoami", Map.of()).has("review_notice")).isFalse();
+    }
+
+    /** The owner saves the guidelines from their page, on the version that the page shows. */
+    private void saveGuidelines(String text) {
+        String page = ledger.owner().page("/reviews/guidelines");
+        Matcher version = Pattern.compile("name=\"version\" value=\"(\\d+)\"").matcher(page);
+        assertThat(version.find()).as("the page has the form of the guidelines").isTrue();
+        ledger.owner().sendFrom(page, "/reviews/guidelines", List.of(new Owner.Input("guidelines", text),
+                new Owner.Input("version", version.group(1))));
+    }
+
     private static void reports(Session session, Unit unit, String record) {
         session.delivers(unit, record, Map.of("attachment_id", session.evidence())).data();
     }

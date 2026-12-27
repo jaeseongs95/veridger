@@ -142,6 +142,7 @@ class VerificationScriptTest {
                 awm.q("#status-reason").value = "the owner decided this at the console";
                 awm.q("#status-submit").click();
                 r.posts = awm.posts;
+                awm.q("#card-verification-open").click();
                 r.card = awm.shown("#verification-card");
                 r.status = awm.q("#verification-status").textContent.trim();
                 awm.done(r);
@@ -277,8 +278,8 @@ class VerificationScriptTest {
         String task = seeds.task(project, "Task blocked by test gate");
         milestones.changeItemLink(project.project(), msId, HistoryEntity.TASK, task, true);
         batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
-                new BatchOpInput.TestScope(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
-                        gateCase, null, Seeds.REASON)));
+                new BatchOpInput.TestLink(project.project(), "task", task, "add", null, null, "INCLUDE", "CASE",
+                        gateCase, null, null, Seeds.REASON)));
 
         JsonNode result = run("/tasks/detail?id=" + task, """
                 const awm = window.awm;
@@ -336,6 +337,7 @@ class VerificationScriptTest {
                 const awm = window.awm;
                 const box = (el) => el.getBoundingClientRect();
                 const overlap = (a, b) => box(a).top < box(b).bottom && box(b).top < box(a).bottom;
+                awm.q("#verification-targets-tab").click();
                 const rows = [...document.querySelectorAll("#verification-targets li")];
                 const actions = box(awm.q(".page-header-actions"));
                 awm.done({

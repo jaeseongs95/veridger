@@ -75,6 +75,10 @@ public final class DriverDataSources {
         config.setPoolName("ledger");
         config.setDataSource(connections);
         config.setMaximumPoolSize(properties.poolSize());
+        Integer minimumIdle = properties.minimumIdle();
+        if (minimumIdle != null) {
+            config.setMinimumIdle(minimumIdle);
+        }
         config.setConnectionTimeout(properties.connectionTimeoutMs());
         config.setIdleTimeout(properties.idleTimeoutMs());
         // Always apply keepaliveTime (including 0) because HikariCP 7 defaults keepaliveTime to 120,000 ms.
@@ -90,8 +94,9 @@ public final class DriverDataSources {
     }
 
     /**
-     * Refuses a configured JDBC URL that does not name PostgreSQL, the one database the ledger supports ({@link SqlBuilder}), a
-     * pool whose connections report another product than the URL names, and a PostgreSQL server that is too old.
+     * Refuses a configured JDBC URL that does not name PostgreSQL, the one database the ledger runs on so far
+     * ({@link SqlBuilder}), a pool whose connections report another product than the URL names, and a PostgreSQL server that is
+     * too old.
      *
      * @throws InfrastructureException DATABASE_PRODUCT_UNSUPPORTED, DATABASE_PRODUCT_MISMATCH, DATABASE_VERSION_TOO_OLD, or
      *         INTERNAL_ERROR when the product cannot be read

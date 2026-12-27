@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -49,9 +50,12 @@ class FormRecoveryAndSecurityHtmlTest {
     /** The main action of the page of a refusal when it leads to the sign-in, and when it leads to the start page. */
     private static final String SIGN_IN_ACTION = "<a class=\"button\" href=\"/login\">";
     private static final String START_ACTION = "<a class=\"button\" href=\"/\">";
-    private static final Pattern DESTRUCTIVE = Pattern.compile("revoke|retire|prune|clear|delete|revert", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DESTRUCTIVE = Pattern.compile("revoke|retire|prune|clear|delete|revert|remove|destroy",
+            Pattern.CASE_INSENSITIVE);
     /** A number of characters that takes more than a stray key: ten or more. */
     private static final Pattern LONG_ENOUGH = Pattern.compile("[1-9]\\d+");
+    /** A call of a fragment: group 1 is its template, group 2 its name. */
+    private static final Pattern INCLUDED = Pattern.compile("~\\{\\s*([\\w-]+)\\s*::\\s*(\\w+)");
     private static final List<String> CONFIRMATION = List.of("data-confirm-title", "data-confirm-body", "data-confirm-submit");
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5808")
@@ -181,7 +185,18 @@ class FormRecoveryAndSecurityHtmlTest {
             "const text = `${b(`}`)}`; try { a(); } catch (e) { show(e); }",
             "load().catch(() => null);",
             "load().catch(e => null);",
-            "load().catch((e) => { show(e); });"})
+            "load().catch((e) => { show(e); });",
+            "try { a(); } catch (e) { if (e.aborted) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (window.aborted) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (x.aborted && y) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e instanceof Object) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e instanceof DOMException) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (alwaysRefused(e)) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (stale()) { return; } console.error('failed', e); }",
+            "const stale = () => true; try { a(); } catch (e) { if (stale()) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (x !== request) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { do { return; } while (0); console.error('failed', e); }",
+            "if (a) /\"/.test(b); try { c(); } catch (e) {" + "}"})
     @DisplayName("a failure is swallowed when a way through its handler neither logs the failure itself nor throws, whatever the "
             + "texts and comments around it look like")
     void theCatchCheckFindsASwallowedFailure(String script) {
@@ -200,7 +215,14 @@ class FormRecoveryAndSecurityHtmlTest {
             "try { a(); } catch (e) { if (call.signal.aborted && e?.name === 'AbortError') { return; } console.error('failed', e); }",
             "load().catch((e) => console.error('failed', e));",
             "load().catch(e => { throw e; });",
-            "const word = 'catch (e) {" + "}';"})
+            "const word = 'catch (e) {" + "}';",
+            "function refused(x) { return x instanceof DOMException && (x.name === 'SecurityError' || x.name === 'DataError'); } "
+                    + "try { a(); } catch (e) { if (!refused(e)) { console.error('failed', e); } }",
+            "const stale = () => signal.aborted || pendingTrigger !== trigger || (details && !dialog.open); "
+                    + "try { a(); } catch (e) { if (stale()) { return; } console.error('failed', e); }",
+            "try { a(); } catch (e) { if (e instanceof DOMException && e.name === 'SecurityError') { return; } throw e; }",
+            "try { a(); } catch (e) { if (pending !== request || request.controller.signal.aborted) { return; } throw e; }",
+            "if (a) /\"/.test(b); try { c(); } catch (e) { console.error('failed', e); }"})
     @DisplayName("a failure is told when every way through its handler logs it or throws, or names the one failure it expects")
     void theCatchCheckAcceptsAToldFailure(String script) {
         assertThat(new ScriptSource(script).silentCatches()).isEmpty();
@@ -250,8 +272,9 @@ class FormRecoveryAndSecurityHtmlTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-5811")
     @Test
-    @DisplayName("every form that revokes, retires, prunes, clears, deletes or reverts something, or whose button is a danger "
-            + "button, asks first: in the confirmation dialog, in a dialog of its own, or for a reason to be typed")
+    @DisplayName("every form that revokes, retires, prunes, clears, deletes, reverts, removes or destroys something, or "
+            + "whose button is a danger button, asks first: in the confirmation dialog, in a dialog of its own, or for a reason to "
+            + "be typed")
     void destructiveFormsCarryConfirmationMetadata() throws Exception {
         List<String> unasked = new ArrayList<>();
         int destructive = 0;
@@ -271,6 +294,8 @@ class FormRecoveryAndSecurityHtmlTest {
     @ValueSource(strings = {
             "<form action='/keys/retire'><button>Go</button></form>",
             "<form th:action='@{/keys/retire}'><button>Go</button></form>",
+            "<form action='/keys/remove'><button>Go</button></form>",
+            "<form action='/keys'><button th:formaction='@{/keys/destroy}'>Go</button></form>",
             "<form action='/keys'><button formaction='/keys/delete'>Go</button></form>",
             "<form action='/keys'><button th:formaction='@{/keys/delete}'>Go</button></form>",
             "<form action='/keys'><button class='secondary danger-outline'>Go</button></form>",
@@ -320,18 +345,34 @@ class FormRecoveryAndSecurityHtmlTest {
         int sentences = 0;
         try (Stream<Path> files = Files.list(Path.of("src/main/resources/templates"))) {
             for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
-                for (Element element : elements(Files.readString(tpl, StandardCharsets.UTF_8))) {
-                    if ("field-error".equals(element.getAttributeValue("class"))) {
-                        sentences++;
-                        if ("alert".equals(element.getAttributeValue("role"))) {
-                            twice.add(tpl.getFileName() + ": " + element.getAttributeMap());
-                        }
-                    }
-                }
+                List<Element> all = elements(Files.readString(tpl, StandardCharsets.UTF_8));
+                sentences += fieldErrors(all).size();
+                alerting(all).forEach(element -> twice.add(tpl.getFileName() + ": " + element.getAttributeMap()));
             }
         }
         assertThat(sentences).as("sentences next to an input").isGreaterThan(30);
         assertThat(twice).isEmpty();
+
+        for (String alert : List.of("<p class='field-error' role='alert'>x</p>",
+                "<p class='field-error other' role='alert'>x</p>", "<p class='other\n field-error' aria-live='assertive'>x</p>")) {
+            assertThat(alerting(elements(alert))).as(alert).hasSize(1);
+        }
+        assertThat(alerting(elements("<p class='field-error other'>x</p><p class='field-errors' role='alert'>x</p>"))).isEmpty();
+    }
+
+    /** The sentences next to an input: the elements that have the class {@code field-error}, alone or with other classes. */
+    private static List<Element> fieldErrors(List<Element> all) {
+        return all.stream().filter(element -> classes(element).anyMatch("field-error"::equals)).toList();
+    }
+
+    /** The sentences next to an input that are read out on their own, beside the alert of the form. */
+    private static List<Element> alerting(List<Element> all) {
+        return fieldErrors(all).stream().filter(element -> "alert".equals(element.getAttributeValue("role"))
+                || "assertive".equals(element.getAttributeValue("aria-live"))).toList();
+    }
+
+    private static Stream<String> classes(Element element) {
+        return Arrays.stream(Objects.requireNonNullElse(element.getAttributeValue("class"), "").split("\\s+"));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7966")
@@ -389,7 +430,7 @@ class FormRecoveryAndSecurityHtmlTest {
     /** The dialogs that open with the page and do not tell a refusal with the shared alert, or not only with it. */
     private static List<String> dialogsWithAnAlertOfTheirOwn(List<Element> all) {
         return all.stream().filter(FormRecoveryAndSecurityHtmlTest::opensOnLoad).filter(dialog -> {
-            List<Element> parts = all.stream().filter(element -> inside(element, dialog)).toList();
+            List<Element> parts = withIncluded(all.stream().filter(element -> inside(element, dialog)).toList());
             boolean shared = parts.stream().anyMatch(part -> Objects.requireNonNullElse(part.getAttributeValue("th:replace"), "")
                     .contains("fragments :: refusal("));
             boolean own = parts.stream().anyMatch(part -> Objects.requireNonNullElse(part.getAttributeValue("class"), "")
@@ -398,14 +439,44 @@ class FormRecoveryAndSecurityHtmlTest {
         }).map(dialog -> dialog.getAttributeValue("id")).toList();
     }
 
+    /**
+     * The elements of a dialog with those of the fragments it includes (a card of a record stands in its dialog that way); the
+     * shared alert itself is not followed, so that it counts as the call of it.
+     */
+    private static List<Element> withIncluded(List<Element> parts) {
+        List<Element> all = new ArrayList<>(parts);
+        for (Element part : parts) {
+            Matcher call = INCLUDED.matcher(Objects.requireNonNullElse(part.getAttributeValue("th:replace"), ""));
+            if (call.find() && !"refusal".equals(call.group(2))) {
+                all.addAll(withIncluded(fragment(call.group(1), call.group(2))));
+            }
+        }
+        return all;
+    }
+
+    private static List<Element> fragment(String template, String name) {
+        try {
+            List<Element> all = elements(Files.readString(Path.of("src/main/resources/templates", template + ".html"),
+                    StandardCharsets.UTF_8));
+            return all.stream().filter(element -> {
+                String declared = Objects.requireNonNullElse(element.getAttributeValue("th:fragment"), "");
+                return declared.equals(name) || declared.startsWith(name + "(");
+            }).findFirst().map(root -> all.stream().filter(element -> element == root || inside(element, root)).toList())
+                    .orElseThrow(() -> new IllegalStateException("no fragment " + name + " in " + template));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (ParseException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static List<Element> destructiveForms(List<Element> all) {
         return all.stream().filter(element -> named(element, "form")).filter(form -> {
             List<Element> submits = all.stream().filter(element -> submits(element)
                     && (inside(element, form) || element.hasAttribute("form")
                     && Objects.equals(element.getAttributeValue("form"), form.getAttributeValue("id")))).toList();
             return destroys(form, "action") || submits.stream().anyMatch(button -> destroys(button, "formaction")
-                    || Arrays.stream(Objects.requireNonNullElse(button.getAttributeValue("class"), "").split("\\s+"))
-                            .anyMatch(name -> name.startsWith("danger")));
+                    || classes(button).anyMatch(name -> name.startsWith("danger")));
         }).toList();
     }
 

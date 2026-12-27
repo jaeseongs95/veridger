@@ -70,6 +70,25 @@ public class ChoiceLists {
     public record MilestoneFilter(List<String> options, boolean listed) {
     }
 
+    /** The project a page works on and the milestone asked for, each absent when there is none. */
+    record ProjectMilestone(@Nullable String project, @Nullable String milestone) {
+    }
+
+    /**
+     * Puts into the model of a page the choice of the project, the milestone asked for and the milestones of the chosen project,
+     * for a page that works on one milestone of a project.
+     */
+    ProjectMilestone projectAndMilestone(Map<String, @Nullable Object> model, @Nullable String requestedProject,
+            @Nullable String requestedMilestone) {
+        ProjectChoice choice = project(requestedProject);
+        model.put("choice", choice);
+        String project = choice.selected();
+        String milestone = VisibleText.text("milestone", requestedMilestone, false, true);
+        model.put("milestone", milestone);
+        model.put("milestones", project == null ? List.of() : milestoneNames(project));
+        return new ProjectMilestone(project, milestone);
+    }
+
     /** Active projects only, with the requested project (even if inactive for direct links) or the first active selected. */
     public ProjectChoice project(@Nullable String requested) {
         return activeOf(projects(), requested);

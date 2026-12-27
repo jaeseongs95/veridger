@@ -14,10 +14,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -26,8 +30,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.LedgerIdConfiguration;
 import org.veridger.application.oauth.OAuthAccessTokenCodec.AccessTokenClaims;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
-import org.veridger.database.repository.OAuthClientRepository;
 import org.veridger.database.repository.OAuthClientRepository.ClientRow;
+import org.veridger.database.repository.OAuthClientRepository;
+import org.veridger.database.repository.OAuthTokenRepository.FamilyOfLiveClient;
 import org.veridger.database.repository.OAuthTokenRepository;
 import org.veridger.domain.model.OAuthAuthCode;
 import org.veridger.domain.model.OAuthRefreshToken;
@@ -252,24 +257,30 @@ public class OAuthTokenService {
     }
 
     /**
-     * Whether a token family can still authorize a caller now: it exists, is not revoked, the connection can still
-     * authenticate ({@link OAuthTokenFamily#isLiveAt(Instant, boolean, Duration)}: until its expiry with an unused refresh
-     * token, else until the last access token issued for it expires), and its client is not revoked. A read without row
-     * locks, for a stream that was authenticated when it opened.
+     * Whether a token family can still authorize a caller now: {@link #liveFamilies} for one family. A blank or missing id is
+     * not live.
      */
     @Transactional(readOnly = true)
     public boolean isFamilyLive(@Nullable String familyId, Duration accessTokenTtl) {
-        if (!VisibleText.hasVisibleGlyph(familyId)) {
-            return false;
-        }
-        Optional<OAuthTokenFamily> family = tokens.findFamily(familyId);
-        if (family.isEmpty() || !family.orElseThrow().isLiveAt(clock.instant(),
-                tokens.hasUnrotatedRefreshToken(familyId), accessTokenTtl)) {
-            return false;
-        }
-        return clients.findByClientId(family.orElseThrow().clientId())
-                .filter(client -> client.revokedAt() == null)
-                .isPresent();
+        return VisibleText.hasVisibleGlyph(familyId) && !liveFamilies(List.of(familyId), accessTokenTtl).isEmpty();
+    }
+
+    /**
+     * Those of the token families that can still authorize a caller now: the family exists, is not revoked, the connection can
+     * still authenticate ({@link OAuthTokenFamily#isLiveAt(Instant, boolean, Duration)}: until its expiry with an unused
+     * refresh token, else until the last access token issued for it expires), and its client is not revoked. A read without
+     * row locks, for streams that were authenticated when they opened; however many families are asked, it takes one statement
+     * per chunk of the ids.
+     */
+    @Transactional(readOnly = true)
+    public Set<String> liveFamilies(Collection<String> familyIds, Duration accessTokenTtl) {
+        List<FamilyOfLiveClient> found = tokens.findFamiliesOfLiveClients(
+                familyIds.stream().filter(VisibleText::hasVisibleGlyph).toList());
+        Instant now = clock.instant();
+        return found.stream()
+                .filter(row -> row.family().isLiveAt(now, row.refreshable(), accessTokenTtl))
+                .map(row -> row.family().familyId())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     private TokenOutcome exchangeAuthorizationCode(ClientRow client, TokenRequest request, TokenPolicy policy) {
@@ -577,7 +588,8 @@ public class OAuthTokenService {
         if (canonicalServer.isEmpty() || !Objects.equals(canonicalServer.orElseThrow(), boundResource)) {
             return Optional.empty();
         }
-        if (!VisibleText.hasVisibleGlyph(requestedResource)) {
+        // only a blank value without a control character counts as omitted: a tab alone names no resource
+        if (VisibleText.token(requestedResource).isEmpty()) {
             return Optional.of(boundResource);
         }
         Optional<String> canonicalRequested = OAuthUriPolicy.canonicalHttpUri(requestedResource);

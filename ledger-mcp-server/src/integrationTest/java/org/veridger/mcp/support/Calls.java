@@ -332,14 +332,14 @@ public final class Calls {
             @Nullable String inputs, @Nullable String steps, @Nullable String expectedResult,
             @Nullable String postconditions, @Nullable String environment, @Nullable String priority,
             @Nullable List<String> tags, @Nullable String state, @Nullable List<String> milestoneIds,
-            @Nullable List<String> milestones, @Nullable List<String> specIds, @Nullable String reason,
+            @Nullable List<String> milestones, @Nullable String reason,
             @JsonProperty("operationKey") @Nullable String operationKey,
             @JsonProperty("_hostAttestation") @Nullable String hostAttestation) {
 
         public static TestCaseSave create(String projectId, String kind, String title, String purpose,
                 @Nullable String author) {
             return new TestCaseSave(projectId, null, null, kind, title, purpose, null, null, null, null, null, null,
-                    null, null, null, null, null, null, Scenario.REASON, freshKey(), author);
+                    null, null, null, null, null, Scenario.REASON, freshKey(), author);
         }
     }
 

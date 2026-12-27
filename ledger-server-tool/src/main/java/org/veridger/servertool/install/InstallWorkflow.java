@@ -12,6 +12,7 @@ import org.veridger.commandline.CliException;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.FailureException;
 import org.veridger.servertool.ServerErrorCode;
+import org.veridger.servertool.deploy.AttachmentKeyRelocation;
 import org.veridger.servertool.deploy.DeployLayout;
 import org.veridger.servertool.deploy.UpdateMigrationCatalog;
 
@@ -86,12 +87,15 @@ final class InstallWorkflow {
         boolean updaterRegistered = false;
         boolean servicesStarted = false;
         InstallBackup backup = null;
+        AttachmentKeyRelocation.Moved keys = null;
         try {
             platform.stopServices(plan);
             steps.requireFreePorts(plan);
             backup = backupFactory.capture(plan);
             // asked while the previous JARs are still in place
             boolean addsMigrations = UpdateMigrationCatalog.addsMigrations(plan.lib(), plan.jars());
+            // before the settings name the new folder of the keys; a failed run moves them back with the old settings
+            keys = relocateKeys(plan);
             platform.ensureServiceUser(plan);
             steps.prepareHost(plan);
 
@@ -127,13 +131,13 @@ final class InstallWorkflow {
             output.info("install: done. Check the MCP server with: " + platform.mcpCheckHint(plan));
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            recover(plan, backup, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
+            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, interrupted);
             throw new FailureException(ServerErrorCode.HOST_UPDATE_INTERRUPTED, interrupted);
         } catch (CliException failure) {
-            recover(plan, backup, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
+            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw failure;
         } catch (IOException | RuntimeException failure) {
-            recover(plan, backup, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
+            recover(plan, backup, keys, schemaChanging, updaterRegistered, servicesStarted, previouslyRunning, failure);
             throw new FailureException(ServerErrorCode.HOST_UPDATE_FAILED, failure, describe(failure));
         } finally {
             if (backup != null) {
@@ -175,7 +179,18 @@ final class InstallWorkflow {
         }
     }
 
-    private void recover(InstallPlan plan, @Nullable InstallBackup backup, boolean schemaChanging, boolean updaterRegistered,
+    private AttachmentKeyRelocation.@Nullable Moved relocateKeys(InstallPlan plan) throws IOException {
+        Path target = InstallFiles.hostPath(plan.platformKind(), plan.root(), plan.layout().attachmentKeyDirectory());
+        AttachmentKeyRelocation.Moved moved = AttachmentKeyRelocation.relocate(plan.etc(), target).orElse(null);
+        if (moved != null) {
+            output.info("install: moved the attachment keys from " + moved.from() + " to " + moved.to()
+                    + "; back up the keys from the new folder.");
+        }
+        return moved;
+    }
+
+    private void recover(InstallPlan plan, @Nullable InstallBackup backup, AttachmentKeyRelocation.@Nullable Moved keys,
+            boolean schemaChanging, boolean updaterRegistered,
             boolean servicesStarted, Set<String> previouslyRunning, Throwable primaryFailure) {
         if (servicesStarted) {
             // the new services may run from the files that are put back next, and Windows locks the jars they run from
@@ -206,6 +221,15 @@ final class InstallWorkflow {
         }
         if (backup != null) {
             backup.restore(primaryFailure);
+        }
+        if (keys != null) {
+            try {
+                keys.undo();
+            } catch (IOException undoFailure) {
+                primaryFailure.addSuppressed(undoFailure);
+                output.warn("install: the attachment keys could not be moved back to " + keys.from() + "; they are in " + keys.to()
+                        + ".");
+            }
         }
         if (!previouslyRunning.isEmpty()) {
             try {

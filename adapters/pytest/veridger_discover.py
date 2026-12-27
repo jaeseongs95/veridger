@@ -127,10 +127,20 @@ def _marker_skips(marker: str, call: ast.Call | None) -> bool:
     return vp.skipif_holds(args, kwargs)
 
 
-def _unittest_skips(callee: str, call: ast.Call | None) -> bool:
-    """Whether a decorator of unittest marks its target as skipped."""
+def _root_name(node: ast.AST) -> ast.AST:
+    """The node that a dotted name starts with."""
+    while isinstance(node, ast.Attribute):
+        node = node.value
+    return node
+
+
+def _unittest_skips(callee: str, call: ast.Call | None, *, of_unittest_case: bool) -> bool:
+    """Whether a decorator of unittest marks its target as skipped. ``of_unittest_case`` tells that the name ``callee`` starts
+    with is the module ``case`` of unittest and not one of the source's own."""
+    name = callee.removeprefix("unittest.")
     # unittest takes them from its module "case"
-    name = callee.removeprefix("unittest.").removeprefix("case.")
+    if name != callee or of_unittest_case:
+        name = name.removeprefix("case.")
     if name == "skip":
         return True
     if name not in ("skipIf", "skipUnless") or call is None:
@@ -204,11 +214,32 @@ def _position(node: Any) -> tuple[int, int]:
     return node.lineno, node.col_offset
 
 
-def mark_aliases(tree: ast.Module) -> dict[ast.AST, ast.expr]:
-    """The mark that each name stands for where a module or the body of a class reads it. A name that the class has given a value
-    above that place is its own; any other one is that of the module, and never that of a class around it."""
+def _reads(value: ast.expr, name: str) -> list[ast.AST]:
+    """The places where evaluating ``value`` reads ``name``; what a lambda or a comprehension holds is not read there."""
+    places: list[ast.AST] = []
+    pending: list[ast.AST] = [value]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            continue
+        if isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load):
+            places.append(node)
+        pending.extend(ast.iter_child_nodes(node))
+    return places
+
+
+def mark_aliases(tree: ast.Module, rel: str) -> tuple[dict[ast.AST, ast.expr], set[ast.AST]]:
+    """The mark that each name stands for where a module or the body of a class reads it, and the places where the name ``case``
+    is the module of unittest. A name that the class has given a value above that place is its own; any other one is that of the
+    module, and never that of a class around it. A mark whose definition reads its own name before that has a value stops the
+    discovery, as it stops a run."""
     aliases: dict[ast.AST, ast.expr] = {}
+    cases: set[ast.AST] = set()
+    imported_cases = {alias for node in ast.walk(tree)
+                      if isinstance(node, ast.ImportFrom) and node.module == "unittest" and not node.level
+                      for alias in node.names if alias.name == "case"}
     of_module: dict[str, ast.expr] = {}
+    module_bindings: dict[str, list[ast.AST]] = {}
     pending: list[ast.Module | ast.ClassDef] = [tree]
     while pending:
         scope = pending.pop()
@@ -217,23 +248,36 @@ def mark_aliases(tree: ast.Module) -> dict[ast.AST, ast.expr]:
         named = _named_marks(scope, bindings)
         if scope is tree:
             of_module = named
+            module_bindings = bindings
+        # a value is evaluated before its name has it, so a name read there is that of the module, if the module has one
+        in_own_value: set[ast.AST] = set()
+        for name, value in named.items():
+            reads = _reads(value, name)
+            if reads and (scope is tree or name not in module_bindings):
+                raise DiscoveryError(f"{rel}:{value.lineno}: {name} is used in its own definition, before it has a value")
+            in_own_value.update(reads)
         for node in nodes:
             if isinstance(node, ast.ClassDef):
                 pending.append(node)
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                is_own = any(_position(bound) < _position(node) for bound in bindings.get(node.id, ()))
+                is_own = node not in in_own_value and any(
+                    _position(bound) < _position(node) for bound in bindings.get(node.id, ()))
                 mark = (named if is_own else of_module).get(node.id)
                 if mark is not None:
                     aliases[node] = mark
-    return aliases
+                if node.id == "case":
+                    bound_by = (bindings if is_own else module_bindings).get(node.id, ())
+                    if bound_by and all(bound in imported_cases for bound in bound_by):
+                        cases.add(node)
+    return aliases, cases
 
 
 class MarkReader:
     """Reads the decorators and the marks of one file, and remembers which calls of the SDK it has read."""
 
-    def __init__(self, rel: str, aliases: dict[ast.AST, ast.expr]):
+    def __init__(self, rel: str, tree: ast.Module):
         self.rel = rel
-        self.aliases = aliases
+        self.aliases, self.unittest_cases = mark_aliases(tree, rel)
         # the names of the SDK in the calls that were read; any other one would be lost without a word
         self.read_names: set[ast.expr] = set()
 
@@ -299,7 +343,8 @@ class MarkReader:
             elif (marker := _marker_name(callee)) is not None:
                 skipped = skipped or _marker_skips(marker, call)
             else:
-                unittest_skipped = unittest_skipped or _unittest_skips(callee, call)
+                unittest_skipped = unittest_skipped or _unittest_skips(
+                    callee, call, of_unittest_case=_root_name(callee_node) in self.unittest_cases)
         return _Marks(skipped=skipped, unittest_skipped=unittest_skipped, case_ids=case_ids, kinds=tuple(kinds))
 
     def _case_ids(self, call: ast.Call | None, node: ast.expr) -> tuple[str, ...]:
@@ -530,7 +575,7 @@ class FileDiscovery:
         self.framework = framework
         self.tree = tree
         self.tests: list[SourceTest] = []
-        self.reader = MarkReader(rel, mark_aliases(tree))
+        self.reader = MarkReader(rel, tree)
         self.pytestmarks = PytestmarkReader(self.reader)
         self.classes = _Classes(tree)
         self.module_marks = _Marks()

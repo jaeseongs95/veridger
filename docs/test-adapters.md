@@ -99,6 +99,8 @@ The sync tells the server which test checks which test case. Send the manifest w
 
 Send the results with `ledger_test_results` and `ledger-cli tests-upload`, as described in [Sending a large run](administration.md#sending-a-large-run). A CI job can do steps 4 and 5 with `tests-scan --ci` and `tests-upload --ci`.
 
+To record how much of the code the tests ran, put the coverage reports into the file first with `tests-coverage` ([Code coverage](administration.md#code-coverage)).
+
 Only a test with a number has a result. The adapters say how many tests had none.
 
 ## Kinds and numbers
@@ -250,7 +252,7 @@ mvn test-compile exec:java@veridger-discover -Pveridger-discover
 - The discovery uses the JUnit Platform launcher that matches the JUnit declared in the build. Maven fetches it unless the build declares it, so neither the JUnit BOM nor a version is needed.
 - The profile runs the tests in one reused JVM, so that the retries of `rerunFailingTestsCount` count as attempts of one test.
 
-The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them, so a file of an earlier run never passes for this one. A path that the adapters refuse (see [The files](#the-files)) and a path that goes through a link, a junction, or a file are refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
+The wrapper scripts `adapters/maven/veridger-maven.sh` and `adapters/maven/veridger-maven.ps1` run Maven with the settings. They delete the named files first and fail when Maven ends without writing them or leaves a link in the place of one, so a file of an earlier run or from elsewhere never passes for this one. A path that the adapters refuse (see [The files](#the-files)) and a path that goes through a link, a junction, or a file are refused, and nothing is deleted. They do not add the adapter; name the profile after `--`:
 
 ```sh
 sh adapters/maven/veridger-maven.sh \

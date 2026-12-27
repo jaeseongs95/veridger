@@ -5,7 +5,7 @@
 // the focus of a full page load. When the same page comes again (a filter, the next rows, a saved change), only the parts of it
 // that changed are replaced (parts.js). Anything else (another origin, a file upload, a download) is left to the browser.
 
-import { addressOf, appBase, parseJsonObject, showToast, removeToast } from "./dom.js";
+import { addressOf, appBase, elementOfHash, parseJsonObject, showToast, removeToast } from "./dom.js";
 import { showPage } from "./parts.js";
 import { startWaiting } from "./progress.js";
 import { returnTo, spotOf } from "./spot.js";
@@ -43,6 +43,7 @@ export function startNavigation() {
 
   const navLinks = [...document.querySelectorAll("#sidebar .sidebar-nav a[href]")];
   const base = appBase();
+  const signInPath = new URL("login", base).pathname;
   const detailPaths = ["specs/detail", "tasks/detail", "codes", "project-attributes",
     "tests/new"];
   const pages = new Set([...navLinks.map((link) => addressOf(link.href)?.pathname),
@@ -78,6 +79,13 @@ export function startNavigation() {
       if (entry > currentEntry) { scrollPositions.delete(entry); }
     }
     return ++nextEntry;
+  }
+
+  // Whether the server sent the request to the sign-in page: that is what a browser gets instead of a 401 when nobody is
+  // signed in any more. A sign-out that the owner asked for leads there too, and says so in its address.
+  function signInLost(response, destination) {
+    return response.redirected && destination.origin === base.origin && destination.pathname === signInPath
+      && !destination.searchParams.has("logout");
   }
 
   function clearNavError() {
@@ -181,15 +189,6 @@ export function startNavigation() {
     outcome.focus.focus({ preventScroll: true });
   }
 
-  function decodeFragment(fragment) {
-    try {
-      return decodeURIComponent(fragment);
-    } catch (err) {
-      if (err instanceof URIError) { return fragment; }
-      throw err;
-    }
-  }
-
   // After a part of the page was replaced on a request from inside it (a filter, the next rows, a sorted list), the owner stays
   // where they were: the control they used keeps the focus, and the window its position, unless that has left the first new part
   // above it; then the part is shown from its start and takes the focus.
@@ -221,9 +220,10 @@ export function startNavigation() {
       return true;
     }
     if (!returnTo(spot)) { focusHeading(); }
-    const anchor = url.hash && document.getElementById(decodeFragment(url.hash.slice(1)));
+    const anchor = elementOfHash(url.hash);
     if (position) { window.scrollTo(...position); }
-    else if (anchor) { anchor.scrollIntoView(); }
+    // a fragment in a closed dialog (the card of a record) has no place on the page to scroll to
+    else if (anchor?.getClientRects().length) { anchor.scrollIntoView(); }
     else if (!main.querySelector("dialog[open]")) { window.scrollTo(0, 0); }
     return false;
   }
@@ -290,6 +290,8 @@ export function startNavigation() {
         }
       }
       displayed = destination;
+      // what depends on the address of the page shown (the chosen tab) reads it now
+      document.dispatchEvent(new Event("veridger:address"));
       if (added && !body && now && entry === undefined && !destination.hash) {
         stayInPlace(now, position, added);
         return;
@@ -343,7 +345,7 @@ export function startNavigation() {
       const destination = new URL(response.url || url.href);
       const text = await response.text();
       if (pending !== request) { return; }
-      if (response.status === 401) {
+      if (response.status === 401 || signInLost(response, destination)) {
         reportFailure(status.dataset.sessionExpired);
         return;
       }
@@ -360,6 +362,15 @@ export function startNavigation() {
         }
         if (entry === undefined) { window.location.assign(destination); }
         else { window.location.replace(destination); }
+        return;
+      }
+      // A write that failed is told on its form, which stays with what is typed: the error page would replace both. A form that
+      // the server shows again after a refusal is not the error page, and is shown as any page.
+      const errorPage = incoming.querySelector("#main[data-error-page]");
+      if (body && (response.status >= 500 || errorPage)) {
+        const said = errorPage?.querySelector('[role="alert"]')?.textContent?.trim();
+        // after a failure of the server, whether the change was saved is not known
+        reportFailure(response.status >= 500 ? [said, status.dataset.writeFailed].filter(Boolean).join(" ") : said);
         return;
       }
 
@@ -431,13 +442,15 @@ export function startNavigation() {
       return;
     }
     const url = new URL(window.location.href);
-    if (!isPage(url)) { window.location.reload(); return; }
+    // another fragment of the page shown loads nothing, also on a page that the navigation does not load itself
+    const fragmentOnly = url.pathname === displayed.pathname && url.search === displayed.search && displayed.hash !== url.hash;
+    if (!fragmentOnly && !isPage(url)) { window.location.reload(); return; }
     let entry = event.state?.veridgerEntry;
     if (entry === undefined) {
       entry = followingEntry();
       window.history.replaceState({ veridgerEntry: entry }, "", url);
     }
-    if (url.pathname === displayed.pathname && url.search === displayed.search && displayed.hash !== url.hash) {
+    if (fragmentOnly) {
       scrollPositions.set(currentEntry, [window.scrollX, window.scrollY]);
       currentEntry = entry;
       displayed = url;

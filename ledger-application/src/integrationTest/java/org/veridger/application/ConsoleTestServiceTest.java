@@ -66,7 +66,7 @@ class ConsoleTestServiceTest {
     /** A new case with only what a case must have, in the milestones with these ids. */
     private static CreateCaseCommand newCase(Scenario s, String kind, String title, String... milestoneIds) {
         return new CreateCaseCommand(s.projectId(), kind, title, null, "Verify " + title, null, null, null, null, null, null,
-                null, null, List.of(milestoneIds), null, Scenario.uuid());
+                null, null, List.of(milestoneIds), Scenario.uuid());
     }
 
     /** Moves the case to the state and leaves its text as it is. */
@@ -100,7 +100,7 @@ class ConsoleTestServiceTest {
                 new CreateCaseCommand(s.projectId(), "UNIT", "Catalog Case", null, "Verify catalog registration",
                         "Precondition A", "Input A", "1. Step one", "Expected result", "Postcondition A",
                         "Environment A", "P1",
-                        List.of(TestRuns.tag(s, "smoke"), TestRuns.tag(s, "regression"), "SMOKE"), List.of(), null,
+                        List.of(TestRuns.tag(s, "smoke"), TestRuns.tag(s, "regression"), "SMOKE"), List.of(),
                         Scenario.uuid()));
         assertThat(catalogOnly.id()).isEqualTo(s.code() + "-TC-UNIT-0001");
         assertThat(catalogOnly.milestoneIds()).isEmpty();
@@ -115,7 +115,7 @@ class ConsoleTestServiceTest {
         TestCaseSaveResult planned = console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "MANUAL", "Planned Manual Case", null, "Verify manual QA flow",
                         "Logged in", null, "1. Click button", "Banner shown", null, null, "P1", null,
-                        List.of(milestoneId), null, Scenario.uuid()));
+                        List.of(milestoneId), Scenario.uuid()));
         assertThat(planned.id()).isEqualTo(s.code() + "-TC-MANUAL-0001");
         assertThat(planned.milestoneIds()).containsExactly(milestoneId);
         assertThat(caseRepo.milestoneLinks(s.projectId(), milestoneId)).containsOnlyKeys(planned.id());

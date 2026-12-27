@@ -238,7 +238,7 @@ public class Seeds {
     /** The test case that {@link #testCase} saves, for {@link #saveAll}. */
     public static BatchOpInput newTestCase(Seeded seeded, String kind, String title, String milestone) {
         return new BatchOpInput.TestCaseSave(seeded.project(), null, null, kind, title, null, "Verify: " + title, null, null, null,
-                null, null, null, "P2", null, null, null, List.of(milestone), null, REASON);
+                null, null, null, "P2", null, null, null, List.of(milestone), REASON);
     }
 
     /** Saves new records in their order with one write, for a test that needs hundreds of them. */
@@ -274,7 +274,7 @@ public class Seeds {
     public String testCase(Seeded seeded, String kind, String title, String milestone) {
         return tests.saveCase(AUTHOR, new TestCaseSaveCommand(UUID.randomUUID().toString(), seeded.project(), null, null, kind,
                 title, null, "Verify: " + title, null, null, null, null, null, null, "P2", null, null, null,
-                List.of(milestone), null, REASON)).id();
+                List.of(milestone), REASON)).id();
     }
 
     /** Syncs these tests as the whole {@code suite} of the project. */

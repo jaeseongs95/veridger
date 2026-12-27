@@ -88,7 +88,7 @@ class WirePathInputsTest {
                         Set.of("ci_token", "oidc_trust")),
                 Arguments.of("TestsController", List.of(TestsController.CASE_INPUTS),
                         List.of("tests-case-new", "tests-case", "fragments"), List.of(write + "TestCaseSaveOperation"),
-                        Set.of("milestones", "spec_ids")),
+                        Set.of("milestones")),
                 Arguments.of("MilestonesController", List.of(MilestonesController.INPUTS), List.of("milestones", "milestone-parts"),
                         List.of(admin + "MilestoneService"),
                         Set.of("entity", "id", "move_after_id", "move_before_id", "move_to")),
@@ -115,7 +115,9 @@ class WirePathInputsTest {
                         List.of(admin + "WorkRuleScreens", rules + "WorkRuleDraftService", rules + "WorkRulePublishService",
                                 rules + "WorkRuleSetService", rule + "WorkRuleText", rule + "WorkRulePhase",
                                 rule + "WorkRuleSetCode"),
-                        Set.of("confirm", "content", "expectedName", "sort_order", "target_rule_id")));
+                        Set.of("collect", "confirm", "content", "expectedName", "sort_order", "target_rule_id")),
+                Arguments.of("ReviewsController", List.of(ReviewsController.INPUTS), List.of("review-guidelines"),
+                        List.of(admin + "ReviewGuidelineService", admin + "ReviewScreens"), Set.of("show")));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7084")

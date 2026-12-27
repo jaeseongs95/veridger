@@ -137,6 +137,23 @@ class MavenProfileProcessTest {
         assertThat(caseIds(project.resolve("target/veridger/manifest.ndjson"))).containsExactlyInAnyOrder(FAST);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1703")
+    @Test
+    @DisplayName("veridger-discover takes excludedGroups of the command line also when no groups stand beside it")
+    void theDiscoveryTakesExcludedGroupsAlone() throws Exception {
+        Path project = fixture(JUNIT, "", "");
+        Path console = tmp.resolve("maven.out");
+        ProcessBuilder builder = new ProcessBuilder(maven(HostShells.hasCmdExe()).toString(), "exec:java@veridger-discover",
+                "-Pveridger-discover", "-DexcludedGroups=slow")
+                .directory(project.toFile()).redirectErrorStream(true).redirectOutput(console.toFile());
+        ChildEnvironment.putAll(builder.environment(), settings());
+
+        int exit = builder.start().waitFor();
+
+        assertThat(exit).as("exit of Maven:%n%s", Files.readString(console, MavenWrapper.POWERSHELL.outputCharset())).isZero();
+        assertThat(caseIds(project.resolve("target/veridger/manifest.ndjson"))).containsExactlyInAnyOrder(FAST);
+    }
+
     private MavenWrapper.Run run(MavenWrapper wrapper, Path project, Path manifest, Path results, String... arguments)
             throws IOException, InterruptedException {
         return wrapper.run(project, tmp.resolve("wrapper.out"), maven(wrapper.startsBatchFiles()), manifest, results, settings(),

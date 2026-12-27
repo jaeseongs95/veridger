@@ -13,6 +13,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import io.modelcontextprotocol.spec.HttpHeaders;
@@ -20,7 +21,6 @@ import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
 import io.modelcontextprotocol.spec.ProtocolVersions;
 import java.nio.charset.StandardCharsets;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -183,10 +183,10 @@ class BoundedTransportOAuthStreamTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6693")
     @Test
-    @DisplayName("OAP-10: the family check is the isFamilyLive of the token service with the existing-token lifetime of the OAuth policy")
+    @DisplayName("OAP-10: the family check is the liveFamilies of the token service with the existing-token lifetime of the OAuth policy")
     void tokenServiceIsTheCheck() throws Exception {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
-        when(tokens.isFamilyLive("fam-a", Duration.ofMinutes(7))).thenReturn(false);
+        when(tokens.liveFamilies(Set.of("fam-a"), Duration.ofMinutes(7))).thenReturn(Set.of());
         OAuthEndpointPolicy endpointPolicy = oauthPolicy(OAuthOperationalState.ON, Duration.ofMinutes(7));
         BoundedStreamableServerTransportProvider transport = transportWith(tokens, endpointPolicy);
         McpStreamableServerSession session = listeningSession("s-service");
@@ -195,7 +195,7 @@ class BoundedTransportOAuthStreamTest {
 
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
-        verify(tokens).isFamilyLive("fam-a", Duration.ofMinutes(7));
+        verify(tokens).liveFamilies(Set.of("fam-a"), Duration.ofMinutes(7));
         verify(session).releaseListeningStream();
     }
 
@@ -228,8 +228,8 @@ class BoundedTransportOAuthStreamTest {
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         Duration retentionWindow = Duration.ofHours(24);
         // Shortened dynamic TTL (1m) would have expired an existing 6h token, but retentionWindow (24h) keeps it live
-        when(tokens.isFamilyLive("fam-no-refresh", retentionWindow)).thenReturn(true);
-        when(tokens.isFamilyLive("fam-no-refresh", Duration.ofMinutes(1))).thenReturn(false);
+        when(tokens.liveFamilies(Set.of("fam-no-refresh"), retentionWindow)).thenReturn(Set.of("fam-no-refresh"));
+        when(tokens.liveFamilies(Set.of("fam-no-refresh"), Duration.ofMinutes(1))).thenReturn(Set.of());
         BoundedStreamableServerTransportProvider transport = transportWith(tokens,
                 oauthPolicy(OAuthOperationalState.ON, retentionWindow));
 
@@ -239,17 +239,48 @@ class BoundedTransportOAuthStreamTest {
 
         transport.notifyClients(NOTIFICATION, Map.of()).block();
 
-        verify(tokens).isFamilyLive("fam-no-refresh", retentionWindow);
+        verify(tokens).liveFamilies(Set.of("fam-no-refresh"), retentionWindow);
         verify(session, never()).releaseListeningStream();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8339")
+    @Test
+    @DisplayName("one notification asks the token service once about the families of all listening streams, each family once, and releases exactly the streams of the families that are not live")
+    void oneRoundAsksOnceForAllStreams() throws Exception {
+        OAuthTokenService tokens = mock(OAuthTokenService.class);
+        Set<String> families = Set.of("fam-a", "fam-b", "fam-c");
+        when(tokens.liveFamilies(families, Duration.ofHours(24))).thenReturn(Set.of("fam-a", "fam-c"));
+        BoundedStreamableServerTransportProvider transport = transportWith(tokens,
+                oauthPolicy(OAuthOperationalState.ON, Duration.ofHours(24)));
+        McpStreamableServerSession first = listeningSession("s-a");
+        McpStreamableServerSession ended = listeningSession("s-b");
+        McpStreamableServerSession third = listeningSession("s-c");
+        McpStreamableServerSession sameFamily = listeningSession("s-a-again");
+        installSequence(transport, first, ended, third, sameFamily);
+        openListening(transport, "fam-a", 1);
+        openListening(transport, "fam-b", 2);
+        openListening(transport, "fam-c", 3);
+        openListening(transport, "fam-a", 4);
+
+        transport.notifyClients(NOTIFICATION, Map.of()).block();
+
+        verify(tokens).liveFamilies(families, Duration.ofHours(24));
+        verifyNoMoreInteractions(tokens);
+        verify(ended).releaseListeningStream();
+        verify(ended, never()).sendNotification(anyString(), any());
+        for (McpStreamableServerSession live : List.of(first, third, sameFamily)) {
+            verify(live).sendNotification(NOTIFICATION, Map.of());
+            verify(live, never()).releaseListeningStream();
+        }
     }
 
     /** A transport whose family check is the given token service and OAuth policy. */
     private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokens,
             OAuthEndpointPolicy endpointPolicy) {
-        return fixture.closedAfterTest(new BoundedStreamableServerTransportProvider(rawMapper,
+        return fixture.closedAfterTest(TransportFixture.transport(rawMapper,
                 TransportFixture.streamable(false, null),
                 TransportFixture.settings(TransportFixture.SECRET, Duration.ofSeconds(30), 4L), CLOCK, tokens,
-                endpointPolicy, new SecureRandom()));
+                endpointPolicy));
     }
 
     /** An OAuth policy in the given runtime state whose existing tokens live for {@code retentionWindow}. */

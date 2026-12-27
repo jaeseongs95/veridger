@@ -7,8 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -25,23 +25,20 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.StoredResults;
 import org.veridger.database.support.Seed;
 import org.veridger.database.support.TestCaseRows;
-import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueTaskLink;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Task;
-import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.AttentionKind;
-import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.MilestoneCaseView;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
-import org.veridger.domain.value.JsonDocument;
+import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.MaxRows;
-import org.veridger.domain.value.OperationKey;
 
 /** Lists follow the numbers of the ids: a number has four digits at least and grows longer after 9999. */
 @VeridgerKind("INT")
@@ -72,15 +69,6 @@ class NumberOrderTest {
         return out;
     }
 
-    private long historyRow() {
-        long id = ctx.tx(() -> ctx.bean(IdAllocator.class).next(Counter.HISTORY));
-        ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(id, T0, Seed.ALICE, Channel.AUTHOR.login(),
-                ActorAssurance.DECLARED, HistoryEntity.TASK, project.code().value() + "-T-0001", HistoryOp.EDIT, null, null,
-                JsonDocument.EMPTY_OBJECT, null, "the case is not needed", null, null, null,
-                new OperationKey(UUID.randomUUID().toString()), null, null, null, project.id().value())));
-        return id;
-    }
-
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10336")
     @Test
     @DisplayName("the lists of cases and their pages follow the numbers of the cases, also past 9999")
@@ -91,14 +79,12 @@ class NumberOrderTest {
         List<String> cases = rows.numbered(2000, 9999, 10000, 10001);
         List<String> mixed = List.of(cases.get(2), cases.get(0), cases.get(3), cases.get(1));
         Owner task = new Owner(HistoryEntity.TASK.token(), project.code().value() + "-T-0001");
-        String spec = seed.spec(project, 1, "a specification", T0).id().value();
         String runId = project.code().value() + "-TR-0001";
         TestCaseRepository catalog = ctx.bean(TestCaseRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
         TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
         TestScopeDropRepository drops = ctx.bean(TestScopeDropRepository.class);
-        TestCaseSpecRepository specs = ctx.bean(TestCaseSpecRepository.class);
-        long history = historyRow();
+        long history = seed.historyOfDrop(project, T0);
         ctx.txVoid(() -> {
             catalog.linkCases(mixed.stream().map(each -> new TestCaseRepository.MilestoneLink(id, each, milestone, false, 0,
                     Seed.ALICE.value(), T0)).toList());
@@ -106,7 +92,6 @@ class NumberOrderTest {
                     null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0, null, 0));
             StoredResults.insert(ctx, runId, mixed.stream().map(each -> new Result(each, 1, TestOutcome.PASS, false, 1, 1L, null)).toList());
             scopes.replaceMembers(task, id, milestone, mixed);
-            mixed.forEach(each -> specs.link(new TestCaseSpecRepository.Link(id, each, spec, Seed.ALICE.value(), T0)));
         });
 
         assertThat(paged(after -> runs.resultPage(runId, after, false, 1).stream().map(Result::caseId).toList()))
@@ -114,10 +99,6 @@ class NumberOrderTest {
         assertThat(paged(after -> catalog.milestoneCasePage(id, milestone, MilestoneCaseView.ALL, null, after, 1, false).stream()
                 .map(CaseCandidate::caseId).toList())).as("cases of a milestone").containsExactlyElementsOf(cases);
         assertThat(scopes.members(task)).as("scope of a task").containsExactlyElementsOf(cases);
-        assertThat(specs.casesOfSpec(spec)).extracting(TestCaseSpecRepository.Link::caseId).as("cases of a specification")
-                .containsExactlyElementsOf(cases);
-        assertThat(specs.casesOfSpecs(id, List.of(spec)).get(spec)).extracting(TestCaseSpecRepository.Link::caseId)
-                .containsExactlyElementsOf(cases);
 
         ctx.txVoid(() -> {
             scopes.replaceMembers(task, id, milestone, List.of());
@@ -147,6 +128,48 @@ class NumberOrderTest {
         assertThat(paged(after -> attentionAfter(attention, AttentionKind.OPEN_NO_OWNER, after))).as("one kind")
                 .containsExactlyElementsOf(ids);
         assertThat(paged(after -> attentionAfter(attention, null, after))).as("every kind").containsExactlyElementsOf(ids);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10441")
+    @Test
+    @DisplayName("the items and link candidates of a milestone and the targets of a verification follow the numbers, also past 9999")
+    void milestoneItemsAndVerificationTargetsFollowTheirNumbers() {
+        List<String> ids = Stream.of(2000, 9999, 10000, 10001)
+                .map(number -> seed.issue(project, number, "issue " + number, T0).id().value()).toList();
+        String task = seed.task(project, 1, "work").id().value();
+        String pid = project.id().value();
+        String milestone = pid + "|1.0";
+        String empty = pid + "|2.0";
+        MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
+        ctx.txVoid(() -> {
+            milestones.insert(pid, milestone, "1.0", null);
+            milestones.insert(pid, empty, "2.0", null);
+            ids.reversed().forEach(id -> milestones.linkItem(pid, HistoryEntity.ISSUE, id, milestone));
+        });
+
+        List<String> pages = new ArrayList<>();
+        for (int skipped = 0; skipped < ids.size(); skipped++) {
+            milestones.itemPage(pid, milestone, HistoryEntity.ISSUE, MilestoneItemView.ALL, null, skipped, 1).items()
+                    .forEach(item -> pages.add(item.id()));
+        }
+        assertThat(pages).as("items of a milestone, page by page").containsExactlyElementsOf(ids);
+        assertThat(milestones.linkCandidates(pid, empty, HistoryEntity.ISSUE, "", 2))
+                .extracting(MilestoneRepository.LinkCandidate::id).as("the newest, when not all fit")
+                .containsExactly(ids.get(3), ids.get(2));
+        assertThat(milestones.linkCandidates(pid, milestone, HistoryEntity.ISSUE, "", 10))
+                .extracting(MilestoneRepository.LinkCandidate::id).as("linked ones, newest first")
+                .containsExactlyElementsOf(ids.reversed());
+
+        VerificationRepository verifications = ctx.bean(VerificationRepository.class);
+        String record = project.code().value() + "-VER-0001";
+        List<VerificationRepository.Target> targets = new ArrayList<>(ids.stream()
+                .map(id -> new VerificationRepository.Target(DeliverableTarget.ISSUE, id)).toList());
+        targets.add(new VerificationRepository.Target(DeliverableTarget.TASK, task));
+        ctx.txVoid(() -> verifications.insert(new VerificationRepository.Stored(record, pid, 1, VerificationVerdict.PASS,
+                "ran the suite", "linux", T0, T0, Seed.ALICE.value()), targets.reversed(), List.of(), List.of()));
+
+        assertThat(verifications.targets(record)).containsExactlyElementsOf(targets);
+        assertThat(verifications.targetsOf(List.of(record)).get(record)).containsExactlyElementsOf(targets);
     }
 
     private List<String> attentionAfter(AttentionQueryRepository attention, @Nullable AttentionKind asked, String after) {

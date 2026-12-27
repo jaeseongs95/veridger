@@ -747,6 +747,10 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("deliverables", "/deliverables?project=" + data.project().project());
             screens.put("deliverable-detail", "/deliverables/" + data.deliverableId());
             screens.put("verifications", "/verifications?project=" + data.project().project());
+            screens.put("reviews", "/reviews?project=" + data.project().project());
+            screens.put("coverage", "/coverage?project=" + data.project().project() + "&milestone=1.0.0");
+            screens.put("coverage-project", "/coverage?project=" + data.project().project());
+            screens.put("purposes", "/purposes?project=" + data.project().project() + "&milestone=1.0.0");
             screens.put("verifications-waiver", "/verifications?show=WAIVED&project=" + projectWithAWaiver());
             screens.put("verification-detail", "/verifications/" + encode(data.verificationId()));
             screens.put("adrs", "/adrs?project=" + data.project().project());
@@ -956,6 +960,23 @@ class ResponsiveViewportMatrixScriptTest {
         assertAll("lists of a full project", lists);
     }
 
+    /** The numbers of the rows that take more than one line, and the times (a date and a time of day) that take more than two. */
+    private static final String LINES_OF_IDS_AND_TIMES_SCRIPT = """
+            (() => {
+              const lines = (element) => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+              };
+              const shown = (selector) =>
+                [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length > 0);
+              const ids = shown(".tabulator-row .cell-id a");
+              const times = shown(".tabulator-row time[datetime]");
+              return { ids: ids.length,
+                broken: [...ids.filter((id) => lines(id) > 1), ...times.filter((time) => lines(time) > 2)]
+                  .map((element) => element.textContent.trim()) };
+            })()""";
+
     private static void auditFullLists(DevToolsBrowser browser, String base, String query, String milestone, Viewport vp) {
         List<String> failures = new ArrayList<>();
         browser.setViewport(vp.width(), vp.height(), vp.mobile());
@@ -969,13 +990,18 @@ class ResponsiveViewportMatrixScriptTest {
             assertThat(size.path("rows").asInt()).as("%s: rows of the first page", label)
                     .isGreaterThanOrEqualTo(Paging.DEFAULT_LIMIT);
             assertThat(size.path("next").asBoolean()).as("%s: a next page", label).isTrue();
-            if ("/issues".equals(list) && vp.width() >= LAPTOP.width()) {
+            if (!"/history".equals(list) && vp.width() >= LAPTOP.width()) {
                 List<Integer> widths = new ArrayList<>();
                 browser.evaluate("[...document.querySelectorAll('.tabulator-col')].map((col) => col.offsetWidth)")
                         .forEach(width -> widths.add(width.asInt()));
                 // the number comes first and the title after it
                 assertThat(widths.get(1)).as("%s: the title is the widest column of %s", label, widths)
                         .isGreaterThan(Collections.max(widths.subList(2, widths.size()))).isGreaterThan(widths.getFirst());
+                JsonNode lines = browser.evaluate(LINES_OF_IDS_AND_TIMES_SCRIPT);
+                assertThat(lines.path("ids").asInt()).as("%s: numbers in the rows", label).isPositive();
+                for (JsonNode broken : lines.path("broken")) {
+                    failures.add(label + ": a number on two lines or a time on more than two: " + broken.asString());
+                }
             }
             for (JsonNode problem : browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), false, false))) {
                 failures.add(label + ": " + problem.asString());
@@ -1096,6 +1122,7 @@ class ResponsiveViewportMatrixScriptTest {
             assertThat(browser.evaluate("window.copiedText").asString()).as("the copied number").isEqualTo(number);
 
             String linked = "[...document.querySelectorAll('main .version-links a')].map((a) => a.textContent.trim()).join()";
+            clickOn(browser, "#case-specs-tab");
             browser.evaluate("document.getElementById('link-spec').value = " + quoted(spec));
             waitForPage(browser, () -> clickOn(browser, "form:has(#link-spec) button[type=submit]"));
             assertThat(browser.evaluate(linked).asString()).isEqualTo(spec + " - Amounts are stored as they were typed");
@@ -1873,10 +1900,36 @@ class ResponsiveViewportMatrixScriptTest {
             } else {
                 browser.setViewport(vp.width(), vp.height(), vp.mobile());
             }
-            JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
-            for (JsonNode problem : problems) {
-                failures.add(path + " @ " + vp.name() + ": " + problem.asString());
+            // a page whose parts are tabs or dialogs is checked once with each of them shown
+            for (String view : viewsOf(browser)) {
+                showView(browser, view);
+                JsonNode problems = browser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview));
+                for (JsonNode problem : problems) {
+                    failures.add(path + " " + view + " @ " + vp.name() + ": " + problem.asString());
+                }
             }
+        }
+    }
+
+    /**
+     * The buttons that show the parts of the page (its tabs and the dialogs of its cards); one empty name for a page without them,
+     * which is checked as it is.
+     */
+    private static List<String> viewsOf(DevToolsBrowser browser) {
+        List<String> views = new ArrayList<>();
+        browser.evaluate("[...document.querySelectorAll('.section-tabs [role=tab], .card-button')].map((button) => button.id)")
+                .forEach(id -> views.add(id.asString()));
+        return views.isEmpty() ? List.of("") : views;
+    }
+
+    private static void showView(DevToolsBrowser browser, String view) {
+        if (!view.isEmpty()) {
+            browser.evaluate("""
+                    (() => {
+                      document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+                      document.getElementById(%s).click();
+                    })()""".formatted(quoted(view)));
+            browser.settle();
         }
     }
 
@@ -2144,8 +2197,11 @@ class ResponsiveViewportMatrixScriptTest {
                 for (String size : List.of("100%", "200%")) {
                     browser.evaluate("document.documentElement.style.fontSize = " + quoted(size));
                     browser.settle();
-                    for (JsonNode problem : browser.evaluate(script)) {
-                        failures.add(path + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
+                    for (String view : viewsOf(browser)) {
+                        showView(browser, view);
+                        for (JsonNode problem : browser.evaluate(script)) {
+                            failures.add(path + " " + view + " @ " + vp.name() + ", text at " + size + ": " + problem.asString());
+                        }
                     }
                 }
             }
@@ -2854,10 +2910,11 @@ class ResponsiveViewportMatrixScriptTest {
                         "junit", "src/test/java/org/example/console/ResponsiveLayoutTest.java", false),
                 new TestInput("org.example.console.AdaptiveTableTest#everyColumnStaysVisible", "UI", List.of(tableCaseId),
                         "junit", "src/test/java/org/example/console/AdaptiveTableTest.java", false));
-        for (String linkedCase : List.of(testCaseId, tableCaseId)) {
-            links.link(Seeds.AUTHOR, new LinkCommand(UUID.randomUUID().toString(), "test_case_spec", linkedCase, specId,
-                    Seeds.REASON, false));
-        }
+        seeds.saveAll(Stream.of(testCaseId, tableCaseId).<BatchOpInput>map(linkedCase -> new BatchOpInput.TestLink(
+                project.project(), "spec", specId, "add", null, null, null, "CASE", linkedCase, null, null, Seeds.REASON)).toList());
+        // a proposed purpose, which its page lists with the decisions of the owner
+        seeds.saveAll(List.of(new BatchOpInput.Purpose(project.project(), "propose", null,
+                "An owner sees at a glance which purposes of the product an end-to-end test shows", null, Seeds.REASON)));
         TestResultsResult runResult = testSync.results(Seeds.AUTHOR, new TestResultsCommand(
                 UUID.randomUUID().toString(), project.project(), null, "1.0.0", "rk-vp-1", "ubuntu-24.04",
                 List.of(new ResultInput(testCaseId, "PASS", false, 1, 24L, null, null),

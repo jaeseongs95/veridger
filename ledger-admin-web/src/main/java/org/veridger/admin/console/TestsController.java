@@ -45,10 +45,10 @@ public class TestsController {
     /** Filter and cursor parameters for {@code GET /tests}; {@code manageTags} opens the dialog of the tags. */
     public record CasesFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String state, @Nullable String priority,
             @Nullable String tag, @Nullable Boolean withoutTest, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
-            @Nullable String back, @Nullable Boolean manageTags) {
+            @Nullable String back, @Nullable Boolean manageTags, @Nullable Boolean unlinked) {
 
         private static final Set<String> PARAMETERS = Set.of("project", "milestoneId", "kind", "state", "priority", "tag",
-                "withoutTest", "q", "limit", "cursor", "back");
+                "withoutTest", "unlinked", "q", "limit", "cursor", "back");
 
         /**
          * The list of {@code project} that a form of the tags goes back to, with their dialog open: the address the form
@@ -59,13 +59,13 @@ public class TestsController {
                     .filter(page -> Objects.equals(page.first("project"), project))
                     .map(page -> new CasesFilter(project, page.first("milestoneId"), page.first("kind"), page.first("state"),
                             page.first("priority"), page.first("tag"), "true".equals(page.first("withoutTest")), page.first("q"),
-                            page.limit(), page.first("cursor"), page.first("back"), true))
-                    .orElse(new CasesFilter(project, null, null, null, null, null, null, null, null, null, null, true));
+                            page.limit(), page.first("cursor"), page.first("back"), true, "true".equals(page.first("unlinked"))))
+                    .orElse(new CasesFilter(project, null, null, null, null, null, null, null, null, null, null, true, null));
         }
 
         CaseListRequest request() {
             return new CaseListRequest(project, milestoneId, kind, state, priority, tag, Boolean.TRUE.equals(withoutTest), q,
-                    Paging.limitOf(limit), cursor);
+                    Paging.limitOf(limit), cursor, Boolean.TRUE.equals(unlinked));
         }
     }
 
@@ -187,17 +187,17 @@ public class TestsController {
             @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
         String caseId = caseScreens.changeCaseMilestone(owner, id, milestoneId, remove, operationKey,
-                pages.failureFrom(request, "tests-case",
-                        page -> testPages.caseDetail(id, page, null, null, null, null)));
+                pages.failureFrom(request, "tests-case", page -> testPages.refusedCaseMilestone(id, page)));
         flash.addAttribute("id", caseId);
         return FlashKeys.redirect(flash, testPages.caseMilestoneFlashKey(remove), "/tests/{id}");
     }
 
     @PostMapping("/tests/{id:[A-Za-z0-9_]+-TC-[A-Za-z0-9_-]+}/specs")
     String changeCaseSpec(@PathVariable("id") String id, @RequestParam(required = false) String specId,
-            @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
-            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        String caseId = caseScreens.changeCaseSpec(owner, id, specId, remove, operationKey,
+            @RequestParam(required = false) Integer linkNo, @RequestParam(defaultValue = "false") boolean remove,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner, HttpServletRequest request,
+            RedirectAttributes flash) {
+        String caseId = caseScreens.changeCaseSpec(owner, id, specId, linkNo, remove, operationKey,
                 pages.failureFrom(request, "tests-case", SPEC_INPUTS,
                         page -> testPages.refusedCaseSpec(id, page, specId, remove)));
         flash.addAttribute("id", caseId);

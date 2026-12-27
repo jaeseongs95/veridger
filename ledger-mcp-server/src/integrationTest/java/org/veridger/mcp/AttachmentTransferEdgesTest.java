@@ -68,11 +68,12 @@ class AttachmentTransferEdgesTest {
         String upload = TransferHttp.UPLOAD_PATH;
         String download = TransferHttp.DOWNLOAD_PATH;
 
-        for (String method : List.of("OPTIONS", "HEAD", "PUT", "DELETE", "PATCH")) {
+        for (String method : List.of("OPTIONS", "HEAD", "DELETE", "PATCH")) {
             assertThat(withUploadTicket(http, method, upload, ticket)).as(method + " upload").isEqualTo(403);
             assertThat(withDownloadTicket(http, method, download, ticket)).as(method + " download").isEqualTo(403);
         }
         assertThat(withDownloadTicket(http, "POST", download, ticket)).isEqualTo(403);
+        assertThat(withDownloadTicket(http, "PUT", download, ticket)).isEqualTo(403);
         assertThat(withUploadTicket(http, "GET", upload + "/", ticket)).isEqualTo(401);
         assertThat(withDownloadTicket(http, "GET", download + "/", ticket)).isEqualTo(401);
         assertThat(withUploadTicket(http, "POST", upload + "/", ticket)).isEqualTo(401);

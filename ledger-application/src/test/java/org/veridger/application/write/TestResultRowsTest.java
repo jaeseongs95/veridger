@@ -50,6 +50,7 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestRunCoverageRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
 import org.veridger.database.repository.UploadStagingRepository;
@@ -124,7 +125,7 @@ class TestResultRowsTest {
                     TestIngestProperties.defaults()), mock(WorkRuleAckGate.class), resultRows);
 
     private final TestIngestSteps file = new TestIngestSteps(mock(WriteGate.class), mock(CiAuthService.class), rows,
-            mock(TestIngestRepository.class), runs, resultRows, TestIngestProperties.defaults(), CLOCK);
+            mock(TestIngestRepository.class), runs, mock(TestRunCoverageRepository.class), resultRows, TestIngestProperties.defaults(), CLOCK);
 
     /** The run after its shard was added, which moved its version on. */
     private final TestRunRepository.Run openRun = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk", "sha",

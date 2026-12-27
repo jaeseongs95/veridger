@@ -37,7 +37,7 @@ import org.veridger.testing.TestOwners;
 /**
  * End-to-end security contract for project-scoped MCP read authorization:
  * <ul>
- * <li>All 21 read tools refuse unattested callers ({@code HOST_ATTESTATION_REQUIRED}), zero-grant callers
+ * <li>All 20 read tools refuse unattested callers ({@code HOST_ATTESTATION_REQUIRED}), zero-grant callers
  * ({@code SESSION_NOT_GRANTED}), and write-only callers lacking {@code read} ({@code SESSION_NOT_GRANTED}).</li>
  * <li>Project-scoped reads produce identical {@code SESSION_NOT_GRANTED} refusals for existing ungranted projects and
  * nonexistent projects (no project-existence oracle).</li>

@@ -131,5 +131,27 @@
     </form>
   </div>
 </dialog>
+
+<!-- The code coverage of a milestone: the numbers of its latest run that reported one, and where they stand -->
+<section th:fragment="coverage" class="milestone-coverage" id="milestone-coverage" aria-labelledby="milestone-coverage-title">
+  <!--/*@thymesVar id="coverage" type="org.veridger.application.tests.CoverageReads.MilestoneCoverage"*/-->
+  <h2 id="milestone-coverage-title" th:text="#{coverage.title}">Code coverage</h2>
+  <span th:if="${coverage.standing().name() != 'NO_MINIMUM'}" th:class="${@testPages.badgeClass(coverage.standing().name())}"
+        th:text="${@labels.coverageStanding(coverage.standing())}">MET</span>
+  <th:block th:if="${coverage.latest() != null}" th:with="now=${coverage.latest().coverage()}">
+    <span th:text="#{coverage.lines(${now.lines().percent().toPlainString()}, ${now.lines().covered()}, ${now.lines().total()})}">Lines 80.0% (8 of 10)</span>
+    <span th:if="${now.branches().total() > 0}"
+          th:text="#{coverage.branches(${now.branches().percent().toPlainString()}, ${now.branches().covered()}, ${now.branches().total()})}">Branches 50.0% (1 of 2)</span>
+    <a class="code" th:href="@{/tests/runs/{id}(id=${coverage.latest().runId()})}" th:text="${coverage.latest().runId()}">SHOP-TR-0001</a>
+  </th:block>
+  <span th:if="${coverage.latest() == null}" th:text="#{coverage.none}">No run has reported a coverage.</span>
+  <span th:if="${coverage.lineMinimum() != null}" class="hint" th:text="#{coverage.lineMinimum(${coverage.lineMinimum()})}">Lines at least 80%</span>
+  <span th:if="${coverage.branchMinimum() != null}" class="hint" th:text="#{coverage.branchMinimum(${coverage.branchMinimum()})}">Branches at least 80%</span>
+  <span th:if="${coverage.previous() != null}" class="hint">
+    <span th:text="#{coverage.previous(${coverage.previous().milestoneName()})}">Against 1.0.0:</span>
+    <span th:if="${coverage.lineChange() != null}" th:text="#{coverage.lineChange(${@testPages.signed(coverage.lineChange())})}">lines +1.0</span>
+    <span th:if="${coverage.branchChange() != null}" th:text="#{coverage.branchChange(${@testPages.signed(coverage.branchChange())})}">branches -0.5</span>
+  </span>
+</section>
 </body>
 </html>

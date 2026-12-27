@@ -100,5 +100,9 @@ public enum OwnerAction {
     /** The owner updated a reusable session permission preset. */
     GRANT_PRESET_EDIT,
     /** The owner deleted a reusable session permission preset. */
-    GRANT_PRESET_DEL
+    GRANT_PRESET_DEL,
+    /** The owner saved the guidelines that a reviewer reads before a verdict; the detail names the new version. */
+    REVIEW_GUIDE_SET,
+    /** The owner confirmed, refused or retired a purpose of a project; the detail names the action and the purpose. */
+    PURPOSE_DECIDE
 }

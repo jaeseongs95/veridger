@@ -31,6 +31,8 @@ import { connectListFilters } from "./list-filters.js";
 import { connectStatusChange } from "./status-change.js";
 import { connectUpdates } from "./updates.js";
 import { connectAttention } from "./attention.js";
+import { connectGuidelinesFile } from "./review-guidelines.js";
+import { connectTabs } from "./tabs.js";
 
 rememberPage();
 startShell();
@@ -38,6 +40,8 @@ startShell();
 onPage(connectLocalTimes);
 onPage(connectPasskeys);
 onPage(scrollActiveNavIntoView);
+// before the grids and the dialogs: a panel with a refused form is shown when they are laid out or opened
+onElements("[data-tabs]", connectTabs);
 onPage(connectGrids);
 onPage(connectProjectAttributes);
 onPage(connectCommon);
@@ -72,6 +76,7 @@ onPage(connectCodePreviews);
 onPage(connectUpdates);
 onPage(connectAttention);
 onPage(connectConfirmAction);
+onElements("[data-guidelines-file]", connectGuidelinesFile);
 
 start();
 startNavigation();

@@ -32,19 +32,27 @@ public final class WriteOutputs {
 
     /** What one write operation did; a batch lists one of these per operation. */
     public sealed interface Result permits Saved, Transitioned, DeliverableRecorded, CaseRecorded, Linked, Corrected,
-            MilestoneChanged, VerificationRecorded, TestCaseSaved, TestSynced, TestResultsRecorded, TestScopeChanged,
-            TestTagChanged {
+            MilestoneChanged, VerificationRecorded, TestCaseSaved, TestSynced, TestResultsRecorded, TestLinkChanged,
+            TestTagChanged, PurposeChanged {
     }
 
     /**
-     * A selector added to or taken from the test scope of an issue or a task: the number of the selector, the count of cases
-     * in the scope after the change ({@code members}) and the count of cases the change took out ({@code left}).
+     * A link of a record to the test cases that check it, added, taken away or carried: the number of the link, the milestone that
+     * judges an issue or a task, and for those the count of cases in the test scope after the change ({@code members}) and the
+     * count of cases the change took out ({@code left}); both are 0 for the other records.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record TestScopeChanged(@JsonProperty("project_id") String projectId, @JsonProperty("entity") String entity,
-            @JsonProperty("id") String id, @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("action") String action, @JsonProperty("selector_no") int selectorNo,
+    public record TestLinkChanged(@JsonProperty("project_id") String projectId, @JsonProperty("entity") String entity,
+            @JsonProperty("id") String id, @JsonProperty("milestone_id") @Nullable String milestoneId,
+            @JsonProperty("action") String action, @JsonProperty("link_no") int linkNo,
             @JsonProperty("members") int members, @JsonProperty("left") int left,
+            @JsonProperty("history_id") @Nullable Long historyId) implements Result {
+    }
+
+    /** A purpose proposed or changed: its id, and its state and version for a later write. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PurposeChanged(@JsonProperty("project_id") String projectId, @JsonProperty("id") String id,
+            @JsonProperty("state") String state, @JsonProperty("version") long version,
             @JsonProperty("history_id") @Nullable Long historyId) implements Result {
     }
 
@@ -369,15 +377,17 @@ public final class WriteOutputs {
     public record Whoami(@JsonProperty("session_user") String sessionUser, @JsonProperty("author") String author,
             @JsonProperty("author_format_ok") boolean authorFormatOk,
             @JsonProperty("can_verify_login") boolean canVerifyLogin,
-            @JsonProperty("grants") List<ProjectGrant> grants) {
+            @JsonProperty("grants") List<ProjectGrant> grants,
+            @JsonProperty("review_notice") @Nullable String reviewNotice) {
 
         public Whoami(String sessionUser, String author, boolean authorFormatOk, boolean canVerifyLogin,
-                @Nullable List<ProjectGrant> grants) {
+                @Nullable List<ProjectGrant> grants, @Nullable String reviewNotice) {
             this.sessionUser = sessionUser;
             this.author = author;
             this.authorFormatOk = authorFormatOk;
             this.canVerifyLogin = canVerifyLogin;
             this.grants = grants == null ? List.of() : List.copyOf(grants);
+            this.reviewNotice = reviewNotice;
         }
     }
 
@@ -480,8 +490,10 @@ public final class WriteOutputs {
             case WriteResult.TestResultsResult r -> new TestResultsRecorded(null, r.projectId(), r.milestoneId(),
                     r.runId(), r.runKey(), r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(),
                     r.members(), r.met(), r.unmet(), r.historyId(), null, null, r.state(), null, null, null);
-            case WriteResult.TestScopeResult r -> new TestScopeChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
-                    r.action(), r.selectorNo(), r.members(), r.left(), r.historyId());
+            case WriteResult.TestLinkResult r -> new TestLinkChanged(r.projectId(), r.entity(), r.id(), r.milestoneId(),
+                    r.action(), r.linkNo(), r.members(), r.left(), r.historyId());
+            case WriteResult.PurposeResult r -> new PurposeChanged(r.projectId(), r.id(), r.state(), r.version(),
+                    r.historyId());
             case WriteResult.TestTagResult r -> new TestTagChanged(r.projectId(), r.code(), r.name(), r.state(),
                     r.version(), r.historyId());
             case WriteResult.RuleProposeResult r -> new Saved(null, "rule_proposal", r.proposalId(), 0L, r.historyId(),
@@ -513,8 +525,9 @@ public final class WriteOutputs {
             case WriteResult.TestCaseSaveResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestSyncResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestResultsResult r -> new Attribution(r.author(), r.login());
-            case WriteResult.TestScopeResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.TestLinkResult r -> new Attribution(r.author(), r.login());
             case WriteResult.TestTagResult r -> new Attribution(r.author(), r.login());
+            case WriteResult.PurposeResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RuleProposeResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RulesAckResult r -> new Attribution(r.author(), r.login());
             case WriteResult.RuleDecideResult r -> new Attribution(r.author(), r.login());
@@ -558,6 +571,7 @@ public final class WriteOutputs {
                 .map(entry -> new ProjectGrant(entry.getKey(), List.copyOf(entry.getValue()),
                         expiringByProject.getOrDefault(entry.getKey(), Map.of())))
                 .toList();
-        return new Whoami(whoami.login(), whoami.author(), whoami.authorFormatOk(), whoami.canVerifyLogin(), grouped);
+        return new Whoami(whoami.login(), whoami.author(), whoami.authorFormatOk(), whoami.canVerifyLogin(), grouped,
+                whoami.reviewNotice());
     }
 }

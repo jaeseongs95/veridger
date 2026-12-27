@@ -1,5 +1,12 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="issue" type="org.veridger.application.read.DetailService.IssueDetail"*/-->
+<!--/*@thymesVar id="task" type="org.veridger.application.read.DetailService.TaskDetail"*/-->
+<!--/*@thymesVar id="withdrawForm" type="org.veridger.application.admin.DetailScreens.WithdrawForm"*/-->
+<!--/*@thymesVar id="withdrawGone" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="withdrawOperationKey" type="java.lang.String"*/-->
 <body>
 <!--/* The tests card of an issue, specification or task, between verification-card and status-panel. Model: testsCard. */-->
 <section th:fragment="card" id="tests-card" class="card" aria-labelledby="tests-card-heading">
@@ -9,13 +16,59 @@
     <p class="hint" th:text="#{testsCard.spec}">Specifications do not hold test scopes.</p>
     <a th:href="@{/tests(project=${tc.projectId()})}" th:text="#{testsCard.openCatalog}">Open test catalog</a>
   </th:block>
+  <th:block th:if="${!#lists.isEmpty(tc.items())}">
+    <h3 id="tests-card-items" th:text="#{testsCard.items}">Items and the cases that check them</h3>
+    <div class="table-wrap" role="region" tabindex="0" aria-labelledby="tests-card-items">
+      <table>
+        <caption class="sr-only" th:text="#{testsCard.items}">Items and the cases that check them</caption>
+        <thead>
+        <tr>
+          <th scope="col" th:text="#{testsCard.items.no}">No.</th>
+          <th scope="col" th:text="#{testsCard.items.text}">Item</th>
+          <th scope="col" th:text="#{testsCard.items.cases}">Cases</th>
+          <th scope="col" th:text="#{testsCard.items.standing}">Standing</th>
+        </tr>
+        </thead>
+        <tbody>
+        <tr th:each="i : ${tc.items()}">
+          <!--/*@thymesVar id="i" type="org.veridger.application.admin.TestsCards.ItemView"*/-->
+          <td th:text="${i.no()}">1</td>
+          <td th:text="${i.text()}">item</td>
+          <td>
+            <a th:each="c : ${i.caseIds()}" class="code" th:href="@{/tests/{id}(id=${c})}" th:text="${c}">TC</a>
+          </td>
+          <td>
+            <span th:class="${i.standing().name() == 'MET'} ? 'badge badge-PASS' : (${i.standing().name() == 'NOT_RUN'} ? 'badge badge-PENDING' : 'badge badge-FAIL')"
+                  th:data-standing="${i.standing().name()}" th:text="#{'testsCard.items.standing.' + ${i.standing().name()}}">Met</span>
+          </td>
+        </tr>
+        </tbody>
+      </table>
+    </div>
+  </th:block>
+  <th:block th:if="${!#lists.isEmpty(tc.droppedItems())}">
+    <h3 id="tests-card-dropped-items" th:text="#{testsCard.droppedItems}">Items taken out of the text</h3>
+    <ul class="plain-list" aria-labelledby="tests-card-dropped-items">
+      <li th:each="d : ${tc.droppedItems()}" th:text="${d}">item</li>
+    </ul>
+  </th:block>
+  <th:block th:if="${!tc.supported() and !#lists.isEmpty(tc.links())}">
+    <h3 th:text="#{testsCard.links}">Test links</h3>
+    <ul class="plain-list">
+      <li th:each="s : ${tc.links()}">
+        <code th:text="${s.pattern()}">pattern</code>
+        <span th:if="${s.itemText() != null}" class="hint" th:text="${s.itemText()}">The item it checks</span>
+        <span th:if="${s.recheck()}" class="badge badge-FAIL" th:text="#{testsCard.recheck}">Check again</span>
+      </li>
+    </ul>
+  </th:block>
   <th:block th:if="${tc.supported()}">
     <p th:if="${!tc.hasScope()}" class="hint" th:text="#{testsCard.noScope}">No test scope attached.</p>
     <th:block th:if="${tc.hasScope()}">
       <p>
-        <span id="tests-card-status"
-              th:class="${tc.members() > 0 and tc.unmet() == 0} ? 'badge badge-PASS' : (${tc.members() == 0} ? 'badge badge-PENDING' : 'badge badge-FAIL')"
-              th:text="${tc.members() == 0} ? #{testsCard.status.empty} : (${tc.unmet() == 0} ? #{testsCard.status.met} : #{testsCard.status.unmet(${tc.unmet()}, ${tc.members()})})">Tests</span>
+        <a id="tests-card-status" th:href="${tc.members() > 0 and tc.unmet() == 0} ? '#tests-card-met-cases' : '#tests-card-unmet-cases'"
+           th:class="${tc.members() > 0 and tc.unmet() == 0} ? 'badge badge-PASS' : (${tc.members() == 0} ? 'badge badge-PENDING' : 'badge badge-FAIL')"
+           th:text="${tc.members() == 0} ? #{testsCard.status.empty} : (${tc.unmet() == 0} ? #{testsCard.status.met} : #{testsCard.status.unmet(${tc.unmet()}, ${tc.members()})})">Tests</a>
       </p>
       <p class="hint">
         <span th:text="#{milestones.column}">Milestone</span>:
@@ -23,37 +76,115 @@
            th:text="${tc.milestoneName()}">1.0.0</a>
       </p>
       <div th:if="${tc.members() > 0}" class="version-readiness-items">
-        <span class="badge badge-PASS" th:text="#{tests.summary.met(${tc.met()})}">0 met</span>
-        <span th:if="${tc.unmet() > 0}" class="badge badge-FAIL" th:text="#{tests.summary.unmet(${tc.unmet()})}">0 unmet</span>
+        <a href="#tests-card-met-cases" class="badge badge-PASS" th:text="#{tests.summary.met(${tc.met()})}">0 met</a>
+        <a th:if="${tc.unmet() > 0}" href="#tests-card-unmet-cases" class="badge badge-FAIL"
+           th:text="#{tests.summary.unmet(${tc.unmet()})}">0 unmet</a>
       </div>
     </th:block>
     <!--/* the gate holds an item without a test scope too */-->
     <p th:if="${tc.blocks()}" id="tests-card-needed" class="hint" th:text="#{testsCard.needed}">Completing this item needs a met test scope.</p>
     <p th:if="${!tc.gateEnabled()}" class="hint" th:text="#{testsCard.gateOff}">The test gate is off for this project.</p>
     <th:block th:if="${tc.hasScope()}">
-      <th:block th:if="${!#lists.isEmpty(tc.selectors())}">
-        <h3 th:text="#{testsCard.selectors}">Scope selectors</h3>
+      <p th:if="${tc.milestoneLeft()}" id="tests-card-left" class="hint" th:text="#{testsCard.milestoneLeft}">
+        This item left the milestone that its test links read: link its cases again in the milestone it is in now.</p>
+      <th:block th:if="${!#lists.isEmpty(tc.outside())}">
+        <h3 th:text="#{testsCard.outside}">Named cases outside the milestone</h3>
+        <ul class="link-list">
+          <li th:each="o : ${tc.outside()}">
+            <a class="code" th:href="@{/tests/{id}(id=${o})}" th:text="${o}">TC</a>
+          </li>
+        </ul>
+      </th:block>
+      <th:block th:if="${!#lists.isEmpty(tc.links())}">
+        <h3 th:text="#{testsCard.links}">Test links</h3>
         <ul class="plain-list">
-          <li th:each="s : ${tc.selectors()}">
-            <!--/*@thymesVar id="s" type="org.veridger.application.admin.TestsCards.ScopeSelectorView"*/-->
+          <li th:each="s : ${tc.links()}">
+            <!--/*@thymesVar id="s" type="org.veridger.application.admin.TestsCards.ScopeLinkView"*/-->
             <span class="badge" th:title="${s.mode()}" th:text="${@labels.testSelectorMode(s.mode())}">Include</span>
             <span class="badge" th:title="${s.kind()}" th:text="${@labels.testSelectorKind(s.kind())}">Case number</span>
             <code th:text="${s.pattern()}">pattern</code>
+            <span th:if="${s.itemText() != null}" class="hint" th:text="${s.itemText()}">The item it checks</span>
+            <span th:if="${s.recheck()}" class="badge badge-FAIL" th:text="#{testsCard.recheck}">Check again</span>
           </li>
         </ul>
       </th:block>
-      <th:block th:if="${!#lists.isEmpty(tc.unmetPreview())}">
-        <h3 th:text="#{testsCard.unmet}">Unmet cases</h3>
-        <ul class="link-list">
+      <div id="tests-card-unmet-cases">
+        <h3 id="tests-card-unmet-heading" th:text="#{testsCard.unmet}">Unmet cases</h3>
+        <p th:if="${#lists.isEmpty(tc.unmetPreview())}" class="hint" th:text="#{testsCard.cases.none}">None.</p>
+        <ul th:unless="${#lists.isEmpty(tc.unmetPreview())}" class="link-list" aria-labelledby="tests-card-unmet-heading">
           <li th:each="u : ${tc.unmetPreview()}">
-            <!--/*@thymesVar id="u" type="org.veridger.application.admin.TestsCards.UnmetScopeCaseView"*/-->
-            <a class="code" th:href="@{/tests/{id}(id=${u.caseId()})}" th:text="${u.caseId()}">TC</a>
-            <span th:class="${@testPages.badgeClass(u.standing())}" th:text="${@labels.testStanding(u.standing())}">FAIL</span>
-            <span th:text="${u.title()}">title</span>
+            <th:block th:replace="~{tests-card :: unmetCase(u=${u})}"></th:block>
+          </li>
+          <li th:each="u : ${tc.unmetRest()}">
+            <th:block th:replace="~{tests-card :: unmetCase(u=${u})}"></th:block>
           </li>
         </ul>
-        <p th:if="${tc.hasMoreUnmet()}" class="hint" th:text="#{testsCard.moreUnmet}">More unmet cases in this scope.</p>
-      </th:block>
+      </div>
+      <div id="tests-card-met-cases">
+        <h3 id="tests-card-met-heading" th:text="#{testsCard.met}">Met cases</h3>
+        <p th:if="${#lists.isEmpty(tc.metCases())}" class="hint" th:text="#{testsCard.cases.none}">None.</p>
+        <ul th:unless="${#lists.isEmpty(tc.metCases())}" class="link-list" aria-labelledby="tests-card-met-heading">
+          <li th:each="m : ${tc.metCases()}">
+            <a class="code" th:href="@{/tests/{id}(id=${m})}" th:text="${m}">TC</a>
+          </li>
+        </ul>
+      </div>
+    </th:block>
+    <th:block th:if="${#bools.isTrue(withdrawGone) and formErrorDetail != null}">
+      <div th:replace="~{fragments :: refusal(null)}"></div>
+    </th:block>
+    <th:block th:if="${!#lists.isEmpty(tc.asked())}">
+      <h3 id="tests-card-asked" th:text="#{testsCard.asked}">Asked back by a reviewer</h3>
+      <p class="hint" th:text="#{testsCard.asked.hint}">The work can be completed when each is in the scope again and met.</p>
+      <ul class="link-list" aria-labelledby="tests-card-asked">
+        <li th:each="a : ${tc.asked()}" th:with="dialog=|modal-case-withdraw-${aStat.index}|, sent=${withdrawForm != null and withdrawForm.caseId() == a.caseId() and formErrorDetail != null}">
+          <!--/*@thymesVar id="a" type="org.veridger.application.admin.TestsCards.AskedCaseView"*/-->
+          <a class="code" th:href="@{/tests/{id}(id=${a.caseId()})}" th:text="${a.caseId()}">TC</a>
+          <span th:class="${a.met()} ? 'badge badge-PASS' : 'badge badge-FAIL'"
+                th:text="${a.met()} ? #{testsCard.asked.met} : #{testsCard.asked.missing}">Not back yet</span>
+          <span th:text="${a.title()}">title</span>
+          <span class="muted"><span th:text="${@sessionNames.label(a.askedBy(), a.askedAt())}">by</span> · <th:block th:replace="~{fragments :: time(${a.askedAt()})}"></th:block></span>
+          <div class="prewrap" th:text="${a.reason()}">reason</div>
+          <button type="button" class="button secondary btn-sm" aria-haspopup="dialog"
+                  th:attr="data-modal-open=${dialog}, data-keep-parent='true', aria-controls=${dialog}, aria-label=#{testsCard.asked.withdraw.of(${a.caseId()})}"
+                  th:text="#{testsCard.asked.withdraw}">Take back the request</button>
+          <dialog th:id="${dialog}" class="modal-dialog modal-dialog-sm" th:attr="data-open-on-load=${sent}, aria-labelledby=|${dialog}-title|">
+            <div class="modal-header">
+              <div class="modal-title-group">
+                <h2 th:id="|${dialog}-title|" th:text="#{testsCard.asked.withdraw.of(${a.caseId()})}">Take back the request</h2>
+                <p class="hint" th:text="#{testsCard.asked.withdraw.body}">The work can then be completed without this case.</p>
+              </div>
+              <button type="button" class="ghost btn-sm modal-close" data-modal-close th:attr="aria-label=#{common.close}">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg>
+              </button>
+            </div>
+            <div class="modal-body">
+              <th:block th:if="${sent}">
+                <div th:replace="~{fragments :: refusal(null)}"></div>
+              </th:block>
+              <form method="post" class="form-wide" th:action="${task != null} ? @{/tasks/cases/withdraw(id=${task.id()})} : @{/issues/{id}/cases/withdraw(id=${issue.id()})}">
+                <input type="hidden" name="operationKey" th:value="${withdrawOperationKey}">
+                <input type="hidden" name="historyId" th:value="${#strings.toString(a.historyId())}">
+                <input type="hidden" name="caseId" th:value="${a.caseId()}">
+                <div class="form-field" th:with="failed=${sent and fieldErrors != null and fieldErrors.containsKey('reason')}, field=|case-withdraw-${aStat.index}-reason|">
+                  <label for="case-withdraw-reason" th:for="${field}" th:text="#{testsCard.asked.withdraw.reason}">Reason (at least 10 characters)</label>
+                  <textarea id="case-withdraw-reason" th:id="${field}" name="reason" required minlength="10" maxlength="1000" rows="3"
+                            th:aria-invalid="${failed} ? 'true'" th:aria-describedby="${failed} ? ${field + '-hint ' + field + '-error'} : ${field + '-hint'}"
+                            th:text="${sent and withdrawForm.reason() != null} ? ${withdrawForm.reason()} : ''"></textarea>
+                  <p id="case-withdraw-reason-hint" th:id="|${field}-hint|" class="hint" th:text="#{testsCard.asked.withdraw.reasonHint}">Explain why the case is not needed.</p>
+                  <th:block th:if="${failed}">
+                    <p th:replace="~{fragments :: inputError('reason', |${field}-error|)}">Not valid.</p>
+                  </th:block>
+                </div>
+                <div class="modal-footer">
+                  <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>
+                  <button type="submit" th:text="#{testsCard.asked.withdraw}">Take back the request</button>
+                </div>
+              </form>
+            </div>
+          </dialog>
+        </li>
+      </ul>
     </th:block>
     <th:block th:if="${!#lists.isEmpty(tc.dropped())}">
       <h3 id="tests-card-dropped" th:text="#{testsCard.dropped}">Taken out before met</h3>
@@ -77,5 +208,13 @@
     <a th:href="@{/tests(project=${tc.projectId()})}" th:text="#{testsCard.openCatalog}">Open test catalog</a>
   </th:block>
 </section>
+<th:block th:if="${false}">
+  <th:block th:fragment="unmetCase">
+    <!--/*@thymesVar id="u" type="org.veridger.application.admin.TestsCards.UnmetScopeCaseView"*/-->
+    <a class="code" th:href="@{/tests/{id}(id=${u.caseId()})}" th:text="${u.caseId()}">TC</a>
+    <span th:class="${@testPages.badgeClass(u.standing())}" th:text="${@labels.testStanding(u.standing())}">FAIL</span>
+    <span th:text="${u.title()}">title</span>
+  </th:block>
+</th:block>
 </body>
 </html>

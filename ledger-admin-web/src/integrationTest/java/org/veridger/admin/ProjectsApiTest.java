@@ -134,6 +134,10 @@ class ProjectsApiTest {
         send(HttpMethod.PATCH, address, """
                 {"version": %d, "attributes": [{"name": "kind", "values": ["data"]}]}""".formatted(old))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONCURRENT_MODIFICATION"));
+        // the stored values again: nothing would be written, but the caller has not read what is there
+        send(HttpMethod.PATCH, address, """
+                {"version": %d, "attributes": [{"name": "kind", "values": ["research"]}]}""".formatted(old))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("CONCURRENT_MODIFICATION"));
         refused(address, "{\"attributes\": [{\"name\": \"kind\", \"values\": [\"data\"]}]}", "version");
         refused(address, "{\"version\": %d}".formatted(version(before)), "attributes");
         refused(address, "{\"version\": %d, \"attributes\": [{\"values\": [\"data\"]}]}".formatted(version(before)),

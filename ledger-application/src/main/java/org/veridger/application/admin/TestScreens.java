@@ -52,7 +52,14 @@ public class TestScreens {
     /** Request parameters for {@code GET /tests}. */
     public record CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String kind,
             @Nullable String state, @Nullable String priority, @Nullable String tag, boolean withoutTest,
-            @Nullable String q, int limit, @Nullable String cursor) {
+            @Nullable String q, int limit, @Nullable String cursor, boolean unlinked) {
+
+        /** A request without the filter of the cases that no record links. */
+        public CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String kind,
+                @Nullable String state, @Nullable String priority, @Nullable String tag, boolean withoutTest,
+                @Nullable String q, int limit, @Nullable String cursor) {
+            this(project, milestoneId, kind, state, priority, tag, withoutTest, q, limit, cursor, false);
+        }
     }
 
     /** Submitted form values for {@code POST /tests/tags}: a tag to make. */
@@ -131,7 +138,7 @@ public class TestScreens {
         String q = cleanQuery(req.q());
 
         TestCaseRepository.CaseFilter filter = new TestCaseRepository.CaseFilter(milestoneId, caseKind, state, priority,
-                null, cleanOptional(req.tag()), req.withoutTest(), q);
+                null, cleanOptional(req.tag()), req.withoutTest(), q, req.unlinked());
         FilterKey key = new FilterKey("cases", new CasesFilter(project, filter));
         long afterNo = cursors.decode(req.cursor(), PageCursor.Kind.TESTS, key).map(Cursors.Position::number)
                 .orElse(0L);

@@ -144,8 +144,14 @@ public class WriteGate {
     }
 
     /** Whether the session may learn of the records of {@code project}: it has a live grant there, or it is the owner. */
-    public boolean sees(GateSession session, ProjectId project) {
+    private boolean sees(GateSession session, ProjectId project) {
         return session.console() || session.channel() == Channel.ADMIN || projectsOf(session.author()).contains(project);
+    }
+
+    /** Whether the session may read the records of {@code project}: it has a live read grant there, or it is the owner. */
+    public boolean reads(GateSession session, ProjectId project) {
+        return session.console() || session.channel() == Channel.ADMIN
+                || grants.hasLive(session.author(), project, Scope.READ, clock.instant());
     }
 
     private Set<ProjectId> projectsOf(AuthorId author) {
@@ -237,6 +243,11 @@ public class WriteGate {
         if (lacks(author, target)) {
             throw notGranted(author, target);
         }
+    }
+
+    /** Whether {@code author} holds the grant now; nothing is refused or locked. */
+    public boolean isLive(AuthorId author, Target target) {
+        return !lacks(author, target);
     }
 
     private boolean lacks(AuthorId author, Target target) {

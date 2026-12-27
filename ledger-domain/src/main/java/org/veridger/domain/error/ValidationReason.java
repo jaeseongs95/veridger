@@ -73,6 +73,8 @@ public enum ValidationReason {
     MUST_BE_LOWER_CASE_HEX("reason.MUST_BE_LOWER_CASE_HEX"),
     ISSUE_ID_FORMAT("reason.ISSUE_ID_FORMAT"),
     ADR_ID_FORMAT("reason.ADR_ID_FORMAT"),
+    /** The id of a purpose does not have the form {@code <PROJECT_CODE>-P-NNNN}. */
+    PURPOSE_ID_FORMAT("reason.PURPOSE_ID_FORMAT"),
     MUST_BE_POSITIVE("reason.MUST_BE_POSITIVE"),
     /** {0} = the longest length in characters: an id of a spec or task has 1 to {0} characters, no whitespace, no control character. */
     MUST_BE_ID("reason.MUST_BE_ID"),
@@ -190,6 +192,20 @@ public enum ValidationReason {
      * keep: open work whose scope holds cases does not move to another project.
      */
     TEST_SCOPE_REDUCED("reason.TEST_SCOPE_REDUCED"),
+    /** {0} = the cases or items that a reviewer asked back: work that owes them does not move to another project. */
+    CASES_ASKED_BACK("reason.CASES_ASKED_BACK"),
+    /** {0} = a case that a reviewer asks back although the work did not lose it before it was met, or has it again. */
+    CASE_NOT_DROPPED("reason.CASE_NOT_DROPPED"),
+    /** {0} = an item that a reviewer asks back although the text of the work did not lose it, or has it again. */
+    ITEM_NOT_DROPPED("reason.ITEM_NOT_DROPPED"),
+    /** {0} = the text of an item that a text holds twice: an item is known by its text, so each must differ. */
+    DUPLICATE_ITEM("reason.DUPLICATE_ITEM"),
+    /** {0} = an action that only the owner takes, at the admin console. */
+    OWNER_ONLY("reason.OWNER_ONLY"),
+    /** {0} = a case that the corrected return does not ask for. */
+    CASE_NOT_ASKED_BACK("reason.CASE_NOT_ASKED_BACK"),
+    /** The argument is about the test cases that a return of reported work asks back, and there is no such return. */
+    ONLY_WITH_A_RETURN("reason.ONLY_WITH_A_RETURN"),
     /**
      * {0} = what is wrong with an uploaded test file (a problem of the reader, such as {@code DOCTYPE}), {1} = its line (0 when no
      * line applies): the file was refused and nothing of it was published. Nothing of its content is named.
@@ -231,6 +247,10 @@ public enum ValidationReason {
     WORK_RULE_NOT_APPLICABLE("reason.WORK_RULE_NOT_APPLICABLE"),
     /** {0} = set code: the rule set is not applicable to the project. */
     WORK_RULE_SET_NOT_APPLICABLE("reason.WORK_RULE_SET_NOT_APPLICABLE"),
+    /** {0} = set code, {1} = the codes of the sets that apply: the shared set is not linked and not a set of all projects. */
+    WORK_RULE_SET_NOT_LINKED("reason.WORK_RULE_SET_NOT_LINKED"),
+    /** {0} = set code, {1} = the codes of the sets that apply: the set is retired. */
+    WORK_RULE_SET_RETIRED("reason.WORK_RULE_SET_RETIRED"),
     /** {0} = rule id: the target rule does not belong to the target set. */
     WORK_RULE_WRONG_SET("reason.WORK_RULE_WRONG_SET"),
     /** {0} = rule id: overrides must target a published rule in a different set without forming a cycle. */

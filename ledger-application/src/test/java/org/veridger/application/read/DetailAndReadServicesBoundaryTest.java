@@ -22,8 +22,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import org.veridger.application.tests.RecordEvidence;
 import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
+import org.veridger.application.write.TestGate;
 import org.veridger.application.write.VerificationGate;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -42,7 +44,9 @@ import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.StatsQueryRepository;
 import org.veridger.database.repository.TaskRepository;
+import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeDropRepository;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationQueryRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -218,7 +222,7 @@ class DetailAndReadServicesBoundaryTest {
                 new EntityLookupRepository.TargetSummaryRow(HistoryEntity.ISSUE, "P2-I-9", "Other", "OPEN", P2.value())));
 
         VerificationReadService service = new VerificationReadService(
-                verifications, queries, gate, lookup, projects, cursors, workRules);
+                verifications, queries, gate, lookup, projects, cursors, workRules, mock(RecordEvidence.class));
         VerificationReadService.ListPage listed = service.list(
                 new VerificationReadService.Query(null, null, null, null, null, null, null, null, null, false),
                 Set.of(P1));
@@ -361,7 +365,7 @@ class DetailAndReadServicesBoundaryTest {
         when(mockVer.forTarget(any(), any(), eq("P1"), eq(VerifiedDetailService.RECENT))).thenReturn(stubVer);
 
         VerifiedDetailService verifiedDetails = new VerifiedDetailService(mockDetails, mockVer,
-                mock(TestScopeDropRepository.class));
+                mock(TestScopeDropRepository.class), mock(TestGate.class), mock(TestItemRepository.class), mock(TestScopeRepository.class), mock(RecordEvidence.class));
         assertThat(verifiedDetails.issue("P1-I-1").detail()).isEqualTo(stubIssue);
         assertThat(verifiedDetails.spec("P1-S-1").detail()).isEqualTo(stubSpec);
         assertThat(verifiedDetails.task("P1-T-1").detail()).isEqualTo(stubTask);

@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -18,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.receipt.ReceiptService;
+import org.veridger.application.workrule.WorkRuleApplyService.AppliedRule;
+import org.veridger.application.workrule.WorkRuleApplyService;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.AckView;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
@@ -49,9 +52,9 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.value.VisibleText;
-import org.veridger.domain.workrule.RuleProposalDecision;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
 import org.veridger.domain.workrule.WorkRuleFormat;
 import org.veridger.domain.workrule.WorkRuleLevel;
@@ -102,7 +105,12 @@ public class WorkRuleScreens {
             @Nullable List<String> phases, @Nullable String role, @Nullable String kindCode, @Nullable String adrRef,
             @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable Integer sortOrder,
             @Nullable String title, @Nullable String body, @Nullable String operationKey,
-            @Nullable Long expectedDraftRev) {
+            @Nullable Long expectedDraftRev, @Nullable Boolean collect, @Nullable String reason) {
+
+        /** Whether the owner gathers the rule with others in the drafts, instead of putting it into effect at once. */
+        public boolean collects() {
+            return Boolean.TRUE.equals(collect);
+        }
 
         /** What the form asks for on the set, without its key: the receipt tells the same form sent again by it. */
         CanonicalPayload.Fields payload(String setCode, long shownDraftRev) {
@@ -111,7 +119,8 @@ public class WorkRuleScreens {
                     .text("role", role).text("kind_code", kindCode).text("adr_ref", adrRef)
                     .text("source_quote", sourceQuote).text("overrides_rule_id", overridesRuleId)
                     .text("sort_order", sortOrder == null ? null : sortOrder.toString())
-                    .text("title", title).text("body", body).text("expected_draft_rev", Long.toString(shownDraftRev));
+                    .text("title", title).text("body", body).text("expected_draft_rev", Long.toString(shownDraftRev))
+                    .text("collect", Boolean.toString(collects())).text("reason", reason);
         }
 
         public DraftInput toInput() {
@@ -125,9 +134,18 @@ public class WorkRuleScreens {
     /** A decision on a proposal that was refused: its note comes back with the proposal, and the drafts that its page showed. */
     public record RefusedDecision(String proposalId, @Nullable String decision, @Nullable String reason, long expectedDraftRev) {
 
-        /** The note that was sent with {@code asked} for {@code proposal}, or null when the refused form was another one. */
-        public @Nullable String noteOf(String proposal, String asked) {
-            return Objects.equals(proposalId, proposal) && Objects.equals(asked, decision) ? reason : null;
+        /** The note that the form that approves {@code proposal} sent, or null when the refused form was another one. */
+        public @Nullable String approvalNoteOf(String proposal) {
+            return Objects.equals(proposalId, proposal) && !rejects() ? reason : null;
+        }
+
+        /** The note that the form that rejects {@code proposal} sent, or null when the refused form was another one. */
+        public @Nullable String rejectionNoteOf(String proposal) {
+            return Objects.equals(proposalId, proposal) && rejects() ? reason : null;
+        }
+
+        private boolean rejects() {
+            return Tokens.find(decision, OwnerDecision.values()).filter(OwnerDecision.REJECT::equals).isPresent();
         }
     }
 
@@ -135,8 +153,25 @@ public class WorkRuleScreens {
     public record RefusedPublication(@Nullable String reason, long expectedDraftRev) {
     }
 
-    /** What the receipt of a draft form stores: the rule that the form staged a draft of. */
-    record StagedDraft(String ruleId) {
+    /** What the owner does with a proposal: puts it into effect, takes it into the drafts, or rejects it. */
+    enum OwnerDecision implements Token {
+        APPLY, ACCEPT, REJECT;
+
+        @Override
+        public String token() {
+            return name();
+        }
+
+        static OwnerDecision parse(@Nullable String raw) {
+            if (VisibleText.token(raw).isEmpty()) {
+                throw ValidationException.invalid("decision", ValidationReason.REQUIRED);
+            }
+            return Tokens.parse("decision", VisibleText.token(raw).toUpperCase(Locale.ROOT), values());
+        }
+    }
+
+    /** What the receipt of a rule form stores: its rule, and the publication when the rule took effect at once. */
+    public record SavedRule(String ruleId, @Nullable PublishResult published) {
     }
 
     /** What the receipt of a link form stores: the set that the form linked. */
@@ -159,6 +194,7 @@ public class WorkRuleScreens {
     private final WorkRuleSetService sets;
     private final WorkRuleDraftService drafts;
     private final WorkRulePublishService publish;
+    private final WorkRuleApplyService apply;
     private final ChoiceLists choices;
     private final PageSessions pageSessions;
     private final ReceiptService receipts;
@@ -186,23 +222,30 @@ public class WorkRuleScreens {
         return read.findSet(setCode).allProjects();
     }
 
-    public void saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
+    /** Saves a rule of the project: into effect at once, or into the drafts when the owner gathers several. */
+    public SavedRule saveProjectDraft(String projectId, DraftForm form, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, form));
         RuleSetView projectSet = read.findProjectSet(projectId);
-        saveDraft(projectSet.setCode(), form, actor);
+        return saveDraft(projectSet.setCode(), form, actor, () -> { });
     }
 
-    /** Stages the draft of a form once: the same form sent again adds no second rule and undoes no edit made since. */
-    private void saveDraft(String setCode, DraftForm form, OwnerIdentity actor) {
+    /** Saves the rule of a form once: the same form sent again adds no second rule and undoes no edit made since. */
+    private SavedRule saveDraft(String setCode, DraftForm form, OwnerIdentity actor, Runnable requireGlobalReauth) {
         Long shownDraftRev = form.expectedDraftRev();
         if (shownDraftRev == null) {
             throw ValidationException.invalid("expected_draft_rev", ValidationReason.REQUIRED);
         }
-        receipts.once(OperationKey.parse(form.operationKey()), ReceiptOperation.SAVE,
+        return receipts.once(OperationKey.parse(form.operationKey()), ReceiptOperation.SAVE,
                 CanonicalPayload.digest("RULE_DRAFT", form.payload(setCode, shownDraftRev)), AuthorId.OWNER, Channel.ADMIN,
-                StagedDraft.class, () -> new StagedDraft(
-                        drafts.saveDraftAsOwner(setCode, form.toInput(), shownDraftRev, actor).ruleId()));
+                SavedRule.class, () -> {
+                    if (form.collects()) {
+                        return new SavedRule(drafts.saveDraftAsOwner(setCode, form.toInput(), shownDraftRev, actor).ruleId(), null);
+                    }
+                    AppliedRule applied = apply.applyRule(setCode, form.toInput(), shownDraftRev, form.reason(), actor,
+                            requireGlobalReauth);
+                    return new SavedRule(applied.ruleId(), applied.published());
+                });
     }
 
     public void deleteProjectDraft(String projectId, String ruleId, long expectedDraftRev, OwnerIdentity actor,
@@ -227,14 +270,38 @@ public class WorkRuleScreens {
         return drafts.revertDraftsToRevAsOwner(projectSet.setCode(), revNo, expectedDraftRev, actor);
     }
 
-    public void decideProjectProposal(String projectId, String proposalId, @Nullable String decision,
+    /** The page of a shared set with a rule form that was refused before it reached the set: it comes back as it was sent. */
+    @Transactional(readOnly = true)
+    public PageModel refusedSharedRule(String setCode, DraftForm form) {
+        return buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, form);
+    }
+
+    /** As {@link #refusedSharedRule}, for the decision on a proposal. */
+    @Transactional(readOnly = true)
+    public PageModel refusedSharedDecision(String setCode, RefusedDecision refused) {
+        return buildSharedSetDetailPage(setCode, "proposals", RuleFilter.EMPTY, null, null, "refusedDecision", refused);
+    }
+
+    /** Decides a proposal; the publication when it was put into effect, else null. */
+    public @Nullable PublishResult decideProjectProposal(String projectId, String proposalId, @Nullable String decision,
             @Nullable String reason, long expectedVersion, long expectedDraftRev, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "proposals", RuleFilter.EMPTY, null, null, "refusedDecision",
                 new RefusedDecision(proposalId, decision, reason, expectedDraftRev)));
         RuleSetView projectSet = read.findProjectSet(projectId);
-        boolean accept = parseDecision(decision);
-        drafts.decideProposalAsOwner(projectSet.setCode(), proposalId, accept, reason, expectedVersion, expectedDraftRev, actor);
+        return decide(projectSet.setCode(), proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, () -> { });
+    }
+
+    private @Nullable PublishResult decide(String setCode, String proposalId, @Nullable String decision, @Nullable String reason,
+            long expectedVersion, long expectedDraftRev, OwnerIdentity actor, Runnable requireGlobalReauth) {
+        OwnerDecision asked = OwnerDecision.parse(decision);
+        if (asked == OwnerDecision.APPLY) {
+            return apply.applyProposal(setCode, proposalId, reason, expectedVersion, expectedDraftRev, actor, requireGlobalReauth)
+                    .published();
+        }
+        drafts.decideProposalAsOwner(setCode, proposalId, asked == OwnerDecision.ACCEPT, reason, expectedVersion, expectedDraftRev,
+                actor);
+        return null;
     }
 
     /** Links the set once: the same form sent again does not link a set that was unlinked since. */
@@ -286,10 +353,12 @@ public class WorkRuleScreens {
         return sets.setAllProjects(setCode, allProjects, reason, readVersion, actor, reauthentication);
     }
 
-    public void saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, form));
+    /** Saves a rule of a shared set; {@code requireGlobalReauth} is asked when it takes effect in every project. */
+    public SavedRule saveSharedDraft(String setCode, DraftForm form, OwnerIdentity actor, FailurePage<PageModel> failure,
+            Runnable requireGlobalReauth) {
+        failure.show(() -> refusedSharedRule(setCode, form));
         requireSharedSet(setCode);
-        saveDraft(setCode, form, actor);
+        return saveDraft(setCode, form, actor, requireGlobalReauth);
     }
 
     public void deleteSharedDraft(String setCode, String ruleId, long expectedDraftRev, OwnerIdentity actor,
@@ -320,14 +389,13 @@ public class WorkRuleScreens {
         return drafts.revertDraftsToRevAsOwner(setCode, revNo, expectedDraftRev, actor);
     }
 
-    public void decideSharedProposal(String setCode, String proposalId, @Nullable String decision,
+    /** As {@link #decideProjectProposal}; {@code requireGlobalReauth} is asked when it takes effect in every project. */
+    public @Nullable PublishResult decideSharedProposal(String setCode, String proposalId, @Nullable String decision,
             @Nullable String reason, long expectedVersion, long expectedDraftRev, OwnerIdentity actor,
-            FailurePage<PageModel> failure) {
-        failure.show(() -> buildSharedSetDetailPage(setCode, "proposals", RuleFilter.EMPTY, null, null, "refusedDecision",
-                new RefusedDecision(proposalId, decision, reason, expectedDraftRev)));
+            FailurePage<PageModel> failure, Runnable requireGlobalReauth) {
+        failure.show(() -> refusedSharedDecision(setCode, new RefusedDecision(proposalId, decision, reason, expectedDraftRev)));
         requireSharedSet(setCode);
-        boolean accept = parseDecision(decision);
-        drafts.decideProposalAsOwner(setCode, proposalId, accept, reason, expectedVersion, expectedDraftRev, actor);
+        return decide(setCode, proposalId, decision, reason, expectedVersion, expectedDraftRev, actor, requireGlobalReauth);
     }
 
     private PageModel buildProjectPage(String projectId, @Nullable String rawTab, RuleFilter filter,
@@ -460,7 +528,7 @@ public class WorkRuleScreens {
      * A key for each form that stages a draft, and the {@code draft_rev} that the forms on the drafts send with it. A refused
      * form comes back with the key and the {@code draft_rev} it sent: with the current one, sending it again would replace what
      * somebody else staged since. It comes back in the form that sent it: {@code addDraft} in the form of a new rule,
-     * {@code changeDraft} in the one of its rule. The form that retires a rule holds nothing typed and gets its key back.
+     * {@code changeDraft} in the one of its rule, {@code retireDraft} in the one that retires it.
      */
     private static void putDraftKeys(Map<String, @Nullable Object> model, RuleSetView set, List<RuleItemView> rules,
             @Nullable Object shown) {
@@ -486,6 +554,7 @@ public class WorkRuleScreens {
                                 model.put("changeDraft", refused);
                             } else if (Objects.equals(WorkRuleDraftAction.RETIRE.token(), refused.action())) {
                                 retireKeys.put(rule.ruleId(), sentKey);
+                                model.put("retireDraft", refused);
                             }
                         });
             }
@@ -520,7 +589,7 @@ public class WorkRuleScreens {
 
     /** What both pages of a set show of the work on it: its drafts with what publishing them does, its revisions and proposals. */
     private record SetWork(List<DraftItemView> drafts, PublishPreview preview, List<SetRevView> revisions,
-            RevDiffSelection diff, List<ProposalView> proposals) {
+            RevDiffSelection diff, List<ProposalView> proposals, Map<String, RuleItemView> publishedRules) {
 
         void putInto(Map<String, @Nullable Object> model) {
             model.put("drafts", drafts);
@@ -534,6 +603,7 @@ public class WorkRuleScreens {
                     .collect(Collectors.partitioningBy(p -> p.state() == WorkRuleProposalState.PENDING));
             model.put("pendingProposals", byPending.get(true));
             model.put("decidedProposals", byPending.get(false));
+            model.put("publishedRules", publishedRules);
         }
 
         Stream<@Nullable String> authors() {
@@ -545,8 +615,15 @@ public class WorkRuleScreens {
 
     private SetWork workOfSet(String setCode, @Nullable Long fromRev, @Nullable Long toRev) {
         List<SetRevView> revisions = read.revisionsOfSet(setCode);
+        List<ProposalView> proposals = read.proposalsOfSet(setCode, null);
+        // what a pending proposal changes or retires, as it is in effect
+        boolean compared = !revisions.isEmpty() && proposals.stream()
+                .anyMatch(p -> p.state() == WorkRuleProposalState.PENDING && p.targetRuleId() != null);
+        Map<String, RuleItemView> publishedRules = !compared ? Map.of()
+                : read.rulesOfSetRev(setCode, revisions.getFirst().revNo()).stream()
+                        .collect(Collectors.toMap(RuleItemView::ruleId, rule -> rule));
         return new SetWork(read.draftsOfSet(setCode), publish.previewPublish(setCode), revisions,
-                computeRevDiff(setCode, revisions, fromRev, toRev), read.proposalsOfSet(setCode, null));
+                computeRevDiff(setCode, revisions, fromRev, toRev), proposals, publishedRules);
     }
 
     private RevDiffSelection computeRevDiff(String setCode, List<SetRevView> revisions, @Nullable Long fromRev,
@@ -632,13 +709,6 @@ public class WorkRuleScreens {
         }
         String candidate = VisibleText.token(raw).toLowerCase(java.util.Locale.ROOT);
         return allowed.contains(candidate) ? candidate : allowed.getFirst();
-    }
-
-    private static boolean parseDecision(@Nullable String raw) {
-        if (VisibleText.token(raw).isEmpty()) {
-            throw ValidationException.invalid("decision", ValidationReason.REQUIRED);
-        }
-        return RuleProposalDecision.parse("decision", raw) == RuleProposalDecision.ACCEPT;
     }
 
     private static boolean hasText(@Nullable String value) {

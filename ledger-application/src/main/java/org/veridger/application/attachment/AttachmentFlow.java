@@ -3,8 +3,10 @@
 package org.veridger.application.attachment;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
@@ -12,19 +14,25 @@ import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Begin;
+import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
+import org.veridger.application.attachment.UploadCommands.BegunFile;
 import org.veridger.application.attachment.UploadCommands.Chunk;
 import org.veridger.application.attachment.UploadCommands.Finished;
 import org.veridger.application.attachment.UploadCommands.KeptFile;
+import org.veridger.application.attachment.UploadCommands.NewFile;
 import org.veridger.application.attachment.UploadCommands.Page;
 import org.veridger.application.attachment.UploadCommands.Received;
+import org.veridger.application.attachment.UploadCommands.Started;
 import org.veridger.application.attachment.UploadCommands.Status;
+import org.veridger.application.attachment.UploadCommands.Stored;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.application.attachment.UploadService.BeginPlan;
 import org.veridger.application.attachment.UploadService.ChunkPlan;
 import org.veridger.application.attachment.UploadService.ClosedFile;
 import org.veridger.application.attachment.UploadService.FileView;
 import org.veridger.application.attachment.UploadService.FinishPlan;
+import org.veridger.attestation.Sha256Hex;
 import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -32,6 +40,7 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.UploadStaging;
+import org.veridger.domain.rule.UploadState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.VisibleText;
@@ -67,6 +76,105 @@ public class AttachmentFlow {
                 }
             }
         };
+    }
+
+    /**
+     * Begins a bundle whose files are sent afterwards or come with the call as texts. The texts are stored at once, and a bundle of
+     * texts alone is sealed. The same call again goes on where the first one stopped.
+     */
+    public Started start(@Nullable String actor, @Nullable String operationKey, @Nullable List<@Nullable NewFile> files,
+            @Nullable String purpose) {
+        List<@Nullable NewFile> given = files == null ? List.of() : files;
+        for (int seq = 0; seq < given.size(); seq++) {
+            NewFile file = given.get(seq);
+            if (file != null && file.text() != null && (file.sha256() != null || file.size() != null)) {
+                throw ValidationException.invalid("files[" + seq + "].text", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "text",
+                        "size and sha256");
+            }
+        }
+        List<@Nullable BeginFile> declared = new ArrayList<>(given.size());
+        given.forEach(file -> declared.add(file == null ? null : file.declared()));
+        Begun begun = begin(actor, new Begin(operationKey, declared, purpose));
+        boolean textsAlone = true;
+        for (BegunFile staged : begun.files()) {
+            byte[] text = Objects.requireNonNull(given.get(staged.seq())).bytes();
+            if (text == null) {
+                textsAlone = false;
+            } else {
+                storeText(actor, staged.uploadId(), text);
+            }
+        }
+        if (textsAlone) {
+            finish(actor, begun.attachmentId());
+        }
+        return new Started(begun, textsAlone);
+    }
+
+    private void storeText(@Nullable String actor, String uploadId, byte[] text) {
+        Status held = service.uploadStatus(actor, uploadId);
+        long sequence = Objects.requireNonNull(held.sequence());
+        int from = Math.toIntExact(Objects.requireNonNull(held.received()));
+        while (from < text.length) {
+            byte[] part = Arrays.copyOfRange(text, from, Math.min(text.length, from + AttachmentProperties.CHUNK_BYTES));
+            chunkBytes(actor, uploadId, sequence++, part, Sha256.ofBytes(part).hex());
+            from += part.length;
+        }
+    }
+
+    /**
+     * Stores the whole file of a verified upload ticket from one request body, and seals the bundle when this was its last file. The
+     * body is the file from its first byte: a request that follows a broken one sends it again, and the bytes that are held already
+     * are passed over. A body of another size or SHA-256 is refused before its last chunk is stored, so that the upload stays
+     * incomplete, and a file that is stored already is refused.
+     *
+     * @param contentLength the length that the request declares, or a negative number when it declares none
+     */
+    public Stored ticketFile(AuthorId owner, TicketBinding binding, String uploadId, long contentLength, InputStream body)
+            throws IOException {
+        Status held = service.ticketUploadStatus(owner, binding, uploadId);
+        long size = binding.size();
+        long received = Objects.requireNonNull(held.received());
+        if (!Objects.equals(held.state(), UploadState.STAGING.name()) || size > 0 && received == size) {
+            throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of("The file is stored already"));
+        }
+        if (contentLength >= 0 && contentLength != size) {
+            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of("size"));
+        }
+        long first = Objects.requireNonNull(held.sequence());
+        List<byte[]> last = new ArrayList<>(1);
+        String sha256 = Sha256Hex.stream(sink -> {
+            long sequence = first;
+            long position = 0;
+            while (position < size) {
+                int wanted = Math.toIntExact(
+                        Math.min((position < received ? received : size) - position, AttachmentProperties.CHUNK_BYTES));
+                byte[] part = body.readNBytes(wanted);
+                if (part.length < wanted) {
+                    throw new ConflictException(ConflictCode.ARTIFACT_INCOMPLETE, List.of(uploadId));
+                }
+                sink.update(part, 0, wanted);
+                position += wanted;
+                if (position == size) {
+                    last.add(part);
+                } else if (position > received) {
+                    ticketChunk(owner, binding, uploadId, sequence++, part, Sha256.ofBytes(part).hex());
+                }
+            }
+        });
+        if (body.read() >= 0 || !Objects.equals(sha256, binding.sha256())) {
+            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of("SHA-256"));
+        }
+        for (byte[] part : last) {
+            ticketChunk(owner, binding, uploadId, first + (size - received - 1) / AttachmentProperties.CHUNK_BYTES, part,
+                    Sha256.ofBytes(part).hex());
+        }
+        boolean sealed = service.planTicketFinish(owner, binding.attachmentId()).map(plan -> {
+            if (plan instanceof FinishPlan.Close(List<UploadStaging> rows)) {
+                service.completeTicketUpload(owner, binding.attachmentId(), close(rows));
+            }
+            return true;
+        }).orElse(false);
+        return new Stored(binding.attachmentId(), uploadId, size, binding.sha256(), sealed);
     }
 
     /**
@@ -165,19 +273,22 @@ public class AttachmentFlow {
     }
 
     /** Closes and finishes every file of the bundle {@code attachmentId}, committing all bundle rows atomically. */
-    public Finished finish(String actor, String attachmentId) {
+    public Finished finish(@Nullable String actor, String attachmentId) {
         return switch (service.planFinish(actor, attachmentId)) {
             case FinishPlan.Done done -> done.finished();
-            case FinishPlan.Close close -> {
-                List<ClosedFile> closed = new ArrayList<>(close.rows().size());
-                for (UploadStaging row : close.rows()) {
-                    long storedBytes = store.at(row.storageDirectory()).finish(row.storageKey(), row.keyId(), row.storedBytes(),
-                            row.nextSequence(), row.declaredSize(), row.declaredSha256());
-                    closed.add(new ClosedFile(row.id(), storedBytes));
-                }
-                yield service.completeUpload(actor, attachmentId, List.copyOf(closed));
-            }
+            case FinishPlan.Close plan -> service.completeUpload(actor, attachmentId, close(plan.rows()));
         };
+    }
+
+    /** Closes and verifies the stored files of a bundle. */
+    private List<ClosedFile> close(List<UploadStaging> rows) {
+        List<ClosedFile> closed = new ArrayList<>(rows.size());
+        for (UploadStaging row : rows) {
+            long storedBytes = store.at(row.storageDirectory()).finish(row.storageKey(), row.keyId(), row.storedBytes(),
+                    row.nextSequence(), row.declaredSize(), row.declaredSha256());
+            closed.add(new ClosedFile(row.id(), storedBytes));
+        }
+        return List.copyOf(closed);
     }
 
     /** Upload status by {@code uploadId} ({@code actor} may be null when called via uploadId capability). */

@@ -125,7 +125,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 MilestoneIds.required("b", c.b());
                 yield caseTarget(TestCaseId.of(c.a()));
             }
-            case TEST_CASE_SPEC -> caseTarget(TestCaseId.of(c.a())).and(rows().specTarget(SpecId.of(c.b()), Scope.SPEC_UPDATE));
         };
     }
 
@@ -150,7 +149,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             }
             case ISSUE_RULE -> List.of(IssueId.of(c.a()).value(), WorkRuleId.of(c.b()).value());
             case TEST_CASE_MILESTONE -> List.of(TestCaseId.of(c.a()).value(), MilestoneIds.required("b", c.b()));
-            case TEST_CASE_SPEC -> List.of(TestCaseId.of(c.a()).value(), SpecId.of(c.b()).value());
         };
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("kind", c.kind())
                 .text("a", ends.get(0)).text("b", ends.get(1)).text("remove", Boolean.toString(remove));
@@ -168,9 +166,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             CodeDirection direction, boolean remove) {
         if (kind == LinkKind.TEST_CASE_MILESTONE) {
             return executeTestCaseMilestone(ctx, TestCaseId.of(a), MilestoneIds.required("b", b), remove);
-        }
-        if (kind == LinkKind.TEST_CASE_SPEC) {
-            return executeTestCaseSpec(ctx, TestCaseId.of(a), SpecId.of(b), remove);
         }
         AuthorId author = ctx.author();
         // Canonical entity pin order: spec -> task (issues cannot move projects), then session_grant asc.
@@ -240,7 +235,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 }
                 yield new PreparedLink(new IssueRuleLink(issue, rule, author), issueProject);
             }
-            case TEST_CASE_MILESTONE, TEST_CASE_SPEC -> throw new IllegalStateException("handled before switch");
+            case TEST_CASE_MILESTONE -> throw new IllegalStateException("handled before switch");
         };
         Link link = prepared.link();
         String historyKey = HistoryKey.entityId(link);
@@ -276,16 +271,6 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             authorize(ctx, List.of(new Target(project, Scope.TEST_SYNC)));
         }
         return caseLinks.changeMilestone(ctx, project, caseId.value(), milestoneId, remove);
-    }
-
-    private LinkResult executeTestCaseSpec(WriteContext ctx, TestCaseId caseId, SpecId spec, boolean remove) {
-        ProjectId project = projectOfCase(caseId);
-        ctx.pinProject(rows(), project);
-        ProjectId specProject = ctx.pinSpec(rows(), spec);
-        if (!ctx.session().console()) {
-            authorize(ctx, List.of(new Target(project, Scope.TEST_SYNC), new Target(specProject, Scope.SPEC_UPDATE)));
-        }
-        return caseLinks.changeSpec(ctx, project, caseId.value(), spec, specProject, remove);
     }
 
     private ProjectId projectOfCase(TestCaseId id) {

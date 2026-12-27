@@ -11,7 +11,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
-import com.sun.management.ThreadMXBean;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
@@ -37,11 +36,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import com.sun.management.ThreadMXBean;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -754,6 +755,7 @@ class HostUpdateApplyServiceTest {
         Instant now = START_TIME;
 
         final HostUpdateApplyService service;
+        HostUpdateApplyService.KeyRelocation keys = (_, _) -> Optional.empty();
 
         Fixture(Path root, @Nullable String installedVersion, boolean createUpdateDirs) throws Exception {
             this.lib = Files.createDirectories(root.resolve("lib"));
@@ -895,7 +897,7 @@ class HostUpdateApplyServiceTest {
 
             this.service = new HostUpdateApplyService(
                     downloader, verifier, db, control, probe, clock, sleeper,
-                    Files::createDirectory, output);
+                    Files::createDirectory, (name, folder) -> keys.relocate(name, folder), output);
         }
 
         void stageRelease(String version) throws Exception {
@@ -964,6 +966,61 @@ class HostUpdateApplyServiceTest {
         HostUpdateStatus readStatus() throws IOException {
             return HostUpdateStatus.parse(Files.readAllBytes(updDir.resolve("status.properties")));
         }
+    }
+
+    /** A move of the keys that only says when it was made and taken back. */
+    private static HostUpdateApplyService.KeyRelocation recordedMove(List<String> events) {
+        return (_, folder) -> {
+            events.add("keys moved");
+            return Optional.of(new AttachmentKeyRelocation.Moved(folder.resolve("attachment-keys"), folder.resolve("moved"),
+                    () -> events.add("keys back")));
+        };
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8352")
+    @Test
+    @DisplayName("an update moves the attachment keys after the services stop, and keeps them there when it succeeds")
+    void movesTheKeysWhileTheServicesAreStopped(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.keys = recordedMove(fixture.events);
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.SUCCEEDED);
+
+        assertThat(fixture.events).containsSubsequence("stop", "keys moved", "start").doesNotContain("keys back");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8353")
+    @Test
+    @DisplayName("an update that rolls the jars back moves the attachment keys back before the services start again")
+    void aRolledBackUpdateMovesTheKeysBack(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.keys = recordedMove(fixture.events);
+        fixture.healthyAfterRollback = true;
+        fixture.probeFailure = new IllegalStateException("probe failure");
+
+        assertThat(fixture.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.ROLLED_BACK);
+
+        assertThat(fixture.events).containsSubsequence("keys moved", "start", "stop", "keys back", "start");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8354")
+    @Test
+    @DisplayName("an update whose move of the attachment keys fails stops with its reason, replaces no jar and starts the services again")
+    void aFailedMoveOfTheKeysStopsTheUpdate(@TempDir Path root) throws Exception {
+        Fixture fixture = new Fixture(root, "17.0.2", true);
+        fixture.stageRelease("17.0.3");
+        fixture.keys = (_, _) -> {
+            throw new IOException("Both folders exist");
+        };
+
+        HostUpdateApplyResult result = fixture.run();
+
+        assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
+        assertThat(result.detail()).contains("Both folders exist");
+        assertThat(Files.readAllBytes(fixture.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
+        assertThat(fixture.events).containsSubsequence("stop", "start");
     }
 
     private static void writeJarWithManifestVersion(Path jarPath) throws IOException {

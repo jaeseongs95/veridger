@@ -65,13 +65,12 @@ class TestTagTest {
     private static TestCaseSaveResult newCase(Scenario s, List<String> tags) {
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
                 null, null, "UNIT", "a case", null, "a purpose", null, null, null, null, null, null, null, tags, null, null,
-                List.of(MILESTONE), null, Scenario.REASON));
+                List.of(MILESTONE), Scenario.REASON));
     }
 
     private static TestCaseSaveResult retag(Scenario s, TestCaseSaveResult saved, List<String> tags) {
         return s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
-                saved.id(), saved.version(), null, null, null, null, null, null, null, null, null, null, null, tags, null, null, null,
-                null, Scenario.REASON));
+                saved.id(), saved.version(), null, null, null, null, null, null, null, null, null, null, null, tags, null, null, null, Scenario.REASON));
     }
 
     private static TestReadService.View tags(Scenario s, int maxRows, @Nullable String cursor) {
@@ -91,8 +90,8 @@ class TestTagTest {
                 Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
     }
 
-    private static BatchOpInput.TestScope rule(Scenario s, String task, String code) {
-        return new BatchOpInput.TestScope(s.projectId(), "task", task, "add", null, null, "INCLUDE", "TAG", code, null,
+    private static BatchOpInput.TestLink rule(Scenario s, String task, String code) {
+        return new BatchOpInput.TestLink(s.projectId(), "task", task, "add", null, null, "INCLUDE", "TAG", code, null, null,
                 Scenario.REASON);
     }
 
@@ -264,7 +263,7 @@ class TestTagTest {
         Expect.fails(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(rule(s, task(s), "SLOW"))),
                 ValidationCode.CODE_INVALID);
         TestReadService.View scope = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE,
-                "scope", task, null, null, null, null));
+                "links", task, null, null, null, null));
         assertThat(scope.gaps()).extracting(TestReadService.GapRow::caseId).containsExactly(saved.id());
     }
 }

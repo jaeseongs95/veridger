@@ -108,6 +108,12 @@ dependencies {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // what failed and why, in the output of the build, as for the tests of the modules
+    testLogging {
+        events("passed", "failed", "skipped")
+        showStandardStreams = false
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
     // PackageMirrorTest runs the init script that this one writes
     inputs.file("../.github/scripts/configure-nexus-gradle-mirror.sh").withPropertyName("mirrorScript")
         .withPathSensitivity(PathSensitivity.NONE)

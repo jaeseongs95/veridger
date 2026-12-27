@@ -112,7 +112,7 @@ class ContractVectorsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9336")
     @Test
-    @DisplayName("HK-043 the attested tools of the hook are exactly the 22 write, 5 attachment, 2 client, and 19 read tool vectors (48 total), in the same order")
+    @DisplayName("HK-043 the attested tools of the hook are exactly the 22 write, 5 attachment, 2 client, and 20 read tool vectors (49 total), in the same order")
     void writeToolsAreTheVectors() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
         List<String> expected = new ArrayList<>(texts(tools.path("write")));
@@ -120,7 +120,7 @@ class ContractVectorsTest {
         expected.addAll(texts(tools.path("client")));
         expected.addAll(texts(tools.path("read")));
         assertThat(Arrays.stream(WriteTool.values()).map(WriteTool::canonicalName).toList()).isEqualTo(expected);
-        assertThat(expected).hasSize(48);
+        assertThat(expected).hasSize(49);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9792")

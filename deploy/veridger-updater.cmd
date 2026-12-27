@@ -15,7 +15,7 @@ for /f "delims==" %%V in ('set VU_ 2^>nul') do set "%%V="
 set "VU_SYS32=%SystemRoot%\System32"
 set "VU_FINDSTR=%VU_SYS32%\findstr.exe"
 set "VU_ICACLS=%VU_SYS32%\icacls.exe" & set "VU_WHOAMI=%VU_SYS32%\whoami.exe"
-set "JVMOPTS=-Duser.timezone=UTC"
+set "JVMOPTS=-Duser.timezone=UTC -XX:TieredStopAtLevel=1"
 
 rem The release key for a reader and for the release workflow, which compares it in every script; ledger-server-tool.jar checks the signature.
 set "RELEASE_SIGNING_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing"

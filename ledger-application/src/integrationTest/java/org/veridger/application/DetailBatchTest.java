@@ -18,7 +18,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.application.read.DetailService;
 import org.veridger.application.read.DetailService.CaseView;
 import org.veridger.application.read.DetailService.Details;
 import org.veridger.application.read.DetailService.IssueDetail;
@@ -26,6 +25,7 @@ import org.veridger.application.read.DetailService.MilestoneRef;
 import org.veridger.application.read.DetailService.RelationView;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.DetailService.TaskDetail;
+import org.veridger.application.read.DetailService;
 import org.veridger.application.read.GetService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
@@ -70,6 +70,11 @@ class DetailBatchTest {
 
     private static List<GetService.Item> items(Scenario s, String... ids) {
         return s.bean(GetService.class).get(List.of(ids)).items();
+    }
+
+    private static void specLink(Scenario s, String spec, String caseId) {
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestLink(s.projectId(), "spec",
+                spec, "add", null, null, null, "CASE", caseId, null, null, Scenario.REASON)));
     }
 
     private static void link(Scenario s, String kind, String a, String b) {
@@ -342,17 +347,18 @@ class DetailBatchTest {
         for (int n = 1; n <= 5; n++) {
             specIds.add(s.newSpec("spec " + n).id());
             caseIds.add(TestRuns.newCase(s, "a::case " + n, "15.1.0").id());
-            link(s, "test_case_spec", caseIds.getLast(), specIds.getLast());
+            specLink(s, specIds.getLast(), caseIds.getLast());
         }
-        link(s, "test_case_spec", caseIds.getFirst(), specIds.getLast());
+        specLink(s, specIds.getLast(), caseIds.getFirst());
 
         int forOne = statementsOfDetails(s, specIds.subList(0, 1));
         assertThat(statementsOfDetails(s, specIds)).isEqualTo(forOne + 4);
 
         List<SpecDetail> details = s.bean(DetailService.class).details(s.bean(GetService.class).get(specIds).items()).specs();
         assertThat(details.get(1).testCases()).extracting(SpecCases.SpecCase::caseId).containsExactly(caseIds.get(1));
+        // in the order of the links
         assertThat(details.getLast().testCases()).extracting(SpecCases.SpecCase::caseId)
-                .containsExactly(caseIds.getFirst(), caseIds.getLast());
+                .containsExactly(caseIds.getLast(), caseIds.getFirst());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-8219")

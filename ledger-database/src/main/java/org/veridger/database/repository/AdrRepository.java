@@ -166,6 +166,12 @@ public class AdrRepository {
         return out;
     }
 
+    /** All records of a project in the order of their numbers. */
+    public List<Adr> ofProject(ProjectId project) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM adr WHERE project_id = :project ORDER BY adr_no")
+                .param("project", project.value()).query((rs, _) -> map(rs)).list();
+    }
+
     /** The records that {@code id} superseded (the rows that name it), in the order of their numbers. */
     public List<Adr> supersededBy(AdrId id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM adr WHERE superseded_by = :id ORDER BY adr_no")

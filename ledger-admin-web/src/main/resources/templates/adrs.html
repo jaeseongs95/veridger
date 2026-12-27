@@ -87,7 +87,7 @@
             <!--/*@thymesVar id="a" type="org.veridger.application.read.AdrReadService.AdrItem"*/-->
             <td class="cell-id col-p1" role="cell"><span class="cell-label" th:text="#{adrs.col.number}">Number</span><a class="code" th:href="@{/adrs/{id}(id=${a.id()})}" th:text="${a.id()}">ID</a></td>
             <td class="cell-title col-p1" role="cell"><span class="cell-label" th:text="#{col.title}">Title</span><a th:href="@{/adrs/{id}(id=${a.id()})}" th:text="${a.title()}">Title</a></td>
-            <td class="cell-nowrap col-p1" role="cell">
+            <td class="cell-tight col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span>
                 <span class="badge" th:data-state="${a.status()}" th:text="${@labels.adrStatus(a.status())}">Accepted</span>
