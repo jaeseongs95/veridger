@@ -62,18 +62,6 @@ public class GrantPresetRepository {
         return found.isEmpty() ? Optional.empty() : Optional.of(found.getFirst());
     }
 
-    public boolean existsByNameKey(String nameKey, @Nullable String excludePresetId) {
-        if (excludePresetId == null) {
-            return jdbc.sql("SELECT COUNT(*) FROM grant_preset WHERE name_key = :key")
-                    .param("key", nameKey)
-                    .query(Integer.class).single() > 0;
-        }
-        return jdbc.sql("SELECT COUNT(*) FROM grant_preset WHERE name_key = :key AND preset_id <> :excludeId")
-                .param("key", nameKey)
-                .param("excludeId", excludePresetId)
-                .query(Integer.class).single() > 0;
-    }
-
     public void insert(@Valid GrantPreset preset, String nameKey) {
         jdbc.sql("INSERT INTO grant_preset (preset_id, name, name_key, description, default_expiry_days, version, "
                 + "created_at, updated_at) VALUES (:id, :name, :nameKey, :description, :expiryDays, :version, "
