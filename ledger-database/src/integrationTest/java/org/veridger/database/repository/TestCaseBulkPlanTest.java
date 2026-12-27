@@ -17,9 +17,13 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
+import org.veridger.database.support.StoredResults;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestPatternKind;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestTagState;
 import org.veridger.domain.value.Sha256;
 
@@ -188,6 +192,44 @@ class TestCaseBulkPlanTest {
                         .singleElement().satisfies(candidate -> assertThat(candidate.id()).isEqualTo(wanted));
                 assertThat(readCases(jdbc) - before).as("rows of test_case read for one case among %d", size * writes)
                         .isLessThanOrEqualTo(2);
+            });
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d25-2")
+    @Test
+    @DisplayName("the scope candidates of a milestone and the check of a run against it read the cases that they are about and not "
+            + "the other cases of the project")
+    void theReadsOfAMilestoneReadOnlyItsCases() {
+        int linked = 10;
+        try (LedgerTestContext ctx = LedgerTestContext.createForApplicationAccount()) {
+            Project project = new Seed(ctx).project();
+            String pid = project.id().value();
+            TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
+            TestRunRepository runs = ctx.bean(TestRunRepository.class);
+            JdbcClient jdbc = ctx.jdbc();
+            List<TestCaseRepository.Case> all = manualCases(project, 1, 2 * PlannerStatistics.LARGE_WRITE);
+            String runId = project.code().value() + "-TR-0001";
+            ctx.txVoid(() -> {
+                ctx.bean(MilestoneRepository.class).insert(pid, "ms-" + pid, "1.0", "first");
+                cases.insertCases(all);
+                cases.linkCases(all.subList(0, linked).stream().map(c -> new TestCaseRepository.MilestoneLink(pid, c.id(),
+                        "ms-" + pid, false, 0, Seed.ALICE.value(), T0)).toList());
+                runs.insertRun(new TestRunRepository.Run(runId, pid, "ms-" + pid, 1, "rk-1", "a".repeat(64), "linux",
+                        TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0,
+                        null, 0));
+                StoredResults.insert(ctx, runId, all.subList(0, linked).stream()
+                        .map(c -> new TestRunRepository.Result(c.id(), 1, TestOutcome.PASS, false, 1, 1L, null)).toList());
+            });
+            ctx.txVoid(() -> {
+                long before = readCases(jdbc);
+                assertThat(cases.scopeCandidatesOfMilestone(pid, "ms-" + pid)).hasSize(linked);
+                assertThat(readCases(jdbc) - before).as("rows of test_case read for %d linked cases of %d", linked, all.size())
+                        .isLessThanOrEqualTo(2L * linked);
+                long checked = readCases(jdbc);
+                assertThat(runs.caseNotInMilestone(pid, "ms-" + pid, runId)).isEmpty();
+                assertThat(readCases(jdbc) - checked).as("rows of test_case read for a run of %d results", linked)
+                        .isLessThanOrEqualTo(2L * linked);
             });
         }
     }

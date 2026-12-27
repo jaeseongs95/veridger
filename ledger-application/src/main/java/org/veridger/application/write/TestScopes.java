@@ -164,7 +164,7 @@ class TestScopes {
                 scopes.removeMember(e.getKey(), c.id());
             }
         }
-        drops.deleteReturned(milestone);
+        drops.deleteReturned(milestone, List.of(c.id()));
     }
 
     /** Removes a case from all scopes targeting {@code milestone}. */
@@ -233,7 +233,7 @@ class TestScopes {
     void changeMembers(TestScopeRepository.Owner owner, String project, String milestone, List<String> gained,
             List<String> lost) {
         scopes.changeMembers(owner, project, milestone, gained, lost);
-        drops.deleteReturned(milestone);
+        drops.deleteReturned(milestone, gained);
     }
 
     /** The ids among {@code owners} that are issues or tasks still open. */

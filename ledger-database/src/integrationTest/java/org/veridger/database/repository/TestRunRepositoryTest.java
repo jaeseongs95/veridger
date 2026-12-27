@@ -24,6 +24,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
 import org.veridger.database.repository.TestRunRepository.Result;
 import org.veridger.database.repository.TestRunRepository.Run;
+import org.veridger.database.repository.TestRunRepository.StateCount;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.StoredResults;
@@ -403,6 +404,37 @@ class TestRunRepositoryTest {
         ctx.txVoid(() -> runs.deleteCaseStates(project, milestone, List.of(cases.getFirst())));
         assertThat(runs.countedStates(project, milestone)).containsOnlyKeys(cases.get(1), cases.get(2));
         assertThat(runs.countedStates(project, later)).containsOnlyKeys(cases.get(0));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-d25-1")
+    @Test
+    @DisplayName("the active, enabled cases of a milestone are counted by their result, each pass on a retry on its own, and the "
+            + "first case of a run that left the milestone is named: switched off, retired or unlinked")
+    void theCasesAreCountedAndARunIsCheckedAgainstTheMilestone() {
+        assertThat(runs.stateCounts(project, milestone, false)).containsExactly(new StateCount(null, false, null, 3));
+        Run run = published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL),
+                new Result(cases.get(2), 1, TestOutcome.PASS, true, 2, 10L, null)));
+
+        for (boolean includeCi : new boolean[] {false, true}) {
+            assertThat(runs.stateCounts(project, milestone, includeCi)).containsExactlyInAnyOrder(
+                    new StateCount(TestOutcome.PASS, false, null, 1), new StateCount(TestOutcome.FAIL, false, null, 1),
+                    new StateCount(TestOutcome.PASS, true, cases.get(2), 1));
+        }
+        assertThat(runs.countedStatesAmong(project, milestone, List.of(cases.get(1)))).containsOnlyKeys(cases.get(1));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).isEmpty();
+
+        change("UPDATE test_case_milestone SET disabled_flag = 1 WHERE milestone_id = ? AND case_id = ?", milestone, cases.get(2));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.get(2));
+        change("UPDATE test_case SET state = ? WHERE id = ?", TestCaseState.RETIRED.name(), cases.get(1));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.get(1));
+        assertThat(runs.stateCounts(project, milestone, false)).containsExactly(new StateCount(TestOutcome.PASS, false, null, 1));
+        change("DELETE FROM test_case_milestone WHERE milestone_id = ? AND case_id = ?", milestone, cases.get(0));
+        assertThat(runs.caseNotInMilestone(project, milestone, run.id())).contains(cases.get(0));
+        assertThat(runs.stateCounts(project, milestone, false)).isEmpty();
+    }
+
+    private void change(String sql, Object... params) {
+        ctx.txVoid(() -> assertThat(ctx.jdbc().sql(sql).params(params).update()).isEqualTo(1));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7475")

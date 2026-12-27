@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.TestScopeRepository.Owner;
@@ -30,7 +31,14 @@ public class TestScopeDropRepository {
     public record Drop(Owner owner, String caseId, String title, String droppedBy, Instant droppedAt, String reason) {
     }
 
+    /** The owner, the project and the case of a drop, as far as forgetting it needs them. */
+    private record Dropped(String entity, String projectId, String caseId) {
+    }
+
     private static final int BATCH = 1000;
+
+    private static final String DROPPED = "SELECT owner_entity, project_id, case_id FROM test_scope_drop "
+            + "WHERE milestone_id = :milestone";
 
     private static final String DROPS = "SELECT d.owner_entity, d.owner_id, d.case_id, c.title, h.author_id, h.occurred_at, "
             + "h.reason FROM test_scope_drop d "
@@ -63,17 +71,51 @@ public class TestScopeDropRepository {
 
     /** Forgets the drops of a milestone whose case its owner has again. */
     public void deleteReturned(String milestone) {
-        jdbc.sql("DELETE FROM test_scope_drop WHERE milestone_id = :milestone AND EXISTS (SELECT 1 FROM test_scope_member m "
-                + "WHERE m.owner_entity = test_scope_drop.owner_entity AND m.owner_id = test_scope_drop.owner_id "
-                + "AND m.case_id = test_scope_drop.case_id)")
-                .param("milestone", milestone).update();
-        jdbc.sql("DELETE FROM test_scope_drop WHERE milestone_id = :milestone AND owner_entity = :milestoneEntity "
-                + "AND EXISTS (SELECT 1 FROM test_case_milestone l "
-                + "JOIN test_case c ON c.project_id = l.project_id AND c.id = l.case_id "
-                + "WHERE l.project_id = test_scope_drop.project_id AND l.milestone_id = test_scope_drop.milestone_id "
-                + "AND l.case_id = test_scope_drop.case_id AND l.disabled_flag = 0 AND c.state = :activeState)")
-                .param("milestone", milestone).param("milestoneEntity", HistoryEntity.MILESTONE.name())
-                .param("activeState", TestCaseState.ACTIVE.token()).update();
+        forget(milestone, jdbc.sql(DROPPED).param("milestone", milestone).query((rs, _) -> dropped(rs)).list());
+    }
+
+    /** As {@link #deleteReturned(String)}, after a change that can have returned only the cases of {@code caseIds}. */
+    public void deleteReturned(String milestone, Collection<String> caseIds) {
+        forget(milestone, InLists.read(caseIds, chunk -> jdbc.sql(DROPPED + " AND case_id IN (:ids)")
+                .param("milestone", milestone).param("ids", chunk).query((rs, _) -> dropped(rs)).list()));
+    }
+
+    /**
+     * Deletes those of the drops whose case is back. The drops are read first and everything else only for their cases: most
+     * changes find no drop, and a delete over the whole milestone would read its links and cases to find nothing. The callers hold
+     * the row of the project, so nothing changes between the reads and the deletes.
+     */
+    private void forget(String milestone, List<Dropped> drops) {
+        String milestoneEntity = HistoryEntity.MILESTONE.name();
+        List<String> ofWork = drops.stream().filter(d -> !Objects.equals(d.entity(), milestoneEntity))
+                .map(Dropped::caseId).toList();
+        for (List<String> chunk : InLists.chunks(ofWork)) {
+            jdbc.sql("DELETE FROM test_scope_drop WHERE milestone_id = :milestone AND case_id IN (:ids) "
+                    + "AND EXISTS (SELECT 1 FROM test_scope_member m WHERE m.owner_entity = test_scope_drop.owner_entity "
+                    + "AND m.owner_id = test_scope_drop.owner_id AND m.case_id = test_scope_drop.case_id)")
+                    .param("milestone", milestone).param("ids", chunk).update();
+        }
+        List<Dropped> ofMilestone = drops.stream().filter(d -> Objects.equals(d.entity(), milestoneEntity)).toList();
+        if (ofMilestone.isEmpty()) {
+            return;
+        }
+        String project = ofMilestone.getFirst().projectId();
+        for (List<String> chunk : InLists.chunks(ofMilestone.stream().map(Dropped::caseId).toList(), 2)) {
+            List<String> back = jdbc.sql("SELECT l.case_id FROM test_case_milestone l JOIN test_case c ON c.id = l.case_id "
+                    + "WHERE l.project_id = :project AND l.milestone_id = :milestone AND l.case_id IN (:ids) "
+                    + "AND l.disabled_flag = 0 AND c.id IN (:ids) AND c.state = :activeState")
+                    .param("project", project).param("milestone", milestone).param("ids", chunk)
+                    .param("activeState", TestCaseState.ACTIVE.token()).query(String.class).list();
+            if (!back.isEmpty()) {
+                jdbc.sql("DELETE FROM test_scope_drop WHERE milestone_id = :milestone AND owner_entity = :entity "
+                        + "AND case_id IN (:ids)")
+                        .param("milestone", milestone).param("entity", milestoneEntity).param("ids", back).update();
+            }
+        }
+    }
+
+    private static Dropped dropped(ResultSet rs) throws SQLException {
+        return new Dropped(rs.getString(1), rs.getString(2), rs.getString(3));
     }
 
     /** The cases that an issue or a task of the project lost and does not have again, in the order of their id. */

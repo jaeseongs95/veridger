@@ -2,9 +2,6 @@
 
 package org.veridger.database.repository;
 
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.Positive;
-import jakarta.validation.constraints.PositiveOrZero;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -14,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -21,6 +19,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -510,14 +511,26 @@ public class TestRunRepository {
                 counts[TestOutcome.ERROR.ordinal()], counts[TestOutcome.SKIP.ordinal()], counts[4]);
     }
 
-    /** The first case with a result in the run that is not active, not linked to the milestone or switched off there. */
+    /**
+     * The first case with a result in the run that is not active, not linked to the milestone or switched off there. The ids of
+     * the results are read first, then only the links and the cases of those ids, a chunk at a time, so the milestone and the
+     * catalog are never read whole.
+     */
     public Optional<String> caseNotInMilestone(String project, String milestone, String runId) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT r.case_id FROM test_result r WHERE r.run_id = :run "
-                + "AND NOT EXISTS (SELECT 1 FROM test_case_milestone tcm JOIN test_case c ON c.project_id = tcm.project_id "
-                + "AND c.id = tcm.case_id WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
-                + "AND tcm.case_id = r.case_id AND tcm.disabled_flag = 0 AND c.state = :active) ORDER BY r.case_id", "1"))
-                .param("run", runId).param("project", project).param("milestone", milestone)
-                .param("active", TestCaseState.ACTIVE.name()).query(String.class).optional();
+        List<String> found = jdbc.sql("SELECT case_id FROM test_result WHERE run_id = :run ORDER BY case_id")
+                .param("run", runId).query(String.class).list();
+        for (List<String> chunk : InLists.chunks(found, 2)) {
+            Set<String> held = new HashSet<>(jdbc.sql("SELECT tcm.case_id FROM test_case_milestone tcm "
+                    + "JOIN test_case c ON c.id = tcm.case_id WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
+                    + "AND tcm.case_id IN (:ids) AND tcm.disabled_flag = 0 AND c.id IN (:ids) AND c.state = :active")
+                    .param("project", project).param("milestone", milestone).param("ids", chunk)
+                    .param("active", TestCaseState.ACTIVE.name()).query(String.class).list());
+            Optional<String> missing = chunk.stream().filter(id -> !held.contains(id)).findFirst();
+            if (missing.isPresent()) {
+                return missing;
+            }
+        }
+        return Optional.empty();
     }
 
     /** How many shards of a run are recorded. */
@@ -628,6 +641,37 @@ public class TestRunRepository {
         return out;
     }
 
+    /**
+     * The active, enabled cases of a milestone that have the same counted result. A pass on a retry has a row of its own with its
+     * id, as the newest results of the case decide how it stands; every other row holds no id.
+     */
+    public record StateCount(@Nullable TestOutcome outcome, boolean flaky, @Nullable String flakyPassId, int cases) {
+    }
+
+    /**
+     * The active, enabled cases of a milestone counted by their result, read by the rule of {@link #countedStates}: a case without
+     * a counted result has no outcome. The database counts them, so a row comes back for each result and each pass on a retry, not
+     * for each case.
+     */
+    public List<StateCount> stateCounts(String project, String milestone, boolean includeCi) {
+        String column = includeCi ? "s." : "s.non_ci_";
+        String outcome = column + "outcome";
+        String flaky = column + "flaky_flag";
+        return jdbc.sql("SELECT k.outcome, k.flaky_flag, k.flaky_pass_id, COUNT(*) FROM (SELECT " + outcome + " AS outcome, "
+                + flaky + " AS flaky_flag, CASE WHEN " + flaky + " = 1 AND " + outcome + " = :passOutcome THEN tcm.case_id END "
+                + "AS flaky_pass_id FROM test_case_milestone tcm JOIN test_case c ON c.id = tcm.case_id "
+                + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "
+                + "AND s.case_id = tcm.case_id AND " + column + "publish_seq > tcm.linked_seq "
+                + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 "
+                + "AND c.state = :activeState) k GROUP BY k.outcome, k.flaky_flag, k.flaky_pass_id")
+                .param("project", project).param("milestone", milestone).param("passOutcome", TestOutcome.PASS.name())
+                .param("activeState", TestCaseState.ACTIVE.token()).query((rs, _) -> {
+                    String found = rs.getString(1);
+                    return new StateCount(found == null ? null : TestOutcome.valueOf(found), rs.getInt(2) == 1, rs.getString(3),
+                            rs.getInt(4));
+                }).list();
+    }
+
     /** Counted states for only {@code caseIds}, honoring {@code publish_seq > linked_seq}. */
     public Map<String, CaseState> countedStatesAmong(String project, String milestone, Collection<String> caseIds) {
         return countedStatesAmong(project, milestone, caseIds, true);
@@ -636,27 +680,28 @@ public class TestRunRepository {
     /** Variant of {@link #countedStatesAmong} excluding the runs of CI when {@code includeCi} is {@code false}. */
     public Map<String, CaseState> countedStatesAmong(String project, String milestone, Collection<String> caseIds,
             boolean includeCi) {
+        // the ids narrow both tables: the planner does not carry an IN list from one side of the join to the other
         Map<String, CaseState> out = new HashMap<>();
         if (includeCi) {
-            for (List<String> chunk : InLists.chunks(caseIds)) {
+            for (List<String> chunk : InLists.chunks(caseIds, 2)) {
                 jdbc.sql("SELECT s.case_id, s.outcome, s.flaky_flag, s.last_run_id, s.publish_seq, s.result_at "
                         + "FROM test_case_state s JOIN test_case_milestone tcm ON tcm.project_id = s.project_id "
                         + "AND tcm.milestone_id = s.milestone_id AND tcm.case_id = s.case_id "
                         + "WHERE s.project_id = :project AND s.milestone_id = :milestone "
-                        + "AND s.publish_seq > tcm.linked_seq AND s.case_id IN (:ids)")
+                        + "AND s.publish_seq > tcm.linked_seq AND s.case_id IN (:ids) AND tcm.case_id IN (:ids)")
                         .param("project", project).param("milestone", milestone).param("ids", chunk)
                         .query((rs, _) -> stateRow(rs)).list().forEach(s -> out.put(s.caseId(), s));
             }
             return out;
         }
-        for (List<String> chunk : InLists.chunks(caseIds)) {
+        for (List<String> chunk : InLists.chunks(caseIds, 2)) {
             jdbc.sql("SELECT s.case_id, s.non_ci_outcome AS outcome, s.non_ci_flaky_flag AS flaky_flag, "
                     + "s.non_ci_run_id AS last_run_id, s.non_ci_publish_seq AS publish_seq, s.non_ci_result_at AS result_at "
                     + "FROM test_case_state s JOIN test_case_milestone tcm ON tcm.project_id = s.project_id "
                     + "AND tcm.milestone_id = s.milestone_id AND tcm.case_id = s.case_id "
                     + "WHERE s.project_id = :project AND s.milestone_id = :milestone "
                     + "AND s.non_ci_publish_seq IS NOT NULL AND s.non_ci_publish_seq > tcm.linked_seq "
-                    + "AND s.case_id IN (:ids)")
+                    + "AND s.case_id IN (:ids) AND tcm.case_id IN (:ids)")
                     .param("project", project).param("milestone", milestone).param("ids", chunk)
                     .query((rs, _) -> stateRow(rs)).list().forEach(s -> out.put(s.caseId(), s));
         }

@@ -89,6 +89,7 @@ import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestSelector;
 import org.veridger.domain.rule.TestSelectorMode;
+import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OperationKey;
@@ -246,7 +247,7 @@ class TestOperationsBoundaryTest {
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.PURGED, null, null, AUTHOR.value(), NOW, NOW);
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(pubSame));
         when(ingests.ofRun("P1", "ACME-TR-0002")).thenReturn(Optional.of(purgedFile));
-        when(standings.of("P1", "M1")).thenReturn(Map.of());
+        when(standings.tally("P1", "M1")).thenReturn(TestTally.EMPTY);
         assertThat(prepBegin.execute().apply(ctx()).replayed()).isTrue();
 
         // OPEN run with PURGED ingest -> refused as TEST_RUN_KEY_REUSED!
