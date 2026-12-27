@@ -14,7 +14,7 @@ public enum TransitionCode implements ErrorCode {
     EVIDENCE_REQUIRED("error.EVIDENCE_REQUIRED"),
     MERGE_TARGET_INVALID("error.MERGE_TARGET_INVALID"),
     MERGED_ISSUE("error.MERGED_ISSUE"),
-    /** {@code record_deliverable}, {@code save}, or {@code record_case} on a VERIFIED/MET/NOT_MET item: a reviewer must reopen it first. Argument: the item id. */
+    /** {@code record_deliverable}, {@code save}, or {@code record_case} on a VERIFIED item: a reviewer must reopen it first. Argument: the item id. */
     VERIFIED_ENTITY("error.VERIFIED_ENTITY"),
     SAME_SESSION("error.SAME_SESSION"),
     PROJECT_MOVE_FORBIDDEN("error.PROJECT_MOVE_FORBIDDEN"),

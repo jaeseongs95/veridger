@@ -166,7 +166,7 @@ class DatabaseAuditRegressionTest {
                 new TestRunRepository.Result(caseId, 1, TestOutcome.FAIL, false, 1, null, message));
         runs.insertResults(run.id(), results);
         runs.publish(run, seq, 0, 1, 0, 0, 0, at);
-        runs.applyResults(pid, msId, run, results, seq, at);
+        runs.applyRun(pid, msId, run, seq, at);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7428")
@@ -199,7 +199,7 @@ class DatabaseAuditRegressionTest {
                     new TestRunRepository.Result(caseId, 1, TestOutcome.PASS, false, 1, null, null));
             runs.insertResults(ciPass.id(), passRes);
             runs.publish(ciPass, seq2, 1, 0, 0, 0, 0, T0.plusSeconds(30));
-            runs.applyResults(pid, msId, ciPass, passRes, seq2, T0.plusSeconds(30));
+            runs.applyRun(pid, msId, ciPass, seq2, T0.plusSeconds(30));
         }));
 
         // With test_ci_gate='N', CI PASS does NOT overwrite local FAIL
@@ -261,7 +261,7 @@ class DatabaseAuditRegressionTest {
                     new TestRunRepository.Result(caseId, 1, TestOutcome.PASS, false, 1, null, null));
             runs.insertResults(localPass.id(), passRes);
             runs.publish(localPass, seq1, 1, 0, 0, 0, 0, T0.plusSeconds(20));
-            runs.applyResults(pid, msId, localPass, passRes, seq1, T0.plusSeconds(20));
+            runs.applyRun(pid, msId, localPass, seq1, T0.plusSeconds(20));
 
             // 2) Subsequent CI FAIL after completion while test_ci_gate='N' (default)
             TestRunRepository.Summary s1 = runs.summary(pid, msId).orElseThrow();
@@ -319,7 +319,7 @@ class DatabaseAuditRegressionTest {
                 new TestRunRepository.Result(passing, 1, TestOutcome.PASS, false, 1, null, null));
         runs.insertResults(published.id(), results);
         runs.publish(published, seq, 1, 1, 0, 0, 0, at);
-        runs.applyResults(pid, msId, published, results, seq, at);
+        runs.applyRun(pid, msId, published, seq, at);
     }
 
     /** Changes the default of an attribute for every project; the test puts the old one back. */

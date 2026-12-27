@@ -263,8 +263,12 @@ class HostKeyServiceTest {
 
         Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, fingerprint(pair())), CLI),
                 "fingerprint", ValidationReason.KEY_FINGERPRINT_DIFFERS, fingerprint(pair));
-        Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, null), CLI), "fingerprint",
-                ValidationReason.REQUIRED);
+        for (@Nullable String missing : new @Nullable String[] {null, "", " \n"}) {
+            Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, missing), CLI), "fingerprint",
+                    ValidationReason.REQUIRED);
+        }
+        Expect.refused(() -> keys.registerPresented(new PresentedCommand(label, block, "ab\u200Bcd"), CLI), "fingerprint",
+                ValidationReason.CONTAINS_CONTROL_CHAR, "U+200B");
         assertThat(keys.liveKeys()).extracting(HostKey::label).doesNotContain(label);
         assertThat(audits(ctx, "HOST_KEY_REGISTERED", label)).isZero();
 

@@ -142,23 +142,6 @@ public final class TestCaseText {
         return MANUAL_REF_KEY_PREFIX + caseId;
     }
 
-    /**
-     * Produces a valid single-line title of at most {@value #MAX_TITLE} code points from arbitrary pre-v17 text
-     * ({@link VisibleText#clipped}; a line break of either form becomes one space); empty when nothing visible is left.
-     */
-    public static String clipTitle(@Nullable String raw) {
-        String oneBreak = raw == null ? null : raw.replace("\r\n", "\n");
-        return Objects.requireNonNullElse(VisibleText.clipped(oneBreak, false, MAX_TITLE), "");
-    }
-
-    /**
-     * Sanitizes pre-v17 text into a valid multi-line purpose of at most {@value #MAX_PURPOSE} code points
-     * ({@link VisibleText#clipped}); empty when nothing visible is left.
-     */
-    public static String clipPurpose(@Nullable String raw) {
-        return Objects.requireNonNullElse(VisibleText.clipped(raw, true, MAX_PURPOSE), "");
-    }
-
     private static @Nullable String checkSingleLine(@Nullable String raw, String field, int max, boolean required) {
         return check(raw, field, max, required, false);
     }

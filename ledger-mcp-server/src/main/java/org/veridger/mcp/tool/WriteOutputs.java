@@ -397,10 +397,6 @@ public final class WriteOutputs {
                 r.milestoneIds(), r.historyId(), r.author(), r.login(), null);
     }
 
-    public static TestSynced testSynced(WriteResult.TestSyncResult r) {
-        return testSynced(r, null);
-    }
-
     /** The answer with the file of the manifest as {@code upload} gives it (its ticket while it is staged), or none. */
     public static TestSynced testSynced(WriteResult.TestSyncResult r, @Nullable TestUpload upload) {
         return testSynced(r, r.status(), new Attribution(r.author(), r.login()), upload);
@@ -413,10 +409,6 @@ public final class WriteOutputs {
                 r.unnumbered(), UnnumberedTest.of(r), r.unlinkedCases(), CaseWithoutTest.of(r), r.milestoneLinked(),
                 r.milestoneDisabled(), r.historyId(), by == null ? null : by.author(), by == null ? null : by.login(),
                 upload, null);
-    }
-
-    public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r) {
-        return testResultsRecorded(r, null);
     }
 
     /** The answer with the file of the run as {@code upload} gives it (its ticket while it is staged), or none. */

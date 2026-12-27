@@ -40,7 +40,7 @@ class ToolErrorMapperTest {
 
     private static ToolErrorMapper mapper() {
         ResourceBundleMessageSource bundles = new ResourceBundleMessageSource();
-        bundles.setBasenames("messages/ledger-errors", "messages/ledger-reasons", "messages/mcp");
+        bundles.setBasenames("messages/ledger-errors", "messages/ledger-subjects", "messages/ledger-reasons", "messages/mcp");
         bundles.setFallbackToSystemLocale(false);
         return new ToolErrorMapper(new MessageSourceAccessor(bundles, Locale.ENGLISH));
     }

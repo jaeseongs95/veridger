@@ -47,7 +47,7 @@ class ToolInputsTest {
 
     private static SaveFields titledFields() {
         return new SaveFields(Patch.set("p1"), null, Patch.set("t"), null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6641")

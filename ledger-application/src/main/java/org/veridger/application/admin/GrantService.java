@@ -205,7 +205,7 @@ public class GrantService {
             sessions.insert(author, number, latest == null ? null : latest.alias(), true,
                     latest == null ? null : clock.instant());
         } catch (DuplicateKeyException duplicate) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("session " + author.value()), duplicate);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("session", author.value()), duplicate);
         }
         return number;
     }
@@ -221,7 +221,7 @@ public class GrantService {
             grants.insert(grant);
         } catch (DuplicateKeyException duplicate) {
             // another grant of the same key became live at the same moment: the unique key of the live grant decided
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant " + grant.activeKey()), duplicate);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant", grant.activeKey()), duplicate);
         }
         return grant.id();
     }

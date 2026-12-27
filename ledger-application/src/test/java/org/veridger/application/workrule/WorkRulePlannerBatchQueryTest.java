@@ -71,9 +71,8 @@ class WorkRulePlannerBatchQueryTest {
     void threeProjects() {
         when(read.allProjectIds()).thenReturn(List.of("p1", "p2", "p3"));
         when(read.listAllProjectsSets()).thenReturn(List.of(CHANGED, GLOBAL));
-        when(read.linkedSetsOfProject("p1")).thenReturn(List.of(new LinkedSetRow("p1", "LINKED", 10)));
-        when(read.linkedSetsOfProject("p2")).thenReturn(List.of(new LinkedSetRow("p2", "LINKED", 10)));
-        when(read.linkedSetsOfProject("p3")).thenReturn(List.of(new LinkedSetRow("p3", "RETIRED", 10)));
+        when(read.linkedSetsOfProjects(List.of("p1", "p2", "p3"))).thenReturn(List.of(new LinkedSetRow("p1", "LINKED", 10),
+                new LinkedSetRow("p2", "LINKED", 10), new LinkedSetRow("p3", "RETIRED", 10)));
         when(read.findSets(any())).thenReturn(Map.of("LINKED", shared("LINKED", false, WorkRuleSetState.ACTIVE),
                 "RETIRED", shared("RETIRED", false, WorkRuleSetState.RETIRED)));
         published("GLOBAL", 2L, 3);
@@ -85,6 +84,10 @@ class WorkRulePlannerBatchQueryTest {
     private void readEachSetOnce() {
         verify(read).listAllProjectsSets();
         verify(read).findSets(any());
+        verify(read).linkedSetsOfProjects(any());
+        verify(read, never()).linkedSetsOfProject(anyString());
+        verify(read).projectSets(any());
+        verify(read, never()).findProjectSet(anyString());
         verify(read, never()).findSet(anyString());
         verify(read, times(3)).rulesOfSetRev(anyString(), anyLong());
         verify(read).rulesOfSetRev("GLOBAL", 2L);

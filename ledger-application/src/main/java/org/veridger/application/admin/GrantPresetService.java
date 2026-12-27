@@ -78,7 +78,7 @@ public class GrantPresetService {
                         List.of(Integer.toString(GrantPreset.MAX_PRESETS)));
             }
             if (repository.existsByNameKey(input.nameKey(), null)) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset " + input.name()));
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()));
             }
             Instant now = clock.instant();
             GrantPreset preset = new GrantPreset(presetId, input.name(), input.description(), input.scopes(),
@@ -86,7 +86,7 @@ public class GrantPresetService {
             try {
                 repository.insert(preset, input.nameKey());
             } catch (DuplicateKeyException duplicate) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset " + input.name()),
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()),
                         duplicate);
             }
             return preset;
@@ -108,7 +108,7 @@ public class GrantPresetService {
                 throw Rows.versionConflict("grant_preset", presetId, command.expectedVersion(), existing.version());
             }
             if (repository.existsByNameKey(input.nameKey(), presetId)) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset " + input.name()));
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()));
             }
             Instant now = clock.instant();
             boolean changed;
@@ -116,7 +116,7 @@ public class GrantPresetService {
                 changed = repository.update(presetId, input.name(), input.nameKey(), input.description(),
                         input.defaultExpiryDays(), input.scopes(), command.expectedVersion(), now);
             } catch (DuplicateKeyException duplicate) {
-                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset " + input.name()),
+                throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("grant_preset", input.name()),
                         duplicate);
             }
             if (!changed) {

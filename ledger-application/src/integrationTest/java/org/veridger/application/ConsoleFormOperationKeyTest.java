@@ -531,7 +531,7 @@ class ConsoleFormOperationKeyTest {
 
     private static ItemForm newIssue(String key) {
         return new ItemForm(key, null, "Console key issue", "ARC", "P2", "symptom of the issue", "cause of the issue",
-                null, null, null, null, null, null, null, Scenario.REASON);
+                null, null, null, null, Scenario.REASON);
     }
 
     private static long issues(Scenario s) {

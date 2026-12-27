@@ -484,7 +484,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         try {
             return insert.get();
         } catch (DuplicateKeyException e) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("deliverable of " + targetLabel), e);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("deliverable_of", targetLabel), e);
         }
     }
 }

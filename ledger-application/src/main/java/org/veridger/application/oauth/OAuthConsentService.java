@@ -508,7 +508,7 @@ public class OAuthConsentService {
     }
 
     private static @Nullable String checkedState(@Nullable String state) {
-        if (!VisibleText.hasVisibleGlyph(state)) {
+        if (state == null || VisibleText.isBlank("state", state)) {
             return null;
         }
         if (state.length() > MAX_STATE_LENGTH) {
@@ -570,7 +570,7 @@ public class OAuthConsentService {
         try {
             sessions.insert(author, number, latest == null ? null : latest.alias(), true, latest == null ? null : now);
         } catch (DuplicateKeyException duplicate) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("session " + author.value()), duplicate);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("session", author.value()), duplicate);
         }
         return number;
     }
@@ -600,7 +600,7 @@ public class OAuthConsentService {
                     sessionNo));
         } catch (DuplicateKeyException duplicate) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY,
-                    List.of("grant " + author.value() + "|" + project.value() + "|" + scope.token()), duplicate);
+                    List.of("grant", author.value() + "|" + project.value() + "|" + scope.token()), duplicate);
         }
         return id;
     }

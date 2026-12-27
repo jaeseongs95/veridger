@@ -478,7 +478,8 @@ class WorkRuleDraftAndSetBoundaryTest {
                 .satisfies(refusal("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, setRet));
         // Already false -> no-op returns empty
         AtomicInteger spentOnNothing = new AtomicInteger();
-        assertThat(sets.setAllProjects(setA, false, PUBLISH_REASON, TestOwners.OWNER, spentOnNothing::incrementAndGet)).isEmpty();
+        assertThat(sets.setAllProjects(setA, false, PUBLISH_REASON, null, TestOwners.OWNER,
+                spentOnNothing::incrementAndGet)).isEmpty();
         assertThat(spentOnNothing).as("a request that changes nothing keeps the re-authentication").hasValue(0);
 
         // 64 KiB canonical byte limit across two shared sets -> previewAllProjectsToggle and setAllProjects/linkSharedSet refuse RULES_LIMIT
@@ -523,7 +524,7 @@ class WorkRuleDraftAndSetBoundaryTest {
             assertThat(overPreview.maxObservedBytes()).isEqualTo(overPreview.projects().stream()
                     .mapToInt(ProjectLimitStatus::canonicalBytes).max().orElseThrow());
             AtomicInteger spent = new AtomicInteger();
-            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", TestOwners.OWNER,
+            assertThatThrownBy(() -> sets.setAllProjects(big2, true, "exceed global canonical limit", null, TestOwners.OWNER,
                     spent::incrementAndGet))
                     .isInstanceOfSatisfying(ConflictException.class, e -> assertThat(e.code()).isEqualTo(ConflictCode.RULES_LIMIT));
             assertThat(spent).as("a refused change keeps the re-authentication").hasValue(0);
@@ -758,6 +759,33 @@ class WorkRuleDraftAndSetBoundaryTest {
         } finally {
             // Clean up global set
             sets.setAllProjects(globalSet, false, "disable global set after delegated test", TestOwners.OWNER);
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10329")
+    @Test
+    @DisplayName("the switch for all projects of a page is refused when the set was changed after the page was opened, also when it is switched as before again, and the re-authentication is not spent")
+    void theSwitchOfAnOutdatedPageIsRefused(Scenario s) {
+        WorkRuleSetService sets = s.bean(WorkRuleSetService.class);
+        WorkRuleReadService read = s.bean(WorkRuleReadService.class);
+        String code = "OUT" + s.code();
+        sets.addSharedSet(code, "Outdated page", TestOwners.OWNER);
+        long opened = read.findSet(code).version();
+        sets.setAllProjects(code, true, "switched on by somebody else", TestOwners.OWNER);
+        sets.setAllProjects(code, false, "and switched off again", TestOwners.OWNER);
+        AtomicInteger spent = new AtomicInteger();
+
+        assertThatThrownBy(() -> sets.setAllProjects(code, true, PUBLISH_REASON, opened, TestOwners.OWNER, spent::incrementAndGet))
+                .satisfies(failedWith(ConflictCode.CHANGED_SINCE_READ, "work_rule_set", code));
+
+        assertThat(spent).hasValue(0);
+        assertThat(read.findSet(code).allProjects()).isFalse();
+        sets.setAllProjects(code, true, PUBLISH_REASON, read.findSet(code).version(), TestOwners.OWNER, spent::incrementAndGet);
+        try {
+            assertThat(spent).hasValue(1);
+            assertThat(read.findSet(code).allProjects()).isTrue();
+        } finally {
+            sets.setAllProjects(code, false, "disable the set after the test", TestOwners.OWNER);
         }
     }
 }

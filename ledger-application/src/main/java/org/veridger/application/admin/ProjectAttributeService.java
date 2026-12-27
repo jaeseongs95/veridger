@@ -285,14 +285,14 @@ public class ProjectAttributeService {
 
     private ProjectAttrDef add(DefinitionCommand command, String name, OwnerIdentity actor) {
         if (attrs.findDefinition(name).isPresent()) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project attribute " + name));
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project_attribute", name));
         }
         ProjectAttrDef created = build(command, name, null);
         requireShowWhen(created);
         try {
             attrs.insertDefinition(created);
         } catch (DuplicateKeyException duplicate) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project attribute " + name), duplicate);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project_attribute", name), duplicate);
         }
         audit.record(actor, OwnerAction.PROJECT_ATTR_DEF, name, "added " + describe(created));
         return created;

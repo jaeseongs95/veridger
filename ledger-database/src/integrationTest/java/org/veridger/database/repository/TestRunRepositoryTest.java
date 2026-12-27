@@ -102,7 +102,7 @@ class TestRunRepositoryTest {
             runs.insertResults(run.id(), results);
             long seq = runs.nextPublishSeq(runs.summary(project, milestoneId).orElseThrow());
             runs.publish(run, seq, 0, 0, 0, 0, 0, T0.plusSeconds(100 + no));
-            runs.applyResults(project, milestoneId, run, results, seq, T0.plusSeconds(100 + no));
+            runs.applyRun(project, milestoneId, run, seq, T0.plusSeconds(100 + no));
         });
         return run;
     }

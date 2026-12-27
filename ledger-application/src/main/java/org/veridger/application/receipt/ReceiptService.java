@@ -172,7 +172,7 @@ public class ReceiptService {
             return new Reservation.Reserved<>();
         }
         Receipt winner = lookup(author, id).orElseThrow(
-                () -> new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("operationKey " + id)));
+                () -> new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("operationKey", id.toString())));
         return new Reservation.Replayed<>(storedResponse(winner, author, id, operation, digest, channel, responseType));
     }
 

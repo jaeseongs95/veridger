@@ -34,7 +34,6 @@ import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.database.repository.IssueRepository;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
@@ -92,7 +91,7 @@ class UserTextInputTest {
     @Test
     @DisplayName("the merge target of a transition and the time of a case are left out when they show nothing and refused with a control character")
     void optionalFieldsOfATransitionAndACase() {
-        TransitionOperation transition = new TransitionOperation(gate, receipts, rows, mock(MilestoneRepository.class),
+        TransitionOperation transition = new TransitionOperation(gate, receipts, rows,
                 mock(HistoryRepository.class), history, attachments, mock(ReviewReversals.class), mock(WorkParticipants.class),
                 mock(VerificationGate.class), mock(TestGate.class), mock(WorkRuleCheckGate.class), CLOCK);
         assertThat(transition.prepare(transition(FILLER)).payload()).isEqualTo(transition.prepare(transition(null)).payload());

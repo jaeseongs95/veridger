@@ -197,7 +197,7 @@ class ProjectAttributesBoundaryTest {
             DefinitionCommand add = new DefinitionCommand("test_cases", nameKo, null, null, null, null, null, null, null,
                     null, null, null, null, null);
             assertThatThrownBy(() -> service.define(add, OWNER)).as("an add named %s", nameKo)
-                    .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, "project attribute test_cases"));
+                    .satisfies(failedWith(ConflictCode.DUPLICATE_KEY, "project_attribute", "test_cases"));
         }
         DefinitionCommand change = new DefinitionCommand("gone", "없음", null, null, null, null, null, null, null, null,
                 null, null, null, 0L);

@@ -120,6 +120,12 @@ class WorkRuleReadRepositoryTest {
                 .doesNotContain(shared, own);
         assertThat(rules.linkedSetsOfProject(pid)).extracting(WorkRuleReadRepository.LinkedSetRow::setCode)
                 .containsExactly(second, shared);
+        String other = seed.project().id().value();
+        assertThat(rules.linkedSetsOfProjects(List.of(pid, other))).containsExactlyInAnyOrder(
+                new WorkRuleReadRepository.LinkedSetRow(pid, second, 1), new WorkRuleReadRepository.LinkedSetRow(pid, shared, 2),
+                new WorkRuleReadRepository.LinkedSetRow(other, shared, 1));
+        assertThat(rules.projectSets(List.of(pid, other))).containsOnlyKeys(pid)
+                .hasEntrySatisfying(pid, set -> assertThat(set.setCode()).isEqualTo(own));
         assertThat(rules.linkedProjectsOfSet(shared)).hasSize(2).extracting(WorkRuleReadRepository.LinkedSetRow::projectId)
                 .contains(pid);
         assertThat(rules.linkedProjectCountsOfSets(List.of(shared, second, own))).containsOnly(entry(shared, 2), entry(second, 1));

@@ -51,7 +51,7 @@ public final class OAuthUriPolicy {
         }
         URI parsed;
         try {
-            parsed = new URI(VisibleText.stripEdges(raw));
+            parsed = new URI(oneLine(raw));
         } catch (URISyntaxException invalid) {
             return Optional.empty();
         }
@@ -105,7 +105,7 @@ public final class OAuthUriPolicy {
         if (!VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000 || raw.indexOf('*') >= 0) {
             return Optional.empty();
         }
-        String trimmed = VisibleText.stripEdges(raw);
+        String trimmed = oneLine(raw);
         if (!Objects.equals(raw, trimmed)) {
             return Optional.empty();
         }
@@ -139,7 +139,7 @@ public final class OAuthUriPolicy {
         if (!VisibleText.hasVisibleGlyph(raw) || raw.length() > 2000) {
             return Optional.empty();
         }
-        String trimmed = VisibleText.stripEdges(raw);
+        String trimmed = oneLine(raw);
         if (!Objects.equals(raw, trimmed)) {
             return Optional.empty();
         }
@@ -323,7 +323,7 @@ public final class OAuthUriPolicy {
         if (!VisibleText.hasVisibleGlyph(raw)) {
             return Optional.empty();
         }
-        String trimmed = VisibleText.stripEdges(raw).toLowerCase(Locale.ROOT);
+        String trimmed = oneLine(raw).toLowerCase(Locale.ROOT);
         if (!isValidRedirectHost(trimmed)) {
             return Optional.empty();
         }
@@ -391,7 +391,7 @@ public final class OAuthUriPolicy {
             return "";
         }
         try {
-            URI parsed = new URI(VisibleText.stripEdges(redirectUri));
+            URI parsed = new URI(oneLine(redirectUri));
             return parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
         } catch (URISyntaxException invalid) {
             return "";
@@ -501,5 +501,11 @@ public final class OAuthUriPolicy {
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         }
         return "/".equals(trimmed) ? "" : trimmed;
+    }
+
+    /** The address without its invisible edges; empty when nothing is left or a character inside it is one that nobody sees. */
+    private static String oneLine(String raw) {
+        String value = VisibleText.stripEdges(raw);
+        return VisibleText.firstDisallowed(value, false) < 0 ? value : "";
     }
 }

@@ -139,7 +139,7 @@ class TestRepositoriesBoundaryTest {
             runs.insertResults(runLocal, r1Results);
             long seq1 = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
             runs.publish(r1, seq1, 1, 1, 0, 0, 1, T0.plusSeconds(10));
-            runs.applyResults(pid, msId, r1, r1Results, seq1, T0.plusSeconds(10));
+            runs.applyRun(pid, msId, r1, seq1, T0.plusSeconds(10));
 
             TestRunRepository.Run r2 = new TestRunRepository.Run(runCi, pid, msId, 2, "rk-ci", sha, "ci",
                     TestRunSource.CI, "sub", "ref", "sha", 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
@@ -150,8 +150,8 @@ class TestRepositoriesBoundaryTest {
             runs.insertResults(runCi, r2Results);
             long seq2 = runs.nextPublishSeq(runs.summary(pid, msId).orElseThrow());
             runs.publish(r2, seq2, 1, 0, 0, 0, 1, T0.plusSeconds(25));
-            runs.applyResults(pid, msId, r2, r2Results, seq2, T0.plusSeconds(25));
-            runs.applyResults(pid, msId, r1, r1Results, seq1, T0.plusSeconds(10));
+            runs.applyRun(pid, msId, r2, seq2, T0.plusSeconds(25));
+            runs.applyRun(pid, msId, r1, seq1, T0.plusSeconds(10));
 
             TestRunRepository.Run r3 = new TestRunRepository.Run(runFailed, pid, msId, 3, "rk-fail", sha, "env",
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.FAILED_IMPORT, null, 0, 0, 0, 0, 0,

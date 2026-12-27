@@ -149,7 +149,7 @@ public class CommonCodeService {
         String subject = group.name() + "/" + code.value();
         VersionedCode existing = codes.findVersioned(group, code).orElse(null);
         if (version == null && existing != null) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("common code " + subject));
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("common_code", subject));
         }
         if (version != null && existing == null) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("common_code", subject));
@@ -243,6 +243,7 @@ public class CommonCodeService {
         if (group.closed()) {
             throw ValidationException.invalid("code", ValidationReason.CLOSED_CODE_GROUP, group.name());
         }
+        String subject = group.name() + "/" + code.value();
         int sort = command.sortOrder() != null ? command.sortOrder() : DEFAULT_SORT_ORDER;
         CommonCode created = new CommonCode(group, code, command.nameKo(), command.nameEn(), command.descriptionKo(),
                 command.descriptionEn(), sort, state, directionOf(command, CodeDirection.CANONICAL), AuthorId.OWNER,
@@ -251,10 +252,10 @@ public class CommonCodeService {
             codes.insert(created);
         } catch (DuplicateKeyException duplicate) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY,
-                    List.of("common code " + group.name() + "/" + code.value()), duplicate);
+                    List.of("common_code", subject), duplicate);
         }
         revision.bump();
-        audit.record(actor, OwnerAction.CODE_SET, group.name() + "/" + code.value(),
+        audit.record(actor, OwnerAction.CODE_SET, subject,
                 "added state=" + state.name() + attributeDetail(created.attributes().changedFrom(CodeAttributes.NONE)));
         return new CodeResult(created, FIRST_VERSION, revision.current());
     }

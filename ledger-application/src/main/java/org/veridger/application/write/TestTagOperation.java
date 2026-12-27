@@ -98,7 +98,7 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
     private TestTagResult create(WriteContext ctx, String project, Request r) {
         String name = Objects.requireNonNull(r.name());
         if (tags.find(project, r.code()).isPresent()) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(ENTITY + " " + r.code()));
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(ENTITY, r.code()));
         }
         requireFreeName(project, name);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
@@ -139,7 +139,7 @@ public class TestTagOperation extends WriteOperation<TestTagCommand, TestTagResu
 
     private void requireFreeName(String project, String name) {
         tags.findByName(project, name).ifPresent(other -> {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(ENTITY + " " + other.code() + " " + name));
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of(ENTITY, other.code() + " " + name));
         });
     }
 

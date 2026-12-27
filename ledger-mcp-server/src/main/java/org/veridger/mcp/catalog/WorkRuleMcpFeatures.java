@@ -40,7 +40,7 @@ import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 /**
  * Registers the MCP resource template {@code veridger://projects/{id}/rules} ({@code text/markdown}) and the
  * {@code work_rules} prompt on {@link McpSyncServer}. Both render the exact same deterministic Markdown snapshot
- * returned by {@code ledger_rules(format=markdown)} and {@code ledger-cli rules-export}.
+ * returned by {@code ledger_rules(format=markdown)} and {@code ledger-server-tool rules-export}.
  *
  * <p>Both handlers fail closed through {@link org.veridger.application.gate.ReadGate}: an OAuth 2.1 caller holding a live
  * {@code read} grant on the target project succeeds, while ungranted callers and non-OAuth static-token sessions (which

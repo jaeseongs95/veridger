@@ -85,46 +85,48 @@ public class BatchService {
             for (int i = 0; i < checkedOps.size(); i++) {
                 BatchOpInput op = checkedOps.get(i);
                 String opKey = batchKey.derive(i).toString();
-                try {
-                    requireKeys(op, i);
+                inOperation(op, i, () -> {
+                    requireKeys(op);
                     replayed.add(run(author, actor, operationKey, op, opKey, null));
-                } catch (LedgerException failure) {
-                    throw failure.withDetails(Map.of("op_index", List.of(Integer.toString(i + 1)),
-                            "op", List.of(kind(op).token())));
-                }
+                });
             }
             return new BatchResult(WriteStatus.COMMITTED, replayed.size(), replayed);
         }
         // Validate required keys before acquiring any locks so invalid batches fail fast without locking rows
         for (int i = 0; i < checkedOps.size(); i++) {
             BatchOpInput op = checkedOps.get(i);
-            try {
-                requireKeys(op, i);
-            } catch (LedgerException failure) {
-                throw failure.withDetails(Map.of("op_index", List.of(Integer.toString(i + 1)),
-                        "op", List.of(kind(op).token())));
-            }
+            inOperation(op, i, () -> requireKeys(op));
         }
         BatchBuffer batch = lockPlanner.acquireLocks(author, checkedOps);
         for (int i = 0; i < checkedOps.size(); i++) {
             BatchOpInput op = checkedOps.get(i);
             String opKey = batchKey.derive(i).toString();
-            try {
-                run(author, actor, operationKey, op, opKey, batch);
-            } catch (LedgerException failure) {
-                throw failure.withDetails(Map.of("op_index", List.of(Integer.toString(i + 1)),
-                        "op", List.of(kind(op).token())));
-            }
+            inOperation(op, i, () -> run(author, actor, operationKey, op, opKey, batch));
         }
         List<WriteResult> results = batch.flush(ids, cases, history, receipts);
         receipts.finish(batchKey, author, new Recorded(results.size()));
         return new BatchResult(WriteStatus.COMMITTED, results.size(), results);
     }
 
-    private void requireKeys(BatchOpInput op, int index) {
+    /**
+     * Runs a step of one operation. A failure tells which one it was: by its position from 1 and its kind in the details, and in
+     * the paths of a validation error by the place in the request, {@code ops[i]} from 0.
+     */
+    private static void inOperation(BatchOpInput op, int index, Runnable step) {
+        try {
+            step.run();
+        } catch (LedgerException failure) {
+            LedgerException placed = failure instanceof ValidationException invalid
+                    ? invalid.below("ops[" + index + "]") : failure;
+            throw placed.withDetails(Map.of("op_index", List.of(Integer.toString(index + 1)),
+                    "op", List.of(kind(op).token())));
+        }
+    }
+
+    private void requireKeys(BatchOpInput op) {
         Set<ConstraintViolation<BatchOpInput>> violations = validator.validate(op);
         if (!violations.isEmpty()) {
-            throw new ViolationTranslator("ops[" + index + "]").translate(violations);
+            throw new ViolationTranslator().translate(violations);
         }
         if (op instanceof BatchOpInput.Milestone change) {
             MilestoneLinks.from(change);

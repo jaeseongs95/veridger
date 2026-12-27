@@ -320,14 +320,20 @@ class CiServicesAndScreensBoundaryTest {
                 JsonDocument.of("[]"), 1, 0, null, null, OidcTrustState.ACTIVE, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
         when(oidcTrusts.findById("tp_1")).thenReturn(Optional.of(activeSyncRow));
 
-        // Null or blank credentialId checks policy only
-        auth.requireLive(oidcAuthor, null, "DEMO", null, Scope.TEST_SYNC);
-        auth.requireLive(oidcAuthor, "  ", "DEMO", null, Scope.TEST_UPLOAD);
+        // without the exchange token the caller is refused, however open the policy is
+        for (@Nullable String missing : new @Nullable String[] {null, "", "  "}) {
+            assertThatThrownBy(() -> auth.requireLive(oidcAuthor, missing, "DEMO", null, Scope.TEST_UPLOAD))
+                    .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code())
+                    .isEqualTo(TrustCode.CI_CREDENTIAL_INVALID);
+        }
 
         // Wrong project or non-CI scope refused
-        assertThatThrownBy(() -> auth.requireLive(oidcAuthor, null, "OTHER", null, Scope.TEST_UPLOAD))
+        when(ciExchanges.findById("cx_all")).thenReturn(Optional.of(new CiExchangeToken("cx_all", "tp_1", "DEMO", "h",
+                CiExchangeToken.UPLOAD_AND_SYNC, "sub", null, null, NOW, NOW.plusSeconds(300), null)));
+        auth.requireLive(oidcAuthor, "cx_all", "DEMO", null, Scope.TEST_SYNC);
+        assertThatThrownBy(() -> auth.requireLive(oidcAuthor, "cx_all", "OTHER", null, Scope.TEST_UPLOAD))
                 .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_SCOPE_FORBIDDEN);
-        assertThatThrownBy(() -> auth.requireLive(oidcAuthor, null, "DEMO", null, Scope.READ))
+        assertThatThrownBy(() -> auth.requireLive(oidcAuthor, "cx_all", "DEMO", null, Scope.READ))
                 .isInstanceOf(TrustException.class).extracting(e -> ((TrustException) e).code()).isEqualTo(TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Exchange credentialId verification: live upload-only vs sync, wrong trustId, expired exchange, paused policy

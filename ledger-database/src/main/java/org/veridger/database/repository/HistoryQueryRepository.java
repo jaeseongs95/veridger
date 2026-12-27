@@ -275,12 +275,6 @@ public class HistoryQueryRepository {
         return Set.copyOf(out);
     }
 
-    /** The ids matching the filter in id order, after {@code afterId} (use 0 for the first page). */
-    public KeysetPage<Long> page(Filter filter, long afterId, MaxRows maxRows) {
-        var page = positions(filter, maxRows, DateQuery.NONE, new Position(afterId, null));
-        return new KeysetPage<>(page.rows().stream().map(Position::id).toList(), page.truncated());
-    }
-
     public record Position(long id, @Nullable Instant at) {
     }
 
@@ -569,15 +563,6 @@ public class HistoryQueryRepository {
                     .list());
         }
         return List.copyOf(authors);
-    }
-
-    /** The distinct authors of the links of {@code ownerKey} that history rows of {@code entity} made or removed. */
-    public List<ActorId> linkAuthorsOf(HistoryEntity entity, String ownerKey) {
-        return jdbc.sql("SELECT DISTINCT author_id FROM history WHERE owner_key = :ownerKey AND entity = :entity "
-                + "AND op IN (:operations)")
-                .param("ownerKey", ownerKey).param("entity", entity.name())
-                .param("operations", List.of(HistoryOp.LINK.name(), HistoryOp.UNLINK.name()))
-                .query((rs, _) -> ActorId.ofStored(rs.getString("author_id"))).list();
     }
 
     /** Whether any history row for {@code (entity, entityId)} after {@code afterId} has a login other than {@code reviewerLogin}. */

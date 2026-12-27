@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -256,23 +257,20 @@ class WorkRulePlanner {
     }
 
     /**
-     * The effective published compositions of {@code projectIds} with the sets of every project {@code globalSets}. The linked sets
-     * of all of the projects are read together.
+     * The effective published compositions of {@code projectIds} with the sets of every project {@code globalSets}. The links and
+     * the sets of all of the projects are read together.
      */
     List<ProjectComposition> compositionsOf(List<String> projectIds, SortedSet<String> globalSets,
             Map<String, Optional<SetSnapshot>> snapshots) {
-        Map<String, List<LinkedSetRow>> links = new HashMap<>();
+        Map<String, List<LinkedSetRow>> links = read.linkedSetsOfProjects(projectIds).stream()
+                .filter(link -> !globalSets.contains(link.setCode()))
+                .sorted(Comparator.comparingInt(LinkedSetRow::sortOrder)
+                        .thenComparing(LinkedSetRow::setCode, WorkRuleCanonical.BYTE_ORDER))
+                .collect(Collectors.groupingBy(LinkedSetRow::projectId));
         SortedSet<String> linked = new TreeSet<>(WorkRuleCanonical.BYTE_ORDER);
-        for (String projectId : projectIds) {
-            List<LinkedSetRow> ofProject = read.linkedSetsOfProject(projectId).stream()
-                    .filter(link -> !globalSets.contains(link.setCode()))
-                    .sorted(Comparator.comparingInt(LinkedSetRow::sortOrder)
-                            .thenComparing(LinkedSetRow::setCode, WorkRuleCanonical.BYTE_ORDER))
-                    .toList();
-            links.put(projectId, ofProject);
-            ofProject.forEach(link -> linked.add(link.setCode()));
-        }
+        links.values().forEach(ofProject -> ofProject.forEach(link -> linked.add(link.setCode())));
         Map<String, SetRow> linkedSets = read.findSets(linked);
+        Map<String, SetRow> projectSets = read.projectSets(projectIds);
 
         List<ProjectComposition> compositions = new ArrayList<>(projectIds.size());
         for (String projectId : projectIds) {
@@ -283,7 +281,7 @@ class WorkRulePlanner {
                     codes.add(link.setCode());
                 }
             }
-            read.findProjectSet(projectId).ifPresent(set -> codes.add(set.setCode()));
+            Optional.ofNullable(projectSets.get(projectId)).ifPresent(set -> codes.add(set.setCode()));
             compositions.add(composition(projectId, codes, snapshots));
         }
         return List.copyOf(compositions);

@@ -97,7 +97,7 @@ public class WorkRuleSetService {
         try {
             mut.insertNamespace(projectCode.value(), WorkRuleSetKind.PROJECT);
         } catch (DuplicateKeyException e) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("code " + projectCode.value()), e);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project_code", projectCode.value()), e);
         }
         mut.lockSentinel();
         mut.insertProjectSet(projectCode.value(), projectId.value(), projectCode.value());
@@ -124,7 +124,7 @@ public class WorkRuleSetService {
         try {
             mut.insertNamespace(code.value(), WorkRuleSetKind.SHARED);
         } catch (DuplicateKeyException e) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("work_rule_set " + code.value()), e);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("work_rule_set", code.value()), e);
         }
         mut.insertSharedSet(code.value(), name);
         audit.record(actor, OwnerAction.RULE_SET_EDIT, code.value(), "action=add, name=" + name);
@@ -205,7 +205,7 @@ public class WorkRuleSetService {
         boolean inserted = mut.insertSetLink(projectId.value(), code.value(), nextOrder);
         if (!inserted) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY,
-                    List.of("work_rule_set_project " + projectId.value() + ":" + code.value()));
+                    List.of("work_rule_set_project", projectId.value() + ":" + code.value()));
         }
 
         Optional<AffectedProjectRev> bumped = Optional.empty();
@@ -321,7 +321,7 @@ public class WorkRuleSetService {
      */
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor) {
-        return setAllProjects(rawSetCode, allProjects, rawReason, actor, () -> { });
+        return setAllProjects(rawSetCode, allProjects, rawReason, null, actor, () -> { });
     }
 
     /**
@@ -329,13 +329,20 @@ public class WorkRuleSetService {
      * {@code reauthentication} runs as the last check before the change: it spends the owner's proof, or throws when there is none,
      * and a request that is refused for what it says or for the state of the set keeps the proof. So does one that asks for what
      * the set is already: it changes nothing, and every administrator reads what the set is.
+     *
+     * @param readVersion the version of the set that the owner looked at, or null when the caller names only the state it wants. A
+     *                    set that was switched off and on again looks as before, so only the version tells that it was changed
      */
     public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
-            OwnerIdentity actor, Runnable reauthentication) {
+            @Nullable Long readVersion, OwnerIdentity actor, Runnable reauthentication) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         String reason = Reason.validated(rawReason);
         mut.lockSentinel();
         SetRow set = lockShared(code);
+        // the lock of this call has moved the version on by one
+        if (readVersion != null && set.version() != readVersion + 1) {
+            throw new ConflictException(ConflictCode.CHANGED_SINCE_READ, List.of("work_rule_set", code.value()));
+        }
         if (set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
@@ -392,7 +399,7 @@ public class WorkRuleSetService {
             throw ValidationException.invalid("allProjects", ValidationReason.REQUIRED);
         }
         requireConfirmed(WorkRuleSetCode.of(rawSetCode), confirm);
-        return setAllProjects(rawSetCode, allProjects, rawReason, actor, stepUp::requireAndConsume);
+        return setAllProjects(rawSetCode, allProjects, rawReason, null, actor, stepUp::requireAndConsume);
     }
 
     /** Refuses a change for every project whose caller did not repeat the code of the set. */

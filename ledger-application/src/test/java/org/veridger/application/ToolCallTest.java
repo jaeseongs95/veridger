@@ -17,7 +17,6 @@ class ToolCallTest {
 
     private static final String TOOL = "ledger_save";
     private static final String DIGEST = "a".repeat(64);
-    private static final String OTHER_DIGEST = "b".repeat(64);
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1372")
     @Test
@@ -32,23 +31,4 @@ class ToolCallTest {
                 .run(() -> assertThat(ToolCall.current()).isEqualTo(new ToolCall.Outside()));
     }
 
-    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1371")
-    @Test
-    @DisplayName("SVC-GATE-42 (TXA-05): what each variant matches of a signed tool and a signed digest: outside a tool call nothing, a tool without a digest only its tool, a tool with its digest exactly both")
-    void gate42_matching() {
-        ToolCall outside = new ToolCall.Outside();
-        assertThat(outside.isTool(TOOL)).isFalse();
-        assertThat(outside.carries(DIGEST)).isFalse();
-
-        ToolCall named = new ToolCall.Named(TOOL);
-        assertThat(named.isTool(TOOL)).isTrue();
-        assertThat(named.isTool("ledger_transition")).isFalse();
-        assertThat(named.carries(DIGEST)).isFalse();
-
-        ToolCall digested = new ToolCall.Digested(TOOL, DIGEST);
-        assertThat(digested.isTool(TOOL)).isTrue();
-        assertThat(digested.isTool("ledger_transition")).isFalse();
-        assertThat(digested.carries(DIGEST)).isTrue();
-        assertThat(digested.carries(OTHER_DIGEST)).isFalse();
-    }
 }

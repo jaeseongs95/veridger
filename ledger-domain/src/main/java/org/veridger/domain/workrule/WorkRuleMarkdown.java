@@ -19,7 +19,7 @@ import org.veridger.domain.value.VisibleText;
 
 /**
  * Deterministic Markdown renderer for a project's effective published work rules, shared by both MCP
- * {@code ledger_rules(format=markdown)} and {@code ledger-cli rules-export} so both produce byte-for-byte identical
+ * {@code ledger_rules(format=markdown)} and {@code ledger-server-tool rules-export} so both produce byte-for-byte identical
  * UTF-8 (no BOM, LF, single trailing newline) output with no generation timestamp.
  *
  * <p>The headings of the document are the renderer's own. What an author wrote (the body and the source quote of a rule) is a

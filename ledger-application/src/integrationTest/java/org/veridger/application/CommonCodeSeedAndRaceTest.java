@@ -107,9 +107,9 @@ class CommonCodeSeedAndRaceTest {
         CodeCommand other = command(name, "다른 이름", "Other", 99);
 
         assertThat(Expect.failure(() -> s.ctx().tx(() -> service.addIfAbsent(other, TestOwners.OWNER)),
-                ConflictCode.DUPLICATE_KEY).args()).containsExactly("common code " + subject);
+                ConflictCode.DUPLICATE_KEY).args()).containsExactly("common_code", subject);
         assertThat(Expect.failure(() -> s.ctx().tx(() -> service.set(other, TestOwners.OWNER)),
-                ConflictCode.DUPLICATE_KEY).args()).containsExactly("common code " + subject);
+                ConflictCode.DUPLICATE_KEY).args()).containsExactly("common_code", subject);
 
         assertThat(codeRows(s, name)).isEqualTo(1);
         assertThat(addedRows(s, subject)).isEqualTo(1);

@@ -106,7 +106,7 @@ public class OAuthAdminService {
         }
     }
 
-    /** Owner command to register a manual OAuth client via Admin Web or {@code ledger-cli}. */
+    /** Owner command to register a manual OAuth client via Admin Web or {@code ledger-server-tool}. */
     public record ManualClientCommand(@Nullable String clientName, @Nullable List<@Nullable String> redirectUris,
             @Nullable OAuthClientAuthMethod authMethod) {
     }

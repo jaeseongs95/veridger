@@ -162,8 +162,11 @@ public class ProjectService {
         ProjectId id = ProjectId.of(command.id());
         ProjectCode code = ProjectCode.of(command.code());
         Project project = Project.open(id, code, TextRule.PROJECT_TITLE.required(command.title()), command.displayName());
-        if (projects.existsById(id) || projects.findByCode(code).isPresent()) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project " + id.value()));
+        if (projects.existsById(id)) {
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project", id.value()));
+        }
+        if (projects.findByCode(code).isPresent()) {
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project_code", code.value()));
         }
         ProjectAttributeService.ValuesPlan plan = attributes.plan(id.value(), command.attributes(), true);
         Project added;
@@ -171,7 +174,7 @@ public class ProjectService {
             added = ScopedValue.where(org.veridger.domain.context.ActorScope.CURRENT, AuthorId.OWNER)
                     .call(() -> projects.insert(project));
         } catch (DuplicateKeyException e) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project " + id.value()), e);
+            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("project", id.value()), e);
         }
         attributes.write(plan);
         workRuleSets.initializeProjectWorkRules(id, code);

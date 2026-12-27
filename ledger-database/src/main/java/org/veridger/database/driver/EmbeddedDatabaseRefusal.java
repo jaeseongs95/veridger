@@ -12,7 +12,7 @@ import org.veridger.domain.error.InfrastructureException;
 /**
  * The refusal of the embedded database H2 as the ledger database (user decision: 「dbms 설치가 전제라니까?」, 「h2는 초기 셋팅값이나
  * 뭐 이것저것 담아두는 용도로만 쓰고 dbms에 마이그레이션하는 목적으로만 써.」). The ledger is kept by a DBMS the operator
- * installs; H2 is only the file format of the seed bundle that the command line tool carries. A JDBC URL {@code jdbc:h2:...} or
+ * installs; an embedded database lives and dies with one process and is none of them. A JDBC URL {@code jdbc:h2:...} or
  * a driver class of the H2 package is refused wherever a driver is chosen: when it is registered ({@link DriverRegistrar}, the
  * one check that the command line tool and the admin web share) and when the pool is made from a registration that was written
  * by hand ({@link DriverDataSources}).
@@ -22,7 +22,7 @@ public final class EmbeddedDatabaseRefusal {
 
     /** The one reason: it names no file and no value, so it can be shown to a web client as it is. */
     public static final String REASON = "the ledger database must be a database system that the operator installs; the embedded "
-            + "database H2 only holds the seed bundle of the command line tool and cannot be the ledger database";
+            + "database H2 cannot be the ledger database";
 
     private static final String URL_PREFIX = "jdbc:h2:";
     private static final String CLASS_PREFIX = "org.h2.";

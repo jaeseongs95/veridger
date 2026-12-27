@@ -98,7 +98,7 @@ class WriteOpsBoundaryTest {
     @Test
     @DisplayName("BatchBuffer tracks recorded verification items and flushes non-deferred test and work-rule WriteResult variants")
     void batchBufferRecordsItemsAndFlushesAllResultVariants() {
-        BatchBuffer buffer = new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
+        BatchBuffer buffer = new BatchBuffer(Set.of(), Set.of(), Set.of(), Set.of(), Set.of(), Map.of());
         buffer.recordVerification("V-1", VerificationVerdict.PASS, 1L,
                 List.of(new VerificationRepository.Target(DeliverableTarget.ISSUE, "P1-I-1")), null);
         VerificationRepository.Item item = new VerificationRepository.Item(
@@ -249,7 +249,7 @@ class WriteOpsBoundaryTest {
                 FIXED_CLOCK);
         WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),
                 new Reason("linking issue to work rule"), new OperationKey("op-l"),
-                new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(), Set.of(),
+                new BatchBuffer(Set.of(), Set.of(issueId), Set.of(), Set.of(),
                         Set.of(new Target(P1, Scope.ISSUE_UPDATE)), Map.of()));
         LinkCommand linkCmd = new LinkCommand("op-l", "issue_rule", issueId.value(), "CORE-R-0001",
                 "linking issue to work rule", false);
