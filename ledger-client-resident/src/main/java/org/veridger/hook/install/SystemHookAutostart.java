@@ -240,7 +240,7 @@ public final class SystemHookAutostart implements HookAutostart {
             throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(timeout, "timeout");
-        return ProcessCommandRunner.run(command, timeout, stdinText, RunResources.OF_THE_PROGRAM);
+        return ProcessCommandRunner.run(command, timeout, stdinText);
     }
 
     /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
@@ -275,12 +275,13 @@ public final class SystemHookAutostart implements HookAutostart {
 
         @Override
         public CommandOutput run(List<String> command, Duration timeout) throws IOException, InterruptedException {
-            return run(command, timeout, null, RunResources.OF_THE_PROGRAM);
+            return run(command, timeout, null);
         }
 
-        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText, RunResources resources)
+        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText)
                 throws IOException, InterruptedException {
-            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText, resources);
+            Captured captured = capture(new ProcessBuilder(command).redirectErrorStream(true), timeout, stdinText,
+                    RunResources.OF_THE_PROGRAM);
             return new CommandOutput(captured.exitCode(), captured.stdout(), captured.timedOut());
         }
 

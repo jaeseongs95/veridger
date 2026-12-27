@@ -459,13 +459,15 @@ public final class HostUpdateApplyService {
         boolean replacing = false;
         boolean schemaStarted = false;
         boolean recoveryWritten = false;
-        Optional<AttachmentKeyRelocation.Moved> keys = Optional.empty();
+        AttachmentKeyRelocation.@Nullable Moved keys = null;
         try {
             // set first: one of the two may be down when the other cannot be stopped
             servicesStopped = true;
             serviceControl.stopServices(mcpService, adminService);
-            keys = keyRelocation.relocate(options.name(), etc);
-            keys.ifPresent(moved -> output.info("Moved the attachment keys from " + moved.from() + " to " + moved.to()));
+            keys = keyRelocation.relocate(options.name(), etc).orElse(null);
+            if (keys != null) {
+                output.info("Moved the attachment keys from " + keys.from() + " to " + keys.to());
+            }
 
             if (plan == HostUpdateDatabaseOperations.Plan.MIGRATE) {
                 try {
@@ -528,7 +530,7 @@ public final class HostUpdateApplyService {
             CheckedFiles previous,
             String targetVersion,
             String reason,
-            Optional<AttachmentKeyRelocation.Moved> keys,
+            AttachmentKeyRelocation.@Nullable Moved keys,
             boolean servicesStopped,
             boolean replacing,
             boolean schemaStarted,
@@ -592,11 +594,10 @@ public final class HostUpdateApplyService {
     }
 
     /** A failed update that changed no schema leaves the installation as it was, the key folder included. */
-    private void putKeysBack(Optional<AttachmentKeyRelocation.Moved> keys) {
-        if (keys.isEmpty()) {
+    private void putKeysBack(AttachmentKeyRelocation.@Nullable Moved moved) {
+        if (moved == null) {
             return;
         }
-        AttachmentKeyRelocation.Moved moved = keys.orElseThrow();
         try {
             moved.undo();
         } catch (IOException failure) {

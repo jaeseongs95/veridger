@@ -196,7 +196,7 @@ class AttachmentKeyRelocationTest {
         String before = "ledger:\n  attachments:\n    key-directory: '" + former.toString().replace('\\', '/') + "'\n";
         Files.writeString(settings, before);
 
-        var moved = AttachmentKeyRelocation.relocateAndRepoint(etc, target, AttachmentKeyRelocation.FileOps.SYSTEM).orElseThrow();
+        var moved = AttachmentKeyRelocation.relocateAndRepoint(etc, target).orElseThrow();
 
         assertKeys(target);
         assertThat(Files.readString(settings)).isEqualTo(before.replace(former.toString().replace('\\', '/'),
@@ -213,7 +213,7 @@ class AttachmentKeyRelocationTest {
         formerKeys();
         Files.writeString(etc.resolve("application.yaml"), "ledger:\n  attachments:\n    key-directory: '/srv/keys'\n");
 
-        assertThat(AttachmentKeyRelocation.relocateAndRepoint(etc, target, AttachmentKeyRelocation.FileOps.SYSTEM)).isEmpty();
+        assertThat(AttachmentKeyRelocation.relocateAndRepoint(etc, target)).isEmpty();
         Path settings = Files.createDirectory(tmp.resolve("settings"));
         assertThat(AttachmentKeyRelocation.relocateOnUpdate("veridger", settings)).isEmpty();
 

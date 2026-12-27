@@ -95,13 +95,14 @@ class PlainFileTest {
     @DisplayName("the channel is closed when an Error stops the check of the opened file")
     void closesTheChannelAfterAnError() throws IOException {
         Path file = Files.write(tmp.resolve("a.bin"), new byte[] {1});
-        FileChannel channel = FileChannel.open(file, StandardOpenOption.READ);
         AssertionError stopped = new AssertionError("stopped");
 
-        assertThatThrownBy(() -> PlainFile.checked(channel, _ -> {
-            throw stopped;
-        })).isSameAs(stopped);
-        assertThat(channel.isOpen()).isFalse();
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            assertThatThrownBy(() -> PlainFile.checked(channel, _ -> {
+                throw stopped;
+            })).isSameAs(stopped);
+            assertThat(channel.isOpen()).isFalse();
+        }
     }
 
     private static void openAndClose(PlainFile seen, Path file) throws IOException {

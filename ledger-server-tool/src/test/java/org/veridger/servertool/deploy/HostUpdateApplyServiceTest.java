@@ -755,7 +755,7 @@ class HostUpdateApplyServiceTest {
         Instant now = START_TIME;
 
         final HostUpdateApplyService service;
-        HostUpdateApplyService.KeyRelocation keys = (name, folder) -> Optional.empty();
+        HostUpdateApplyService.KeyRelocation keys = (_, _) -> Optional.empty();
 
         Fixture(Path root, @Nullable String installedVersion, boolean createUpdateDirs) throws Exception {
             this.lib = Files.createDirectories(root.resolve("lib"));
@@ -970,7 +970,7 @@ class HostUpdateApplyServiceTest {
 
     /** A move of the keys that only says when it was made and taken back. */
     private static HostUpdateApplyService.KeyRelocation recordedMove(List<String> events) {
-        return (name, folder) -> {
+        return (_, folder) -> {
             events.add("keys moved");
             return Optional.of(new AttachmentKeyRelocation.Moved(folder.resolve("attachment-keys"), folder.resolve("moved"),
                     () -> events.add("keys back")));
@@ -1011,7 +1011,7 @@ class HostUpdateApplyServiceTest {
     void aFailedMoveOfTheKeysStopsTheUpdate(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.stageRelease("17.0.3");
-        fixture.keys = (name, folder) -> {
+        fixture.keys = (_, _) -> {
             throw new IOException("Both folders exist");
         };
 

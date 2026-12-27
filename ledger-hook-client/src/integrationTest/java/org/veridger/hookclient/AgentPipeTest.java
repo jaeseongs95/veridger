@@ -449,7 +449,7 @@ class AgentPipeTest {
                 CALL.replace("7", "9")), new InputStream() {
                     @Override
                     public int read() {
-                        threads.set(pipe.calls().getPoolSize());
+                        threads.set(pipe.threadsOfTheCalls());
                         allTaken.countDown();
                         return -1;
                     }

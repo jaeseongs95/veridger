@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntPredicate;
@@ -750,7 +751,7 @@ class InstallWorkflowTest {
     @DisplayName("an upgrade moves the attachment keys out of the settings folder before prepare-host, while the services are stopped")
     void anUpgradeMovesTheAttachmentKeys() throws IOException {
         InstallPlan plan = planOverFormerKeys();
-        Path moved = plan.root().resolve("var/lib/veridger.attachment-keys/key-1");
+        Path moved = Objects.requireNonNull(plan.root()).resolve("var/lib/veridger.attachment-keys/key-1");
         List<String> events = new ArrayList<>();
         RecordingSteps steps = new RecordingSteps(events) {
             @Override
@@ -786,7 +787,7 @@ class InstallWorkflowTest {
         assertThatInstallFails(workflow, plan).hasRootCauseMessage("driver refused");
 
         assertThat(plan.etc().resolve("attachment-keys/key-1")).hasContent("key-bytes");
-        assertThat(plan.root().resolve("var/lib/veridger.attachment-keys")).doesNotExist();
+        assertThat(Objects.requireNonNull(plan.root()).resolve("var/lib/veridger.attachment-keys")).doesNotExist();
     }
 
     @RequiredArgsConstructor

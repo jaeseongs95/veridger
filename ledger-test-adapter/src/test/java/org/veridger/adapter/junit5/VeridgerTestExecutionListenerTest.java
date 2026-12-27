@@ -891,7 +891,7 @@ class VeridgerTestExecutionListenerTest {
             + "plan lists them")
     void theTryThatFinishedLastTellsWhetherARunPassed() throws IOException {
         Path results = tmp.resolve("results.ndjson");
-        AtomicReference<TestPlan> captured = new AtomicReference<>();
+        AtomicReference<@Nullable TestPlan> captured = new AtomicReference<>();
         PASSED.get().clear();
         // a run without the listener of the adapter, so that the plan holds the invocations and nothing is recorded yet
         LauncherFactory.create(LauncherConfig.builder().enableTestExecutionListenerAutoRegistration(false).build())
@@ -902,8 +902,8 @@ class VeridgerTestExecutionListenerTest {
                                 captured.set(testPlan);
                             }
                         });
-        TestPlan plan = captured.get();
-        TestIdentifier method = testContainer(plan, "failsEveryTime()");
+        TestPlan plan = Objects.requireNonNull(captured.get());
+        TestIdentifier method = failsEveryTime(plan);
         List<TestIdentifier> tries = List.copyOf(plan.getChildren(method));
         TestIdentifier suite = plan.getParent(method).orElseThrow();
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener();
@@ -920,9 +920,9 @@ class VeridgerTestExecutionListenerTest {
         assertThat(partsOf(ManifestFiles.results(results).get("SHOP-TC-UNIT-0144"))).contains("(outside the test) PASS");
     }
 
-    private static TestIdentifier testContainer(TestPlan plan, String name) {
+    private static TestIdentifier failsEveryTime(TestPlan plan) {
         return plan.getRoots().stream().flatMap(root -> plan.getDescendants(root).stream())
-                .filter(id -> Objects.equals(id.getDisplayName(), name)).findFirst().orElseThrow();
+                .filter(id -> "failsEveryTime()".equals(id.getDisplayName())).findFirst().orElseThrow();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7376")

@@ -122,10 +122,10 @@ public final class AttachmentKeyRelocation {
             }
             target = home.resolve(DeployLayout.ATTACHMENT_KEYS);
         }
-        return relocateAndRepoint(etc, target, FileOps.SYSTEM);
+        return relocateAndRepoint(etc, target);
     }
 
-    static Optional<Moved> relocateAndRepoint(Path etc, Path target, FileOps files) throws IOException {
+    static Optional<Moved> relocateAndRepoint(Path etc, Path target) throws IOException {
         Path settings = etc.resolve(APPLICATION_YAML);
         if (!Files.isRegularFile(settings, LinkOption.NOFOLLOW_LINKS)) {
             return Optional.empty();
@@ -136,7 +136,7 @@ public final class AttachmentKeyRelocation {
         if (!text.contains(formerLine)) {
             return Optional.empty();
         }
-        Optional<Moved> moved = relocate(etc, target, files);
+        Optional<Moved> moved = relocate(etc, target);
         if (moved.isEmpty()) {
             return moved;
         }
