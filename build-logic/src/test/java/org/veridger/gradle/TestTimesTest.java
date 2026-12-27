@@ -18,7 +18,10 @@ import javax.xml.stream.XMLStreamReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class TestTimesTest {
 
     private static void result(Path repository, String module, String suite, String className, int tests, int failures, int errors,
@@ -33,6 +36,7 @@ class TestTimesTest {
                 """.formatted(className, tests, skipped, failures, errors, timestamp, time, className), StandardCharsets.UTF_8);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8169")
     @Test
     @DisplayName("the result files of every module and suite are read: name, tests, failures and errors together, skipped, start and time")
     void readsTheResultFiles(@TempDir Path repository) throws IOException {
@@ -52,6 +56,7 @@ class TestTimesTest {
                         Duration.ofMillis(2250)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8170")
     @Test
     @DisplayName("a suite adds up the time of its classes and takes as its wall time the span from the first start to the last end")
     void aSuiteAddsUpItsClasses() {
@@ -68,6 +73,7 @@ class TestTimesTest {
                 new TestTimes.SuiteRun("n", "test", 1, 1, 0, 0, Duration.ofSeconds(1), Duration.ofSeconds(1)));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8171")
     @Test
     @DisplayName("the summary has a row per module and suite, the total, and the slowest classes, slowest first, as many as asked")
     void theSummaryNamesTheSlowestClasses() {
@@ -88,6 +94,7 @@ class TestTimesTest {
         assertThat(text).doesNotContain("org.Fast\n");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8172")
     @Test
     @DisplayName("with no results the summary says how to get them, and a file that is not a test result is refused with its name")
     void noResultsAndBrokenFiles(@TempDir Path repository) throws IOException {
@@ -100,6 +107,7 @@ class TestTimesTest {
         assertThatThrownBy(() -> TestTimes.read(repository)).hasMessageContaining("tests").hasMessageContaining("TEST-x.xml");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8173")
     @Test
     @DisplayName("when a result file cannot be read and its reader cannot be closed either, the failure to read is thrown with that of the close attached")
     void aFailedCloseDoesNotHideTheFailureToRead() {
@@ -114,6 +122,7 @@ class TestTimesTest {
         assertThat(unreadable.getSuppressed()).containsExactly(notClosed);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8174")
     @Test
     @DisplayName("the document type that a result file names is never loaded: an attribute that only it would give is missing")
     void noOutsideDocumentType(@TempDir Path repository) throws IOException {

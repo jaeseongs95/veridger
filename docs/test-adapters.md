@@ -176,11 +176,12 @@ Both put the adapter on the class path of the test tasks. The annotations must a
 | none | `adapterFiles` | Instead of `adapterJar`: the adapter as a file collection that the build makes or resolves itself |
 | `-Pveridger.suite` | `suite` | Suite of the files |
 | `-Pveridger.variant` | `variant` | Environment of the run |
-| `-Pveridger.source.roots` | `sourceRoots` | Test source folders, relative to the root project (default: those of every source set) |
+| none | `projectRoot` | Folder that the paths of the files are relative to (default: the folder of the root project). An included build names the folder of its repository |
+| `-Pveridger.source.roots` | `sourceRoots` | Test source folders, relative to the project root (default: those of every source set) |
 | `-Pveridger.include.tags` | `includeTags` | Comma-separated JUnit tags that the discovery includes, besides those of the task |
 | `-Pveridger.exclude.tags` | `excludeTags` | Comma-separated JUnit tags that the discovery leaves out, besides those of the task |
 
-- The project root is the folder of the root project.
+- The project root is the folder of the root project, unless `projectRoot` names another one.
 - `veridgerDiscoverTests` covers every test task, each with its own classes, class path, and tags (`veridgerDiscover<Task>Cases`), and joins them into one manifest. In a build that also runs the tests it writes last, so the complete list stays. A later run of `test` alone writes the list of its own tests to the same file, so make the list again before a sync.
 - Each test task writes files of its own. The task `test` writes the named files. Every other task writes beside them, `<project>-<task>-<name>` with the init script and `<task>-<name>` with `veridger-tests.gradle`.
 - A task with several test JVMs (`maxParallelForks`, `forkEvery`) still writes one file. Each JVM writes its own part to `build/veridger/parts/<task>`, and `veridgerJoin<Task>Files` joins the parts after the tests, also when a test failed. A test that several classes inherit has the same result as in one JVM, with each class as a part. When a JVM did not finish writing, no file is made and the build warns.

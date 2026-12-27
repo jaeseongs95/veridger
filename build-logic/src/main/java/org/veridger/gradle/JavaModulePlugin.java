@@ -172,6 +172,16 @@ public class JavaModulePlugin implements Plugin<Project> {
             configuration.getOutgoing().artifact(build.dir("veridger"),
                     results -> results.builtBy(project.getTasks().named(name -> name.startsWith("veridgerJoin"))));
         });
+        var numbered = project.getTasks().register("verifyTestCases", VerifyTestCases.class, task -> {
+            task.setGroup("verification");
+            task.setDescription("Fails when a test that ran names no test case of the ledger.");
+            task.getManifests().from(build.dir("veridger").map(files -> files.getAsFileTree()
+                    .matching(names -> names.include("manifest.ndjson", "*-manifest.ndjson"))));
+            task.getManifests().builtBy(project.getTasks().named(name -> name.startsWith("veridgerJoin")));
+            // the files are joined after the tests, also when some failed
+            task.dependsOn(project.getTasks().withType(Test.class));
+        });
+        project.getTasks().named("check", check -> check.dependsOn(numbered));
         TaskCollection<Task> discovery = project.getTasks()
                 .named(name -> name.startsWith("veridgerDiscover") && name.endsWith("Cases"));
         project.getConfigurations().register(TEST_LISTS, configuration -> {

@@ -13,9 +13,12 @@ from pathlib import Path
 from unittest import mock
 
 import commit_hygiene
+from ledger_cases import veridger_case, veridger_kind
 
 
+@veridger_kind("UNIT")
 class CommitHygieneTest(unittest.TestCase):
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8178")
     def test_clean_conventional_commits_pass(self) -> None:
         clean_messages = [
             "fix(deploy): invoke System32 absolute paths in Windows installer batch scripts\n\nUse absolute paths.",
@@ -29,6 +32,7 @@ class CommitHygieneTest(unittest.TestCase):
         for msg in clean_messages:
             self.assertEqual([], commit_hygiene.check_message(msg), msg)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8179")
     def test_detects_prohibited_categories(self) -> None:
         samples = [
             ("internal ledger item ID", "fix: resolve PG_LEDGER_MCP-I-0148"),
@@ -81,6 +85,7 @@ class CommitHygieneTest(unittest.TestCase):
                 f"Expected category {expected_category!r} in {findings!r} for {message!r}",
             )
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8180")
     def test_detects_host_paths_left_by_an_expanded_variable(self) -> None:
         samples = [
             # a shell expanded the system root variable inside a path (the published message this rule was added for)
@@ -103,6 +108,7 @@ class CommitHygieneTest(unittest.TestCase):
                 f"{message!r} gave {findings!r}",
             )
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8181")
     def test_detects_workstation_folders_reached_through_a_drive_mount(self) -> None:
         samples = [
             # Git Bash and MSYS
@@ -127,6 +133,7 @@ class CommitHygieneTest(unittest.TestCase):
                       "docs: see https://example.com/d/gemini/guide and src/cygdrive/c/Users/x"):
             self.assertEqual([], commit_hygiene.check_message(clean), clean)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8182")
     def test_detects_any_drive_path_outside_the_documented_locations(self) -> None:
         samples = [
             # a working folder on a drive, whatever its name
@@ -148,6 +155,7 @@ class CommitHygieneTest(unittest.TestCase):
                 f"{message!r} gave {findings!r}",
             )
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8183")
     def test_documented_drive_locations_and_non_paths_stay_clean(self) -> None:
         clean_messages = [
             "docs: the installer uses C:\\ProgramData\\<name> and C:/ProgramData/veridger/etc",
@@ -165,6 +173,7 @@ class CommitHygieneTest(unittest.TestCase):
             commit_hygiene.check_message("Moved C:\\ProgramData-old\\x."),
         )
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8184")
     def test_documented_locations_are_not_host_paths(self) -> None:
         clean_messages = [
             "fix(deploy): call %SystemRoot%\\System32\\schtasks.exe instead of a PATH lookup",
@@ -178,6 +187,7 @@ class CommitHygieneTest(unittest.TestCase):
         for msg in clean_messages:
             self.assertEqual([], commit_hygiene.check_message(msg), msg)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8185")
     def test_published_exceptions_cover_exactly_what_the_rules_find(self) -> None:
         published = (
             "fix(deploy): pin System32 schtasks executable path in Windows hook installer\n\n"
@@ -191,6 +201,7 @@ class CommitHygieneTest(unittest.TestCase):
             self.assertRegex(sha, r"^[0-9a-f]{40}$")
             self.assertTrue(findings, sha)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8186")
     def test_strip_commit_comments_and_scissors(self) -> None:
         raw = (
             "fix(ui): show inactive display label\n"
@@ -201,6 +212,7 @@ class CommitHygieneTest(unittest.TestCase):
         self.assertEqual([], commit_hygiene.check_message(raw, strip_comments=True))
         self.assertTrue(commit_hygiene.check_message(raw, strip_comments=False))
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8187")
     def test_message_file_cli_and_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -223,6 +235,7 @@ class CommitHygieneTest(unittest.TestCase):
             self.assertEqual(1, rc_missing)
             self.assertIn("not found", stderr.getvalue())
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8188")
     def test_branch_name_cli(self) -> None:
         for name in ("release/v18.1.0", "feature/completion-policy", "develop", "fix/utf-8_names", "fix/abc-0001x"):
             self.assertEqual(0, commit_hygiene.main(["--branch", name]), name)
@@ -244,6 +257,7 @@ class CommitHygieneTest(unittest.TestCase):
                 self.assertEqual(1, commit_hygiene.main(["--branch", name]))
                 self.assertIn("] " + token + "\n", stderr.getvalue())
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8189")
     def test_git_range_and_exclude_ancestors(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -349,6 +363,7 @@ class CommitHygieneTest(unittest.TestCase):
             finally:
                 os.chdir(old_cwd)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8190")
     def test_git_range_uses_single_batch_git_log_for_multiline_and_empty_ranges(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
@@ -397,6 +412,7 @@ class CommitHygieneTest(unittest.TestCase):
                 self.assertEqual([], empty)
                 self.assertEqual(1, spy.call_count)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8191")
     def test_git_range_nul_delimiter_ignores_gs_and_rs_control_chars_in_commit_body(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)

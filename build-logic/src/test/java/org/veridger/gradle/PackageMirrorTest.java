@@ -15,11 +15,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The init script of {@code configure-nexus-gradle-mirror.sh} in a real build. The mirror is a closed port of this computer: every
  * build here fails, and its message tells where Gradle looked or why it did not look at all.
  */
+@VeridgerKind("INT")
 class PackageMirrorTest {
 
     private static final String MIRROR = "https://127.0.0.1:1";
@@ -49,6 +52,7 @@ class PackageMirrorTest {
                 .buildAndFail().getOutput();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10344")
     @Test
     @DisplayName("a plugin is looked up on the mirror, although no script names the plugin portal, which Gradle adds by itself")
     void thePluginPortalIsTheMirror() throws IOException {
@@ -57,6 +61,7 @@ class PackageMirrorTest {
         assertThat(failure(MIRROR, "true")).contains("Gradle Central Plugin Repository(" + MIRROR + "/repository/gradle-plugins/)");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10345")
     @Test
     @DisplayName("a library is looked up on the mirror, and a build that must use it stops at a repository elsewhere before it asks there")
     void aRepositoryElsewhereStopsTheBuild() throws IOException {
@@ -86,6 +91,7 @@ class PackageMirrorTest {
                 .doesNotContain("Could not");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10346")
     @Test
     @DisplayName("a build that must use the mirror and got no address stops before it reads the settings of the project")
     void aMissingAddressStopsTheBuild() throws IOException {

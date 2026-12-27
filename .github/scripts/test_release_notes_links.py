@@ -15,6 +15,7 @@ from unittest.mock import patch
 from urllib.parse import urlsplit
 
 import release_notes_links as links
+from ledger_cases import veridger_case, veridger_kind
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
@@ -27,9 +28,11 @@ def fixed(text, folder=FOLDER, tag=TAG, repository=links.DEFAULT_REPOSITORY):
     return links.rewrite(text, folder, tag, repository)
 
 
+@veridger_kind("UNIT")
 class AbsoluteLinkTest(unittest.TestCase):
     """a relative path of the note becomes a link to the same file at the tag."""
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8192")
     def test_the_links_of_the_published_notes(self):
         self.assertEqual(links.absolute_link("../mcp.md#attachments", FOLDER, TAG, links.DEFAULT_REPOSITORY),
                          f"{BASE}/docs/mcp.md#attachments")
@@ -39,6 +42,7 @@ class AbsoluteLinkTest(unittest.TestCase):
                                              links.DEFAULT_REPOSITORY),
                          f"{BASE}/docs/installation.md#verifying-a-release")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8193")
     def test_other_forms_of_a_path(self):
         def absolute(target):
             return links.absolute_link(target, FOLDER, TAG, "owner/name")
@@ -50,6 +54,7 @@ class AbsoluteLinkTest(unittest.TestCase):
         self.assertEqual(absolute("../a b.md"), f"https://github.com/owner/name/blob/{TAG}/docs/a%20b.md")
         self.assertEqual(absolute("../mcp.md?plain=1#x"), f"https://github.com/owner/name/blob/{TAG}/docs/mcp.md?plain=1#x")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8194")
     def test_a_folder_goes_to_tree(self):
         def absolute(target):
             return links.absolute_link(target, FOLDER, TAG, "owner/name")
@@ -59,21 +64,25 @@ class AbsoluteLinkTest(unittest.TestCase):
         self.assertEqual(absolute("../../"), f"https://github.com/owner/name/tree/{TAG}/")
         self.assertEqual(absolute("/"), f"https://github.com/owner/name/tree/{TAG}/")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8195")
     def test_what_is_not_a_path_of_the_repository_stays(self):
         addresses = [f"{scheme}://example.com/a.md" for scheme in ("https", "http", "ftp")]
         for target in (*addresses, "", "#heading", "mailto:a@example.com", "//example.com/a.md", "?only=query"):
             with self.subTest(target=target):
                 self.assertEqual(links.absolute_link(target, FOLDER, TAG, "owner/name"), target)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8196")
     def test_a_path_out_of_the_repository_is_an_error(self):
         for target in ("../../../outside.md", "../../..", "../../../"):
             with self.subTest(target=target), self.assertRaisesRegex(links.LinkError, "leaves the repository"):
                 links.absolute_link(target, FOLDER, TAG, "owner/name")
 
 
+@veridger_kind("UNIT")
 class RewriteTest(unittest.TestCase):
     """the links of a note in all their forms, and the text that is not a link."""
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8197")
     def test_inline_links_images_and_titles(self):
         text = ("See [Verifying](../installation.md#verifying-a-release) and ![shot](../screenshots/a.png \"A shot\").\n"
                 "Two on a line: [a](../a.md) and [b](../b.md).\n")
@@ -81,6 +90,7 @@ class RewriteTest(unittest.TestCase):
                                        f"![shot]({BASE}/docs/screenshots/a.png \"A shot\").\n"
                                        f"Two on a line: [a]({BASE}/docs/a.md) and [b]({BASE}/docs/b.md).\n"))
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8198")
     def test_angle_brackets_reference_definitions_and_html(self):
         text = ("[a](<../a b.md>)\n"
                 "[ref][1]\n"
@@ -93,11 +103,13 @@ class RewriteTest(unittest.TestCase):
                                        f"  [2]: <{BASE}/docs/x%20y.md>\n"
                                        f"<a href=\"{BASE}/docs/mcp.md\">mcp</a> <img src='{BASE}/docs/screenshots/a.png'>\n"))
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8199")
     def test_links_that_need_no_change_stay(self):
         text = ("[web](https://example.com/a.md) [mail](mailto:a@example.com) [here](#new) <https://example.com/x>\n"
                 "plain text with (parentheses) and [brackets] only\n")
         self.assertEqual(fixed(text), text)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8200")
     def test_code_is_not_changed(self):
         text = ("Run `[x](../a.md)` as it is and [y](../b.md).\n"
                 "``a ` [z](../c.md)``\n"
@@ -123,18 +135,22 @@ class RewriteTest(unittest.TestCase):
                                        "~~~~\n"
                                        f"[after]({BASE}/docs/g.md)\n"))
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8201")
     def test_a_fence_of_another_kind_does_not_close_a_fence(self):
         text = "```\n~~~\n[a](../a.md)\n```\n[b](../b.md)\n"
         self.assertEqual(fixed(text), f"```\n~~~\n[a](../a.md)\n```\n[b]({BASE}/docs/b.md)\n")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8202")
     def test_line_endings_and_a_missing_last_newline_are_kept(self):
         self.assertEqual(fixed("[a](../a.md)\r\n[b](../b.md)"), f"[a]({BASE}/docs/a.md)\r\n[b]({BASE}/docs/b.md)")
         self.assertEqual(fixed(""), "")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8203")
     def test_the_second_run_changes_nothing(self):
         once = fixed("[a](../a.md#x) ![i](../i.png)\n[1]: ../r.md\n")
         self.assertEqual(fixed(once), once)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8204")
     def test_the_borders_of_the_link_patterns(self):
         # the target runs to the first blank or to the parenthesis that closes the link; what follows it up to the closing parenthesis is the tail
         self.assertEqual(fixed("[a](../a.md \"t (x\")"), f"[a]({BASE}/docs/a.md \"t (x\")")
@@ -153,6 +169,7 @@ class RewriteTest(unittest.TestCase):
         for text in ("    [1]: ../a.md", "[1]:", "[1]:   ", "[]: ../a.md"):
             self.assertEqual(fixed(text), text, text)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8205")
     def test_parentheses_in_pairs_belong_to_the_target(self):
         self.assertEqual(fixed("[guide](../a(1).md) and [b](../b.md)"),
                          f"[guide]({BASE}/docs/a%281%29.md) and [b]({BASE}/docs/b.md)")
@@ -160,6 +177,7 @@ class RewriteTest(unittest.TestCase):
         # a parenthesis without its partner leaves the link open, so it is no link
         self.assertEqual(fixed("[a](../a(1.md)"), "[a](../a(1.md)")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8206")
     def test_long_lines_with_no_closing_parenthesis_are_read_in_one_pass(self):
         run = "x" * 200_000
         started = time.perf_counter()
@@ -171,14 +189,17 @@ class RewriteTest(unittest.TestCase):
         self.assertEqual(fixed("[1]: " + run + "\n"), f"[1]: {folder}{run}\n")
         self.assertLess(time.perf_counter() - started, 20.0)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8207")
     def test_a_folder_of_another_depth(self):
         self.assertEqual(fixed("[a](b.md)", folder="docs/"), f"[a]({BASE}/docs/b.md)")
         self.assertEqual(fixed("[a](b.md)", folder="."), f"[a]({BASE}/b.md)")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8208")
     def test_a_link_out_of_the_repository_stops_the_run(self):
         with self.assertRaises(links.LinkError):
             fixed("fine [a](../a.md) and bad [b](../../../b.md)\n")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8209")
     def test_the_tag_and_the_repository_are_checked(self):
         for tag in ("11.0.2", "v11.0", "v11.0.2-rc1", "main", "", "v11.0.2/../x"):
             with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "tag must look like"):
@@ -188,11 +209,13 @@ class RewriteTest(unittest.TestCase):
                 fixed("[a](../a.md)", repository=repository)
 
 
+@veridger_kind("UNIT")
 class PublishedNotesTest(unittest.TestCase):
     """the release notes of the repository, with the links of the files that exist."""
 
     LINK = re.compile(r"]\((?P<target>https://github\.com/jaeseongs95/veridger/blob/v\d+\.\d+\.\d+/(?P<path>[^)#\s]+))")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8210")
     def test_every_note_comes_out_without_a_relative_link_to_a_file_that_exists(self):
         notes = sorted((REPOSITORY_ROOT / FOLDER).glob("*.md"))
         self.assertGreater(len(notes), 10)
@@ -290,11 +313,13 @@ PUBLISHED_AT = {
 }
 
 
+@veridger_kind("UNIT")
 class PublishedDateTest(unittest.TestCase):
     """The date of the title of a note is the UTC date on which its release was published."""
 
     NOTE = "# veridger 14.0.1 (2026-12-04)\n\nSchema-Version: V33\n"
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8211")
     def test_the_utc_date_of_the_time_of_publication_is_the_date_of_the_title(self):
         for published_at in ("2026-12-04T19:26:07Z", "2026-12-04T00:00:00Z", "2026-12-04T23:59:59z",
                              "2026-12-05T04:26:07+09:00", "2026-12-03T20:00:00-05:00", " 2026-12-04T19:26:07+00:00\n"):
@@ -302,6 +327,7 @@ class PublishedDateTest(unittest.TestCase):
                 links.check_published_date(self.NOTE, published_at)
         links.check_published_date(self.NOTE.replace("\n", "\r\n"), "2026-12-04T19:26:07Z")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8212")
     def test_a_title_with_another_date_is_an_error(self):
         for published_at, published in (("2026-12-05T00:00:00Z", "2026-12-05"), ("2026-12-03T23:59:59Z", "2026-12-03"),
                                         ("2026-12-04T08:59:59+09:00", "2026-12-03"),
@@ -311,6 +337,7 @@ class PublishedDateTest(unittest.TestCase):
             self.assertEqual(str(failure.exception), "the title of the note has the date 2026-12-04, but the release was "
                                                      f"published on {published} (UTC)")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8213")
     def test_a_time_without_a_zone_or_that_is_no_time_is_an_error(self):
         for published_at, message in (("2026-12-04T19:26:07", "must name its zone"), ("2026-12-04", "must name its zone"),
                                       ("yesterday", "must be an ISO 8601 time"), ("", "must be an ISO 8601 time"),
@@ -319,6 +346,7 @@ class PublishedDateTest(unittest.TestCase):
                 links.check_published_date(self.NOTE, published_at)
             self.assertIn(message, str(failure.exception))
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8214")
     def test_a_note_without_a_dated_title_is_an_error(self):
         for note in ("# veridger 14.0.1\n", "veridger 14.0.1 (2026-12-04)\n", "\n# veridger 14.0.1 (2026-12-04)\n",
                      "# veridger 14.0.1 (2026-12-4)\n", "# veridger 14.0.1 (2026-12-04) draft\n", ""):
@@ -326,6 +354,7 @@ class PublishedDateTest(unittest.TestCase):
                 links.check_published_date(note, "2026-12-04T19:26:07Z")
             self.assertIn("not a title", str(failure.exception))
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8215")
     def test_every_published_note_has_the_utc_date_of_its_release(self):
         notes = REPOSITORY_ROOT / FOLDER
         for tag, published_at in PUBLISHED_AT.items():
@@ -333,6 +362,7 @@ class PublishedDateTest(unittest.TestCase):
                 links.check_published_date((notes / f"{tag[1:]}.md").read_text(encoding="utf-8"), published_at)
 
 
+@veridger_kind("UNIT")
 class CommandLineTest(unittest.TestCase):
     """the command line: standard output, a file, and the failures."""
 
@@ -352,22 +382,26 @@ class CommandLineTest(unittest.TestCase):
         stdout.flush()
         return status, stdout.buffer.getvalue(), stderr.getvalue()
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8216")
     def test_standard_output_gets_the_text_in_utf8_with_the_line_ends_of_the_note(self):
         status, out, err = self.run_main(TAG, "--root", str(self.root))
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, self.expected.encode("utf-8"))
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8217")
     def test_a_file_gets_the_text_and_its_folder_is_made(self):
         target = self.root / "out" / "notes.md"
         status, out, err = self.run_main(TAG, "--root", str(self.root), "-o", str(target), "--repo", "jaeseongs95/veridger")
         self.assertEqual((status, out, err), (0, b"", ""))
         self.assertEqual(target.read_bytes(), self.expected.encode("utf-8"))
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8218")
     def test_the_repository_is_chosen_by_the_option(self):
         status, out, _ = self.run_main(TAG, "--root", str(self.root), "--repo", "owner/name")
         self.assertEqual(status, 0)
         self.assertIn(b"https://github.com/owner/name/blob/v11.0.2/docs/guide.md#start", out)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8219")
     def test_failures_give_status_1_and_a_message(self):
         for argv, message in (((TAG, "--root", str(self.root / "elsewhere")), "release_notes_links:"),
                               (("11.0.2", "--root", str(self.root)), "tag must look like"),
@@ -386,6 +420,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("release_notes_links:", err)
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8220")
     def test_the_date_of_the_note_is_checked_against_the_time_of_publication(self):
         """A note with another date than the time of publication gives no text."""
         self.note.write_text("# veridger 11.0.2 (2026-11-30)\n\nSee [guide](../guide.md#start).\n", encoding="utf-8",
@@ -403,6 +438,7 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"),
                          f"# veridger 11.0.2 (2026-11-30)\n\nSee [guide]({BASE}/docs/guide.md#start).\n")
 
+    @veridger_case("PG_LEDGER_MCP-TC-UNIT-8221")
     def test_the_script_runs_as_a_program(self):
         script = Path(inspect.getfile(links))
         stdout = io.TextIOWrapper(io.BytesIO(), encoding="ascii")

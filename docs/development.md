@@ -72,10 +72,13 @@ takes: which test checks which test case, and the result of each case. A run sen
 
 | File in `build/veridger` | Written by |
 |---|---|
-| `java-manifest.ndjson` | `veridgerTestList`, from the compiled tests of all modules, whichever tests ran |
+| `java-manifest.ndjson` | `veridgerTestList`, from the compiled tests of all modules and of `build-logic`, whichever tests ran |
 | `java-results.ndjson` | `veridgerTestResults`, from the last run of each test task; run `check` on the commit first when the results stand for it |
 | `js-manifest.ndjson`, `js-results.ndjson` | `:ledger-test-adapter:repositoryScanTest`, which runs the tests of the JavaScript adapter |
 | `python-manifest.ndjson`, `python-results.ndjson` | the same task, which runs the tests of the pytest adapter |
+| `scripts-manifest.ndjson`, `scripts-results.ndjson` | the same task, which runs the tests of the Python scripts in `.github/scripts` |
+
+A test without the number of a test case fails `check`, because the ledger would never hear of its result.
 
 One command, `veridgerSend`, does the part of the transfer that needs no right to write to the ledger. It calls the installed `ledger-cli.jar`:
 

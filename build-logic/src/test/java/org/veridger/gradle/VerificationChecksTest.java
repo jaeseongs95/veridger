@@ -11,8 +11,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** How the checks of the build read the two files that they compare the resolved artifacts with. */
+@VeridgerKind("UNIT")
 class VerificationChecksTest {
 
     private static String metadata(String rule) {
@@ -24,6 +27,7 @@ class VerificationChecksTest {
                 """.formatted(rule);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8175")
     @Test
     @DisplayName("a rule by file name counts in every form that XML allows, a name without regex is taken as it is, and a rule in a comment is none")
     void theRulesByFileNameAreRead() {
@@ -40,6 +44,7 @@ class VerificationChecksTest {
                 Pattern.quote("a.jar"));
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8176")
     @ParameterizedTest
     @ValueSource(strings = {"<trust group=\"org.example\"/>", "<trust group='org.example'/>", "<trust group = 'org.example' file='a.jar'/>",
         "<trust file='a.jar' version='1'/>", "<trust/>"})
@@ -51,6 +56,7 @@ class VerificationChecksTest {
                 .hasMessageContaining("only <trust file=");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8177")
     @Test
     @DisplayName("the notices name a group only where it stands by itself, and not as the start or the end of the name of another group")
     void aGroupIsNamedByItself() {

@@ -325,23 +325,33 @@ class AdapterRepositoryContractTest {
     @Execution(ExecutionMode.CONCURRENT)
     @DisplayName("pytest adapter regression suite (adapters/pytest/tests/test_veridger_pytest.py) executes under pytest and passes cleanly")
     void pytestAdapterRegressionSuitePasses() throws Exception {
+        assertThatPytestPasses("python", "adapters/pytest/tests/test_veridger_pytest.py");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8294")
+    @Test
+    @Execution(ExecutionMode.CONCURRENT)
+    @DisplayName("the tests of the Python scripts of the workflows (.github/scripts) all name a test case and pass")
+    void scriptTestsPassAndHaveCases() throws Exception {
+        assertThatPytestPasses("scripts", ".github/scripts");
+    }
+
+    /** Runs the tests of a path of the repository with the pytest adapter, which leaves the two files of the suite. */
+    private static void assertThatPytestPasses(String suite, String tests) throws Exception {
         Path root = repoRoot();
         Optional<Path> python = findPythonWithPytest(root);
-        assertThat(python)
-                .as("python3 or python with pytest not found on PATH; required to execute adapters/pytest/tests")
-                .isPresent();
-        Path suite = root.resolve("adapters/pytest/tests/test_veridger_pytest.py");
-        Path manifest = ledgerFile("python-manifest.ndjson");
-        Path results = ledgerFile("python-results.ndjson");
+        assertThat(python).as("python3 or python with pytest not found on PATH; required to execute %s", tests).isPresent();
+        Path manifest = ledgerFile(suite + "-manifest.ndjson");
+        Path results = ledgerFile(suite + "-results.ndjson");
         ProcessBuilder pb = new ProcessBuilder(
                 python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "veridger_pytest",
-                "--veridger-manifest=" + manifest, "--veridger-results=" + results, "--veridger-suite=python",
-                "--veridger-project-root=" + root, suite.toString())
+                "--veridger-manifest=" + manifest, "--veridger-results=" + results, "--veridger-suite=" + suite,
+                "--veridger-project-root=" + root, root.resolve(tests).toString())
                 .directory(root.toFile())
                 .redirectErrorStream(true);
         ChildEnvironment.put(pb.environment(), "PYTHONPATH", root.resolve("adapters/pytest").toString());
         ProcessResult result = runToEnd(pb);
-        assertThat(result.exitCode()).as("pytest adapters/pytest failed:\n%s", result.output()).isZero();
+        assertThat(result.exitCode()).as("pytest %s failed:\n%s", tests, result.output()).isZero();
         assertEveryTestPassed(manifest, results);
     }
 
@@ -356,8 +366,9 @@ class AdapterRepositoryContractTest {
         return file;
     }
 
-    /** The adapter wrote a passing result for every test case that the tests of its own suite name. */
+    /** The adapter wrote a passing result for every test case that the tests of its own suite name, and each of them names one. */
     private static void assertEveryTestPassed(Path manifest, Path results) throws IOException {
+        assertThat(Files.readAllLines(manifest)).as("every test names a test case").noneMatch(line -> line.contains("\"case_ids\":[]"));
         assertThat(caseIds(manifest)).isNotEmpty().containsExactlyInAnyOrderElementsOf(caseIds(results));
         assertThat(Files.readAllLines(results)).filteredOn(line -> line.contains("\"kind\":\"result\""))
                 .allMatch(line -> line.contains("\"outcome\":\"PASS\""));
