@@ -4,9 +4,14 @@
 #
 # The address and the login come from the secrets of the workflow. They go into a file of the temporary folder of the job, which
 # no cache and no artifact holds, and never into an argument of a command. The later steps get the name of the file alone.
+# The index is the group of the mirror, which has the packages of this project beside those of the public index.
 set -eu
 
 if [ -z "${NEXUS_MIRROR_URL:-}" ] || [ -z "${NEXUS_MIRROR_USER:-}" ] || [ -z "${NEXUS_MIRROR_PASSWORD:-}" ]; then
+  if [ "${NEXUS_MIRROR_REQUIRED:-}" = true ]; then
+    echo "This build takes the packages of pip from the package mirror alone. Set the three secrets of the mirror." >&2
+    exit 1
+  fi
   echo "Nexus mirror secrets not configured; pip uses the upstream index."
   exit 0
 fi
@@ -49,6 +54,6 @@ hide "$password"
 
 config="$RUNNER_TEMP/pip-mirror.conf"
 umask 077
-printf '[global]\nindex-url = https://%s:%s@%s/repository/pypi-proxy/simple\n' "$user" "$password" "$address" > "$config"
+printf '[global]\nindex-url = https://%s:%s@%s/repository/pypi-group/simple\n' "$user" "$password" "$address" > "$config"
 printf 'PIP_CONFIG_FILE=%s\n' "$config" >> "$GITHUB_ENV"
 echo "Configured the Nexus mirror as the index of pip."
