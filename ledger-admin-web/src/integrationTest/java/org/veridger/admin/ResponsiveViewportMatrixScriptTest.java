@@ -1122,6 +1122,7 @@ class ResponsiveViewportMatrixScriptTest {
             assertThat(browser.evaluate("window.copiedText").asString()).as("the copied number").isEqualTo(number);
 
             String linked = "[...document.querySelectorAll('main .version-links a')].map((a) => a.textContent.trim()).join()";
+            clickOn(browser, "#case-specs-tab");
             browser.evaluate("document.getElementById('link-spec').value = " + quoted(spec));
             waitForPage(browser, () -> clickOn(browser, "form:has(#link-spec) button[type=submit]"));
             assertThat(browser.evaluate(linked).asString()).isEqualTo(spec + " - Amounts are stored as they were typed");

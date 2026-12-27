@@ -198,6 +198,14 @@ public class TestPages {
         return new PageModel(model, detail.sessions());
     }
 
+    /** The page of a case whose milestone could not be linked or unlinked: the card of the milestones opens with the refusal. */
+    PageModel refusedCaseMilestone(String id, PageModel page) {
+        PageModel detail = caseDetail(id, page, null, null, null, null);
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(detail.attributes());
+        model.put("milestoneFormFailed", true);
+        return new PageModel(model, detail.sessions());
+    }
+
     String tagStateFlashKey(TestTagState state) {
         return switch (state) {
             case ACTIVE -> "tests.tags.restored";

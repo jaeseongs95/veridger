@@ -187,8 +187,7 @@ public class TestsController {
             @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
         String caseId = caseScreens.changeCaseMilestone(owner, id, milestoneId, remove, operationKey,
-                pages.failureFrom(request, "tests-case",
-                        page -> testPages.caseDetail(id, page, null, null, null, null)));
+                pages.failureFrom(request, "tests-case", page -> testPages.refusedCaseMilestone(id, page)));
         flash.addAttribute("id", caseId);
         return FlashKeys.redirect(flash, testPages.caseMilestoneFlashKey(remove), "/tests/{id}");
     }

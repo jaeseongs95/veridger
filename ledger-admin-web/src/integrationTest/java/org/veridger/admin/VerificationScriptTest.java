@@ -337,6 +337,7 @@ class VerificationScriptTest {
                 const awm = window.awm;
                 const box = (el) => el.getBoundingClientRect();
                 const overlap = (a, b) => box(a).top < box(b).bottom && box(b).top < box(a).bottom;
+                awm.q("#verification-targets-tab").click();
                 const rows = [...document.querySelectorAll("#verification-targets li")];
                 const actions = box(awm.q(".page-header-actions"));
                 awm.done({
