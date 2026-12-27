@@ -370,6 +370,34 @@ class TestRunRepositoryTest {
         assertThat(stateOf(cases.get(2))).hasSize(1);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-NEW-g3-1")
+    @Test
+    @DisplayName("a run with more results than one list of ids holds gives every case its state and replaces every state that "
+            + "is older, and the counts of the milestone take each of them")
+    void aRunLargerThanOneListOfIds() {
+        List<String> many = IntStream.rangeClosed(1, 1201).mapToObj(n -> code + "-TC-UNIT-" + (1000 + n)).toList();
+        ctx.txVoid(() -> {
+            TestCaseRepository catalog = ctx.bean(TestCaseRepository.class);
+            catalog.insertCases(IntStream.range(0, many.size()).mapToObj(n -> new TestCaseRepository.Case(many.get(n), project, "UNIT",
+                    1001 + n, 1001 + n, "many", null, "purpose", null, null, null, null, null, null, TestCasePriority.P2, null, null,
+                    many.get(n), null, null, null, TestCaseState.ACTIVE, 0, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0)).toList());
+            catalog.linkCases(many.stream().map(id -> new TestCaseRepository.MilestoneLink(project, id, milestone, false, 0,
+                    Seed.ALICE.value(), T0)).toList());
+        });
+
+        applied(1, TestRunSource.LOCAL, 1, many.stream().map(id -> new Result(id, 1, TestOutcome.FAIL, false, 1, 10L, null))
+                .toList());
+        assertThat(runs.stateCounts(project, milestone, true)).containsExactlyInAnyOrder(
+                new StateCount(TestOutcome.FAIL, false, null, many.size()), new StateCount(null, false, null, cases.size()));
+
+        Run second = applied(2, TestRunSource.LOCAL, 2, many.stream()
+                .map(id -> new Result(id, 1, TestOutcome.PASS, false, 1, 10L, null)).toList());
+        assertThat(runs.countedStates(project, milestone).values()).hasSize(many.size()).allSatisfy(state -> {
+            assertThat(state.outcome()).isEqualTo(TestOutcome.PASS);
+            assertThat(state.lastRunId()).isEqualTo(second.id());
+        });
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9990")
     @Test
     @DisplayName("a run of CI moves the latest result of a case and leaves its latest result outside CI; a run outside CI moves both")

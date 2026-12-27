@@ -90,9 +90,15 @@ public class TestRunRepository {
             @PositiveOrZero long version) {
     }
 
+    /*
+     * The checks and lookups of one case below are scalar subqueries or laterals with a row limit: PostgreSQL does not fold them
+     * into a join, so each is a lookup by the whole primary key. A table that was just filled has no statistics of its columns,
+     * the planner takes the rows of one milestone there for a single one, and a join of it reads all of them for every case.
+     */
+
     /** The case of the row {@code %s} is linked to the milestone now. */
-    private static final String LINKED_CASE = "EXISTS (SELECT 1 FROM test_case_milestone tcm WHERE tcm.project_id = :project "
-            + "AND tcm.milestone_id = :milestone AND tcm.case_id = %s.case_id)";
+    private static final String LINKED_CASE = "(SELECT tcm.disabled_flag FROM test_case_milestone tcm "
+            + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone AND tcm.case_id = %s.case_id) IS NOT NULL";
 
     private static final String RUN_COLUMNS = "id, project_id, milestone_id, run_no, run_key, params_sha256, "
             + "environment, source, ci_subject, ci_ref, ci_commit, expected_shards, state, publish_seq, pass_count, "
@@ -105,23 +111,22 @@ public class TestRunRepository {
             + "u.published_at, u.version";
 
     /*
-     * The two statements of {@link #stateCounts}: one reads the results of every run, the other the non_ci_ columns, which leave
-     * out the runs of CI. The parts they share are written once.
+     * The statement of {@link #stateCounts} around the lookup of the state of a case: one of the two below reads the results of
+     * every run, the other the non_ci_ columns, which leave out the runs of CI.
      */
-    private static final String STATE_COUNTS_SELECT = "SELECT k.outcome, k.flaky_flag, k.flaky_pass_id, COUNT(*) FROM (SELECT ";
-    private static final String STATE_COUNTS_JOIN = "AS flaky_pass_id FROM test_case_milestone tcm "
-            + "JOIN test_case c ON c.id = tcm.case_id LEFT JOIN test_case_state s ON s.project_id = tcm.project_id "
-            + "AND s.milestone_id = tcm.milestone_id AND s.case_id = tcm.case_id AND ";
-    private static final String STATE_COUNTS_WHERE = " > tcm.linked_seq WHERE tcm.project_id = :project "
+    private static final String STATE_COUNTS_PREFIX = "SELECT k.outcome, k.flaky_flag, k.flaky_pass_id, COUNT(*) FROM (SELECT "
+            + "s.outcome AS outcome, s.flaky_flag AS flaky_flag, "
+            + "CASE WHEN s.flaky_flag = 1 AND s.outcome = :passOutcome THEN tcm.case_id END AS flaky_pass_id "
+            + "FROM test_case_milestone tcm JOIN test_case c ON c.id = tcm.case_id LEFT JOIN LATERAL (";
+    private static final String STATE_OF_CASE = "SELECT t.outcome, t.flaky_flag FROM test_case_state t "
+            + "WHERE t.project_id = tcm.project_id AND t.milestone_id = tcm.milestone_id AND t.case_id = tcm.case_id "
+            + "AND t.publish_seq > tcm.linked_seq ORDER BY t.case_id";
+    private static final String NON_CI_STATE_OF_CASE = "SELECT t.non_ci_outcome AS outcome, t.non_ci_flaky_flag AS flaky_flag "
+            + "FROM test_case_state t WHERE t.project_id = tcm.project_id AND t.milestone_id = tcm.milestone_id "
+            + "AND t.case_id = tcm.case_id AND t.non_ci_publish_seq > tcm.linked_seq ORDER BY t.case_id";
+    private static final String STATE_COUNTS_SUFFIX = ") s ON TRUE WHERE tcm.project_id = :project "
             + "AND tcm.milestone_id = :milestone AND tcm.disabled_flag = 0 AND c.state = :activeState) k "
             + "GROUP BY k.outcome, k.flaky_flag, k.flaky_pass_id";
-    private static final String STATE_COUNTS = STATE_COUNTS_SELECT + "s.outcome AS outcome, s.flaky_flag AS flaky_flag, "
-            + "CASE WHEN s.flaky_flag = 1 AND s.outcome = :passOutcome THEN tcm.case_id END " + STATE_COUNTS_JOIN
-            + "s.publish_seq" + STATE_COUNTS_WHERE;
-    private static final String NON_CI_STATE_COUNTS = STATE_COUNTS_SELECT
-            + "s.non_ci_outcome AS outcome, s.non_ci_flaky_flag AS flaky_flag, "
-            + "CASE WHEN s.non_ci_flaky_flag = 1 AND s.non_ci_outcome = :passOutcome THEN tcm.case_id END " + STATE_COUNTS_JOIN
-            + "s.non_ci_publish_seq" + STATE_COUNTS_WHERE;
 
     /**
      * The published runs that count for a linked case, all of them or without the CI runs. The two values are written into the text
@@ -542,9 +547,7 @@ public class TestRunRepository {
      * catalog are never read whole.
      */
     public Optional<String> caseNotInMilestone(String project, String milestone, String runId) {
-        List<String> found = jdbc.sql("SELECT case_id FROM test_result WHERE run_id = :run ORDER BY case_id")
-                .param("run", runId).query((rs, _) -> rs.getString(1)).list();
-        for (List<String> chunk : InLists.chunks(found, 2)) {
+        for (List<String> chunk : InLists.chunks(caseIdsOf(runId), 2)) {
             Set<String> held = new HashSet<>(jdbc.sql("SELECT tcm.case_id FROM test_case_milestone tcm "
                     + "JOIN test_case c ON c.id = tcm.case_id WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
                     + "AND tcm.case_id IN (:ids) AND tcm.disabled_flag = 0 AND c.id IN (:ids) AND c.state = :active")
@@ -556,6 +559,12 @@ public class TestRunRepository {
             }
         }
         return Optional.empty();
+    }
+
+    /** The cases that have a result in the run, in their order. */
+    private List<String> caseIdsOf(String runId) {
+        return jdbc.sql("SELECT case_id FROM test_result WHERE run_id = :run ORDER BY case_id")
+                .param("run", runId).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** How many shards of a run are recorded. */
@@ -592,13 +601,16 @@ public class TestRunRepository {
     /**
      * Moves {@code test_case_state} forward from the results of the run. Only cases that are STILL linked to the milestone take
      * part, so a case that was unlinked mid-upload leaves no orphaned state row, and the state of a later publication stays. A run
-     * of CI leaves the {@code non_ci_} columns as they are.
+     * of CI leaves the {@code non_ci_} columns as they are. The states are updated a chunk of the cases of the run at a time, so
+     * the statement reads the states of those cases and not every state of the milestone.
      */
     public void applyRun(String project, String milestone, @Valid Run run, long publishSeq, Instant at) {
         java.time.LocalDateTime when = Objects.requireNonNull(UtcTime.toDb(at));
         boolean nonCi = run.source() != TestRunSource.CI;
-        jdbc.sql(updateStates(nonCi)).param("run", run.id()).param("seq", publishSeq).param("at", when)
-                .param("project", project).param("milestone", milestone).update();
+        for (List<String> chunk : InLists.chunks(caseIdsOf(run.id()))) {
+            jdbc.sql(updateStates(nonCi)).param("run", run.id()).param("seq", publishSeq).param("at", when)
+                    .param("project", project).param("milestone", milestone).param("ids", chunk).update();
+        }
         int added = jdbc.sql(insertStates(nonCi)).param("run", run.id()).param("seq", publishSeq).param("at", when)
                 .param("project", project).param("milestone", milestone).update();
         // the first run of a large milestone writes a state row for each case, which the standings read next
@@ -612,8 +624,7 @@ public class TestRunRepository {
                 + "last_run_id = :run, publish_seq = :seq, result_at = :at"
                 + (nonCi ? ", non_ci_run_id = :run, non_ci_publish_seq = :seq, non_ci_result_at = :at" : "")
                 + " WHERE project_id = :project AND milestone_id = :milestone AND publish_seq < :seq "
-                + "AND case_id IN (SELECT r.case_id FROM test_result r WHERE r.run_id = :run) AND "
-                + LINKED_CASE.formatted("test_case_state");
+                + "AND case_id IN (:ids) AND " + LINKED_CASE.formatted("test_case_state");
     }
 
     private static String insertStates(boolean nonCi) {
@@ -623,8 +634,8 @@ public class TestRunRepository {
                 + ") SELECT :project, :milestone, r.case_id, r.outcome, r.flaky_flag, :run, :seq, :at"
                 + (nonCi ? ", r.outcome, r.flaky_flag, :run, :seq, :at" : "")
                 + " FROM test_result r WHERE r.run_id = :run AND " + LINKED_CASE.formatted("r")
-                + " AND NOT EXISTS (SELECT 1 FROM test_case_state s WHERE s.project_id = :project "
-                + "AND s.milestone_id = :milestone AND s.case_id = r.case_id)";
+                + " AND (SELECT s.publish_seq FROM test_case_state s WHERE s.project_id = :project "
+                + "AND s.milestone_id = :milestone AND s.case_id = r.case_id) IS NULL";
     }
 
     /** Runs that are still OPEN or SEALED and began before {@code before}, oldest first. */
@@ -679,7 +690,9 @@ public class TestRunRepository {
      * for each case.
      */
     public List<StateCount> stateCounts(String project, String milestone, boolean includeCi) {
-        return jdbc.sql(includeCi ? STATE_COUNTS : NON_CI_STATE_COUNTS)
+        String sql = sqlBuilder.wrapLateralLimit(STATE_COUNTS_PREFIX, includeCi ? STATE_OF_CASE : NON_CI_STATE_OF_CASE, "1",
+                STATE_COUNTS_SUFFIX);
+        return jdbc.sql(sql)
                 .param("project", project).param("milestone", milestone).param("passOutcome", TestOutcome.PASS.name())
                 .param("activeState", TestCaseState.ACTIVE.token()).query((rs, _) -> {
                     String found = rs.getString(1);
