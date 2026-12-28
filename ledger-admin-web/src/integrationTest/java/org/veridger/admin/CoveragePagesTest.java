@@ -237,6 +237,48 @@ class CoveragePagesTest {
         assertThat(back).isEqualTo("/purposes?project=" + project.project() + "&milestone=1.0.0%2Brc");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10481")
+    @Test
+    @DisplayName("a decision on a purpose that changed since the page was read is refused, and the refusal opens the purposes of the "
+            + "same project and milestone anew")
+    void anOutdatedDecisionOffersThePurposesAnew() throws Exception {
+        Seeded project = projectWithCases();
+        PurposeResult proposed = (PurposeResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                new BatchOpInput.Purpose(project.project(), "propose", null, "Owners see the latest", null, Seeds.REASON)))
+                .results().getFirst();
+        Browser browser = Browser.signedIn(mvc);
+        long version = purposes.find(proposed.id()).orElseThrow().version();
+        MultiValueMap<String, String> form = Form.of("project", project.project(), "milestone", MILESTONE, "id", proposed.id(),
+                "version", Long.toString(version + 1), "action", "confirm", "operationKey", UUID.randomUUID().toString());
+
+        String refused = browser.perform(browser.form("/purposes/decide", form, browser.csrfOf("/purposes?project=" + project.project())))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+
+        assertThat(refused).containsPattern("<a [^>]*href=\"" + Pattern.quote("/purposes?project=" + project.project() + "&amp;milestone="
+                + MILESTONE) + "\" data-spa-bypass=\"true\">Load latest</a>");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10482")
+    @Test
+    @DisplayName("guidelines that changed since the page was read are refused, and the refusal opens the guidelines anew")
+    void outdatedGuidelinesOfferThePageAnew() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/reviews/guidelines");
+        // the guidelines are one text for the whole server, so the version read is the one that the page shows now
+        Matcher shown = Pattern.compile("name=\"version\" value=\"(\\d+)\"").matcher(browser.perform(browser.get("/reviews/guidelines"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(shown.find()).isTrue();
+        String read = shown.group(1);
+        browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "first", "version", read), csrf))
+                .andExpect(status().is3xxRedirection());
+
+        String refused = browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "second", "version", read), csrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+
+        assertThat(refused).contains("second").containsPattern(
+                "<a [^>]*href=\"/reviews/guidelines\" data-spa-bypass=\"true\">Load latest</a>");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10456")
     @Test
     @DisplayName("a milestone that the chosen project does not have is said on the coverage and purposes pages, which show no "

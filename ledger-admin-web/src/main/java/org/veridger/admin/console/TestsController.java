@@ -129,7 +129,8 @@ public class TestsController {
 
     static final Map<String, String> TAG_INPUTS = Map.of("code", "code", "name", "name");
 
-    private static final Map<String, String> SPEC_INPUTS = Map.of("spec_id", "specId");
+    /** The link of a case to a specification names the specification by the path {@code id} of the link (TestLinkOperation). */
+    static final Map<String, String> SPEC_INPUTS = Map.of("id", "specId");
 
     private final TestScreens screens;
     private final TestCaseScreens caseScreens;

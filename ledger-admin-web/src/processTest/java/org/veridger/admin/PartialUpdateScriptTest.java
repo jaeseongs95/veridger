@@ -186,6 +186,45 @@ class PartialUpdateScriptTest {
         assertThat(result.at("/back/note").asString()).isEqualTo("typed");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1716")
+    @Test
+    @DisplayName("back to a page as far back as the scroll positions are kept shows it where it was left; an older one shows it from "
+            + "the top, so a long visit keeps no growing list")
+    void onlyTheNearerScrollPositionsAreKept() throws Exception {
+        JsonNode result = run(LIST, """
+                document.documentElement.dataset.viewMode = "mobile";
+                const { KEPT_POSITIONS } = await import(new URL("js/admin/navigation.js", window.location.href));
+                const visit = async (q) => {
+                  const asked = window.t.asked.length;
+                  window.t.search(q);
+                  await window.t.until(() => window.t.asked.length > asked);
+                  window.t.asked[asked].answer({ q, rows: [q] });
+                  await window.t.settled();
+                };
+                const back = async (steps) => {
+                  const asked = window.t.asked.length;
+                  window.history.go(-steps);
+                  await window.t.until(() => window.t.asked.length > asked);
+                  const q = new URLSearchParams(window.location.search).get("q") || "";
+                  window.t.asked[asked].answer({ q, rows: [q || "alpha"] });
+                  await window.t.settled();
+                  return window.scrollY;
+                };
+                window.scrollTo(0, 40);
+                await visit("first");
+                window.scrollTo(0, 30);
+                for (let n = 0; n < KEPT_POSITIONS; n++) {
+                  await visit("q" + n);
+                }
+                const kept = await back(KEPT_POSITIONS);
+                const dropped = await back(1);
+                return { kept, dropped };
+                """);
+
+        assertThat(result.get("kept").asInt()).as("the entry as far back as positions are kept").isEqualTo(30);
+        assertThat(result.get("dropped").asInt()).as("the entry before it").isZero();
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1692")
     @Test
     @DisplayName("a saved dialog replaces the rows it changed and its own form: the form beside it keeps what is typed and takes the "

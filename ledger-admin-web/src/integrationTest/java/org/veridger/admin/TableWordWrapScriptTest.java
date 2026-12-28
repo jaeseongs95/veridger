@@ -239,7 +239,10 @@ class TableWordWrapScriptTest {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
         String p = "?project=" + project.project();
-        Map<String, String> pages = rendered(List.of("/issues" + p, "/specs" + p, "/tasks" + p, "/deliverables" + p, "/history" + p));
+        // the recent changes of a record have times as the lists do
+        String task = seeds.task(project, "Recent changes of the communications handoff");
+        Map<String, String> pages = rendered(List.of("/issues" + p, "/specs" + p, "/tasks" + p, "/deliverables" + p, "/history" + p,
+                "/tests" + p, "/tasks/detail?id=" + task));
         Size laptop = new Size(1280, 800);
         for (String page : pages.keySet()) {
             JsonNode result = run(page, pages.get(page), List.of(laptop)).get(laptop);

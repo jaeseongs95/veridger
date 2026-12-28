@@ -12,6 +12,8 @@ import { returnTo, spotOf } from "./spot.js";
 
 // The code of the server's refusal of a form whose token is gone (AdminCode).
 const CSRF_REJECTED = "CSRF_REJECTED";
+// How many entries behind the current one keep their scroll position.
+export const KEPT_POSITIONS = 100;
 
 /** The code of a refusal that the server answered with, as a problem (JSON) or as its error page. */
 function refusalCode(response, text) {
@@ -79,10 +81,11 @@ export function startNavigation() {
   }
 
   // Numbers the entry that follows the current one in the history. The browser drops the entries that were ahead, so no way
-  // leads back to them and their scroll positions are dropped too.
+  // leads back to them and their scroll positions are dropped too; of the entries behind, only the nearest KEPT_POSITIONS keep
+  // theirs, so a long visit holds no growing list (an older entry shows its page from the top).
   function followingEntry() {
     for (const entry of scrollPositions.keys()) {
-      if (entry > currentEntry) { scrollPositions.delete(entry); }
+      if (entry > currentEntry || entry <= currentEntry - KEPT_POSITIONS) { scrollPositions.delete(entry); }
     }
     return ++nextEntry;
   }

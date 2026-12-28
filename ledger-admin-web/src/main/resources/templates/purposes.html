@@ -8,7 +8,7 @@
 <!--/*@thymesVar id="checks" type="java.util.List<org.veridger.application.tests.PurposeChecks.PurposeCheck>"*/-->
 <!--/*@thymesVar id="operationKey" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(#{purposes.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/purposes(project=${choice.selected()},milestone=${milestone})}">
 <th:block th:replace="~{fragments :: header('purposes')}"></th:block>
 <main id="main" class="record-page">
   <div class="page-header">
