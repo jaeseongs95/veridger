@@ -103,7 +103,7 @@ class TestJobsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10340")
     @Test
-    @DisplayName("a sync and a publication are accepted at once, the same call tells where they stand and then gets the answer, and they are done once")
+    @DisplayName("a sync and a publication are accepted at once, the same call tells where they stand and then gets the answer, and they are done once; a key that a call carried out at once answered gets that answer")
     void theSameCallGetsTheAnswer(Scenario s) {
         TestRuns.enable(s, MILESTONE);
         TestJobs jobs = s.bean(TestJobs.class);
@@ -128,6 +128,14 @@ class TestJobsTest {
 
         Expect.fails(() -> jobs.sync(author, new TestSyncCommand(call.operationKey(), s.projectId(), null, null, null, null, null,
                 null, null, call.ingestId(), "another commit", Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
+        // a key that a call carried out at once has answered gets that answer, and is no work in the background
+        TestSyncCommand atOnce = sync(s, Scenario.uuid(), manifest(s, author, file(testLine(one))));
+        TestSyncResult answeredAtOnce = s.bean(TestSyncFlow.class).sync(author, atOnce);
+        assertThat(jobs.sync(author, atOnce)).isInstanceOfSatisfying(Outcome.Answered.class, answered ->
+                assertThat(answered.result()).isEqualTo(answeredAtOnce));
+        assertThat(s.bean(TestJobRepository.class).find(new Key(author, atOnce.operationKey()))).isEmpty();
+        Expect.fails(() -> jobs.sync(author, new TestSyncCommand(atOnce.operationKey(), s.projectId(), null, null, null, null,
+                null, null, null, atOnce.ingestId(), "another commit", Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
 
         byte[] results = file(passLine(one));
         String resultsFile = sent(s, author, Objects.requireNonNull(s.bean(TestResultsFlow.class).record(author,

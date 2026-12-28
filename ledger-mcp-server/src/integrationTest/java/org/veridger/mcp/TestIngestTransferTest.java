@@ -289,6 +289,39 @@ class TestIngestTransferTest {
                 uploadOf(manifest), "background", true), "ingest_id", "is required when background is set");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10478")
+    @Test
+    @DisplayName("ledger_test_results with background=true is answered while the work waits, names the run it fills, and the same "
+            + "call sent again ends in the published run; a call without a file does not take it")
+    void theSameCallPublishesInTheBackground(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String project = scenario.projectId();
+        prepare(scenario, MILESTONE);
+        String author = scenario.actorWith("ingest", "test_upload");
+        String one = TestCaseCalls.create(session, project, "UNIT", "Acme one", "milestones", List.of(MILESTONE));
+        byte[] bytes = file(result(one, "PASS"));
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(stage(session, author, project, bytes).upload());
+        assertThat(http.post(upload.ticket(), Chunk.ofTestFile(upload.ingestId(), 0, bytes)).statusCode()).isEqualTo(200);
+
+        Map<String, Object> call = Calls.write(author, "project_id", project, "ingest_id", upload.ingestId(), "background", true);
+        WriteOutputs.TestResultsRecorded first = session.ok("ledger_test_results", call, WriteOutputs.TestResultsRecorded.class);
+        assertThat(first.status()).isNull();
+        assertThat(first.runKey()).isEqualTo("ci-1");
+        assertThat(Objects.requireNonNull(first.background()).state()).isEqualTo("WAITING");
+        assertThat(first.login()).isEqualTo("ledger_author");
+
+        WriteOutputs.TestResultsRecorded published = Awaitility.await("the end of the work").atMost(Duration.ofSeconds(30))
+                .until(() -> session.ok("ledger_test_results", call, WriteOutputs.TestResultsRecorded.class),
+                        answer -> answer.background() == null);
+        assertThat(published.status()).isEqualTo(WriteStatus.COMMITTED);
+        assertThat(published.state()).isEqualTo("PUBLISHED");
+        assertThat(published.pass()).isEqualTo(1);
+        assertThat(published.met()).isEqualTo(1);
+
+        session.refused("ledger_test_results", Calls.write(author, "project_id", project, "milestone", MILESTONE, "run_key", "ci-2",
+                "upload", Map.of("size", bytes.length, "sha256", AttachmentCalls.sha256(bytes), "format", "TEST_NDJSON"),
+                "background", true), "ingest_id", "is required when background is set");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9683")
     @Test
     @DisplayName("TCM-MCP-11: a manifest staged for the union of milestone, milestone_ids and milestones is synced by ingest_id alone into each of them once, and into no other milestone")

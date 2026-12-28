@@ -9,6 +9,8 @@ import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.ConditionalOnAttachments;
@@ -17,6 +19,8 @@ import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.database.repository.TestJobRepository.Job;
 import org.veridger.database.repository.TestJobRepository.Key;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.TestJobState;
@@ -36,6 +40,8 @@ import org.veridger.domain.value.AuthorId;
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public class TestJobs {
 
+    private static final Logger LOG = LoggerFactory.getLogger(TestJobs.class);
+
     private final TestJobSteps steps;
     private final TestManifestService manifests;
     private final TestIngestService results;
@@ -44,6 +50,8 @@ public class TestJobs {
 
     /** The calls that threads of this server carry out now. */
     private final Set<Key> carried = ConcurrentHashMap.newKeySet();
+    /** The calls that this server handed to a thread and that have not ended there: each is handed once. */
+    private final Set<Key> handed = ConcurrentHashMap.newKeySet();
 
     /** A call was accepted and stored: its work is to be carried out, on a thread of whoever hears this. */
     public record Begun(Key key) {
@@ -75,11 +83,17 @@ public class TestJobs {
     }
 
     public Outcome<TestSyncResult> sync(@Nullable String actor, TestSyncCommand command) {
+        if (steps.answeredWithoutJob(actor, command.operationKey())) {
+            return new Outcome.Answered<>(manifests.sync(actor, command));
+        }
         return outcome(steps.accept(actor, ReceiptOperation.TEST_SYNC, command, command.projectId(),
                 command.tests() == null && command.upload() == null ? command.ingestId() : null), TestSyncResult.class);
     }
 
     public Outcome<TestResultsResult> publish(@Nullable String actor, TestResultsCommand command) {
+        if (steps.answeredWithoutJob(actor, command.operationKey())) {
+            return new Outcome.Answered<>(results.publish(actor, command));
+        }
         return outcome(steps.accept(actor, ReceiptOperation.TEST_RESULTS, command, command.projectId(),
                 command.results() == null && command.upload() == null ? command.ingestId() : null), TestResultsResult.class);
     }
@@ -97,19 +111,45 @@ public class TestJobs {
         };
     }
 
-    /** Does the work of the call and keeps its answer or its refusal; nothing when it is over or somebody else does it. */
+    /**
+     * Notes that the call is handed to a thread of this server, which then calls {@link #carryOut}; false when it is handed
+     * already, so a call that waits for a free thread is not handed again and again. A caller whose thread does not take it gives
+     * it back with {@link #handBack}.
+     */
+    public boolean hand(Key key) {
+        return handed.add(key);
+    }
+
+    /** Gives back a call that no thread took. */
+    public void handBack(Key key) {
+        handed.remove(key);
+    }
+
+    /**
+     * Does the work of the call and keeps its answer or its refusal; nothing when it is over or somebody else does it. A failure
+     * that is no refusal of the ledger ends the call too, as an internal error, so that it does not stay running; the failure is
+     * logged with the key.
+     */
     public void carryOut(Key key) {
-        steps.begin(key).ifPresent(job -> {
-            carried.add(key);
-            try {
-                WriteResult answer = work(job);
-                steps.end(key, TestJobState.DONE, json.write(answer).text());
-            } catch (LedgerException refused) {
-                steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(refused)).text());
-            } finally {
-                carried.remove(key);
-            }
-        });
+        try {
+            steps.begin(key).ifPresent(job -> {
+                carried.add(key);
+                try {
+                    WriteResult answer = work(job);
+                    steps.end(key, TestJobState.DONE, json.write(answer).text());
+                } catch (LedgerException refused) {
+                    steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(refused)).text());
+                } catch (RuntimeException failed) {
+                    LOG.error("the call {} of {} failed", key.operationKey(), key.authorId(), failed);
+                    steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(
+                            new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()))).text());
+                } finally {
+                    carried.remove(key);
+                }
+            });
+        } finally {
+            handed.remove(key);
+        }
     }
 
     private WriteResult work(Job job) {
@@ -126,7 +166,7 @@ public class TestJobs {
      */
     public List<Key> left() {
         carried.forEach(steps::stillRunning);
-        return steps.left();
+        return steps.left().stream().filter(key -> !handed.contains(key)).toList();
     }
 
     /** Deletes the calls that have been over for long; answers how many. */

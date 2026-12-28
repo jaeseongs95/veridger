@@ -133,10 +133,15 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                 answered, batch == null ? null : batch::isAuthorized));
     }
 
+    /**
+     * The channel of a call that the server carries out by itself after it accepted it: the tools that let it do so are tools of
+     * authors. The progress that such a call answers names the same login ({@link TestJobSteps}).
+     */
+    static final Channel ACCEPTED = Channel.AUTHOR;
+
     /** For a call whose author was proven when it was accepted, now that it is carried out. Must be called inside a transaction. */
     final R runAccepted(AuthorId author, C command) {
-        return run(Channel.AUTHOR, command, null, (lookup, answered) -> tools.gate().admit(author, Channel.AUTHOR, lookup,
-                answered, null));
+        return run(ACCEPTED, command, null, (lookup, answered) -> tools.gate().admit(author, ACCEPTED, lookup, answered, null));
     }
 
     private R run(Channel channel, C command, @Nullable BatchBuffer batch,
