@@ -129,7 +129,10 @@ class ErrorSubjectsTest {
     @Test
     @DisplayName("the files of both languages hold a text for every phrase and subject that the code names, and no other")
     void theFilesHoldTheKeysThatTheCodeNames() throws IOException {
-        Set<String> named = new HashSet<>(ErrorSubjects.SUBJECT_KEYS.values());
+        Set<String> named = new HashSet<>();
+        for (ErrorSubjects.Subject subject : ErrorSubjects.Subject.values()) {
+            named.add(subject.key());
+        }
         for (ErrorPhrase phrase : ErrorPhrase.values()) {
             named.add(phrase.messageKey());
         }

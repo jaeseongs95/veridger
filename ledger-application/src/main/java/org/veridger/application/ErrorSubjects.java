@@ -2,11 +2,17 @@
 
 package org.veridger.application;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.AccessLevel;
+import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
@@ -19,7 +25,7 @@ import org.veridger.domain.error.ValidationReason;
 /**
  * What an error text is about, in the language of the reader. The texts of some codes begin with what was refused and which one
  * it was ("project demo not found"). The failure carries the name that the server uses, such as {@code work_rule_set}; its text
- * is the key that {@link #SUBJECT_KEYS} has for it in {@code messages/ledger-subjects}, which the message source resolves with the
+ * is the key of its {@link Subject} in {@code messages/ledger-subjects}, which the message source resolves with the
  * rest of the text.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -37,78 +43,92 @@ public final class ErrorSubjects {
             ValidationReason.HAS_NO_STATE, ValidationReason.HISTORY_KEY_UNREADABLE, ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
 
     /**
-     * The message key of each name that a subject has, the name with {@code _} for a space or {@code -}. Each key is written out,
-     * so that a key that nothing names is seen.
+     * The subjects, each with the name that the server gives it (with {@code _} for a space or {@code -}) and its message key.
+     * Each key is written out, so that a key that nothing names is seen.
      */
-    static final Map<String, String> SUBJECT_KEYS = Map.ofEntries(
-            Map.entry("adr", "subject.adr"),
-            Map.entry("adr_link", "subject.adr_link"),
-            Map.entry("arguments", "subject.arguments"),
-            Map.entry("admin_session_family", "subject.admin_session_family"),
-            Map.entry("admin_session_policy", "subject.admin_session_policy"),
-            Map.entry("attachments", "subject.attachments"),
-            Map.entry("ci_token", "subject.ci_token"),
-            Map.entry("common_code", "subject.common_code"),
-            Map.entry("criterion", "subject.criterion"),
-            Map.entry("criterion_link", "subject.criterion_link"),
-            Map.entry("default_project", "subject.default_project"),
-            Map.entry("deliverable", "subject.deliverable"),
-            Map.entry("deliverable_of", "subject.deliverable_of"),
-            Map.entry("driver_registration", "subject.driver_registration"),
-            Map.entry("grant", "subject.grant"),
-            Map.entry("grant_preset", "subject.grant_preset"),
-            Map.entry("history", "subject.history"),
-            Map.entry("host_key", "subject.host_key"),
-            Map.entry("host_key_label", "subject.host_key_label"),
-            Map.entry("issue", "subject.issue"),
-            Map.entry("issue_case", "subject.issue_case"),
-            Map.entry("issue_relation", "subject.issue_relation"),
-            Map.entry("issue_rule_link", "subject.issue_rule_link"),
-            Map.entry("issue_spec", "subject.issue_spec"),
-            Map.entry("issue_task", "subject.issue_task"),
-            Map.entry("milestone", "subject.milestone"),
-            Map.entry("oauth", "subject.oauth"),
-            Map.entry("oauth_client", "subject.oauth_client"),
-            Map.entry("oauth_setting", "subject.oauth_setting"),
-            Map.entry("oauth_signing_key", "subject.oauth_signing_key"),
-            Map.entry("oauth_token_family", "subject.oauth_token_family"),
-            Map.entry("oauth_token_policy", "subject.oauth_token_policy"),
-            Map.entry("oidc_trust", "subject.oidc_trust"),
-            Map.entry("operationKey", "subject.operationKey"),
-            Map.entry("passkey", "subject.passkey"),
-            Map.entry("project", "subject.project"),
-            Map.entry("project_attr_def", "subject.project_attr_def"),
-            Map.entry("project_attribute", "subject.project_attribute"),
-            Map.entry("project_code", "subject.project_code"),
-            Map.entry("public_key", "subject.public_key"),
-            Map.entry("rule", "subject.rule"),
-            Map.entry("rule_ack", "subject.rule_ack"),
-            Map.entry("rule_proposal", "subject.rule_proposal"),
-            Map.entry("session", "subject.session"),
-            Map.entry("session_grant", "subject.session_grant"),
-            Map.entry("spec", "subject.spec"),
-            Map.entry("spec_task", "subject.spec_task"),
-            Map.entry("task", "subject.task"),
-            Map.entry("test_case", "subject.test_case"),
-            Map.entry("test_ingest", "subject.test_ingest"),
-            Map.entry("test_plan", "subject.test_plan"),
-            Map.entry("test_run", "subject.test_run"),
-            Map.entry("test_scope", "subject.test_scope"),
-            Map.entry("test_link", "subject.test_link"),
-            Map.entry("purpose", "subject.purpose"),
-            Map.entry("review_guidelines", "subject.review_guidelines"),
-            Map.entry("item", "subject.item"),
-            Map.entry("test_tag", "subject.test_tag"),
-            Map.entry("tool", "subject.tool"),
-            Map.entry("transaction", "subject.transaction"),
-            Map.entry("verification", "subject.verification"),
-            Map.entry("work_rule", "subject.work_rule"),
-            Map.entry("work_rule_draft", "subject.work_rule_draft"),
-            Map.entry("work_rule_proposal", "subject.work_rule_proposal"),
-            Map.entry("work_rule_rev", "subject.work_rule_rev"),
-            Map.entry("work_rule_set", "subject.work_rule_set"),
-            Map.entry("work_rule_set_order", "subject.work_rule_set_order"),
-            Map.entry("work_rule_set_project", "subject.work_rule_set_project"));
+    @Getter(AccessLevel.PACKAGE)
+    @RequiredArgsConstructor
+    enum Subject {
+        ADR("adr", "subject.adr"),
+        ADR_LINK("adr_link", "subject.adr_link"),
+        ARGUMENTS("arguments", "subject.arguments"),
+        ADMIN_SESSION_FAMILY("admin_session_family", "subject.admin_session_family"),
+        ADMIN_SESSION_POLICY("admin_session_policy", "subject.admin_session_policy"),
+        ATTACHMENTS("attachments", "subject.attachments"),
+        CI_TOKEN("ci_token", "subject.ci_token"),
+        COMMON_CODE("common_code", "subject.common_code"),
+        CRITERION("criterion", "subject.criterion"),
+        CRITERION_LINK("criterion_link", "subject.criterion_link"),
+        DEFAULT_PROJECT("default_project", "subject.default_project"),
+        DELIVERABLE("deliverable", "subject.deliverable"),
+        DELIVERABLE_OF("deliverable_of", "subject.deliverable_of"),
+        DRIVER_REGISTRATION("driver_registration", "subject.driver_registration"),
+        GRANT("grant", "subject.grant"),
+        GRANT_PRESET("grant_preset", "subject.grant_preset"),
+        HISTORY("history", "subject.history"),
+        HOST_KEY("host_key", "subject.host_key"),
+        HOST_KEY_LABEL("host_key_label", "subject.host_key_label"),
+        ISSUE("issue", "subject.issue"),
+        ISSUE_CASE("issue_case", "subject.issue_case"),
+        ISSUE_RELATION("issue_relation", "subject.issue_relation"),
+        ISSUE_RULE_LINK("issue_rule_link", "subject.issue_rule_link"),
+        ISSUE_SPEC("issue_spec", "subject.issue_spec"),
+        ISSUE_TASK("issue_task", "subject.issue_task"),
+        MILESTONE("milestone", "subject.milestone"),
+        OAUTH("oauth", "subject.oauth"),
+        OAUTH_CLIENT("oauth_client", "subject.oauth_client"),
+        OAUTH_SETTING("oauth_setting", "subject.oauth_setting"),
+        OAUTH_SIGNING_KEY("oauth_signing_key", "subject.oauth_signing_key"),
+        OAUTH_TOKEN_FAMILY("oauth_token_family", "subject.oauth_token_family"),
+        OAUTH_TOKEN_POLICY("oauth_token_policy", "subject.oauth_token_policy"),
+        OIDC_TRUST("oidc_trust", "subject.oidc_trust"),
+        OPERATION_KEY("operationKey", "subject.operationKey"),
+        PASSKEY("passkey", "subject.passkey"),
+        PROJECT("project", "subject.project"),
+        PROJECT_ATTR_DEF("project_attr_def", "subject.project_attr_def"),
+        PROJECT_ATTRIBUTE("project_attribute", "subject.project_attribute"),
+        PROJECT_CODE("project_code", "subject.project_code"),
+        PUBLIC_KEY("public_key", "subject.public_key"),
+        RULE("rule", "subject.rule"),
+        RULE_ACK("rule_ack", "subject.rule_ack"),
+        RULE_PROPOSAL("rule_proposal", "subject.rule_proposal"),
+        SESSION("session", "subject.session"),
+        SESSION_GRANT("session_grant", "subject.session_grant"),
+        SPEC("spec", "subject.spec"),
+        SPEC_TASK("spec_task", "subject.spec_task"),
+        TASK("task", "subject.task"),
+        TEST_CASE("test_case", "subject.test_case"),
+        TEST_INGEST("test_ingest", "subject.test_ingest"),
+        TEST_PLAN("test_plan", "subject.test_plan"),
+        TEST_RUN("test_run", "subject.test_run"),
+        TEST_SCOPE("test_scope", "subject.test_scope"),
+        TEST_LINK("test_link", "subject.test_link"),
+        PURPOSE("purpose", "subject.purpose"),
+        REVIEW_GUIDELINES("review_guidelines", "subject.review_guidelines"),
+        ITEM("item", "subject.item"),
+        TEST_TAG("test_tag", "subject.test_tag"),
+        TOOL("tool", "subject.tool"),
+        TRANSACTION("transaction", "subject.transaction"),
+        VERIFICATION("verification", "subject.verification"),
+        WORK_RULE("work_rule", "subject.work_rule"),
+        WORK_RULE_DRAFT("work_rule_draft", "subject.work_rule_draft"),
+        WORK_RULE_PROPOSAL("work_rule_proposal", "subject.work_rule_proposal"),
+        WORK_RULE_REV("work_rule_rev", "subject.work_rule_rev"),
+        WORK_RULE_SET("work_rule_set", "subject.work_rule_set"),
+        WORK_RULE_SET_ORDER("work_rule_set_order", "subject.work_rule_set_order"),
+        WORK_RULE_SET_PROJECT("work_rule_set_project", "subject.work_rule_set_project");
+
+        private static final Map<String, Subject> BY_NAME = Arrays.stream(values())
+                .collect(Collectors.toUnmodifiableMap(Subject::serverName, Function.identity()));
+
+        private final String serverName;
+        private final String key;
+
+        /** The subject of {@code name}, the name with {@code _} for a space or {@code -}. */
+        static Optional<Subject> of(String name) {
+            return Optional.ofNullable(BY_NAME.get(name.replace(' ', '_').replace('-', '_')));
+        }
+    }
 
     /**
      * The arguments of the text of {@code code}: {@code args} as they are, except for a subject and for words of the product
@@ -142,7 +162,7 @@ public final class ErrorSubjects {
 
     /** The subject that {@code name} is, or the name as it is when no subject has it. */
     private static Object subject(String name) {
-        String key = SUBJECT_KEYS.get(name.replace(' ', '_').replace('-', '_'));
-        return key == null ? name : new DefaultMessageSourceResolvable(new String[] {key}, name);
+        return Subject.of(name).<Object>map(subject -> new DefaultMessageSourceResolvable(new String[] {subject.key()}, name))
+                .orElse(name);
     }
 }
