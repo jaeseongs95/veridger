@@ -10,20 +10,20 @@ const { Outcome } = manifest;
 
 const NO_ERROR_GIVEN = 'failed without an error (a hook, the setup or the module itself)';
 
+/** The oldest major version of Vitest that the reporter supports: it and the next one call `onTestRunEnd`. */
+const OLDEST_VITEST = 4;
+
 const FILE_NOT_FINISHED = 'the test file did not finish';
 const SUITE_NOT_FINISHED = 'the suite did not finish';
 /** The states of a test that was skipped, by its source, by a filter or by itself, and the modes that skip one. */
 const SKIPPED = new Set(['skipped', 'skip', 'todo']);
-const PASSED_STATES = new Set(['passed', 'pass']);
-const FAILED_STATES = new Set(['failed', 'fail']);
 /** The states of a file or a suite that has not run to its end; a run that is over leaves them when it was stopped or lost a worker. */
 const UNFINISHED_STATES = new Set(['pending', 'queued', 'running', 'run']);
 
 /**
- * What the reporter reads of a file, a suite or a test, whatever version of Vitest gives it: `viewOfV2` and `viewOfV3` make one,
- * and the rest of this file knows no version.
+ * What the reporter reads of a file, a suite or a test of Vitest: `viewOf` makes one.
  * @typedef {object} VitestView
- * @property {string} type `suite` (also for a file), `test`, or another type that this reporter does not know
+ * @property {string} type `suite` (also for a file) or `test`
  * @property {string} name
  * @property {string} [mode]
  * @property {string} [state]
@@ -36,29 +36,13 @@ const UNFINISHED_STATES = new Set(['pending', 'queued', 'running', 'run']);
  * @property {unknown} [meta]
  */
 
-/** @returns {VitestView} */
-function viewOfV2(task) {
-  const result = task.result || {};
-  return {
-    type: task.type === 'custom' ? 'test' : task.type,
-    name: String(task.name),
-    mode: task.mode,
-    state: result.state,
-    errors: errorList(result.errors),
-    children: errorList(task.tasks).filter(Boolean).map(viewOfV2),
-    duration: result.duration,
-    retryCount: result.retryCount,
-    meta: task.meta
-  };
-}
-
-/** A property of a Vitest 3/4 object, which is a method on some and a plain value on others. */
+/** A property of a Vitest object, which is a method on some and a plain value on others. */
 function valueOf(entity, name) {
   return typeof entity[name] === 'function' ? entity[name]() : entity[name];
 }
 
 /** @returns {VitestView} */
-function viewOfV3(entity) {
+function viewOf(entity) {
   const { mode } = entity.options || {};
   if (entity.type === 'test') {
     const result = valueOf(entity, 'result') || {};
@@ -83,7 +67,7 @@ function viewOfV3(entity) {
     mode,
     state: valueOf(entity, 'state'),
     errors: errorList(valueOf(entity, 'errors')),
-    children: Array.from(entity.children ? entity.children[Symbol.iterator]() : [], viewOfV3)
+    children: Array.from(entity.children ? entity.children[Symbol.iterator]() : [], viewOf)
   };
 }
 
@@ -98,7 +82,7 @@ function classifyVitestError(errors) {
 }
 
 /**
- * One run of a test as an attempt; Vitest has already folded its retries. A test that was not skipped and has no result (Vitest 3/4
+ * One run of a test as an attempt; Vitest has already folded its retries. A test that was not skipped and has no result (Vitest
  * calls it `pending`) was left by a run that stopped before or in it.
  * @param {VitestView} test
  * @param {boolean} isOff
@@ -106,7 +90,7 @@ function classifyVitestError(errors) {
 function attemptOf({ mode, state, errors, retryCount, isFlaky, duration, note }, isOff) {
   const retries = Number.isInteger(retryCount) && retryCount > 0 ? retryCount : 0;
   const durationMs = durationOf(duration);
-  if (PASSED_STATES.has(state)) {
+  if (state === 'passed') {
     const flaky = isFlaky || retries > 0;
     return {
       outcome: Outcome.PASS,
@@ -116,7 +100,7 @@ function attemptOf({ mode, state, errors, retryCount, isFlaky, duration, note },
       message: flaky ? classifyVitestError(errors).message : null
     };
   }
-  if (FAILED_STATES.has(state)) {
+  if (state === 'failed') {
     return { ...classifyVitestError(errors), attempts: retries + 1, durationMs };
   }
   if (isOff) {
@@ -153,38 +137,28 @@ class VeridgerVitestReporter {
     this._settings = reporterSettings(options, { tool: 'veridger-vitest-reporter', framework: 'vitest' });
     this._projectRoot = this._settings.projectRoot;
     this._recorder = null;
-    this._vitest = null;
     this._flushed = !this._settings.manifestOut && !this._settings.resultsOut;
   }
 
+  /** A version that does not call `onTestRunEnd` would leave no file and say nothing, so it is refused here, where it shows. */
   onInit(ctx) {
-    this._vitest = ctx || null;
     this._flushed = !this._settings.manifestOut && !this._settings.resultsOut;
+    if (!this._flushed && ctx && Number.parseInt(ctx.version, 10) < OLDEST_VITEST) {
+      throw new Error(`veridger-vitest-reporter: Vitest ${ctx.version} is not supported. The reporter supports Vitest 4 and 5.`);
+    }
     if (!this._projectRoot && ctx && ctx.config && ctx.config.root) {
       this._projectRoot = ctx.config.root;
     }
   }
 
   /**
-   * Vitest v1/v2 completion hook; `errors` are the errors that belong to no file (an unhandled rejection). It gets no reason, so
-   * Vitest itself says whether the run was cancelled, by a person or by `bail`.
-   */
-  onFinished(files, errors) {
-    this._recordRun(files, (file) => {
-      const view = viewOfV2(file);
-      // a file that never ran has no result at all
-      this._recordSuite({ ...view, state: view.state || 'queued' }, file.filepath || file.name, [], false);
-    }, errors, this._vitest !== null && this._vitest.isCancelling ? 'interrupted' : null);
-  }
-
-  /**
-   * Vitest v3/v4 completion hook. `reason` comes from the modules alone, so a run with unhandled errors may end as `passed`
+   * The completion hook of Vitest. `reason` comes from the modules alone, so a run with unhandled errors may end as `passed`
    * though Vitest itself exits with a failure.
    */
   onTestRunEnd(testModules, unhandledErrors, reason) {
     this._recordRun(testModules, (mod) => {
       const file = mod.moduleId || (mod.task && mod.task.filepath) || mod.relativeModuleId;
-      this._recordSuite(viewOfV3(mod), file, [], false);
+      this._recordSuite(viewOf(mod), file, [], false);
     }, unhandledErrors, reason);
   }
 
@@ -224,7 +198,7 @@ class VeridgerVitestReporter {
     if (!isOff && UNFINISHED_STATES.has(suite.state)) {
       this._recorder.addFailureAround(file, titles, { message: titles.length === 0 ? FILE_NOT_FINISHED : SUITE_NOT_FINISHED });
     }
-    if (suite.errors.length > 0 || (!hasFailed && FAILED_STATES.has(suite.state))) {
+    if (suite.errors.length > 0 || (!hasFailed && suite.state === 'failed')) {
       this._addFailure(file, titles, suite.errors, suite.duration);
       hasFailed = true;
     }
@@ -239,18 +213,8 @@ class VeridgerVitestReporter {
    */
   _recordChild(child, file, ancestors, isInOff) {
     const titles = [...ancestors, child.name];
-    if (child.type === 'suite') {
-      return this._recordSuite(child, file, titles, isInOff);
-    }
-    if (child.type === 'test') {
-      return this._recordTest(child, file, titles, isInOff || SKIPPED.has(child.mode));
-    }
-    // no test that this reporter knows: only its failure counts, for the tests beside it
-    const hasFailed = child.errors.length > 0 || FAILED_STATES.has(child.state);
-    if (hasFailed) {
-      this._addFailure(file, ancestors, child.errors, child.duration);
-    }
-    return hasFailed;
+    return child.type === 'suite' ? this._recordSuite(child, file, titles, isInOff)
+      : this._recordTest(child, file, titles, isInOff || SKIPPED.has(child.mode));
   }
 
   /**
@@ -265,7 +229,7 @@ class VeridgerVitestReporter {
     if (problem !== null) {
       this._recorder.addProblem(`${name}: ${problem}`);
     }
-    return FAILED_STATES.has(test.state) && !hasNoResult;
+    return test.state === 'failed' && !hasNoResult;
   }
 }
 

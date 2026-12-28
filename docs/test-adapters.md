@@ -300,7 +300,7 @@ java -cp path/to/ledger-test-adapter.jar \
 
 ## JavaScript and TypeScript
 
-The reporters are tested in real runs of Jest 29 and 30, Vitest 2, 3, 4 and 5, and `node:test` of Node.js 22.
+The reporters are tested in real runs of Jest 29 and 30, Vitest 4 and 5, and `node:test` of Node.js 22.
 
 The package is `@jaeseongs95/veridger-test-adapter` ([where to get it](#get-the-packages)). It has no dependencies, and its files are CommonJS, which also load in a project whose own `package.json` has `"type": "module"`. Name the file `veridger-sdk.js` when you take the functions: the discovery knows the SDK by that name, so the package has no main file.
 
@@ -370,7 +370,7 @@ Jest reports a failed `beforeAll`, `beforeEach` or `afterEach` as a failure of e
 
 ### Vitest
 
-Name the reporter by its path in `vitest.config.js` or `vitest.config.ts`. Do not import it: Vitest 2 and 3 bundle what the configuration imports, and the bundled reporter does not load.
+The adapter supports Vitest 4 and 5: with an older Vitest a reporter that is asked for a manifest or a results file stops the run with a message that names these versions. Name the reporter by its path in `vitest.config.js` or `vitest.config.ts`. Do not import it.
 
 ```js
 export default {

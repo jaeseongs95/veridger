@@ -239,18 +239,8 @@ function runJest(root, files, options, runResults) {
   });
 }
 
-/** What the Vitest reporter makes of the files of a Vitest 2 run, each with a result unless it says otherwise, as after its end. */
-function runVitest2(root, files, errors = /** @type {any} */ ([]), isCancelling = false) {
-  return reported(root, (settings) => {
-    const reporter = new VeridgerVitestReporter({ ...settings, projectRoot: undefined });
-    reporter.onInit({ config: { root }, isCancelling });
-    reporter.onFinished(files.map((file) => ({ result: { state: 'pass' }, ...file })), errors);
-    return reporter;
-  });
-}
-
-/** What the Vitest reporter makes of the modules of a Vitest 3/4 run. */
-function runVitest3(root, modules, unhandled = [], reason = 'passed') {
+/** What the Vitest reporter makes of the modules of a run. */
+function runVitest(root, modules, unhandled = [], reason = 'passed') {
   return reported(root, (settings) => {
     const reporter = new VeridgerVitestReporter({ ...settings, projectRoot: undefined });
     reporter.onInit({ config: { root } });
@@ -273,7 +263,7 @@ function nodeEvent(type, file, nesting, name, more) {
 }
 
 /**
- * The children of a Vitest 3/4 module or suite as a `TestCollection`: generator methods over the direct children
+ * The children of a Vitest module or suite as a `TestCollection`: generator methods over the direct children
  * (`tests`, `suites`) and over every level below (`allTests`, `allSuites`), with an optional state filter.
  */
 function vitestCollection(items) {
@@ -350,9 +340,9 @@ function vitestChildren(specs, parent, mod) {
 }
 
 /**
- * A test module as Vitest 3 and 4 hand it to `onTestRunEnd`: TestModule, TestSuite and TestCase objects linked both ways
+ * A test module as Vitest 4 and 5 hand it to `onTestRunEnd`: TestModule, TestSuite and TestCase objects linked both ways
  * (`parent`, `module`), whose children are TestCollections, with `result()`, `diagnostic()`, `meta()` and `errors()`
- * methods and a `fullName` joined with ' > '. Only Vitest 4 gives `relativeModuleId`.
+ * methods and a `fullName` joined with ' > '. `relativeModuleId` is there only when it is given.
  */
 function vitestModule({ moduleId, relativeModuleId, errors, state, children }) {
   const mod = {
@@ -859,8 +849,7 @@ test('the project root is a folder that no link leads to, and a file is checked 
   };
   for (const [runner, report] of Object.entries({
     jest: (settings) => new VeridgerJestReporter({ rootDir: link }, { ...settings, projectRoot: link }).onRunComplete(new Set()),
-    vitest2: (settings) => vitestAtLink(settings).onFinished([], []),
-    vitest3: (settings) => vitestAtLink(settings).onTestRunEnd([], [], 'passed'),
+    vitest: (settings) => vitestAtLink(settings).onTestRunEnd([], [], 'passed'),
     node: (settings) => writeRun(nodeReporter.collectNodeTestEvents([], { projectRoot: link }), settings)
   })) {
     const { tests, results, said, exitCode } = reported(real, report);
@@ -1074,7 +1063,7 @@ test('the Jest reporter writes the tests and the results by number, with retries
   assert.strictEqual(reporter.getLastError(), undefined);
 }));
 
-test('the Vitest reporter handles the v1/v2 onFinished and the v3/v4 onTestRunEnd', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6829', () => {
+test('the Vitest reporter records the tests, the retries and the skips of a run at its onTestRunEnd', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6829', () => {
   const root = newProject('vitest-proj');
   const file = writeFile(root, 'src/order.spec.ts', [
     "veridgerKind('E2E');",
@@ -1083,16 +1072,12 @@ test('the Vitest reporter handles the v1/v2 onFinished and the v3/v4 onTestRunEn
       .map((title, index) => `  test${title === 'skipped in source' ? '.skip' : ''}('${title}', veridgerCase('SHOP-TC-E2E-000${index + 1}', () => {}));`),
     '});'
   ]);
-  const second = runVitest2(root, [{
-    filepath: file, mode: 'run', tasks: [{ type: 'suite', name: 'Order', mode: 'run', tasks: [
-      { type: 'test', name: 'creates order', mode: 'run', meta: { tags: ['checkout'], title: 'of the project' },
-        result: { state: 'pass', duration: 9, retryCount: 0 } },
-      { type: 'test', name: 'retries payment', mode: 'run',
-        result: { state: 'pass', duration: 45, retryCount: 1, errors: [{ message: 'gateway busy ACME-I-0002' }] } },
-      { type: 'test', name: 'skipped in source', mode: 'skip', result: { state: 'skip' } },
-      { type: 'test', name: 'skipped at runtime', mode: 'run', result: { state: 'skip' } }
-    ] }]
-  }]);
+  const second = runVitest(root, [vitestModule({ moduleId: file, children: [{ suite: 'Order', children: [
+    { test: 'creates order', state: 'passed', duration: 9, meta: { tags: ['checkout'], title: 'of the project' } },
+    { test: 'retries payment', state: 'passed', duration: 45, retryCount: 1, errors: [{ message: 'gateway busy ACME-I-0002' }] },
+    { test: 'skipped in source', state: 'skipped', mode: 'skip' },
+    { test: 'skipped at runtime', state: 'skipped' }
+  ] }] })]);
   assert.strictEqual(second.header.suite, 'vitest');
   assert.deepStrictEqual(second.tests.get('src/order.spec.ts > Order > creates order'), {
     format_version: 3, kind: 'test', name: 'src/order.spec.ts > Order > creates order', case_kind: 'E2E',
@@ -1105,7 +1090,7 @@ test('the Vitest reporter handles the v1/v2 onFinished and the v3/v4 onTestRunEn
   assert.strictEqual(second.results.has('SHOP-TC-E2E-0003'), false, 'off in the source: in the manifest alone');
   assert.strictEqual(second.results.get('SHOP-TC-E2E-0004').outcome, 'SKIP');
 
-  const third = runVitest3(root, [vitestModule({ relativeModuleId: 'src/order.spec.ts', children: [{ suite: 'Order', children: [
+  const third = runVitest(root, [vitestModule({ relativeModuleId: 'src/order.spec.ts', children: [{ suite: 'Order', children: [
     { test: 'retries payment', state: 'passed', errors: [{ message: 'retry once' }], duration: 22, retryCount: 1, meta: { tags: ['e2e'] } },
     { test: 'creates order', state: 'skipped' }
   ] }] })]);
@@ -1490,6 +1475,19 @@ test('the kind is one call at the top of the file, and every other way is refuse
   assert.deepStrictEqual(discover.discoverFiles([writeFile(root, 'none.test.js', 'run();\n')], { projectRoot: root }), []);
 }));
 
+test('the Vitest reporter refuses a Vitest below 4 and names the versions it supports', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8391', () => {
+  const resultsOut = path.join(newProject('vitest-old'), 'results.ndjson');
+  for (const version of ['2.1.9', '3.2.7']) {
+    assert.throws(() => new VeridgerVitestReporter({ resultsOut }).onInit({ version, config: {} }),
+      { message: `veridger-vitest-reporter: Vitest ${version} is not supported. The reporter supports Vitest 4 and 5.` });
+  }
+  for (const version of ['4.1.12', '5.1.2']) {
+    new VeridgerVitestReporter({ resultsOut }).onInit({ version, config: {} });
+  }
+  // a reporter that is asked for no file does nothing, with any version
+  new VeridgerVitestReporter({}).onInit({ version: '3.2.7', config: {} });
+}));
+
 test('the sources of the contract vectors give the same tests in discovery and in every reporter', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6834', () => {
   const named = (tests) => Array.from(tests).map((row) => ({ name: row.name, kind: row.case_kind || row.kind, caseIds: row.case_ids || row.caseIds }));
   assert.ok(VECTORS.sources.js.length > 0);
@@ -1502,10 +1500,7 @@ test('the sources of the contract vectors give the same tests in discovery and i
     const numbers = entry.tests.flatMap((expected) => expected.caseIds);
     const runs = [
       ['jest', () => runJest(root, ran.map(([file, tests]) => [file, tests.map((titles) => jestResult(titles, 'passed'))]))],
-      ['vitest2', () => runVitest2(root, ran.map(([filepath, tests]) => ({ filepath, tasks: tests.map((titles) => titles.slice(0, -1)
-        .reduceRight((child, name) => ({ type: 'suite', name, tasks: [child] }),
-          { type: 'test', name: titles[titles.length - 1], result: { state: 'pass' } })) })))],
-      ['vitest3', () => runVitest3(root, ran.map(([moduleId, tests]) => vitestModule({ moduleId, children: tests.map((titles) => titles.slice(0, -1)
+      ['vitest', () => runVitest(root, ran.map(([moduleId, tests]) => vitestModule({ moduleId, children: tests.map((titles) => titles.slice(0, -1)
         .reduceRight((child, suite) => ({ suite, children: [child] }), { test: titles[titles.length - 1], state: 'passed' })) })))],
       ['node', () => runNodeEvents(root, ran.flatMap(([file, tests]) => tests.flatMap((titles) => [
         ...titles.map((name, nesting) => nodeEvent('start', file, nesting, name)),
@@ -1835,27 +1830,17 @@ test('a failure in a hook reaches every test around which it stands, in each rep
   assert.deepStrictEqual(outcomes(jest.results), ofFile);
   assert.strictEqual(jest.results.get(caseNo(4)).message, 'afterAll teardown failed');
 
-  const v2Tasks = [
-    { type: 'suite', name: 'Hooky', result: { state: 'fail', errors: [{ message: 'v2 afterAll boom' }] }, tasks: [
-      { type: 'test', name: 'passes leaf', result: { state: 'pass' } },
-      { type: 'test', name: 'fails leaf', result: { state: 'fail', errors: [leafFailure] } }, { type: 'test', name: 'off', mode: 'skip' }] },
-    { type: 'test', name: 'outside', result: { state: 'pass' } }
-  ];
-  const v2 = runVitest2(root, [{ filepath: file, tasks: v2Tasks }]);
-  assert.deepStrictEqual(outcomes(v2.results), ofSuite);
-  assert.strictEqual(v2.results.get(caseNo(1)).message, 'v2 afterAll boom');
-
   const children = (errors) => [
     { suite: 'Hooky', errors, children: [{ test: 'passes leaf', state: 'passed' }, { test: 'fails leaf', state: 'failed', errors: [leafFailure] },
       { test: 'off', state: 'skipped', mode: 'skip' }] },
     { test: 'outside', state: 'passed' }
   ];
-  const v3Suite = runVitest3(root, [vitestModule({ moduleId: file, children: children([{ message: 'v3 suite boom' }]) })]);
-  assert.deepStrictEqual(outcomes(v3Suite.results), ofSuite);
-  const v3Module = runVitest3(root, [vitestModule({ moduleId: file, errors: [{ message: 'v3 module boom' }], children: children([]) })]);
-  assert.deepStrictEqual(outcomes(v3Module.results), ofFile);
+  const suiteFailed = runVitest(root, [vitestModule({ moduleId: file, children: children([{ message: 'suite boom' }]) })]);
+  assert.deepStrictEqual(outcomes(suiteFailed.results), ofSuite);
+  const moduleFailed = runVitest(root, [vitestModule({ moduleId: file, errors: [{ message: 'module boom' }], children: children([]) })]);
+  assert.deepStrictEqual(outcomes(moduleFailed.results), ofFile);
   // a module that failed before any test was collected (an import error): its tests are ERRORs, not missing
-  const missing = runVitest3(root, [vitestModule({ moduleId: file, errors: [{ message: 'Cannot find module ./missing' }], children: [] })]);
+  const missing = runVitest(root, [vitestModule({ moduleId: file, errors: [{ message: 'Cannot find module ./missing' }], children: [] })]);
   assert.deepStrictEqual(outcomes(missing.results), ['ERROR', 'ERROR', null, 'ERROR']);
   assert.strictEqual(missing.tests.get('src/hooky.test.js > Hooky > off').disabled, true);
   assert.strictEqual(missing.results.get(caseNo(1)).message, 'Cannot find module ./missing');
@@ -1872,7 +1857,7 @@ test('a Vitest module, suite or run that failed outside its tests is an ERROR, w
     `describe('S', () => { test('t', veridgerCase('${caseNo(2)}', () => {})); describe('In', () => { test('t', veridgerCase('${caseNo(3)}', () => {})); }); });`
   ]);
   const outcomes = (spec, unhandled, reason) => {
-    const { results, said } = runVitest3(root, spec === null ? [] : [vitestModule({ moduleId, relativeModuleId: 'src/s.spec.js', ...spec })],
+    const { results, said } = runVitest(root, spec === null ? [] : [vitestModule({ moduleId, relativeModuleId: 'src/s.spec.js', ...spec })],
       unhandled, reason);
     return { said, rows: Array.from(results.values()).map((r) => [r.case_id, r.outcome, r.message]) };
   };
@@ -1899,30 +1884,16 @@ test('a Vitest module, suite or run that failed outside its tests is an ERROR, w
     assert.ok(message.length > 0 && !message.includes('[object'), message);
   }
 
-  // Vitest 2: a failed suite or file whose tests all passed is an ERROR; a failed test already says it
-  const v2 = (file, errors) => Array.from(runVitest2(root, [{ filepath: moduleId, ...file }], errors).results.values())
-    .map((r) => [r.case_id, r.outcome]);
-  const task = (state, more) => ({ type: 'test', name: 't', mode: 'run', result: { state, duration: 1, ...more } });
-  assert.deepStrictEqual(v2({ tasks: [task('pass')] }, [{ message: 'unhandled' }]), [[caseNo(1), 'ERROR']]);
-  assert.deepStrictEqual(v2({ tasks: [task('pass')] }, []), [[caseNo(1), 'PASS']]);
-  assert.deepStrictEqual(v2({ result: { state: 'fail' }, tasks: [task('pass')] }, []), [1, 2, 3].map((number) => [caseNo(number), 'ERROR']));
-  assert.deepStrictEqual(v2({ result: { state: 'fail', errors: [] }, tasks: [task('pass'),
-    { type: 'suite', name: 'S', result: { state: 'fail', errors: [] }, tasks: [task('fail', { errors: [] })] }] }, []),
-  [[caseNo(1), 'PASS'], [caseNo(2), 'ERROR']], 'a failure with no error is no failed assertion');
-  assert.deepStrictEqual(v2({ result: { state: 'fail', errors: [] }, tasks: [] }, []), [1, 2, 3].map((number) => [caseNo(number), 'ERROR']));
 }));
 
 test('a test that its source turns off is in the manifest alone, and one that skips while it runs keeps its result', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6845', () => {
   const root = newProject('off-or-skipped');
   const file = writeFile(root, 'a.test.js', ["veridgerKind('UNIT');", `test.skip('off', veridgerCase('${caseNo(1)}', () => {}));`,
     `test('skips', veridgerCase('${caseNo(2)}', () => {}));`, `test('hooked', veridgerCase('${caseNo(3)}', () => {}));`]);
-  const v2 = (name, mode, state) => ({ type: 'test', name, mode, result: { state } });
   const hook = { message: 'teardown boom' };
   for (const [runner, { tests, results }] of Object.entries({
     jest: runJest(root, [[file, [jestResult(['off'], 'pending'), jestResult(['skips'], 'pending'), jestResult(['hooked'], 'passed')], { testExecError: hook }]]),
-    vitest2: runVitest2(root, [{ filepath: file, result: { state: 'fail', errors: [hook] },
-      tasks: [v2('off', 'skip', 'skip'), v2('skips', 'run', 'skip'), v2('hooked', 'run', 'pass')] }]),
-    vitest3: runVitest3(root, [vitestModule({ moduleId: file, errors: [hook], children: [{ test: 'off', state: 'skipped', mode: 'skip' },
+    vitest: runVitest(root, [vitestModule({ moduleId: file, errors: [hook], children: [{ test: 'off', state: 'skipped', mode: 'skip' },
       { test: 'skips', state: 'skipped' }, { test: 'hooked', state: 'passed' }] })]),
     node: runNodeEvents(root, [nodeEvent('pass', file, 0, 'off', { skip: true }), nodeEvent('pass', file, 0, 'skips', { skip: 'no network' }),
       nodeEvent('pass', file, 0, 'hooked'), nodeEvent('fail', file, 0, file, { details: { error: hook } })])
@@ -1982,34 +1953,18 @@ test('a run that failed or was stopped never ends as one in which everything pas
 
   const silent = 'failed without an error (a hook, the setup or the module itself)';
   const children = [{ test: 'a', state: 'passed' }, { suite: 'S', children: [{ test: 'b', state: 'passed' }] }];
-  const vitest3 = (reason) => outcomes(runVitest3(root, [vitestModule({ moduleId: file, children })], [], reason));
-  assert.deepStrictEqual(vitest3('passed'), passed);
-  assert.deepStrictEqual(vitest3('interrupted'), everyTest('the run was interrupted'));
-  assert.deepStrictEqual(vitest3('failed'), everyTest(silent));
+  const vitest = (reason) => outcomes(runVitest(root, [vitestModule({ moduleId: file, children })], [], reason));
+  assert.deepStrictEqual(vitest('passed'), passed);
+  assert.deepStrictEqual(vitest('interrupted'), everyTest('the run was interrupted'));
+  assert.deepStrictEqual(vitest('failed'), everyTest(silent));
   const beside = [...children, { test: 'no number', state: 'failed', errors: [{ message: 'no' }] }];
-  const vitest3Beside = (unhandled, reason, more) => outcomes(runVitest3(root, [vitestModule({ moduleId: file, children: beside, ...more })],
+  const vitestBeside = (unhandled, reason, more) => outcomes(runVitest(root, [vitestModule({ moduleId: file, children: beside, ...more })],
     unhandled, reason));
-  assert.deepStrictEqual(vitest3Beside([], 'failed'), passed, 'the failed test without a number is all that is wrong');
-  assert.deepStrictEqual(vitest3Beside([], 'interrupted'), everyTest('the run was interrupted'));
-  assert.deepStrictEqual(vitest3Beside(new Error('one alone'), 'passed'), everyTest('one alone'));
+  assert.deepStrictEqual(vitestBeside([], 'failed'), passed, 'the failed test without a number is all that is wrong');
+  assert.deepStrictEqual(vitestBeside([], 'interrupted'), everyTest('the run was interrupted'));
+  assert.deepStrictEqual(vitestBeside(new Error('one alone'), 'passed'), everyTest('one alone'));
   const skipping = [{ test: 'a', state: 'skipped' }, { suite: 'S', children: [{ test: 'b', state: 'skipped' }] }];
-  assert.deepStrictEqual(vitest3Beside([], 'passed', { children: skipping, errors: [{ message: 'afterAll boom' }] }), everyTest('afterAll boom'));
-
-  // a task of a type that the reporter does not know fails: the tests around it are errors, and at least the whole run is
-  const task = (name) => ({ type: 'test', name, result: { state: 'pass' } });
-  const collector = (more) => ({ type: 'collector', name: 'c', result: { state: 'fail', ...more } });
-  const vitest2 = (inSuite, beside, result, ofSuite = { state: 'pass' }) => outcomes(runVitest2(root, [{ filepath: file, result, tasks: [task('a'),
-    { type: 'suite', name: 'S', result: ofSuite, tasks: [task('b'), ...inSuite] }, ...beside] }]));
-  const failed = { state: 'fail' };
-  assert.deepStrictEqual(vitest2([], [], { state: 'pass' }), passed);
-  assert.deepStrictEqual(vitest2([collector({ errors: [{ message: 'boom' }] })], [], failed, failed), ['PASS', 'ERROR: boom']);
-  assert.deepStrictEqual(vitest2([], [collector()], failed), everyTest(silent));
-  assert.deepStrictEqual(vitest2([], [{ type: 'suite', name: 'none', result: failed, tasks: [collector()] }], failed), everyTest(silent));
-
-  const emptySuite = { type: 'suite', name: 'none', result: { state: 'pass' }, tasks: [collector({ errors: [{ message: 'boom' }] })] };
-  assert.deepStrictEqual(vitest2([], [emptySuite], { state: 'pass' }), everyTest('boom'), 'a failure that reaches no test is one of the run');
-  assert.deepStrictEqual(outcomes(runVitest2(root, [{ filepath: file, result: { state: 'pass' }, tasks: [task('a'),
-    { type: 'suite', name: 'S', tasks: [task('b')] }] }], new Error('one alone'))), everyTest('one alone'));
+  assert.deepStrictEqual(vitestBeside([], 'passed', { children: skipping, errors: [{ message: 'afterAll boom' }] }), everyTest('afterAll boom'));
 
   // node:test: the suite ends in its before() hook, with no test started and no word that it is a suite
   const hookFailed = { details: { error: { failureType: 'hookFailed', message: 'before boom' } } };
@@ -2044,29 +1999,19 @@ test('a Vitest test that the run left without a result is an ERROR and never a s
   const outcomes = ({ results }) => Array.from(results.values(),
     ({ outcome, message }) => (message === undefined ? outcome : `${outcome}: ${message}`));
   const left = 'ERROR: the test did not finish';
-  const vitest3 = (states, more, reason, others = []) => outcomes(runVitest3(root, [vitestModule({ moduleId: file, ...more,
+  const vitest = (states, more, reason, others = []) => outcomes(runVitest(root, [vitestModule({ moduleId: file, ...more,
     children: states.map((state, index) => ({ test: `t${index + 1}`, state,
       errors: state === 'failed' ? [{ message: 'boom' }] : undefined })) }), ...others], [], reason));
-  assert.deepStrictEqual(vitest3(['passed', 'pending'], { errors: [{ message: 'afterAll boom' }] }, 'failed'),
+  assert.deepStrictEqual(vitest(['passed', 'pending'], { errors: [{ message: 'afterAll boom' }] }, 'failed'),
     ['ERROR: afterAll boom', left]);
-  assert.deepStrictEqual(vitest3(['failed', 'pending'], { state: 'failed' }, 'failed'), ['FAIL: boom', left]);
-  assert.deepStrictEqual(vitest3(['passed', 'pending'], {}, 'passed'), ['PASS', left]);
-  assert.deepStrictEqual(vitest3(['passed', 'skipped'], {}, 'passed'), ['PASS', 'SKIP']);
-  assert.deepStrictEqual(vitest3(['passed', 'pending'], { state: 'pending' }, 'passed'), ['ERROR: the test file did not finish', left]);
+  assert.deepStrictEqual(vitest(['failed', 'pending'], { state: 'failed' }, 'failed'), ['FAIL: boom', left]);
+  assert.deepStrictEqual(vitest(['passed', 'pending'], {}, 'passed'), ['PASS', left]);
+  assert.deepStrictEqual(vitest(['passed', 'skipped'], {}, 'passed'), ['PASS', 'SKIP']);
+  assert.deepStrictEqual(vitest(['passed', 'pending'], { state: 'pending' }, 'passed'), ['ERROR: the test file did not finish', left]);
   // `bail`: the test behind the failed one and the file behind it never ran
   const uncollected = vitestModule({ moduleId: behind, state: 'pending', children: [] });
   const bailed = ['FAIL: boom', left, 'ERROR: the test file did not finish'];
-  assert.deepStrictEqual(vitest3(['failed', 'pending'], { state: 'failed' }, 'interrupted', [uncollected]), bailed);
-
-  // Vitest 2 gives such a test and such a file no result at all, and the reporter no reason
-  const vitest2 = (results, more, others = [], isCancelling = false) => outcomes(runVitest2(root, [{ filepath: file, ...more,
-    tasks: results.map((result, index) => ({ type: 'test', name: `t${index + 1}`, mode: 'run', result })) }, ...others], [], isCancelling));
-  const [passed, failed] = [{ state: 'pass' }, { state: 'fail', errors: [{ message: 'boom' }] }];
-  assert.deepStrictEqual(vitest2([failed, undefined], { result: { state: 'fail' } }, [{ filepath: behind, tasks: [], result: undefined }],
-    true), bailed);
-  assert.deepStrictEqual(vitest2([passed, { state: 'run' }], {}), ['PASS', left]);
-  assert.deepStrictEqual(vitest2([passed, passed], {}, [], true), Array(2).fill('ERROR: the run was interrupted'));
-  assert.deepStrictEqual(vitest2([passed, passed], {}), ['PASS', 'PASS']);
+  assert.deepStrictEqual(vitest(['failed', 'pending'], { state: 'failed' }, 'interrupted', [uncollected]), bailed);
 
   // the same for a word of Jest that names no result
   const jest = (status) => outcomes(runJest(root, [[file, [jestResult(['t1'], 'passed'), jestResult(['t2'], status)]]]));
@@ -2191,37 +2136,23 @@ test('a Vitest failure counts whatever form its errors have, and a file or a sui
   const unfinishedFile = Array(2).fill('ERROR: the test file did not finish');
   const unfinishedSuite = ['PASS', 'ERROR: the suite did not finish'];
 
-  const v2 = ({ ofFile, ofSuite, ofTest, beside = [], inSuite = [{ type: 'test', name: 't2', result: { state: 'pass' } }] }) =>
-    rows(runVitest2(root, [{ filepath: file, result: { state: 'pass', ...ofFile }, tasks: [
-      { type: 'test', name: 't1', result: { state: 'pass', ...ofTest } },
-      { type: 'suite', name: 'S', result: { state: 'pass', ...ofSuite }, tasks: inSuite }, ...beside] }]));
-  assert.deepStrictEqual(v2({}), ['PASS', 'PASS']);
-  assert.deepStrictEqual(v2({ ofFile: { errors } }), both);
-  assert.deepStrictEqual(v2({ ofSuite: { errors } }), ['PASS', 'ERROR: one alone']);
-  assert.deepStrictEqual(v2({ ofFile: { state: 'fail' }, ofTest: { state: 'fail', errors } }), ['FAIL: one alone', 'PASS']);
-  for (const state of ['pass', 'fail']) {
-    assert.deepStrictEqual(v2({ beside: [{ type: 'collector', name: 'c', result: { state, errors } }] }), both, state);
-  }
-
-  const v3 = ({ ofFile, ofSuite, ofTest }) => rows(runVitest3(root, [vitestModule({ moduleId: file, ...ofFile, children: [
+  const vitest = ({ ofFile, ofSuite, ofTest }) => rows(runVitest(root, [vitestModule({ moduleId: file, ...ofFile, children: [
     { test: 't1', state: 'passed', ...ofTest }, { suite: 'S', ...ofSuite, children: [{ test: 't2', state: 'passed' }] }] })]));
-  assert.deepStrictEqual(v3({}), ['PASS', 'PASS']);
-  assert.deepStrictEqual(v3({ ofFile: { errors } }), both);
-  assert.deepStrictEqual(v3({ ofSuite: { errors } }), ['PASS', 'ERROR: one alone']);
-  assert.deepStrictEqual(v3({ ofFile: { state: 'failed' }, ofTest: { state: 'failed', errors } }), ['FAIL: one alone', 'PASS']);
+  assert.deepStrictEqual(vitest({}), ['PASS', 'PASS']);
+  assert.deepStrictEqual(vitest({ ofFile: { errors } }), both);
+  assert.deepStrictEqual(vitest({ ofSuite: { errors } }), ['PASS', 'ERROR: one alone']);
+  assert.deepStrictEqual(vitest({ ofFile: { state: 'failed' }, ofTest: { state: 'failed', errors } }), ['FAIL: one alone', 'PASS']);
 
   for (const state of ['pending', 'queued', 'running', 'run']) {
-    assert.deepStrictEqual(v2({ ofFile: { state } }), unfinishedFile, state);
-    assert.deepStrictEqual(v2({ ofSuite: { state }, inSuite: [] }), unfinishedSuite, state);
-    assert.deepStrictEqual(v3({ ofFile: { state } }), unfinishedFile, state);
-    assert.deepStrictEqual(v3({ ofSuite: { state } }), unfinishedSuite, state);
+    assert.deepStrictEqual(vitest({ ofFile: { state } }), unfinishedFile, state);
+    assert.deepStrictEqual(vitest({ ofSuite: { state } }), unfinishedSuite, state);
   }
 
   // a suite that is off turns the tests in it off, also those that the source does not show, and they are not unfinished
   for (const mode of ['skip', 'skipped', 'todo']) {
     const children = [{ test: 't1', state: 'passed' },
       { suite: 'made', mode, state: 'skipped', children: [{ test: 'x', state: 'pending' }] }];
-    const { tests, results } = runVitest3(root, [vitestModule({ moduleId: file, children })]);
+    const { tests, results } = runVitest(root, [vitestModule({ moduleId: file, children })]);
     assert.strictEqual(tests.get('a.test.js > made > x').disabled, true, mode);
     assert.deepStrictEqual(Array.from(results.values()).map((row) => row.outcome), ['PASS'], mode);
   }
@@ -2234,16 +2165,12 @@ test('a failure of a test that its source turns off has no result, explains no o
   const errors = [{ message: 'off boom' }];
   const jest = (more) => runJest(root, [[file,
     [jestResult(['off'], 'failed', { failureMessages: ['off boom'] }), jestResult(['on'], 'passed')], more]]);
-  const vitest2 = (state) => runVitest2(root, [{ filepath: file, result: { state }, tasks: [
-    { type: 'test', name: 'off', mode: 'skip', result: { state: 'fail', errors } },
-    { type: 'test', name: 'on', result: { state: 'pass' } }] }]);
-  const vitest3 = (state) => runVitest3(root, [vitestModule({ moduleId: file, state, children: [
+  const vitest = (state) => runVitest(root, [vitestModule({ moduleId: file, state, children: [
     { test: 'off', mode: 'skip', state: 'failed', errors }, { test: 'on', state: 'passed' }] })]);
   const silent = 'failed without an error (a hook, the setup or the module itself)';
   for (const [runner, { tests, results }, message] of [
     ['jest', jest({}), 'off boom'], ['jest file', jest({ failureMessage: 'suite hook exploded' }), 'suite hook exploded'],
-    ['vitest2', vitest2('pass'), 'off boom'], ['vitest2 file', vitest2('fail'), silent],
-    ['vitest3', vitest3('passed'), 'off boom'], ['vitest3 file', vitest3('failed'), silent],
+    ['vitest', vitest('passed'), 'off boom'], ['vitest file', vitest('failed'), silent],
     ['node', runNodeEvents(root, [nodeEvent('fail', file, 0, 'off', { details: { error: errors[0] } }),
       nodeEvent('pass', file, 0, 'on')]), 'off boom']
   ]) {
@@ -2347,13 +2274,11 @@ test('in a real run of node:test a failed test without a number hides neither a 
 test('the fields that earlier versions read from the meta of a Vitest test are refused, and other fields belong to the project', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6847', () => {
   const root = newProject('vitest-meta');
   const moduleId = writeFile(root, 'm.spec.js', "veridgerKind('UNIT');\ntest('t', () => {});\n");
-  const run = (meta) => runVitest3(root, [vitestModule({ moduleId, children: [{ test: 't', state: 'passed', meta }] })]);
+  const run = (meta) => runVitest(root, [vitestModule({ moduleId, children: [{ test: 't', state: 'passed', meta }] })]);
   for (const [field, meta] of [['veridger', { veridger: { kind: 'SEC' } }], ['testRef', { testRef: 'cart.adds' }]]) {
     const { tests, said, exitCode } = run(meta);
     assert.deepStrictEqual([tests, exitCode], [null, 1], field);
     assert.ok(said.includes(`m.spec.js > t: the meta field '${field}'`) && said.includes("veridgerCase('SHOP-TC-UNIT-0001'"), said);
-    const v2 = runVitest2(root, [{ filepath: moduleId, tasks: [{ type: 'test', name: 't', meta, result: { state: 'pass' } }] }]);
-    assert.deepStrictEqual([v2.tests, v2.exitCode], [null, 1], field);
   }
   assert.strictEqual(run({ title: { of: 'the project' }, tags: 'x', kind: 'any' }).tests.size, 1);
   // a run that asks for the results alone is refused the same
@@ -2368,8 +2293,8 @@ test('the fields that earlier versions read from the meta of a Vitest test are r
   assert.ok(alone.said.includes("m.spec.js > t: the meta field 'veridger'"), alone.said);
 }));
 
-test('the Vitest 3/4 reporter reads the TestModule, TestSuite and TestCase objects of both versions as static discovery names them', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6848', () => {
-  const root = newProject('vitest34-api');
+test('the Vitest reporter reads the TestModule, TestSuite and TestCase objects as static discovery names them', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6848', () => {
+  const root = newProject('vitest-api');
   const specFile = writeFile(root, 'src/cart.spec.js', [
     "veridgerKind('UNIT');",
     "describe('Cart', () => {",
@@ -2394,25 +2319,25 @@ test('the Vitest 3/4 reporter reads the TestModule, TestSuite and TestCase objec
     ] },
     { test: 'top level', state: 'failed', errors: [{ name: 'AssertionError', message: 'expected 1 to be 2' }] }
   ];
-  for (const [version, mod] of [
-    ['3', vitestModule({ moduleId: specFile, children })],
-    ['4', vitestModule({ moduleId: specFile, relativeModuleId: 'src/cart.spec.js', children })]
+  for (const [given, mod] of [
+    ['moduleId alone', vitestModule({ moduleId: specFile, children })],
+    ['with relativeModuleId', vitestModule({ moduleId: specFile, relativeModuleId: 'src/cart.spec.js', children })]
   ]) {
-    const { tests, results } = runVitest3(root, [mod]);
+    const { tests, results } = runVitest(root, [mod]);
     assert.deepStrictEqual(Array.from(tests.values()).map((row) => [row.name, row.case_ids, row.disabled === true]),
-      statics.map(({ name, caseIds, disabled }) => [name, caseIds, disabled]), version);
-    assert.ok(tests.has('src/cart.spec.js > Cart > Totals > sums > 0'), version);
+      statics.map(({ name, caseIds, disabled }) => [name, caseIds, disabled]), given);
+    assert.ok(tests.has('src/cart.spec.js > Cart > Totals > sums > 0'), given);
     assert.deepStrictEqual(results.get(caseNo(2)), {
       format_version: 3, kind: 'result', case_id: caseNo(2), outcome: 'PASS', flaky: true, attempts: 2, duration_ms: 1, message: 'once'
-    }, version);
-    assert.deepStrictEqual(Array.from(results.values()).map((r) => r.outcome), ['PASS', 'PASS', 'ERROR', 'FAIL'], version);
-    assert.strictEqual(results.has(caseNo(3)), false, version);
-    assert.strictEqual(results.get(caseNo(5)).message, 'expected 1 to be 2', version);
+    }, given);
+    assert.deepStrictEqual(Array.from(results.values()).map((r) => r.outcome), ['PASS', 'PASS', 'ERROR', 'FAIL'], given);
+    assert.strictEqual(results.has(caseNo(3)), false, given);
+    assert.strictEqual(results.get(caseNo(5)).message, 'expected 1 to be 2', given);
   }
 }));
 
 test('the rows of .each tests and suites are the parts of the test that static discovery lists, and the worst one counts', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6849', () => {
-  const root = newProject('vitest34-describe-each');
+  const root = newProject('vitest-describe-each');
   const specFile = writeFile(root, 'src/regions.spec.js', [
     "veridgerKind('INT');",
     "describe('Outer', () => {",
@@ -2427,7 +2352,7 @@ test('the rows of .each tests and suites are the parts of the test that static d
   const statics = discover.discoverFiles([specFile], { projectRoot: root, framework: 'vitest' }).map((found) => found.name);
   assert.deepStrictEqual(statics, ['src/regions.spec.js > Outer > Region %s > edge > ships > %i',
     'src/regions.spec.js > Outer > Region %s > edge > Nested > sub > routes > ok']);
-  const { tests, results } = runVitest3(root, [vitestModule({ moduleId: specFile, children: [
+  const { tests, results } = runVitest(root, [vitestModule({ moduleId: specFile, children: [
     { suite: 'Outer', children: [
       { suite: 'Region eu > edge', each: true, children: [
         { test: 'ships > 1', each: true, state: 'passed', retryCount: 1, errors: [{ name: 'AssertionError', message: 'transient' }] },
@@ -2541,11 +2466,7 @@ test('an error whose members cannot be read costs no reporter the results of the
         nodeEvent('start', file, 0, 'fails'), nodeEvent('fail', file, 0, 'fails', { details: { error: unreadable } }),
         nodeEvent('start', file, 0, 'passes'), nodeEvent('pass', file, 0, 'passes')
       ]),
-      vitest2: runVitest2(root, [{ filepath: file, tasks: [
-        { type: 'test', name: 'fails', result: { state: 'fail', errors: [unreadable] } },
-        { type: 'test', name: 'passes', result: { state: 'pass' } }
-      ] }]),
-      vitest3: runVitest3(root, [vitestModule({ moduleId: file, children: [
+      vitest: runVitest(root, [vitestModule({ moduleId: file, children: [
         { test: 'fails', state: 'failed', errors: [unreadable] }, { test: 'passes', state: 'passed' }] })])
     };
     for (const [runner, { results }] of Object.entries(runs)) {
