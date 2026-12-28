@@ -86,7 +86,11 @@ class BuildScriptRulesTest {
         assertThat(problems).isEmpty();
     }
 
-    /** What reads or changes another project than the one a script is applied to; the names and the folders of projects are free to read. */
+    /**
+     * What reads or changes another project than the one a script is applied to. Walking the projects through childProjects and
+     * reading their names and folders is free: <a href="https://docs.gradle.org/current/userguide/isolated_projects.html">Isolated
+     * Projects</a> allows the traversal and the immutable data of another project, and nothing else of it is read.
+     */
     private static final Pattern OTHER_PROJECT = Pattern.compile("\\b(?:allprojects|subprojects|evaluationDependsOn|projectsEvaluated)\\b"
             + "|\\bget(?:Allprojects|Subprojects)\\(|\\brootProject\\.(?!childProjects\\b)"
             + "|\\bgetRootProject\\(\\)\\.(?!getChildProjects\\b)"
