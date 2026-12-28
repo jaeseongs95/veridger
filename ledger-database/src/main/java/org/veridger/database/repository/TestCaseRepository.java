@@ -591,11 +591,17 @@ public class TestCaseRepository {
         return out;
     }
 
-    /** Every rename involving {@code caseId} (as old or new id), ordered chronologically. */
+    /**
+     * Every rename involving {@code caseId} (as old or new id), ordered chronologically. The two sides are two lookups, by the
+     * primary key and by the index of the new number, joined with UNION ALL: an OR of them could use neither index.
+     */
     public List<CaseAlias> aliasesByCase(String project, String caseId) {
-        return jdbc.sql("SELECT old_case_id, new_case_id, recorded_by, recorded_at FROM test_case_alias "
-                + "WHERE project_id = :project AND (old_case_id = :case OR new_case_id = :case) "
-                + "ORDER BY recorded_at, old_case_id")
+        return jdbc.sql("SELECT a.old_case_id, a.new_case_id, a.recorded_by, a.recorded_at FROM ("
+                + "SELECT old_case_id, new_case_id, recorded_by, recorded_at FROM test_case_alias "
+                + "WHERE project_id = :project AND old_case_id = :case "
+                + "UNION ALL SELECT old_case_id, new_case_id, recorded_by, recorded_at FROM test_case_alias "
+                + "WHERE project_id = :project AND new_case_id = :case AND old_case_id <> :case) a "
+                + "ORDER BY a.recorded_at, a.old_case_id")
                 .param("project", project).param("case", caseId)
                 .query((rs, _) -> new CaseAlias(rs.getString(1), rs.getString(2), rs.getString(3),
                         Objects.requireNonNull(UtcTime.read(rs, "recorded_at"))))

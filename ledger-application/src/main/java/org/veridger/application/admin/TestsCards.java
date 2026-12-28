@@ -112,16 +112,17 @@ public class TestsCards {
                 l.pattern(), l.itemText(), l.itemKey() != null && !text.keys().contains(l.itemKey()))).toList();
         List<ItemView> items = text.items();
         List<String> droppedItems = text.dropped();
-        if (entity == HistoryEntity.SPEC) {
-            return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
-                    false, linkViews, List.of(), false, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), items,
-                    droppedItems);
-        }
+        // a specification has no test scope of its own, but its completion may have been waived for its items or its coverage
         List<TestCompletionWaiverView> completionWaivers = testCompletionWaivers
                 .ofTarget(DeliverableTarget.of(entity), id).stream()
                 .map(w -> new TestCompletionWaiverView(w.historyId(), w.toState(), w.members(),
                         w.unmet(), w.reason(), w.waivedBy(), w.waivedAt()))
                 .toList();
+        if (entity == HistoryEntity.SPEC) {
+            return new TestsCardView(true, false, attrs.testGate(), false, projectId, null, null, 0, 0, 0,
+                    false, linkViews, List.of(), false, List.of(), List.of(), List.of(), completionWaivers, List.of(), List.of(), items,
+                    droppedItems);
+        }
         List<DroppedTestView> dropped = testScopeDrops.ofOwner(owner, projectId).stream().map(DroppedTestView::of).toList();
         List<AskedCaseView> asked = testGate.askedBack(owner, projectId).entrySet().stream()
                 .map(e -> new AskedCaseView(e.getKey().caseId(), e.getKey().title(), e.getKey().demandedBy(),

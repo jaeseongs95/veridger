@@ -73,6 +73,7 @@ import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneCaseView;
@@ -208,6 +209,31 @@ class AdminScreensAndServicesBoundaryTest {
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(metCard.unmetPreview()).isEmpty();
         assertThat(metCard.blocks()).isFalse();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8410")
+    @Test
+    @DisplayName("the tests card of a specification shows the waived completions of the specification, as the card of an issue or a task does")
+    void theCardOfASpecificationShowsItsWaivedCompletions() {
+        ProjectAttributeService attributes = mock(ProjectAttributeService.class);
+        TestScopeRepository testScopes = mock(TestScopeRepository.class);
+        TestCompletionWaiverRepository waivers = mock(TestCompletionWaiverRepository.class);
+        ProjectAttrDef testCasesDef = ProjectAttrDef.of(ProjectAttrDef.TEST_CASES, "테스트", "Tests",
+                AttributeFormat.FLAG, null, false, false, false, true, 1, "Y", null, 1, CodeState.ACTIVE, 1L,
+                AuthorId.OWNER, T0);
+        when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(testCasesDef),
+                List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CASES, "Y"))));
+        when(testScopes.links(any(), any())).thenReturn(List.of());
+        when(waivers.ofTarget(DeliverableTarget.SPEC, "P1-S-1")).thenReturn(List.of(new TestCompletionWaiverRepository.Waiver(7L,
+                "P1", DeliverableTarget.SPEC, "P1-S-1", "COMPLETED", "m-1", 3, 1, 1, 0, 0, 0, "items checked by hand", "claude:s1", T0)));
+        TestsCards cards = new TestsCards(attributes, testScopes, mock(TestScopeDropRepository.class), mock(TestCaseRepository.class),
+                waivers, mock(TestGate.class), mock(MilestoneRepository.class), new TestsCardItems(mock(TestItemRepository.class),
+                new RecordTexts(mock(SpecRepository.class), mock(TaskRepository.class)), mock(RecordChecks.class)));
+
+        TestsCards.TestsCardView card = Objects.requireNonNull(cards.of(HistoryEntity.SPEC, "P1-S-1", "P1"));
+
+        assertThat(card.completionWaivers()).containsExactly(
+                new TestsCards.TestCompletionWaiverView(7L, "COMPLETED", 3, 2, "items checked by hand", "claude:s1", T0));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6006")

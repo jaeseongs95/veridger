@@ -465,6 +465,13 @@
     margin-block: var(--space-3);
   }
 
+  /* the links of the cases of one record, which wrap with room between them and do not touch line to line */
+  .coverage-case-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+
   .milestone-coverage > h2 {
     margin: 0;
     font-size: 1em;
@@ -2425,6 +2432,11 @@
     min-width: 0;
   }
 
+  /* the whole path of the choice: a path has few places to break, and on a narrow screen it must still fit */
+  #attachment-storage-chosen {
+    overflow-wrap: anywhere;
+  }
+
   :is(#attachment-summary .cell-code, .deliverable-ref-row, [data-attachment-file] .cell-code) {
     align-items: baseline;
   }
@@ -2627,11 +2639,6 @@
     overflow-wrap: anywhere;
   }
 
-  .modal-dialog:has(.attachment-viewer) {
-    width: min(72rem, calc(100% - 2 * var(--space-4)));
-    max-width: none;
-  }
-
   .attachment-viewer-bar {
     display: flex;
     flex-wrap: wrap;
@@ -2747,7 +2754,7 @@
       text-decoration: none;
     }
 
-    .project-toggle-btn:not(:disabled):hover {
+    .project-toggle-btn:not(:disabled, [aria-busy="true"]):hover {
       background: var(--bg-surface-subtle);
     }
 
@@ -2875,6 +2882,5 @@
     width: 100%;
     min-height: 24rem;
     font-family: var(--font-mono), monospace;
-    font-size: var(--text-sm);
   }
 }

@@ -15,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.validation.HasVisibleText;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -49,6 +50,9 @@ public class TestCompletionWaiverRepository {
             + "member_count, not_run_count, fail_count, error_count, skip_count, unstable_count, reason, "
             + "waived_by, waived_at";
 
+    /** The states of a completion and of its verdict, which a record leaves when its work is taken up again. */
+    private static final List<String> REPORTED = List.of("RESOLVED", "COMPLETED", "VERIFIED");
+
     private final JdbcClient jdbc;
 
     /** Writes the waiver of a completion. */
@@ -70,12 +74,19 @@ public class TestCompletionWaiverRepository {
                 .param("entity", entity.name()).param("target", targetId).query((rs, _) -> row(rs)).list();
     }
 
-    /** The latest waiver of each of the issues or tasks, by id; one without a waiver is left out. */
+    /**
+     * The waiver of the completion that each of the records stands on, by id. A waiver belongs to one completion: once the record
+     * left the reported state after it (a return by a reviewer, or a move of its author), a later completion stands on its own
+     * gates, and the waiver no longer tells anything. A record without such a waiver is left out.
+     */
     public Map<String, Waiver> latestOf(DeliverableTarget entity, Collection<String> targetIds) {
         Map<String, Waiver> out = new HashMap<>();
-        InLists.read(List.copyOf(targetIds), chunk -> jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver "
-                + "WHERE target_entity = :entity AND target_id IN (:ids) ORDER BY history_id")
-                .param("entity", entity.name()).param("ids", chunk).query((rs, _) -> row(rs)).list())
+        InLists.read(List.copyOf(targetIds), chunk -> jdbc.sql("SELECT " + COLUMNS + " FROM test_completion_waiver w "
+                + "WHERE w.target_entity = :entity AND w.target_id IN (:ids) AND NOT EXISTS (SELECT 1 FROM history h "
+                + "WHERE h.entity = :entity AND h.entity_id = w.target_id AND h.id > w.history_id AND h.op = :transition "
+                + "AND h.from_state IN (:done)) ORDER BY w.history_id")
+                .param("entity", entity.name()).param("ids", chunk).param("transition", HistoryOp.TRANSITION.name())
+                .param("done", REPORTED).query((rs, _) -> row(rs)).list())
                 .forEach(w -> out.put(w.targetId(), w));
         return out;
     }

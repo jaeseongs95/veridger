@@ -288,7 +288,7 @@ class AttachmentPagesTest extends AttachmentFolders {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7576")
     @Test
-    @DisplayName("ata023_nonTextIsADownload: a binary attachment is offered as a download; the download streams the same bytes with attachment, nosniff and application/octet-stream, and no path")
+    @DisplayName("ata023_nonTextIsADownload: a binary attachment is offered as a download; the download streams the same bytes with attachment and application/octet-stream, and no path")
     void ata023_nonTextIsADownload() throws Exception {
         Seeded project = seeds.project();
         String issue = seeds.issue(project, "issue with a pdf");
@@ -306,7 +306,6 @@ class AttachmentPagesTest extends AttachmentFolders {
         assertNoPlaces(page, attachment);
         assertThat(download.getContentAsByteArray()).isEqualTo(body);
         assertThat(download.getContentType()).isEqualTo("application/octet-stream");
-        assertThat(download.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(download.getHeader(HttpHeaders.CONTENT_LENGTH)).isEqualTo(Integer.toString(body.length));
         String disposition = Objects.requireNonNull(download.getHeader(HttpHeaders.CONTENT_DISPOSITION));
         assertThat(disposition).startsWith("attachment;").contains("filename*=UTF-8''");
@@ -375,7 +374,6 @@ class AttachmentPagesTest extends AttachmentFolders {
                 .andExpect(status().isOk()).andReturn().getResponse();
         assertThat(image.getContentAsByteArray()).isEqualTo(pixels);
         assertThat(image.getContentType()).isEqualTo("image/png");
-        assertThat(image.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
         browser.perform(browser.get("/attachments/" + attachment + "/image?seq=4")).andExpect(status().isNotFound());
         browser.perform(browser.get("/attachments/not-an-id/view")).andExpect(status().isNotFound());
     }

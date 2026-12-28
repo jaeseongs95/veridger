@@ -17,6 +17,7 @@ import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestJobRepository;
@@ -30,7 +31,6 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ReceiptOperation;
-import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestJobState;
 import org.veridger.domain.value.AuthorId;
@@ -67,6 +67,7 @@ class TestJobSteps {
     private final TestIngestRepository ingests;
     private final TestRunRepository runs;
     private final TestJobRepository jobs;
+    private final ReceiptService receipts;
     private final TestIngestProperties limits;
     private final LedgerJson json;
     private final Clock clock;
@@ -88,8 +89,7 @@ class TestJobSteps {
         }
         String file = TestResultsOperation.ingestId(ingestId);
         AuthorId author = gate.verifyAuthor(actor, command.operationKey());
-        boolean ofResults = operation == ReceiptOperation.TEST_RESULTS;
-        gate.requireLive(author, new Target(project, ofResults ? Scope.TEST_UPLOAD : Scope.TEST_SYNC));
+        gate.requireLive(author, target(operation, project));
         Reason.of(command.reason());
         Key key = new Key(author.value(), operationKey.toString());
         String request = json.write(command).text();
@@ -97,7 +97,11 @@ class TestJobSteps {
         if (known.isPresent()) {
             return answer(same(known.orElseThrow(), operation, request), false);
         }
-        if (ofResults) {
+        // a key that a call answered meanwhile without a job is that call's ({@link #answeredWithoutJob})
+        if (receipts.find(author, key.operationKey()) instanceof ReceiptService.LoadedReceipt.Found) {
+            throw new ConflictException(ConflictCode.OPERATION_CONFLICT, List.of(key.operationKey()));
+        }
+        if (operation == ReceiptOperation.TEST_RESULTS) {
             files.startAccepted(author, project, file);
         } else {
             files.startManifestAccepted(author, project, file);
@@ -111,6 +115,24 @@ class TestJobSteps {
         return answer(same(winner, operation, request), false);
     }
 
+    /**
+     * Whether the key of this author answered a call that has no job: one carried out at once, or one whose job was deleted after
+     * the retention. Such a call is answered as a call carried out at once is, which replays the receipt or refuses another request.
+     * The caller has to hold the grant of the call on the project, as for the call itself.
+     */
+    @Transactional(readOnly = true)
+    public boolean answeredWithoutJob(@Nullable String actor, ReceiptOperation operation, String operationKey, String projectId) {
+        AuthorId author = gate.verifyAuthor(actor, operationKey);
+        gate.requireLive(author, target(operation, ProjectId.of(projectId)));
+        Key key = new Key(author.value(), OperationKey.parse(operationKey).toString());
+        return jobs.find(key).isEmpty() && receipts.find(author, key.operationKey()) instanceof ReceiptService.LoadedReceipt.Found;
+    }
+
+    /** What the call needs a grant for: the upload of results or the sync of the manifest, on its project. */
+    private static Target target(ReceiptOperation operation, ProjectId project) {
+        return new Target(project, operation == ReceiptOperation.TEST_RESULTS ? Scope.TEST_UPLOAD : Scope.TEST_SYNC);
+    }
+
     private static Job same(Job known, ReceiptOperation operation, String request) {
         if (known.operation() != operation || !Objects.equals(known.request(), request)) {
             throw new ConflictException(ConflictCode.OPERATION_CONFLICT, List.of(known.key().operationKey()));
@@ -118,12 +140,12 @@ class TestJobSteps {
         return known;
     }
 
+    /** The call and where it stands; a file or a run that is no longer kept leaves the run out, and the answer stays. */
     private Accepted answer(Job job, boolean first) {
-        TestIngestRepository.Ingest file = ingests.find(job.ingestId()).orElseThrow();
-        TestJobProgress.Run run = file.runId() == null ? null : runs.run(file.runId())
-                .map(r -> new TestJobProgress.Run(r.milestoneId(), r.id(), r.runKey(), r.state().name())).orElseThrow();
+        TestJobProgress.Run run = ingests.find(job.ingestId()).map(TestIngestRepository.Ingest::runId).flatMap(runs::run)
+                .map(r -> new TestJobProgress.Run(r.milestoneId(), r.id(), r.runKey(), r.state().name())).orElse(null);
         return new Accepted(job, new TestJobProgress(job.projectId(), job.ingestId(), run, job.key().authorId(),
-                Channel.AUTHOR.login(), job.state(), job.acceptedAt(), job.startedAt()), first);
+                WriteOperation.ACCEPTED.login(), job.state(), job.acceptedAt(), job.startedAt()), first);
     }
 
     /** Begins a call that waits or was cut off; none when another thread or server carries it out, or it is over. */

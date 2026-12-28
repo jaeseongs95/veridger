@@ -116,7 +116,9 @@ public class TestGate {
         Map<String, TestStanding> standing = standingsOf(owner, project.value(), milestone);
         boolean left = milestones.milestonesForItem(project.value(), entity, id).stream()
                 .noneMatch(m -> Objects.equals(m.id(), milestone));
-        return new Status(required, milestone, TestTally.of(standing.values()), notMet(askedBack, standing),
+        // a case asked back is met only in the milestone of the work: the results of a milestone it left do not bring it back,
+        // whether the test gate of the project is on or off
+        return new Status(required, milestone, TestTally.of(standing.values()), left ? askedBack : notMet(askedBack, standing),
                 outside(owner, project.value(), milestone, links, standing.keySet()), left);
     }
 
@@ -161,8 +163,10 @@ public class TestGate {
             return Map.of();
         }
         List<TestScopeRepository.Link> links = scopes.links(project, owner);
-        Map<String, TestStanding> standing = links.isEmpty() ? Map.of()
-                : standingsOf(owner, project, Objects.requireNonNull(links.getFirst().milestoneId()));
+        String milestone = links.isEmpty() ? null : Objects.requireNonNull(links.getFirst().milestoneId());
+        boolean left = milestone != null && milestones.milestonesForItem(project, HistoryEntity.valueOf(owner.entity()), owner.id())
+                .stream().noneMatch(m -> Objects.equals(m.id(), milestone));
+        Map<String, TestStanding> standing = milestone == null || left ? Map.of() : standingsOf(owner, project, milestone);
         List<String> missing = notMet(asked.stream().map(TestCaseDemandRepository.Demand::caseId).toList(), standing);
         Map<TestCaseDemandRepository.Demand, Boolean> out = new LinkedHashMap<>();
         asked.forEach(d -> out.put(d, !missing.contains(d.caseId())));

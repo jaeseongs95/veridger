@@ -99,17 +99,16 @@ class BoundariesAndExceptionsTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-1722")
     @Test
-    @DisplayName("JNA is used only by the package-private boundary classes WindowsAccountNames, WindowsPinnedDirectory, WindowsProcessExit and WindowsIsolatedProcess, reached only by WellKnownAccounts, PinnedDirectory, ProcessRelease and ResidentLauncher respectively, and the foreign function API is absent")
+    @DisplayName("JNA is used only by the package-private boundary classes WindowsAccountNames, WindowsPinnedDirectory and WindowsIsolatedProcess, reached only by WellKnownAccounts, PinnedDirectory and ResidentLauncher respectively, and the foreign function API is absent")
     void theOperatingSystemIsCalledFromOneBoundaryClass() {
         String accountBoundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
         String pinnedBoundary = "org\\.veridger\\.files\\.WindowsPinnedDirectory(\\$.*)?";
-        String exitBoundary = "org\\.veridger\\.files\\.WindowsProcessExit(\\$.*)?";
         String processBoundary = "org\\.veridger\\.hookclient\\.WindowsIsolatedProcess(\\$.*)?";
         noClasses()
                 .should().dependOnClassesThat().resideInAnyPackage("java.lang.foreign..", "jdk.internal.foreign..")
                 .check(ALL_MAIN);
         noClasses().that().haveNameNotMatching(accountBoundary).and().haveNameNotMatching(pinnedBoundary)
-                .and().haveNameNotMatching(exitBoundary).and().haveNameNotMatching(processBoundary)
+                .and().haveNameNotMatching(processBoundary)
                 .should().dependOnClassesThat().resideInAPackage("com.sun.jna..")
                 .check(ALL_MAIN);
         noClasses().that().haveNameNotMatching(accountBoundary)
@@ -118,9 +117,6 @@ class BoundariesAndExceptionsTest {
         noClasses().that().haveNameNotMatching(pinnedBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.files.PinnedDirectory")
                 .should().dependOnClassesThat().haveNameMatching(pinnedBoundary).check(ALL_MAIN);
-        noClasses().that().haveNameNotMatching(exitBoundary)
-                .and().doNotHaveFullyQualifiedName("org.veridger.files.ProcessRelease")
-                .should().dependOnClassesThat().haveNameMatching(exitBoundary).check(ALL_MAIN);
         noClasses().that().haveNameNotMatching(processBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.hookclient.ResidentLauncher")
                 .should().dependOnClassesThat().haveNameMatching(processBoundary).check(ALL_MAIN);

@@ -6,7 +6,6 @@
 // test belong now. It changes nothing. A place counts UTF-16 units from the start of the text, without a byte order mark; in the
 // text of an edit, $KIND and $CASE stand for the kind and the number.
 
-const fs = require('node:fs');
 const path = require('node:path');
 const manifest = require('./veridger-manifest.js');
 const {
@@ -316,7 +315,12 @@ function readOptions(argv) {
 function givenFile(rawPath, label) {
   const file = manifest.validateSafePath(rawPath, label);
   manifest.rejectLinksAlongPath(file);
-  if (!fs.statSync(file).isFile()) {
+  // the entry itself, not what a link that appeared since would lead to; a missing file is said as one that is not there
+  const entry = manifest.lstatOrNull(file);
+  if (entry === null) {
+    throw new Error(`${label} does not exist: ${JSON.stringify(rawPath)}`);
+  }
+  if (!entry.isFile()) {
     throw new Error(`${label} is not a file: ${JSON.stringify(rawPath)}`);
   }
   return file;

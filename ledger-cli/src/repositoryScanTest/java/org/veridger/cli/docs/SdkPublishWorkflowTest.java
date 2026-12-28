@@ -48,7 +48,7 @@ class SdkPublishWorkflowTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8312")
     @Test
-    @DisplayName("SDK-01 the workflow that uploads the test SDKs starts when a release is published, takes only files that the release key signed, holds no signing key and gives every registry a job of its own")
+    @DisplayName("SDK-01 the workflow that uploads the test SDKs starts when a release is published, takes only files that the release key signed with the key that all six scripts pin, holds no signing key, gives every registry a job of its own in the Environment of the releases on the commit that it verified, and uploads to the mirror with a login of its own")
     void theSignedPackagesOfAPublishedReleaseAreUploaded() {
         // YAML 1.1 reads the key "on" as true
         Map<?, ?> events = map(root().get(Boolean.TRUE));
@@ -61,8 +61,12 @@ class SdkPublishWorkflowTest {
         Map<?, ?> take = job("take");
         assertThat(take.get("permissions")).isEqualTo(Map.of("contents", "read"));
         assertThat(take.get("if")).isEqualTo("github.event_name == 'release' || github.ref == 'refs/heads/main'");
-        assertThat(commands(take)).containsSubsequence("git merge-base --is-ancestor HEAD origin/main", "gh release download",
-                "ssh-keygen -Y verify", "\"# veridger-release $TAG\"", "sha256sum \"$packages/$name\"");
+        assertThat(commands(take)).containsSubsequence("git merge-base --is-ancestor HEAD origin/main",
+                "echo \"commit=$(git rev-parse HEAD)\" >> \"$GITHUB_OUTPUT\"", "gh release download",
+                "for script in deploy/install-hook.sh deploy/veridger-updater.sh",
+                "for script in deploy/install.cmd deploy/install-hook.cmd deploy/veridger-updater.cmd", "ssh-keygen -Y verify",
+                "\"# veridger-release $TAG\"", "sha256sum \"$packages/$name\"");
+        assertThat(map(take.get("outputs"))).isEqualTo(Map.of("commit", "${{ steps.commit.outputs.commit }}"));
 
         assertThat(job("github-packages").get("permissions")).isEqualTo(Map.of("contents", "read", "packages", "write"));
         assertThat(job("package-mirror").get("permissions")).isEqualTo(Map.of("contents", "read"));
@@ -74,10 +78,21 @@ class SdkPublishWorkflowTest {
             assertThat(map(upload.get("strategy"))).as("%s: one failed upload stops no other", name)
                     .isEqualTo(Map.of("fail-fast", false, "matrix", Map.of("package", kinds)));
             assertThat(upload.toString()).as(name).contains("name=sdk-packages").doesNotContain("gh release");
+            assertThat(upload.get("environment")).as("%s uploads only in the Environment of the releases", name)
+                    .isEqualTo("release");
+            List<Map<?, ?>> steps = ((List<?>) upload.get("steps")).stream().<Map<?, ?>>map(SdkPublishWorkflowTest::map).toList();
+            // a tag that is moved after the first job verified it changes nothing of the upload
+            assertThat(steps.stream().filter(step -> String.valueOf(step.get("uses")).startsWith("actions/checkout@"))
+                    .map(step -> String.valueOf(map(step.get("with")).get("ref")))).as(name)
+                    .containsExactly("${{ needs.take.outputs.commit }}");
+            assertThat(steps.stream().map(step -> String.valueOf(step.get("uses")))
+                    .filter(uses -> uses.startsWith("actions/setup-node@"))).as(name)
+                    .singleElement().asString().matches("actions/setup-node@[0-9a-f]{40}");
         });
 
+        // the login that uploads to the mirror is not the one that reads it in every other workflow
         assertThat(SECRET.matcher(job("package-mirror").toString()).results().map(secret -> secret.group(1)))
-                .containsExactlyInAnyOrder("NEXUS_MIRROR_URL", "NEXUS_MIRROR_USER", "NEXUS_MIRROR_PASSWORD");
+                .containsExactlyInAnyOrder("NEXUS_MIRROR_URL", "NEXUS_PUBLISH_USER", "NEXUS_PUBLISH_PASSWORD");
         assertThat(SECRET.matcher(WORKFLOW).results().count()).as("no other job has a secret").isEqualTo(3);
     }
 }

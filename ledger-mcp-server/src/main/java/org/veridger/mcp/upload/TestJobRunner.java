@@ -30,15 +30,21 @@ public class TestJobRunner {
     /** Has a call carried out that was just accepted. */
     @EventListener
     public void begin(TestJobs.Begun accepted) {
-        jobs.ifAvailable(service -> executor.execute(() -> service.carryOut(accepted.key())));
+        jobs.ifAvailable(service -> service.handTo(executor, accepted.key()));
     }
 
-    /** Takes up the calls that nobody carries out and deletes those that have been over for long. */
+    /**
+     * Takes up the calls that nobody carries out and deletes those that have been over for long; a failure of the one does not
+     * keep the other from being done.
+     */
     @Scheduled(fixedDelay = 1, timeUnit = TimeUnit.MINUTES)
     public void takeUp() {
         jobs.ifAvailable(service -> {
-            service.left().forEach(key -> executor.execute(() -> service.carryOut(key)));
-            service.purge();
+            try {
+                service.left().forEach(key -> service.handTo(executor, key));
+            } finally {
+                service.purge();
+            }
         });
     }
 }

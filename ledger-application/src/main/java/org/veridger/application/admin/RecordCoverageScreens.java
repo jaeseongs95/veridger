@@ -49,7 +49,7 @@ public class RecordCoverageScreens {
      * One entry of the list behind a count: the record it belongs to, and the test case or else the text it is, with the state of
      * a record that is left out, and the newest published result of a case.
      */
-    public record Entry(String record, @Nullable String caseId, String text, String state,
+    public record Entry(String record, String entity, @Nullable String caseId, String text, String state,
             RecordEvidence.@Nullable LastResult last) {
     }
 
@@ -101,31 +101,31 @@ public class RecordCoverageScreens {
         Map<String, RecordEvidence.LastResult> last = evidence.lastResultsOf(project,
                 entries.stream().map(Entry::caseId).filter(Objects::nonNull).distinct().toList());
         return entries.stream().map(e -> e.caseId() == null ? e
-                : new Entry(e.record(), e.caseId(), e.text(), e.state(), last.get(e.caseId()))).toList();
+                : new Entry(e.record(), e.entity(), e.caseId(), e.text(), e.state(), last.get(e.caseId()))).toList();
     }
 
     /** What the count {@code listing} of one kind is made of, of one record or of all of them. */
     private static Stream<Entry> entries(RecordChecks.OfKind of, Listing listing, @Nullable String record) {
         if (listing == Listing.LEFT_OUT) {
-            return of.left().stream().map(left -> new Entry(left.id(), null, left.title(), left.state(), null));
+            return of.left().stream().map(left -> new Entry(left.id(), of.kind().token(), null, left.title(), left.state(), null));
         }
         return of.rows().stream().filter(r -> record == null || Objects.equals(r.id(), record))
                 .flatMap(r -> switch (listing) {
-                    case RETURNED_RESULTS -> cases(r, r.behind().returnedResults());
-                    case CASES -> cases(r, r.behind().cases());
-                    case CASES_LEFT_OUT -> cases(r, r.behind().casesLeftOut());
-                    case ITEMS_WITHOUT_CASE -> texts(r, r.behind().itemsWithoutCase());
-                    case RECHECK -> texts(r, r.behind().recheck());
-                    case DROPPED_ITEMS -> texts(r, r.behind().droppedItems());
+                    case RETURNED_RESULTS -> cases(of, r, r.behind().returnedResults());
+                    case CASES -> cases(of, r, r.behind().cases());
+                    case CASES_LEFT_OUT -> cases(of, r, r.behind().casesLeftOut());
+                    case ITEMS_WITHOUT_CASE -> texts(of, r, r.behind().itemsWithoutCase());
+                    case RECHECK -> texts(of, r, r.behind().recheck());
+                    case DROPPED_ITEMS -> texts(of, r, r.behind().droppedItems());
                     case LEFT_OUT -> throw new IllegalStateException("the records that are left out have no row");
                 });
     }
 
-    private static Stream<Entry> cases(RecordChecks.Row row, List<String> caseIds) {
-        return caseIds.stream().map(caseId -> new Entry(row.id(), caseId, "", "", null));
+    private static Stream<Entry> cases(RecordChecks.OfKind of, RecordChecks.Row row, List<String> caseIds) {
+        return caseIds.stream().map(caseId -> new Entry(row.id(), of.kind().token(), caseId, "", "", null));
     }
 
-    private static Stream<Entry> texts(RecordChecks.Row row, List<String> texts) {
-        return texts.stream().map(text -> new Entry(row.id(), null, text, "", null));
+    private static Stream<Entry> texts(RecordChecks.OfKind of, RecordChecks.Row row, List<String> texts) {
+        return texts.stream().map(text -> new Entry(row.id(), of.kind().token(), null, text, "", null));
     }
 }

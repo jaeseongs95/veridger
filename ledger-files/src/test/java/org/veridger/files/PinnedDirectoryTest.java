@@ -299,6 +299,19 @@ class PinnedDirectoryTest {
         })).isInstanceOf(IllegalStateException.class);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8421")
+    @Test
+    @DisplayName("a final path whose length the system gives above the range of an int refuses the folder with an I/O error")
+    void aFinalPathLengthBeyondAnIntIsRefused() {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.finalPathAnswer = -1;
+        assertThatThrownBy(() -> {
+            try (var _ = WindowsPinnedDirectory.open(fake, STAGED)) {
+                throw new AssertionError("the folder was opened");
+            }
+        }).isInstanceOf(IOException.class).hasMessageContaining("no length that a path can have");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-7217")
     @Test
     @DisplayName("a file that has another name is refused by its open handle: read, moved, replaced, deleted and asked for as a file, "
@@ -1023,6 +1036,8 @@ class PinnedDirectoryTest {
         @Nullable Integer probeVolumeSerial;
         @Nullable Integer probeAttributes;
         @Nullable String probeFinalPath;
+        /** What GetFinalPathNameByHandleW answers instead of a path, when it is set. */
+        @Nullable Integer finalPathAnswer;
 
         FakeKernel32() {
             addDirectory("\\\\?\\C:\\", "\\\\?\\C:\\", 1);
@@ -1106,6 +1121,9 @@ class PinnedDirectoryTest {
             if (state == null) {
                 Native.setLastError(6);
                 return 0;
+            }
+            if (finalPathAnswer != null) {
+                return finalPathAnswer;
             }
             Entry entry = entries.get(state.key);
             String path = state.probe && probeFinalPath != null ? probeFinalPath : entry.finalPath;

@@ -8,7 +8,7 @@
 <!--/*@thymesVar id="checks" type="java.util.List<org.veridger.application.tests.PurposeChecks.PurposeCheck>"*/-->
 <!--/*@thymesVar id="operationKey" type="java.lang.String"*/-->
 <head th:replace="~{fragments :: head(#{purposes.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/purposes(project=${choice.selected()},milestone=${milestone})}">
 <th:block th:replace="~{fragments :: header('purposes')}"></th:block>
 <main id="main" class="record-page">
   <div class="page-header">
@@ -81,7 +81,7 @@
               <li th:each="e : ${c.endToEnd()}">
                 <a class="cell-id" th:href="@{/tests/{id}(id=${e.caseId()})}" th:text="${e.caseId()}">TC</a>
                 <span th:text="${e.bypass()} ? #{purposes.flow.bypass} : #{purposes.flow.main}">Flow that must work</span>
-                <span th:text="${e.standing() == null} ? #{purposes.case.outside} : ${e.standing().token()}">MET</span>
+                <span th:text="${e.standing() == null} ? #{purposes.case.outside} : ${@labels.testStanding(e.standing().token())}">MET</span>
                 <span th:if="${e.commit() != null}" class="cell-id" th:text="${#strings.abbreviate(e.commit(), 12)}">abc</span>
                 <th:block th:if="${e.at() != null}"><time th:replace="~{fragments :: time(${e.at()})}">t</time></th:block>
                 <span th:if="${e.otherCommit()}" class="badge badge-neutral" th:text="#{purposes.case.otherCommit}">Other commit</span>
@@ -146,8 +146,10 @@
               <input type="hidden" name="version" th:value="${p.version()}">
               <input type="hidden" name="milestone" th:value="${milestone}">
               <input type="hidden" name="operationKey" th:value="${operationKey + '-' + p.id()}">
-              <button type="submit" name="action" value="confirm" th:text="#{purposes.action.confirm}">Confirm</button>
-              <button type="submit" name="action" value="refuse" class="secondary" th:text="#{purposes.action.refuse}">Refuse</button>
+              <button type="submit" name="action" value="confirm" th:text="#{purposes.action.confirm}"
+                      th:attr="aria-label=#{purposes.action.confirmNamed(${p.id()})}">Confirm</button>
+              <button type="submit" name="action" value="refuse" class="secondary" th:text="#{purposes.action.refuse}"
+                      th:attr="aria-label=#{purposes.action.refuseNamed(${p.id()})}">Refuse</button>
             </form>
             <form th:if="${p.state().name() == 'CONFIRMED' and p.proposedText() == null}" method="post"
                   th:action="@{/purposes/decide}" class="form-actions"
@@ -157,7 +159,8 @@
               <input type="hidden" name="version" th:value="${p.version()}">
               <input type="hidden" name="milestone" th:value="${milestone}">
               <input type="hidden" name="operationKey" th:value="${operationKey + '-' + p.id()}">
-              <button type="submit" name="action" value="retire" class="secondary danger" th:text="#{purposes.action.retire}">Retire</button>
+              <button type="submit" name="action" value="retire" class="secondary danger-outline" th:text="#{purposes.action.retire}"
+                      th:attr="aria-label=#{purposes.action.retireNamed(${p.id()})}">Retire</button>
             </form>
           </td>
         </tr>

@@ -342,6 +342,19 @@
     font-size: var(--text-base);
   }
 
+  /* the file choice is drawn like the other fields: the size of their text, and a button as tall as a field */
+  input[type="file"] {
+    font-family: var(--font-sans), sans-serif;
+    font-size: var(--text-base);
+    max-width: 100%;
+  }
+
+  input[type="file"]::file-selector-button {
+    font: inherit;
+    min-height: var(--control-h);
+    margin-inline-end: var(--space-2);
+  }
+
   input[type="checkbox"],
   input[type="radio"] {
     width: 20px;
@@ -2223,58 +2236,25 @@
     max-width: 100%;
   }
 
-  /* in its dialog a card is the content of the dialog: no box of its own, and its title is the one of the dialog */
-  @media (scripting: enabled) {
-    .card-dialog .modal-body > .card {
-      margin: 0;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      box-shadow: none;
-    }
-
-    .card-dialog .modal-body > .card > h2,
-    .card-dialog .modal-body > .card > .card-header > h2 {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      margin: -1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
+  /* in its dialog, which only the script opens, a card is the content of the dialog: no box of its own, and its title is the one
+     of the dialog. Without the script the dialog is never open and the card keeps both (no-script.css). */
+  dialog.card-dialog[open] .modal-body > .card {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
-  /* without the script nothing opens a dialog: the cards follow the main content, and their buttons are left out */
-  @media (scripting: none) {
-    .card-button,
-    .card-dialog .modal-header,
-    .card-dialog [data-modal-close] {
-      display: none;
-    }
-
-    main dialog.modal-dialog.card-dialog {
-      display: block;
-      position: static;
-      width: auto;
-      max-width: none;
-      height: auto;
-      max-height: none;
-      margin: 0;
-      border: 0;
-      background: transparent;
-      box-shadow: none;
-      overflow: visible;
-    }
-
-    .card-dialog .modal-body {
-      padding: 0;
-      overflow: visible;
-    }
-
-    .card-dialog .modal-body > .card {
-      margin-bottom: 0;
-    }
+  dialog.card-dialog[open] .modal-body > .card > h2,
+  dialog.card-dialog[open] .modal-body > .card > .card-header > h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   [role="tabpanel"] {
@@ -2543,6 +2523,12 @@
 
     dialog.modal-dialog.modal-dialog-wide {
       width: min(800px, calc(100% - 2rem));
+    }
+
+    /* the viewer of an attachment is wider than the others; on a phone it is the full-screen dialog of every other one */
+    dialog.modal-dialog:has(.attachment-viewer) {
+      width: min(72rem, calc(100% - 2 * var(--space-4)));
+      max-width: none;
     }
 
     .modal-header {

@@ -23,7 +23,7 @@
 // digits and '.' is written as ~ and its four hexadecimal digits, and of two names that differ only in the case of letters
 // the second one ends in ~2, so two tasks never share a file. veridgerDiscoverTests discovers each test task with its own
 // classes, class path and JUnit Platform tags (veridgerDiscover<Task>Cases) and merges them into manifestFile. The names
-// of the test tasks are read once every project is evaluated; a test task created after that fails the build instead of being
+// of the test tasks are read once the project is evaluated; a test task created after that fails the build instead of being
 // left out. The script reads and changes nothing of another project.
 
 import org.gradle.api.GradleException
@@ -284,10 +284,9 @@ def connect = {
     }
 }
 
-// A plugin may still create a test task in its own afterEvaluate. An action that is added in afterEvaluate runs after all that were
-// there before, so the names are read behind them, and no other project is asked for that.
+// The names of the test tasks are read once the project is evaluated, behind the afterEvaluate actions of the plugins applied
+// before this script, as the init script does. A test task that is created later fails the build (connect) instead of running
+// without the adapter.
 proj.afterEvaluate {
-    proj.afterEvaluate {
-        connect()
-    }
+    connect()
 }

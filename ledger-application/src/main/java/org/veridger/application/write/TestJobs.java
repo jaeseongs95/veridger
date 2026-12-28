@@ -5,9 +5,12 @@ package org.veridger.application.write;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Function;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
@@ -17,6 +20,8 @@ import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.database.repository.TestJobRepository.Job;
 import org.veridger.database.repository.TestJobRepository.Key;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.TestJobState;
@@ -31,6 +36,7 @@ import org.veridger.domain.value.AuthorId;
  * <p>Carrying a call out twice is harmless: the write has a receipt under the operation key, and the reading of a file goes on
  * where it stopped. So a call that was cut off is begun again. It opens no transaction: each step is one of {@link TestJobSteps}.
  */
+@Slf4j
 @Component
 @ConditionalOnAttachments
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
@@ -44,6 +50,8 @@ public class TestJobs {
 
     /** The calls that threads of this server carry out now. */
     private final Set<Key> carried = ConcurrentHashMap.newKeySet();
+    /** The calls that this server handed to a thread and that have not ended there: each is handed once. */
+    private final Set<Key> handed = ConcurrentHashMap.newKeySet();
 
     /** A call was accepted and stored: its work is to be carried out, on a thread of whoever hears this. */
     public record Begun(Key key) {
@@ -75,11 +83,17 @@ public class TestJobs {
     }
 
     public Outcome<TestSyncResult> sync(@Nullable String actor, TestSyncCommand command) {
+        if (steps.answeredWithoutJob(actor, ReceiptOperation.TEST_SYNC, command.operationKey(), command.projectId())) {
+            return new Outcome.Answered<>(manifests.sync(actor, command));
+        }
         return outcome(steps.accept(actor, ReceiptOperation.TEST_SYNC, command, command.projectId(),
                 command.tests() == null && command.upload() == null ? command.ingestId() : null), TestSyncResult.class);
     }
 
     public Outcome<TestResultsResult> publish(@Nullable String actor, TestResultsCommand command) {
+        if (steps.answeredWithoutJob(actor, ReceiptOperation.TEST_RESULTS, command.operationKey(), command.projectId())) {
+            return new Outcome.Answered<>(results.publish(actor, command));
+        }
         return outcome(steps.accept(actor, ReceiptOperation.TEST_RESULTS, command, command.projectId(),
                 command.results() == null && command.upload() == null ? command.ingestId() : null), TestResultsResult.class);
     }
@@ -97,19 +111,49 @@ public class TestJobs {
         };
     }
 
-    /** Does the work of the call and keeps its answer or its refusal; nothing when it is over or somebody else does it. */
+    /**
+     * Hands the call to a thread of {@code executor}, which then carries it out, once: a call that waits for a thread already is
+     * not handed again until a thread has ended it. A call that the executor refuses is given back, for the next look for the calls
+     * that are left, and the refusal is thrown.
+     */
+    public void handTo(Executor executor, Key key) {
+        if (!handed.add(key)) {
+            return;
+        }
+        try {
+            executor.execute(() -> carryOut(key));
+        } catch (RejectedExecutionException full) {
+            handed.remove(key);
+            throw full;
+        }
+    }
+
+    /**
+     * Does the work of the call and keeps its answer or its refusal; nothing when it is over or somebody else does it. A failure
+     * that is no refusal of the ledger ends the call too, as an internal error, so that it does not stay running, and goes on to the
+     * thread that carried it out.
+     */
     public void carryOut(Key key) {
-        steps.begin(key).ifPresent(job -> {
-            carried.add(key);
-            try {
-                WriteResult answer = work(job);
-                steps.end(key, TestJobState.DONE, json.write(answer).text());
-            } catch (LedgerException refused) {
-                steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(refused)).text());
-            } finally {
-                carried.remove(key);
-            }
-        });
+        try {
+            steps.begin(key).ifPresent(job -> {
+                carried.add(key);
+                try {
+                    WriteResult answer = work(job);
+                    steps.end(key, TestJobState.DONE, json.write(answer).text());
+                } catch (LedgerException refused) {
+                    steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(refused)).text());
+                } catch (RuntimeException failed) {
+                    LOG.error("the call {} of {} failed and is ended as an internal error", key.operationKey(), key.authorId());
+                    steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(
+                            new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()))).text());
+                    throw failed;
+                } finally {
+                    carried.remove(key);
+                }
+            });
+        } finally {
+            handed.remove(key);
+        }
     }
 
     private WriteResult work(Job job) {
@@ -126,7 +170,7 @@ public class TestJobs {
      */
     public List<Key> left() {
         carried.forEach(steps::stillRunning);
-        return steps.left();
+        return steps.left().stream().filter(key -> !handed.contains(key)).toList();
     }
 
     /** Deletes the calls that have been over for long; answers how many. */

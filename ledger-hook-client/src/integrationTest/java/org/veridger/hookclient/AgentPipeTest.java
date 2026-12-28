@@ -13,6 +13,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.SequenceInputStream;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -333,21 +334,7 @@ class AgentPipeTest {
         CountDownLatch opened = new CountDownLatch(1);
         CountDownLatch ended = new CountDownLatch(1);
         CountDownLatch left = new CountDownLatch(1);
-        streams = (exchange, _) -> {
-            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
-            exchange.sendResponseHeaders(200, 0);
-            opened.countDown();
-            try {
-                while (!left.await(20, TimeUnit.MILLISECONDS)) {
-                    exchange.getResponseBody().write(":\n".getBytes(StandardCharsets.UTF_8));
-                    exchange.getResponseBody().flush();
-                }
-            } catch (IOException gone) {
-                ended.countDown();
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        };
+        streams = openStream(opened, left, ended);
         calls = (exchange, _) -> {
             await(ended);
             send(exchange, 200, "application/json", RESULT);
@@ -361,6 +348,40 @@ class AgentPipeTest {
             assertThat(out.toString(StandardCharsets.UTF_8).lines()).containsExactly(BEGUN, RESULT);
         } finally {
             left.countDown();
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10479")
+    @Test
+    @DisplayName("an agent that is interrupted while it waits for its last call when it leaves still ends the stream of the messages of the server")
+    void anInterruptedLeaveEndsTheStream() throws Exception {
+        CountDownLatch opened = new CountDownLatch(1);
+        CountDownLatch called = new CountDownLatch(1);
+        CountDownLatch ended = new CountDownLatch(1);
+        CountDownLatch done = new CountDownLatch(1);
+        streams = openStream(opened, done, ended);
+        // the last call is not answered while the agent leaves
+        calls = (exchange, _) -> {
+            called.countDown();
+            await(done);
+            send(exchange, 200, "application/json", RESULT);
+        };
+        Thread agent = Thread.ofPlatform().start(() -> {
+            try {
+                pipe(new ByteArrayOutputStream()).run(new SequenceInputStream(inputUntil(opened, INITIALIZE, INITIALIZED),
+                        inputUntil(called, CALL)));
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        });
+        try {
+            await(called);
+            agent.interrupt();
+
+            assertThat(ended.await(30, TimeUnit.SECONDS)).as("the stream of the messages of the server is ended").isTrue();
+        } finally {
+            done.countDown();
+            agent.join(Duration.ofSeconds(30));
         }
     }
 
@@ -476,6 +497,28 @@ class AgentPipeTest {
     void anErrorIsJson() {
         assertThat(AgentPipe.error("a\u0000\u0007\t\"\\\u001f é"))
                 .isEqualTo("{\"code\":-32000,\"message\":\"a\\u0000\\u0007\\u0009\\\"\\\\\\u001f é\"}");
+    }
+
+    /**
+     * A stream of the messages of the server that says when it is open, keeps itself alive until {@code over}, and says when the
+     * agent has ended it before that.
+     */
+    private static Behaviour openStream(CountDownLatch opened, CountDownLatch over, CountDownLatch ended) {
+        return (exchange, _) -> {
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            opened.countDown();
+            try {
+                while (!over.await(20, TimeUnit.MILLISECONDS)) {
+                    exchange.getResponseBody().write(":\n".getBytes(StandardCharsets.UTF_8));
+                    exchange.getResponseBody().flush();
+                }
+            } catch (IOException gone) {
+                ended.countDown();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        };
     }
 
     private static void await(CountDownLatch latch) throws IOException {

@@ -61,13 +61,16 @@ function viewOf(entity) {
       meta: valueOf(entity, 'meta')
     };
   }
+  // a file (TestModule) tells how long it ran; a suite of a file does not
+  const diagnostic = valueOf(entity, 'diagnostic') || {};
   return {
     type: 'suite',
     name: String(entity.name),
     mode,
     state: valueOf(entity, 'state'),
     errors: errorList(valueOf(entity, 'errors')),
-    children: Array.from(entity.children ? entity.children[Symbol.iterator]() : [], viewOf)
+    children: Array.from(entity.children ? entity.children[Symbol.iterator]() : [], viewOf),
+    duration: diagnostic.duration
   };
 }
 
@@ -112,7 +115,7 @@ function attemptOf({ mode, state, errors, retryCount, isFlaky, duration, note },
 
 /** What is wrong with the meta of a test, or null: nothing reads the fields of earlier versions, so what they declare is lost. */
 function problemOfMeta(meta) {
-  const field = meta && typeof meta === 'object' ? ['veridger', 'testRef'].find((name) => meta[name] !== undefined) : undefined;
+  const field = meta && typeof meta === 'object' ? ['veridger', 'testRef'].find((name) => manifest.memberOf(meta, name) !== undefined) : undefined;
   return field === undefined ? null : `the meta field '${field}' of a test is no longer read: write the number of its test case in `
     + "the source, test('adds item', veridgerCase('SHOP-TC-UNIT-0001', () => { ... }))";
 }

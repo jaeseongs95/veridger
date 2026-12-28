@@ -344,9 +344,10 @@ function vitestChildren(specs, parent, mod) {
  * (`parent`, `module`), whose children are TestCollections, with `result()`, `diagnostic()`, `meta()` and `errors()`
  * methods and a `fullName` joined with ' > '. `relativeModuleId` is there only when it is given.
  */
-function vitestModule({ moduleId, relativeModuleId, errors, state, children }) {
+function vitestModule({ moduleId, relativeModuleId, errors, state, children, duration }) {
   const mod = {
-    type: 'module', moduleId, errors: () => errors || [], state: () => state || 'passed', diagnostic: () => ({ duration: 1 })
+    type: 'module', moduleId, errors: () => errors || [], state: () => state || 'passed',
+    diagnostic: () => ({ duration: duration ?? 1 })
   };
   mod.module = mod;
   if (relativeModuleId !== undefined) {
@@ -916,7 +917,7 @@ test('the migration script takes the paths that discovery takes, writes its answ
     [{ root: `--root=${file}` }, /not a directory/], [{ files: `--files0-from=${listOf('stepped.txt', steppedOut)}` }, /step back out/],
     [{ files: `--files0-from=${listOf('linked.txt', path.join(link, 'a.test.js'))}` }, /symlink or junction/],
     [{ files: `--files0-from=${listOf('left.txt', path.join('..', path.basename(outside), 'kept.json'))}` }, /leaves the project root/],
-    [{ more: `--sdk=${outside}` }, /--sdk path is not a file/], [{ more: `--sdk=${path.join(root, 'absent.js')}` }, /ENOENT/],
+    [{ more: `--sdk=${outside}` }, /--sdk path is not a file/], [{ more: `--sdk=${path.join(root, 'absent.js')}` }, /--sdk path does not exist/],
     [{ more: `--sdk=${path.join(link, 'veridger-sdk.js')}` }, /symlink or junction/], [{ more: 'badarg' }, /unknown argument: "badarg"/],
     [{ more: given.root }, /given twice/], [{ root: '--sdk=sdk.js' }, /--root=<path> is required/]
   ]) {
@@ -2426,6 +2427,39 @@ test('a row is given to the .each title that surely made its name, and to none w
   assert.strictEqual(many.find([`${Array(59).fill('v').join('-')} end`]), null, 'one separator short');
 }));
 
+test('a .each title names its rows through the element of an array row and the index of the row too', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8403', () => {
+  const root = newProject('each-positions');
+  const source = discover.loadFileTests(writeFile(root, 'src/each.test.js', [
+    "test.each([[1, 2]])('adds $0 and $1', () => {});",
+    "test.for([['a', { name: 'n' }]])('row $# is $1.name', () => {});"
+  ]), { projectRoot: root, framework: 'vitest' });
+  const nameOf = (title) => (source.find([title]) || { name: null }).name;
+  assert.strictEqual(nameOf('adds 1 and 2'), 'src/each.test.js > adds $0 and $1');
+  assert.strictEqual(nameOf('row 0 is n'), 'src/each.test.js > row $# is $1.name');
+  assert.strictEqual(nameOf('adds 1 or 2'), null);
+  assert.strictEqual(nameOf('row 0 was n'), null);
+}));
+
+test('a number with an exponent or a leading point is read as one value, so a test whose skip option is such a number is skipped as node:test skips it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8417', () => {
+  const root = newProject('option-numbers');
+  const source = discover.loadFileTests(writeFile(root, 'src/options.test.js', [
+    "const test = require('node:test');",
+    "test('exponent', { skip: 1e-5 }, () => {});",
+    "test('leading point', { skip: .5 }, () => {});",
+    "test('plain', () => {});"
+  ]), { projectRoot: root, framework: 'node-test' });
+  assert.deepStrictEqual(source.tests.map((entry) => [entry.name, entry.disabled]), [
+    ['src/options.test.js > exponent', true], ['src/options.test.js > leading point', true], ['src/options.test.js > plain', false]
+  ]);
+}));
+
+test('a Vitest file that failed outside its tests gives the failure the time that the file ran', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8404', () => {
+  const root = newProject('vitest-file-time');
+  const moduleId = writeFile(root, 'src/t.spec.js', ["veridgerKind('UNIT');", `test('t', veridgerCase('${caseNo(1)}', () => {}));`]);
+  const { results } = runVitest(root, [vitestModule({ moduleId, errors: [{ message: 'module boom' }], children: [], duration: 42.4 })]);
+  assert.deepStrictEqual([results.get(caseNo(1)).outcome, results.get(caseNo(1)).duration_ms], ['ERROR', 42]);
+}));
+
 test('an odd or long title names its test the same in discovery and in a run, and equal titles in two files stay two', veridgerCase('PG_LEDGER_MCP-TC-UNIT-6851', () => {
   const root = newProject('odd-names');
   const long = `${'\u00e9'.repeat(300)} end`;
@@ -2462,12 +2496,15 @@ test('an error whose members cannot be read costs no reporter the results of the
         jestResult(['fails'], 'failed', { failureDetails: [unreadable, { error: unreadable }], failureMessages: [unreadable] }),
         jestResult(['passes'], 'passed')
       ]]]),
+      // a diagnostic of a test and the meta of a Vitest test are values that the test gave too
       node: runNodeEvents(root, [
         nodeEvent('start', file, 0, 'fails'), nodeEvent('fail', file, 0, 'fails', { details: { error: unreadable } }),
+        { type: 'test:diagnostic', data: { nesting: 0, file, message: unreadable } },
         nodeEvent('start', file, 0, 'passes'), nodeEvent('pass', file, 0, 'passes')
       ]),
       vitest: runVitest(root, [vitestModule({ moduleId: file, children: [
-        { test: 'fails', state: 'failed', errors: [unreadable] }, { test: 'passes', state: 'passed' }] })])
+        { test: 'fails', state: 'failed', errors: [unreadable], meta: unreadable },
+        { test: 'passes', state: 'passed', meta: unreadable }] })])
     };
     for (const [runner, { results }] of Object.entries(runs)) {
       assert.strictEqual(results.get(caseNo(1)).outcome, 'FAIL', runner);

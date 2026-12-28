@@ -306,4 +306,26 @@ class TestCaseRepositoryTest {
                 .satisfies(sql -> assertThat(sql).startsWith("INSERT INTO test_case_alias").contains("ON CONFLICT"));
         assertThat(catalog.aliasesOf(project, List.of(one, two))).containsOnly(Map.entry(one, two), Map.entry(two, three));
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10469")
+    @Test
+    @DisplayName("the renames of a case are found from both sides once each, oldest first, by two lookups that each use their index "
+            + "and no OR of them")
+    void theRenamesOfACaseAreTwoLookups() {
+        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
+                testCase(3, "junit5", TestCaseState.ACTIVE, null));
+        String one = stored.get(0).id();
+        String two = stored.get(1).id();
+        String three = stored.get(2).id();
+        ctx.txVoid(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(one, two)), "claude:a", T0));
+        ctx.txVoid(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(two, three)), "claude:a",
+                T0.plusSeconds(1)));
+        ctx.spy().clear();
+
+        assertThat(catalog.aliasesByCase(project, two)).extracting(TestCaseRepository.CaseAlias::oldCaseId,
+                TestCaseRepository.CaseAlias::newCaseId).containsExactly(tuple(one, two), tuple(two, three));
+        assertThat(catalog.aliasesByCase(project, three)).extracting(TestCaseRepository.CaseAlias::oldCaseId).containsExactly(two);
+        assertThat(ctx.spy().statements()).filteredOn(sql -> sql.contains("test_case_alias")).allSatisfy(sql -> assertThat(sql)
+                .contains("UNION ALL").doesNotContain(" OR "));
+    }
 }

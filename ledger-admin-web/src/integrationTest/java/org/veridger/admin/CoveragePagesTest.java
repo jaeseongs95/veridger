@@ -148,6 +148,8 @@ class CoveragePagesTest {
         Map<String, Integer> totals = countsLeadingToLists(browser, page, LIST, ENTRY);
         assertThat(totals).containsEntry("CASES", 1).containsEntry("CASES_LEFT_OUT", 1).containsEntry("ITEMS_WITHOUT_CASE", 2)
                 .containsEntry("LEFT_OUT", 0).containsEntry("RETURNED_RESULTS", 0);
+        // the links of the cases of one record wrap in a row of their own, with room between them
+        assertThat(page).containsPattern("<div class=\"coverage-case-links\">\\s*<a class=\"link-target\" href=\"[^\"]*list=CASES\"");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10402")
@@ -174,7 +176,8 @@ class CoveragePagesTest {
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10395")
     @Test
-    @DisplayName("the purposes page lists a proposed purpose, and the owner confirms it there; the history keeps the owner")
+    @DisplayName("the purposes page lists a proposed purpose, and the owner confirms it there; the history keeps the owner, and each "
+            + "button of a row names the purpose it decides")
     void theOwnerConfirmsAPurposeOnItsPage() throws Exception {
         Seeded project = projectWithCases();
         PurposeResult proposed = (PurposeResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
@@ -186,6 +189,8 @@ class CoveragePagesTest {
         String page = browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
         assertThat(page).contains(proposed.id()).contains("Owners see what is checked").contains("value=\"confirm\"");
+        // the buttons of a row say whose purpose they decide
+        assertThat(page).contains("aria-label=\"Confirm " + proposed.id() + "\"").contains("aria-label=\"Refuse " + proposed.id() + "\"");
         long version = purposes.find(proposed.id()).orElseThrow().version();
         MultiValueMap<String, String> form = Form.of("project", project.project(), "id", proposed.id(), "version",
                 Long.toString(version), "action", "confirm", "operationKey", UUID.randomUUID().toString());
@@ -197,6 +202,9 @@ class CoveragePagesTest {
         // a purpose has no state of a workflow: its history row is an edit that changes the state
         assertThat(last.op()).isEqualTo(HistoryOp.EDIT);
         assertThat(last.changes().text()).contains("CONFIRMED");
+        String confirmed = browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString().replaceAll("\\s+", " ");
+        assertThat(confirmed).contains("class=\"secondary danger-outline\" aria-label=\"Retire " + proposed.id() + "\"");
 
         // the count of the cases kept for reference opens the list of them
         String unit = seeds.testCase(project, "UNIT", "reference case", MILESTONE);
@@ -227,6 +235,48 @@ class CoveragePagesTest {
                 .getResponse().getRedirectedUrl();
 
         assertThat(back).isEqualTo("/purposes?project=" + project.project() + "&milestone=1.0.0%2Brc");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10481")
+    @Test
+    @DisplayName("a decision on a purpose that changed since the page was read is refused, and the refusal opens the purposes of the "
+            + "same project and milestone anew")
+    void anOutdatedDecisionOffersThePurposesAnew() throws Exception {
+        Seeded project = projectWithCases();
+        PurposeResult proposed = (PurposeResult) batches.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                new BatchOpInput.Purpose(project.project(), "propose", null, "Owners see the latest", null, Seeds.REASON)))
+                .results().getFirst();
+        Browser browser = Browser.signedIn(mvc);
+        long version = purposes.find(proposed.id()).orElseThrow().version();
+        MultiValueMap<String, String> form = Form.of("project", project.project(), "milestone", MILESTONE, "id", proposed.id(),
+                "version", Long.toString(version + 1), "action", "confirm", "operationKey", UUID.randomUUID().toString());
+
+        String refused = browser.perform(browser.form("/purposes/decide", form, browser.csrfOf("/purposes?project=" + project.project())))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+
+        assertThat(refused).containsPattern("<a [^>]*href=\"" + Pattern.quote("/purposes?project=" + project.project() + "&amp;milestone="
+                + MILESTONE) + "\" data-spa-bypass=\"true\">Load latest</a>");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10482")
+    @Test
+    @DisplayName("guidelines that changed since the page was read are refused, and the refusal opens the guidelines anew")
+    void outdatedGuidelinesOfferThePageAnew() throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        String csrf = browser.csrfOf("/reviews/guidelines");
+        // the guidelines are one text for the whole server, so the version read is the one that the page shows now
+        Matcher shown = Pattern.compile("name=\"version\" value=\"(\\d+)\"").matcher(browser.perform(browser.get("/reviews/guidelines"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(shown.find()).isTrue();
+        String read = shown.group(1);
+        browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "first", "version", read), csrf))
+                .andExpect(status().is3xxRedirection());
+
+        String refused = browser.perform(browser.form("/reviews/guidelines", Form.of("guidelines", "second", "version", read), csrf))
+                .andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+
+        assertThat(refused).contains("second").containsPattern(
+                "<a [^>]*href=\"/reviews/guidelines\" data-spa-bypass=\"true\">Load latest</a>");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10456")

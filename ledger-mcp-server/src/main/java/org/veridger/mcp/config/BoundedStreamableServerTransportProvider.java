@@ -356,12 +356,14 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     /**
-     * Forgets the deleted sessions whose token family is not live any more. With OAuth {@code OFF} nothing is forgotten: it
-     * can be turned on again, and a failed check forgets nothing either.
+     * Forgets the deleted sessions whose token family is not live any more. Whether a family lives is a fact of its tokens
+     * and not of the OAuth state: a family that is dead stays dead when OAuth is turned on again, so with OAuth {@code OFF}
+     * the dead ones are forgotten too and the list does not grow while OAuth is off. A live family keeps its deleted
+     * sessions, and a failed check forgets nothing.
      */
     private void forgetEndedSessions() {
         Set<String> families = sessions.endedFamilies();
-        if (families.isEmpty() || endpointPolicy.effectiveState() == OAuthOperationalState.OFF) {
+        if (families.isEmpty()) {
             return;
         }
         Set<String> dead = new HashSet<>(families);

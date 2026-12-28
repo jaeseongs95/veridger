@@ -300,13 +300,20 @@ class ContainerAndWorkflowRulesTest {
     private static final Pattern DOWNLOADS = Pattern.compile(
             "\\bgradlew? |\\bdocker (?:buildx )?build |\\bapt(?:-get)? |\\bpip3? |\\bnpm |\\bcurl |\\bwget ");
 
-    /** The workflows that publish: one of their jobs uses the Environment of the releases. */
+    /**
+     * The workflows that publish: one of their jobs uses the Environment of the releases or may write packages, or a release starts
+     * them. A workflow that publishes without the Environment is one of them all the same.
+     */
     private static List<String> publishingWorkflows() throws IOException {
         try (Stream<Path> files = Files.list(ROOT.resolve(".github/workflows"))) {
-            return files.map(file -> ".github/workflows/" + file.getFileName()).sorted()
-                    .filter(file -> map(yaml(read(file)), "jobs").values().stream()
-                            .anyMatch(job -> job instanceof Map<?, ?> named && "release".equals(named.get("environment"))))
-                    .toList();
+            return files.map(file -> ".github/workflows/" + file.getFileName()).sorted().filter(file -> {
+                Map<?, ?> workflow = yaml(read(file));
+                // YAML 1.1 reads the key "on" as true
+                boolean byARelease = workflow.get(Boolean.TRUE) instanceof Map<?, ?> events && events.containsKey("release");
+                return byARelease || map(workflow, "jobs").values().stream().anyMatch(job -> job instanceof Map<?, ?> named
+                        && ("release".equals(named.get("environment"))
+                        || named.get("permissions") instanceof Map<?, ?> rights && "write".equals(rights.get("packages"))));
+            }).toList();
         }
     }
 

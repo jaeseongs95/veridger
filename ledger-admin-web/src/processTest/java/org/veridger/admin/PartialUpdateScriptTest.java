@@ -71,6 +71,11 @@ class PartialUpdateScriptTest {
                 <div style="height: 1200px"></div>
                 </main></body>`;
             };
+            // puts the page as the server sends it where the script stands, parsed as data: nothing of the text runs as code
+            window.t.show = (here, html) => {
+              const page = new DOMParser().parseFromString("<!DOCTYPE html><html>" + html + "</html>", "text/html");
+              here.before(...page.head.childNodes, ...page.body.childNodes);
+            };
             window.t.serve = () => {
               window.fetch = (url, { method = "GET", body, signal } = {}) => new Promise((resolve, reject) => {
                 const reply = (status, html, redirected = false, answered = url) => resolve({ ok: status < 400, status, redirected,
@@ -103,7 +108,7 @@ class PartialUpdateScriptTest {
             """;
 
     /** The page of the test, in the state its answers have by default. */
-    private static final String LIST = "<script>document.write(window.t.html()); window.t.serve();</script>";
+    private static final String LIST = "<script>window.t.show(document.currentScript, window.t.html()); window.t.serve();</script>";
 
     /** The assets of the console and the page of the test that runs, which each test writes anew. */
     private final Path work;
@@ -179,6 +184,45 @@ class PartialUpdateScriptTest {
         assertThat(texts(result.at("/back/rows"))).containsExactly("beta");
         assertThat(result.at("/back/address").asString()).isEqualTo("?q=beta");
         assertThat(result.at("/back/note").asString()).isEqualTo("typed");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1716")
+    @Test
+    @DisplayName("back to a page as far back as the scroll positions are kept shows it where it was left; an older one shows it from "
+            + "the top, so a long visit keeps no growing list")
+    void onlyTheNearerScrollPositionsAreKept() throws Exception {
+        JsonNode result = run(LIST, """
+                document.documentElement.dataset.viewMode = "mobile";
+                const { KEPT_POSITIONS } = await import(new URL("js/admin/navigation.js", window.location.href));
+                const visit = async (q) => {
+                  const asked = window.t.asked.length;
+                  window.t.search(q);
+                  await window.t.until(() => window.t.asked.length > asked);
+                  window.t.asked[asked].answer({ q, rows: [q] });
+                  await window.t.settled();
+                };
+                const back = async (steps) => {
+                  const asked = window.t.asked.length;
+                  window.history.go(-steps);
+                  await window.t.until(() => window.t.asked.length > asked);
+                  const q = new URLSearchParams(window.location.search).get("q") || "";
+                  window.t.asked[asked].answer({ q, rows: [q || "alpha"] });
+                  await window.t.settled();
+                  return window.scrollY;
+                };
+                window.scrollTo(0, 40);
+                await visit("first");
+                window.scrollTo(0, 30);
+                for (let n = 0; n < KEPT_POSITIONS; n++) {
+                  await visit("q" + n);
+                }
+                const kept = await back(KEPT_POSITIONS);
+                const dropped = await back(1);
+                return { kept, dropped };
+                """);
+
+        assertThat(result.get("kept").asInt()).as("the entry as far back as positions are kept").isEqualTo(30);
+        assertThat(result.get("dropped").asInt()).as("the entry before it").isZero();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1692")
@@ -501,6 +545,103 @@ class PartialUpdateScriptTest {
         assertThat(result.get("count").asString()).isEqualTo("Showing 2 of 3");
         assertThat(result.get("samePlaces").asBoolean()).isTrue();
         assertThat(texts(result.get("copied"))).containsExactly("text");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1711")
+    @Test
+    @DisplayName("the page of another record at the same address is another page: none of its tabs, its scroll position or its "
+            + "focus is kept from the record before, while the same record keeps its tab")
+    void anotherRecordIsAnotherPage() throws Exception {
+        String tabs = """
+                <script>
+                  const plain = window.t.html;
+                  window.t.html = (shown = {}) => plain(shown).replace('<div class="record-detail" data-parts>',
+                    `<div data-tabs="Parts"><section id="first" data-tab-label="First"><p>One</p></section>
+                     <section id="second" data-tab-label="Second"><p>Two</p></section></div>
+                     <a id="other" href="page.html?id=${shown.other ?? "B"}">Other</a>
+                     <a id="same" href="page.html?id=C&amp;page=2">More of C</a><div class="record-detail" data-parts>`);
+                </script>
+                """;
+        JsonNode result = run(tabs + LIST, """
+                const at = (id) => document.getElementById(id);
+                at("other").click();
+                window.t.asked[0].answer({ other: "C" });
+                await window.t.settled();
+                at("second-tab").click();
+                window.scrollTo(0, 480);
+                at("other").focus();
+                at("other").click();
+                window.t.asked[1].answer({ other: "C" });
+                await window.t.settled();
+                const other = { address: window.location.search, second: !at("second").hidden, scroll: window.scrollY,
+                  focused: document.activeElement === document.querySelector("h1") };
+                at("second-tab").click();
+                at("same").click();
+                window.t.asked[2].answer({ other: "B" });
+                await window.t.settled();
+                return { other, same: { second: !at("second").hidden } };
+                """);
+
+        assertThat(result.at("/other/address").asString()).isEqualTo("?id=C");
+        assertThat(result.at("/other/second").asBoolean()).as("the tab chosen on the record before").isFalse();
+        assertThat(result.at("/other/scroll").asInt()).as("the page is shown from its start").isZero();
+        assertThat(result.at("/other/focused").asBoolean()).as("the heading of the new record has the focus").isTrue();
+        assertThat(result.at("/same/second").asBoolean()).as("the same record keeps the chosen tab").isTrue();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1712")
+    @Test
+    @DisplayName("a write that fails takes the focus to what its form says about it and shows it, also when the form is far down "
+            + "the page")
+    void aFailedWriteTakesTheFocusToItsAlert() throws Exception {
+        JsonNode result = run(LIST, """
+                const at = (id) => document.getElementById(id);
+                at("more").open = true;
+                at("note").value = "typed";
+                window.scrollTo(0, 1500);
+                at("note-form").requestSubmit();
+                window.t.asked[0].refuse(500);
+                await window.t.settled();
+                const alert = document.querySelector("#note-form [data-spa-write-error]");
+                const box = alert.getBoundingClientRect();
+                return { focused: document.activeElement === alert, top: box.top, bottom: box.bottom, height: window.innerHeight,
+                  said: alert.textContent };
+                """);
+
+        assertThat(result.get("focused").asBoolean()).isTrue();
+        assertThat(result.get("said").asString()).isEqualTo("Not saved.");
+        assertThat(result.get("top").asDouble()).as("the alert is in the window").isGreaterThanOrEqualTo(0);
+        assertThat(result.get("bottom").asDouble()).isLessThanOrEqualTo(result.get("height").asDouble());
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1713")
+    @Test
+    @DisplayName("closing the dialog of an attachment while its view is awaited ends the request: the loading bar goes, the link "
+            + "is no longer busy and opens the dialog again")
+    void closingTheAttachmentDialogEndsItsRequest() throws Exception {
+        JsonNode result = run(LIST + """
+                <a id="file" href="#" data-attachment-url="attachments/1" data-attachment-details>Details</a>
+                <dialog id="modal-history-attachment" class="modal-dialog" data-loading="Loading" data-error="Could not load it."
+                        data-detail-title="File" data-download-title="Download"><h2>File</h2><div data-attachment-body></div>
+                  <button type="button" id="close" data-modal-close>Close</button></dialog>
+                """, """
+                const at = (id) => document.getElementById(id);
+                at("file").click();
+                await window.t.until(() => !at("nav-progress").hidden);
+                const busy = at("file").getAttribute("aria-busy");
+                at("close").click();
+                await window.t.until(() => window.t.asked[0].ended);
+                await window.t.until(() => at("nav-progress").hidden);
+                const after = { busy: at("file").hasAttribute("aria-busy"), open: at("modal-history-attachment").open };
+                at("file").click();
+                return { busy, after, again: window.t.asked.length, open: at("modal-history-attachment").open };
+                """);
+
+        assertThat(result.get("busy").asString()).isEqualTo("true");
+        assertThat(result.at("/after/busy").asBoolean()).isFalse();
+        assertThat(result.at("/after/open").asBoolean()).isFalse();
+        assertThat(result.get("again").asInt()).as("the link asks again").isEqualTo(2);
+        assertThat(result.get("open").asBoolean()).isTrue();
     }
 
     private static void assertBar(JsonNode state, boolean shown) {

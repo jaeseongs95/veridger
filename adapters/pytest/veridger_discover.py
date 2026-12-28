@@ -189,9 +189,11 @@ def _bindings(scope: ast.Module | ast.ClassDef, nodes: list[ast.AST]) -> dict[st
     """The nodes that give each name of a scope a value or delete it. The names that a function or a class declares global are
     those of the module."""
     bindings: dict[str, list[ast.AST]] = {}
+    # an annotation without a value gives its name none
+    annotated = {node.target for node in nodes if isinstance(node, ast.AnnAssign) and node.value is None}
     for node in nodes:
         name = _bound_name(node)
-        if name is not None:
+        if name is not None and node not in annotated:
             bindings.setdefault(name, []).append(node)
     declared = [node for top in nodes if isinstance(top, _SCOPES) for node in ast.walk(top)] if isinstance(scope, ast.Module) else nodes
     for node in declared:
@@ -204,10 +206,21 @@ def _bindings(scope: ast.Module | ast.ClassDef, nodes: list[ast.AST]) -> dict[st
 
 
 def _named_marks(scope: ast.Module | ast.ClassDef, bindings: dict[str, list[ast.AST]]) -> dict[str, ast.expr]:
-    """The marks that a scope gives a name of its own (``slow = pytest.mark.slow``): bound once, at its top level."""
-    return {stmt.targets[0].id: stmt.value for stmt in scope.body
-            if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name)
-            and stmt.targets[0].id != "pytestmark" and len(bindings.get(stmt.targets[0].id, ())) == 1 and is_mark(stmt.value)}
+    """The marks that a scope gives a name of its own (``slow = pytest.mark.slow``, also ``slow: Mark = ...`` and
+    ``slow = fast = ...``): bound once, at its top level."""
+    named: dict[str, ast.expr] = {}
+    for stmt in scope.body:
+        if isinstance(stmt, ast.Assign):
+            targets, value = stmt.targets, stmt.value
+        elif isinstance(stmt, ast.AnnAssign) and stmt.value is not None and stmt.simple:
+            targets, value = [stmt.target], stmt.value
+        else:
+            continue
+        for target in targets:
+            if (isinstance(target, ast.Name) and target.id != "pytestmark" and len(bindings.get(target.id, ())) == 1
+                    and is_mark(value)):
+                named[target.id] = value
+    return named
 
 
 def _position(node: Any) -> tuple[int, int]:
@@ -240,9 +253,10 @@ def mark_aliases(tree: ast.Module, rel: str) -> tuple[dict[ast.AST, ast.expr], s
                       for alias in node.names if alias.name == "case"}
     of_module: dict[str, ast.expr] = {}
     module_bindings: dict[str, list[ast.AST]] = {}
-    pending: list[ast.Module | ast.ClassDef] = [tree]
+    # each scope with the place in the module where its body runs: a class runs its body where its outermost class stands
+    pending: list[tuple[ast.Module | ast.ClassDef, tuple[int, int]]] = [(tree, (0, 0))]
     while pending:
-        scope = pending.pop()
+        scope, runs_at = pending.pop()
         nodes = _nodes_of(scope)
         bindings = _bindings(scope, nodes)
         named = _named_marks(scope, bindings)
@@ -253,15 +267,19 @@ def mark_aliases(tree: ast.Module, rel: str) -> tuple[dict[ast.AST, ast.expr], s
         in_own_value: set[ast.AST] = set()
         for name, value in named.items():
             reads = _reads(value, name)
-            if reads and (scope is tree or name not in module_bindings):
+            given_above = any(_position(bound) < runs_at for bound in module_bindings.get(name, ()))
+            if reads and (scope is tree or not given_above):
                 raise DiscoveryError(f"{rel}:{value.lineno}: {name} is used in its own definition, before it has a value")
             in_own_value.update(reads)
         for node in nodes:
             if isinstance(node, ast.ClassDef):
-                pending.append(node)
+                pending.append((node, runs_at if scope is not tree else _position(node)))
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                is_own = node not in in_own_value and any(
-                    _position(bound) < _position(node) for bound in bindings.get(node.id, ()))
+                # the last statement above that binds the name decides: after a del, a class reads the name of the module
+                above = [bound for bound in bindings.get(node.id, ()) if _position(bound) < _position(node)]
+                last = max(above, key=_position, default=None)
+                is_own = node not in in_own_value and last is not None and not (
+                    isinstance(last, ast.Name) and isinstance(last.ctx, ast.Del))
                 mark = (named if is_own else of_module).get(node.id)
                 if mark is not None:
                     aliases[node] = mark
@@ -693,10 +711,12 @@ class FileDiscovery:
 
 
 def relative_to_root(path: Path, root: Path) -> str:
+    """The path of a file that is given below ``root``, as the names of its tests hold it. A file outside the root is refused: its
+    name alone would be the same as that of another file elsewhere, and no run names its tests so."""
     try:
         relative = Path(os.path.abspath(path)).relative_to(root).as_posix()
     except ValueError:
-        relative = path.name
+        raise DiscoveryError(f"{path}: the file is outside the project root {root}") from None
     return vp.relative_path(relative) or path.name
 
 

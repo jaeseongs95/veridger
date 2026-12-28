@@ -278,13 +278,25 @@ public class RecordChecks {
         Map<TestScopeRepository.Owner, Set<String>> members = kind == HistoryEntity.SPEC ? Map.of()
                 : links.membersOf(kind.name(), ids);
         Map<String, Set<String>> casesOf = new HashMap<>();
+        Map<String, Set<String>> countable = new HashMap<>();
         Set<String> all = new LinkedHashSet<>();
         for (String id : ids) {
             TestScopeRepository.Owner owner = new TestScopeRepository.Owner(kind.name(), id);
-            Set<String> caseIds = new LinkedHashSet<>(caseIdsOf(linked.getOrDefault(owner, List.of())));
-            caseIds.addAll(members.getOrDefault(owner, Set.of()));
+            List<TestScopeRepository.Link> own = linked.getOrDefault(owner, List.of());
+            Set<String> caseIds = new LinkedHashSet<>(caseIdsOf(own));
+            Set<String> counts;
+            if (kind == HistoryEntity.SPEC) {
+                // a case that a link takes out does not count, also when another link names it
+                caseIds.removeAll(excludedOf(own));
+                counts = caseIds;
+            } else {
+                // the test scope decides, as at the test gate: its members, and only in the milestone that its links read
+                counts = scopeOf(own, milestoneId) ? members.getOrDefault(owner, Set.of()) : Set.of();
+                caseIds.addAll(counts);
+            }
             casesOf.put(id, caseIds);
-            all.addAll(caseIds);
+            countable.put(id, counts);
+            all.addAll(counts);
         }
         // one reading of the milestone for all the cases; a record that a reviewer returned counts only later results
         Map<String, TestStanding> base = standings.ofScope(project, milestoneId, all, null);
@@ -292,7 +304,7 @@ public class RecordChecks {
         Map<String, Map<String, TestStanding>> out = new HashMap<>();
         Map<String, Set<String>> ignored = new HashMap<>();
         for (String id : ids) {
-            Set<String> caseIds = casesOf.get(id);
+            Set<String> caseIds = countable.get(id);
             Instant since = caseIds.isEmpty() ? null : testGate.returnedAt(kind, id).orElse(null);
             Map<String, TestStanding> of = new HashMap<>();
             for (String caseId : caseIds) {
@@ -336,14 +348,21 @@ public class RecordChecks {
                     continue;
                 }
                 if (present.contains(l.itemKey())) {
-                    named.add(l.itemKey());
+                    // an item has a case only through a link that names one that counts: not one that is retired, disabled,
+                    // outside the milestone or taken out
+                    if (l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE && of.containsKey(l.pattern())) {
+                        named.add(l.itemKey());
+                    }
                 } else {
                     recheck.add(Objects.requireNonNullElse(l.itemText(), l.pattern()));
                 }
             }
             List<String> uncovered = parts.stream().filter(part -> !named.contains(part.key())).map(RecordItems.Item::text).toList();
             List<String> dropped = drops.getOrDefault(item.id(), List.of());
-            TestCompletionWaiverRepository.Waiver waiver = DONE.contains(item.state()) ? waived.get(item.id()) : null;
+            TestCompletionWaiverRepository.Waiver found = DONE.contains(item.state()) ? waived.get(item.id()) : null;
+            // a waiver decided on the counts of another milestone says nothing about this one
+            TestCompletionWaiverRepository.Waiver waiver = found != null
+                    && (found.milestoneId() == null || Objects.equals(found.milestoneId(), milestoneId)) ? found : null;
             Standing standing = decide(waiver, !own.isEmpty() || !caseIds.isEmpty(), of, !parts.isEmpty(), uncovered.size(),
                     recheck.size(), dropped.size());
             List<String> counted = caseIds.stream().filter(of::containsKey).toList();
@@ -390,6 +409,19 @@ public class RecordChecks {
         }
         rows.forEach(r -> counts.merge(r.standing(), 1, Integer::sum));
         return new OfKind(kind, List.copyOf(rows), counts, List.copyOf(left));
+    }
+
+    /** The cases that links take out one by one. */
+    private static Set<String> excludedOf(List<TestScopeRepository.Link> list) {
+        Set<String> out = new HashSet<>();
+        list.stream().filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.EXCLUDE)
+                .forEach(l -> out.add(l.pattern()));
+        return out;
+    }
+
+    /** Whether the links of a test scope read {@code milestoneId}: they all read one milestone, that of the first. */
+    private static boolean scopeOf(List<TestScopeRepository.Link> list, String milestoneId) {
+        return !list.isEmpty() && Objects.equals(milestoneId, list.getFirst().milestoneId());
     }
 
     /** The cases that links name one by one. */

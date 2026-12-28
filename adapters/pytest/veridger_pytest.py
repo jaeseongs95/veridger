@@ -254,7 +254,9 @@ def split_nodeid(nodeid: str) -> tuple[str, str]:
     may hold a '::', a '[' or a ']': only the names that the file declares tell where one ends (``is_run_of``)."""
     end = _file_end(nodeid)
     file_part, names = (nodeid, "") if end < 0 else (nodeid[:end + 3], nodeid[end + 5:])
-    file_part = file_part.replace("\\", "/")
+    # pytest writes the separator of the system as "/"; where that separator is another one, a path given in it is read the
+    # same way, and where it is "/" a backslash is a character of a name like any other
+    file_part = file_part.replace(os.sep, "/")
     while file_part.startswith("./"):
         file_part = file_part[2:]
     return file_part, names
@@ -313,8 +315,14 @@ class _OfTheFolders:
         return True if is_left_out else None
 
     def _listed(self, name: str) -> list[str]:
+        """The paths as pytest reads them (``Config._getconftest_pathlist``): a text is relative to the folder of the conftest.py,
+        and a path object is taken as it is, also a relative one."""
         nearest = next((conftest for conftest in reversed(self._conftests) if hasattr(conftest, name)), None)
-        return [] if nearest is None else [os.path.abspath(Path(nearest.__file__).parent / path) for path in getattr(nearest, name)]
+        if nearest is None:
+            return []
+        folder = Path(nearest.__file__).parent
+        return [str(Path(path)) if isinstance(path, os.PathLike)
+                else os.path.abspath(folder / path.replace("/", os.sep)) for path in getattr(nearest, name)]
 
 
 class _Hooks:
@@ -910,7 +918,24 @@ def read_plain_file(file: Path, max_bytes: int) -> bytes:
 
 def _remove_created(file: Path, created: os.stat_result) -> None:
     """Removes the file that this program created at ``file``, and no other one: a folder above may lead somewhere else by now,
-    where a file of the same name belongs to somebody else. Raises ``OSError`` when it is not there."""
+    where a file of the same name belongs to somebody else. Raises ``OSError`` when it is not there.
+
+    Where the system removes a name within an open folder (``dir_fd``), the folder is opened once, and the file is looked at and
+    removed in that very folder, so a folder swapped in between leads nowhere else; the file is removed only when it is the one
+    created, wherever its folder is now. Elsewhere (Windows) the look and the removal follow each other at once."""
+    if os.unlink in os.supports_dir_fd and os.stat in os.supports_dir_fd:
+        folder = os.open(file.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            try:
+                now = os.stat(file.name, dir_fd=folder, follow_symlinks=False)
+            except FileNotFoundError:
+                now = None
+            if now is None or not os.path.samestat(created, now):
+                raise OSError("it is no longer at this path")
+            os.unlink(file.name, dir_fd=folder)
+        finally:
+            os.close(folder)
+        return
     now = lstat_or_none(file)
     if now is None or not os.path.samestat(created, now):
         raise OSError("it is no longer at this path")

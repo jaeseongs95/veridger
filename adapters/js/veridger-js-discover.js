@@ -27,7 +27,11 @@ const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 
 /** An identifier or a private name (`#x`), with the letters of every script and Unicode escapes. */
 const IDENTIFIER_RE = /#?(?:[$_\p{ID_Start}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))(?:[$\u200C\u200D\p{ID_Continue}]|\\u(?:[0-9a-fA-F]{4}|\{[0-9a-fA-F]+\}))*/uy;
-const NUMBER_RE = /[0-9][0-9A-Za-z_.]*/y;
+/**
+ * A number literal: hexadecimal, octal or binary, or decimal with a fraction (also one that starts with its point) and an exponent
+ * with its sign, each with separators and the mark of a big integer.
+ */
+const NUMBER_RE = /0[xX][0-9A-Fa-f_]+n?|0[oO][0-7_]+n?|0[bB][01_]+n?|(?:[0-9][0-9_]*(?:\.[0-9_]*)?|\.[0-9][0-9_]*)(?:[eE][+-]?[0-9][0-9_]*)?n?/y;
 const REGEX_FLAGS_RE = /[0-9A-Za-z_$]*/y;
 const BRACED_HEX_RE = /\{[0-9a-fA-F]+}/y;
 /** What follows a `?` that marks something optional (TypeScript) and not a condition. */
@@ -579,7 +583,7 @@ function lex(text, start, nesting, isNested) {
       i = parsed.next;
     } else if (ch === '`') {
       i = addTemplate(text, i, context, spacing, nesting);
-    } else if (ch >= '0' && ch <= '9') {
+    } else if ((ch >= '0' && ch <= '9') || (ch === '.' && text[i + 1] >= '0' && text[i + 1] <= '9')) {
       const number = matchAt(NUMBER_RE, text, i);
       context.add(TokenType.NUMBER, number, null, spacing);
       i += number.length;
@@ -1747,8 +1751,9 @@ function exactPattern(title) {
 }
 
 /**
- * The fixed texts of a `.each`/`.for` title between its placeholders: printf placeholders (%s %d %i %f %j %o %p %#) and
- * `$name` stand for any text, `%%` for one '%'.
+ * The fixed texts of a `.each`/`.for` title between its placeholders: printf placeholders (%s %d %i %f %j %o %p %#), `$name`
+ * and `$name.path`, an element of an array row (`$0`, `$1.name`) and the index of the row (`$#`) stand for any text, `%%` for
+ * one '%'.
  */
 function templateSegments(template) {
   const segments = [];
@@ -1763,7 +1768,11 @@ function templateSegments(template) {
       segments.push(current);
       current = '';
       k++;
-    } else if (c === '$' && next !== undefined && /[A-Za-z_]/.test(next)) {
+    } else if (c === '$' && next === '#') {
+      segments.push(current);
+      current = '';
+      k++;
+    } else if (c === '$' && next !== undefined && /[A-Za-z0-9_]/.test(next)) {
       segments.push(current);
       current = '';
       k++;

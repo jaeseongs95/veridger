@@ -107,7 +107,7 @@ class TableWordWrapScriptTest {
                 if (inner.right > box.right + 1) { outside.push(child.textContent.trim().slice(0, 40)); }
               }
             }
-            const times = [...document.querySelectorAll(".table-wrap .tabulator-cell time[datetime]")].filter(shown);
+            const times = [...document.querySelectorAll(".table-wrap :is(td, .tabulator-cell) time[datetime]")].filter(shown);
             const tallTimes = times.filter((time) => {
               const range = document.createRange();
               range.selectNodeContents(time);
@@ -239,7 +239,10 @@ class TableWordWrapScriptTest {
         Seeded project = project();
         List<String> failures = new ArrayList<>();
         String p = "?project=" + project.project();
-        Map<String, String> pages = rendered(List.of("/issues" + p, "/specs" + p, "/tasks" + p, "/deliverables" + p, "/history" + p));
+        // the recent changes of a record, in their own tab, have times as the lists do
+        String task = seeds.task(project, "Recent changes of the communications handoff");
+        Map<String, String> pages = rendered(List.of("/issues" + p, "/specs" + p, "/tasks" + p, "/deliverables" + p, "/history" + p,
+                "/tests" + p, "/tasks/detail?id=" + task + "#task-recent"));
         Size laptop = new Size(1280, 800);
         for (String page : pages.keySet()) {
             JsonNode result = run(page, pages.get(page), List.of(laptop)).get(laptop);
@@ -255,8 +258,9 @@ class TableWordWrapScriptTest {
         Browser owner = Browser.signedIn(mvc);
         Map<String, String> pages = new LinkedHashMap<>();
         for (String uri : uris) {
-            pages.put(uri, owner.perform(owner.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
-                    .getContentAsString());
+            // the fragment chooses the tab of a record page in the browser; the server never sees it
+            pages.put(uri, owner.perform(owner.get(uri.replaceFirst("#.*", ""))).andExpect(status().isOk()).andReturn()
+                    .getResponse().getContentAsString());
         }
         return pages;
     }
@@ -285,8 +289,10 @@ class TableWordWrapScriptTest {
         Files.writeString(browser.folder().resolve("page.html"), page);
         Path file = browser.folder().resolve("host.html");
         StringBuilder frames = new StringBuilder();
+        String fragment = uri.contains("#") ? uri.substring(uri.indexOf('#')) : "";
         for (Size size : sizes) {
-            frames.append("<iframe name=\"").append(size.width()).append("\" src=\"page.html\" style=\"flex:none;border:0;width:")
+            frames.append("<iframe name=\"").append(size.width()).append("\" src=\"page.html").append(fragment)
+                    .append("\" style=\"flex:none;border:0;width:")
                     .append(size.width()).append("px;height:").append(size.height()).append("px\"></iframe>");
         }
         Files.writeString(file, """

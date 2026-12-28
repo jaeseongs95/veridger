@@ -58,6 +58,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class AttachmentFlow {
 
+    private static final String STORED_ALREADY = "The file is stored already";
+
     private static final int MAX_BASE64_CHARS = (AttachmentProperties.CHUNK_BYTES + 2) / 3 * 4;
 
     private final UploadService service;
@@ -93,6 +95,10 @@ public class AttachmentFlow {
                 throw ValidationException.invalid("files[" + seq + "].text", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "text",
                         ErrorPhrase.SIZE_AND_SHA256.text());
             }
+            // a file that is sent afterwards is bound to the size it declares; none is no size of nothing
+            if (file != null && file.text() == null && file.size() == null) {
+                throw ValidationException.invalid("files[" + seq + "].size", ValidationReason.REQUIRED);
+            }
         }
         List<@Nullable BeginFile> declared = new ArrayList<>(given.size());
         given.forEach(file -> declared.add(file == null ? null : file.declared()));
@@ -109,7 +115,8 @@ public class AttachmentFlow {
         if (textsAlone) {
             finish(actor, begun.attachmentId());
         }
-        return new Started(begun, textsAlone);
+        // the same call again after the files were sent tells that the bundle is sealed, as the request that sealed it did
+        return new Started(begun, textsAlone || service.sealed(begun.attachmentId()));
     }
 
     private void storeText(@Nullable String actor, String uploadId, byte[] text) {
@@ -139,10 +146,13 @@ public class AttachmentFlow {
         long size = binding.size();
         long received = held.receivedBytes();
         if (held.state() != UploadState.STAGING || size > 0 && received == size) {
-            throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of("The file is stored already"));
+            throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of(STORED_ALREADY));
         }
         if (contentLength >= 0 && contentLength != size) {
             throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of(ErrorPhrase.SIZE.text()));
+        }
+        if (size == 0) {
+            return emptyFile(owner, binding, uploadId, body);
         }
         long first = held.nextSequence();
         WholeFile sent = new WholeFile();
@@ -176,13 +186,31 @@ public class AttachmentFlow {
         if (last != null) {
             ticketChunk(owner, binding, uploadId, first + sent.stored, last, Sha256.ofBytes(last).hex());
         }
-        boolean sealed = service.planTicketFinish(owner, binding.attachmentId()).map(plan -> {
+        return new Stored(binding.attachmentId(), uploadId, size, binding.sha256(), sealIfWhole(owner, binding));
+    }
+
+    /**
+     * Takes the request of an empty file: a body that holds a byte is refused, and the file is taken once, as a file with bytes is
+     * stored once, so a second request is refused although it changes nothing.
+     */
+    private Stored emptyFile(AuthorId owner, TicketBinding binding, String uploadId, InputStream body) throws IOException {
+        if (body.read() >= 0) {
+            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of(ErrorPhrase.SIZE.text()));
+        }
+        if (!service.takeEmptyTicketFile(owner, binding, uploadId)) {
+            throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of(STORED_ALREADY));
+        }
+        return new Stored(binding.attachmentId(), uploadId, 0, binding.sha256(), sealIfWhole(owner, binding));
+    }
+
+    /** Seals the bundle of the ticket when no file of it has bytes missing, and answers whether it is sealed. */
+    private boolean sealIfWhole(AuthorId owner, TicketBinding binding) {
+        return service.planTicketFinish(owner, binding.attachmentId()).map(plan -> {
             if (plan instanceof FinishPlan.Close(List<UploadStaging> rows)) {
                 service.completeTicketUpload(owner, binding.attachmentId(), close(rows));
             }
             return true;
         }).orElse(false);
-        return new Stored(binding.attachmentId(), uploadId, size, binding.sha256(), sealed);
     }
 
     /** What one request with a whole file has done so far. */

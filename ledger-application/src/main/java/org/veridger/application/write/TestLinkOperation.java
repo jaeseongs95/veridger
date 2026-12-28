@@ -254,7 +254,7 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
                         .withProject(subject.project().value()).ofMilestone(link.milestoneId());
         long historyId = append(ctx, entry);
         String replaced = link.itemKey();
-        if (replaced != null) {
+        if (replaced != null && reworded(subject, current, link, item)) {
             // the item that the link checked was reworded into the one it checks now: it is replaced, not taken out of the text
             LongConsumer forget = ignored -> items.undrop(owner, List.of(replaced));
             BatchBuffer batch = ctx.batch();
@@ -266,6 +266,18 @@ public class TestLinkOperation extends WriteOperation<TestLinkCommand, TestLinkR
         }
         int members = link.milestoneId() == null ? 0 : scopes.memberCount(owner);
         return result(ctx, subject, link.milestoneId(), change, link.linkNo(), members, 0, historyId);
+    }
+
+    /**
+     * Whether carrying the link to {@code item} tells that the item it checked was reworded into it: the old item is no longer in the
+     * text and no other link names the new one yet. A link moved to an item that was there with its own link, or away from an item
+     * that is still in the text, says nothing about an item taken out, so that one stays in sight.
+     */
+    private static boolean reworded(Subject subject, List<TestScopeRepository.Link> current, TestScopeRepository.Link link,
+            RecordItems.Item item) {
+        boolean oldStays = subject.items().stream().anyMatch(i -> Objects.equals(i.key(), link.itemKey()));
+        boolean newNamed = current.stream().anyMatch(l -> l.linkNo() != link.linkNo() && Objects.equals(l.itemKey(), item.key()));
+        return !oldStays && !newNamed;
     }
 
     static TestScopeRepository.Link numbered(TestScopeRepository.Owner owner, List<TestScopeRepository.Link> current,

@@ -40,6 +40,17 @@ class TestCaseKeyTest {
     }
 
     @Test
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8420")
+    void theConstructorRefusesWhatOfRefuses() {
+        // a control character, a bidirectional control, a line break and a key over the limit are refused by the constructor too
+        String overLimit = "k".repeat(TestCaseKey.MAX_BYTES + 1);
+        for (String refused : new String[] {"a\u0001b", "a\u202Eb", "a\nb", overLimit}) {
+            assertThatThrownBy(() -> new TestCaseKey(refused)).as("%s", refused).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(new TestCaseKey("k".repeat(TestCaseKey.MAX_BYTES)).value()).hasSize(TestCaseKey.MAX_BYTES);
+    }
+
+    @Test
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-2201")
     @DisplayName("TCM-DOM-02 a case key is trimmed and put in NFC, and its hash is the SHA-256 of the normalized key")
     void keyNormalized() {

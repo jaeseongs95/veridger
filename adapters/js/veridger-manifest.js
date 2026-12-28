@@ -666,6 +666,7 @@ function validateOutputPath(rawPath) {
   return resolved;
 }
 
+/** The entry at `target` itself, without following a link (`bigint` numbers), or null when there is none. */
 function lstatOrNull(target) {
   try {
     return fs.lstatSync(target, { bigint: true });
@@ -1038,6 +1039,7 @@ class TestCollection {
 }
 
 module.exports = {
+  lstatOrNull,
   Outcome,
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,

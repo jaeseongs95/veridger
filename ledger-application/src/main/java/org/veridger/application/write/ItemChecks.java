@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.RecordItems;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
@@ -21,6 +22,7 @@ import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
@@ -32,7 +34,7 @@ import org.veridger.domain.value.VisibleText;
  * item twice. An item that a save takes out of the text is recorded, so the reviewer sees what the record no longer asks for: a
  * record whose cases all pass could otherwise be made complete by deleting the criteria that have none. A reviewer who returns the
  * work may ask such items back, and the work is not complete until its text has each of them again and a test case is linked to it
- * (for a task, one that is met in its test scope); only the owner at the admin console can complete it without them, for a reason.
+ * (for a specification, one that is active; for a task, one that is met in its test scope); only the owner at the admin console can complete it without them, for a reason.
  */
 @Component
 @RequiredArgsConstructor
@@ -44,6 +46,7 @@ class ItemChecks {
     private final TestItemRepository items;
     private final TestScopeRepository links;
     private final TestGate testGate;
+    private final TestCaseRepository cases;
 
     /** Refuses a text that holds an item twice. */
     static void requireDistinct(String field, @Nullable String text) {
@@ -172,11 +175,19 @@ class ItemChecks {
         String milestone = entity != HistoryEntity.TASK || linked.isEmpty() ? null
                 : Objects.requireNonNull(linked.getFirst().milestoneId());
         Map<String, TestStanding> standing = milestone == null ? Map.of() : testGate.standingsOf(owner, project, milestone);
-        List<String> missing = asked.stream().filter(d -> !present.contains(d.key()) || linked.stream()
-                .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE)
+        List<TestScopeRepository.Link> named = linked.stream()
+                .filter(l -> l.kind() == TestPatternKind.CASE && l.mode() == TestSelectorMode.INCLUDE && l.itemKey() != null).toList();
+        // a retired case checks nothing, so a link to one does not bring an item back
+        Set<String> active = new HashSet<>();
+        cases.casesOfProject(project, named.stream().map(TestScopeRepository.Link::pattern).toList()).forEach((caseId, c) -> {
+            if (c.state() == TestCaseState.ACTIVE) {
+                active.add(caseId);
+            }
+        });
+        List<String> missing = asked.stream().filter(d -> !present.contains(d.key()) || named.stream()
                 .filter(l -> Objects.equals(d.key(), l.itemKey()))
-                .noneMatch(l -> entity != HistoryEntity.TASK || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN)
-                        .satisfied()))
+                .noneMatch(l -> active.contains(l.pattern()) && (entity != HistoryEntity.TASK
+                        || standing.getOrDefault(l.pattern(), TestStanding.NOT_RUN).satisfied())))
                 .map(TestItemRepository.Change::text).toList();
         return new Returned(missing, new Waived(milestone, TestTally.of(standing.values())));
     }

@@ -65,7 +65,8 @@ public class AttachmentKeys {
      *
      * @throws InfrastructureException ARTIFACT_KEY_MISSING when there is no usable key: the file is not there, is empty or has not
      *         the length of a key; ARTIFACT_STORAGE_UNSAFE when the path is not a regular file (a link is followed), the key
-     *         folder is not a directory or the file lies in the attachment directory; ARTIFACT_STORAGE_IO_ERROR when the file cannot be
+     *         folder is not a directory or the file lies in the attachment directory or in a folder that the owner can select
+     *         for the files (allowed-directories); ARTIFACT_STORAGE_IO_ERROR when the file cannot be
      *         looked at or read, which says nothing of whether it is there. Who else may reach the file or its folder is not looked at.
      */
     public Key byId(@Nullable String keyId) {
@@ -75,7 +76,9 @@ public class AttachmentKeys {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
         }
         files.requireDirectory(properties.keyDirectory());
+        // a key is read only from outside every folder that holds the files or that the owner can select for them
         files.requireOutside(file, properties.directory());
+        properties.allowedDirectories().forEach(selectable -> files.requireOutside(file, selectable));
         byte[] bytes = new byte[KEY_BYTES];
         try (FileChannel channel = files.openKeyFile(file)) {
             // no usable key (edition 11 of the design): an empty file or a file that has not the length of a key is a missing key
@@ -144,10 +147,12 @@ public class AttachmentKeys {
      * ARTIFACT_STORAGE_UNSAFE), and every key id in the list has its key file (the active key too). The server does not make the key
      * folder or a key: {@code prepare-host} makes the folder and {@code setup} the key (design 4.3), so a missing key folder is "no
      * usable key" (ARTIFACT_KEY_MISSING naming the key id only), the answer of a missing key file, and a start that stops. The keys
-     * are outside the {@code places} too that uploads were sent to: the settings may have changed since a place was selected.
+     * are outside the attachment directory, the folders that the owner can select (allowed-directories) and the {@code places}
+     * that uploads were sent to: the settings may have changed since a place was selected.
      */
     public void requirePresent(Collection<String> keyIds, Collection<Path> places) {
         places.forEach(place -> files.requireOutside(properties.keyDirectory(), place));
+        requireOutsideTheStorage();
         if (isPresent(properties.keyDirectory())) {
             files.requireDirectory(properties.keyDirectory());
         }

@@ -748,6 +748,7 @@ class ResponsiveViewportMatrixScriptTest {
             screens.put("deliverable-detail", "/deliverables/" + data.deliverableId());
             screens.put("verifications", "/verifications?project=" + data.project().project());
             screens.put("reviews", "/reviews?project=" + data.project().project());
+            screens.put("review-guidelines", "/reviews/guidelines");
             screens.put("coverage", "/coverage?project=" + data.project().project() + "&milestone=1.0.0");
             screens.put("coverage-project", "/coverage?project=" + data.project().project());
             screens.put("purposes", "/purposes?project=" + data.project().project() + "&milestone=1.0.0");
@@ -1998,6 +1999,8 @@ class ResponsiveViewportMatrixScriptTest {
                 "/issues?project=" + data.project().project(),
                 "/issues/" + encode(data.issueId()),
                 "/tests?project=" + data.project().project(),
+                // the dialog of the tags of the project, open on the page of the tests
+                "/tests?project=" + data.project().project() + "&manageTags=true",
                 "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
                 // no row fits, and a sentence says so with a link in it
                 "/milestones/workspace?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId())

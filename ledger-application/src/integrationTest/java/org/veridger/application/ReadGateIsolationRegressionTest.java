@@ -214,7 +214,7 @@ class ReadGateIsolationRegressionTest {
         Expect.fails(() -> catalogReads.tasks(ungranted, new TasksQuery(projA, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.tests(ungranted, new TestReadService.Query(projA, null, null, "catalog",
-                null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
+                null, null, null, null, null, null, null, null, null, 10, null, null)), TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.rules(ungranted, projA, null, null, null, null, null, null),
                 TrustCode.SESSION_NOT_GRANTED);
         Expect.fails(() -> catalogReads.renderRulesMarkdown(ungranted, projA, "en"), TrustCode.SESSION_NOT_GRANTED);

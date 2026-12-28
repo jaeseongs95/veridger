@@ -2,6 +2,8 @@
 
 package org.veridger.application.write;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
@@ -11,7 +13,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
@@ -50,5 +56,56 @@ class TestJobsRunningTest {
         jobs.left();
 
         verify(steps, times(1)).stillRunning(key);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8399")
+    @Test
+    @DisplayName("a failure of the work that is no refusal of the ledger ends the call as an internal error instead of leaving it "
+            + "running and goes on to the thread, and the call can be handed again")
+    void aFailureEndsTheCall() {
+        TestJobSteps steps = mock(TestJobSteps.class);
+        TestManifestService manifests = mock(TestManifestService.class);
+        LedgerJson json = mock(LedgerJson.class, RETURNS_DEEP_STUBS);
+        when(json.readStored(any(), eq(TestSyncCommand.class), any())).thenReturn(mock(TestSyncCommand.class));
+        TestJobs jobs = new TestJobs(steps, manifests, mock(TestIngestService.class), json, mock(ApplicationEventPublisher.class));
+        Key key = new Key("claude:a", "op-2");
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        when(steps.begin(key)).thenReturn(Optional.of(new Job(key, ReceiptOperation.TEST_SYNC, "p1", "ingest-1", "{}",
+                TestJobState.RUNNING, 1, null, now, now)));
+        when(manifests.syncAccepted(any(), any())).thenThrow(new IllegalStateException("the disk went away"));
+
+        assertThatThrownBy(() -> jobs.handTo(Runnable::run, key)).isInstanceOf(IllegalStateException.class)
+                .hasMessage("the disk went away");
+
+        verify(steps).end(eq(key), eq(TestJobState.REFUSED), any());
+        List<Runnable> threads = new ArrayList<>();
+        jobs.handTo(threads::add, key);
+        assertThat(threads).as("the call is no longer held by a thread").hasSize(1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8400")
+    @Test
+    @DisplayName("a call that waits for a thread is handed once: handing it again gives it to no thread and the look for the calls "
+            + "that were left does not give it, until a thread has ended it; a call that no thread takes is given back")
+    void aWaitingCallIsHandedOnce() {
+        TestJobSteps steps = mock(TestJobSteps.class);
+        TestJobs jobs = new TestJobs(steps, mock(TestManifestService.class), mock(TestIngestService.class),
+                mock(LedgerJson.class), mock(ApplicationEventPublisher.class));
+        Key key = new Key("claude:a", "op-3");
+        when(steps.left()).thenReturn(List.of(key));
+
+        List<Runnable> threads = new ArrayList<>();
+        jobs.handTo(threads::add, key);
+        jobs.handTo(threads::add, key);
+        assertThat(threads).hasSize(1);
+        assertThat(jobs.left()).isEmpty();
+        threads.getFirst().run();
+        assertThat(jobs.left()).as("ended by its thread").containsExactly(key);
+
+        Executor full = _ -> {
+            throw new RejectedExecutionException("full");
+        };
+        assertThatThrownBy(() -> jobs.handTo(full, key)).isInstanceOf(RejectedExecutionException.class);
+        assertThat(jobs.left()).as("given back").containsExactly(key);
     }
 }

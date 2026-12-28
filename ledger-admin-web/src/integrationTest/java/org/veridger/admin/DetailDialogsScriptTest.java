@@ -320,9 +320,12 @@ class DetailDialogsScriptTest {
                 at = next;
             }
             assertThat(html).doesNotContain("detail-aside");
+            // without the script the head loads no-script.css, in which the cards follow the content and their buttons are left out
+            assertThat(html).contains("<noscript><link rel=\"stylesheet\" href=\"/css/no-script.css\"></noscript>");
         }
-        assertThat(componentStyles()).containsPattern("@media \\(scripting: none\\) \\{\\s*\\.card-button,")
+        assertThat(noScriptStyles()).containsPattern("\\.card-button,")
                 .containsPattern("main dialog\\.modal-dialog\\.card-dialog \\{\\s*display: block;");
+        assertThat(componentStyles()).doesNotContain("scripting");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10409")
@@ -457,6 +460,10 @@ class DetailDialogsScriptTest {
     private static List<String> headerButtons(DevToolsBrowser browser) {
         return texts(browser.evaluate(
                 "[...document.querySelectorAll('.page-header-actions [data-modal-open]')].map((button) => button.id)"));
+    }
+
+    private static String noScriptStyles() throws IOException {
+        return new ClassPathResource("static/css/no-script.css").getContentAsString(StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     private static String componentStyles() throws IOException {

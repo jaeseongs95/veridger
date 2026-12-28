@@ -155,8 +155,7 @@ class TestCaseV17Test {
     }
 
     private static TestReadService.CaseRow caseRow(Scenario s, String id) {
-        return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "case", id, null, null, null, null), Set.of()).testCase());
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, null, "case", id), Set.of()).testCase());
     }
 
     /** The call is refused with this one issue. */
@@ -172,8 +171,8 @@ class TestCaseV17Test {
         enable(s);
         String id = save(s, withSummary(s, null, null, "Expired token")).id();
         assertThat(caseRow(s, id).summary()).isEqualTo("Expired token");
-        assertThat(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, "catalog", null,
-                "expired TOKEN", null, null, null), Set.of()).cases()).extracting(TestReadService.CaseRow::id).containsExactly(id);
+        assertThat(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, "catalog",
+                null, null, null, null, null, null, null, "expired TOKEN", null, null, null, null), Set.of()).cases()).extracting(TestReadService.CaseRow::id).containsExactly(id);
 
         save(s, edit(s, id, 0L, null, "Another title", null));
         assertThat(caseRow(s, id).summary()).as("an edit that does not name the summary").isEqualTo("Expired token");

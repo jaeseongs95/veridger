@@ -225,6 +225,33 @@ class AdminFormScriptsTest {
         assertThat(result.get("text").asString()).contains("I-3").doesNotContain("I-2");
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1715")
+    @Test
+    @DisplayName("an attention grid that takes rows with longer IDs lays its columns out again, so a long ID stays on one line")
+    void newAttentionRowsAreLaidOutAgain() throws Exception {
+        JsonNode result = run(ATTENTION, """
+                await window.t.gridsReady();
+                const { connectGrids, replaceAttentionRows } = await import(new URL("js/admin/grid.js", window.location.href));
+                const main = document.getElementById("main");
+                main.insertAdjacentHTML("beforeend", '<div id="later" class="table-wrap"><table><thead><tr><th>Kind</th>'
+                  + '<th>Title</th><th>ID</th><th>Entity</th><th>Owner</th><th>Updated</th></tr></thead><tbody><tr><td>K</td>'
+                  + '<td>T</td><td>I-1</td><td>Issue</td><td>-</td><td>-</td></tr></tbody></table></div>');
+                const later = document.getElementById("later");
+                connectGrids(new AbortController().signal);
+                const id = "ACME-I-12345";
+                const taken = await replaceAttentionRows(later, [{ title: "T", id }], new AbortController().signal);
+                await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+                const cell = [...later.querySelectorAll(".tabulator-cell")].find((c) => c.textContent.trim() === id);
+                const range = document.createRange();
+                range.selectNodeContents(cell);
+                const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+                return { taken, lines };
+                """);
+
+        assertThat(result.get("taken").asBoolean()).isTrue();
+        assertThat(result.get("lines").asInt()).as("lines of the long ID").isEqualTo(1);
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1626")
     @Test
     @DisplayName("in the mobile shell, whose lists are no grids, an attention chip and the reset link open the page of their address")

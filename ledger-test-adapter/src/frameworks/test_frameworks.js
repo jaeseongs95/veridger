@@ -5,7 +5,7 @@
 'use strict';
 
 const assert = require('node:assert');
-const { execSync, spawnSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
@@ -16,6 +16,10 @@ veridgerKind('INT');
 const REPOSITORY = path.resolve(__dirname, '../../..');
 const ADAPTER_FILES = ['package.json', 'veridger-sdk.js', 'veridger-manifest.js', 'veridger-js-discover.js', 'veridger-run-recorder.js',
   'veridger-jest-reporter.js', 'veridger-vitest-reporter.js'];
+// npm is run by the node that runs this file, without a shell: npm-cli.js lies beside node on Windows and in lib/ elsewhere
+const NPM_CLI = [path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find((file) => fs.existsSync(file));
+assert.ok(NPM_CLI, `no npm beside ${process.execPath}`);
 // the project has the adapter as npm installs it, so the names that docs/test-adapters.md gives are the ones that run
 const PACKAGE = JSON.parse(fs.readFileSync(path.join(REPOSITORY, 'adapters', 'js', 'package.json'), 'utf8')).name;
 
@@ -105,7 +109,9 @@ function install(version) {
     for (const name of ['package.json', 'package-lock.json']) {
       fs.copyFileSync(path.join(__dirname, version, name), path.join(project, name));
     }
-    execSync('npm ci --ignore-scripts --no-audit --no-fund', { cwd: project, stdio: ['ignore', 'pipe', 'pipe'] });
+    const installing = spawnSync(process.execPath, [NPM_CLI, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+      { cwd: project, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', shell: false });
+    assert.strictEqual(installing.status, 0, `npm ci of ${version} failed: ${installing.error || installing.stderr}`);
     fs.writeFileSync(installed, locked);
   }
   const adapter = path.join(project, 'node_modules', PACKAGE);

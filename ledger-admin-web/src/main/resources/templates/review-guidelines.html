@@ -5,7 +5,7 @@
 <!--/*@thymesVar id="form" type="org.veridger.application.admin.ReviewScreens.GuidelinesForm"*/-->
 <!--/*@thymesVar id="maxLength" type="java.lang.Integer"*/-->
 <head th:replace="~{fragments :: head(#{reviewGuidelines.title})}"><title>Ledger admin</title></head>
-<body>
+<body th:with="latestHref=@{/reviews/guidelines}">
 <th:block th:replace="~{fragments :: header('reviews')}"></th:block>
 <main id="main" class="record-page">
   <div class="page-header">

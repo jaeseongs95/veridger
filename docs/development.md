@@ -292,8 +292,11 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    creates a draft release with every asset and `SHA256SUMS.sig`.
 4. Check the draft release, then publish it. Publishing starts `.github/workflows/sdk-publish.yml`: it takes the three packages
    of the test SDK from the release, checks them against the signed `SHA256SUMS`, and uploads them to GitHub Packages and to the
-   package mirror, each registry in a job of its own. A registry refuses a version that it holds, so when an upload failed, start
-   only the failed jobs again. The account of the mirror needs the right to add to its hosted repositories. The date in the title of the release note is the UTC date of the day on which
+   package mirror, each registry in a job of its own. The jobs that upload check out the commit of the tag that the first job
+   verified and run in the Environment `release`. A registry refuses a version that it holds, so when an upload failed, start
+   only the failed jobs again. The mirror takes the uploads with a login of its own, the secrets `NEXUS_PUBLISH_USER` and
+   `NEXUS_PUBLISH_PASSWORD` of the Environment `release`, whose account may add to the hosted repositories; the read login of the
+   mirror is not used for it. Without them nothing is uploaded to the mirror. The date in the title of the release note is the UTC date of the day on which
    the release is published ([release notes format](RELEASE_NOTES_FORMAT.md)).
 5. Right after publishing, check the date of the note against the time at which GitHub published the release:
 

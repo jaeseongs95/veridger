@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.database.repository.TestRunRepository.CaseResult;
@@ -398,6 +399,21 @@ class TestRunRepositoryTest {
         });
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10470")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("the cases of a milestone are counted by one join of their states, not by a lookup of the state of each case")
+    void theCountIsOneJoin(boolean includeCi) {
+        applied(1, TestRunSource.LOCAL, 1, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL)));
+        ctx.spy().clear();
+
+        assertThat(runs.stateCounts(project, milestone, includeCi)).containsExactlyInAnyOrder(
+                new StateCount(TestOutcome.PASS, false, null, 1), new StateCount(TestOutcome.FAIL, false, null, 1),
+                new StateCount(null, false, null, 1));
+        assertThat(ctx.spy().statements()).filteredOn(sql -> sql.contains("test_case_state")).singleElement()
+                .satisfies(sql -> assertThat(sql).contains("LEFT JOIN test_case_state s ON").doesNotContain("LATERAL"));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9990")
     @Test
     @DisplayName("a run of CI moves the latest result of a case and leaves its latest result outside CI; a run outside CI moves both")
@@ -422,11 +438,44 @@ class TestRunRepositoryTest {
                 .containsEntry("non_ci_publish_seq", 3L);
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10466")
+    @ParameterizedTest
+    @EnumSource(value = TestRunSource.class, names = {"LOCAL", "CI"})
+    @DisplayName("a skipped result leaves the state of its case as the result before it set it, and a case that was only skipped gets "
+            + "no state; the next result that is not a skip moves the state again")
+    void aSkipMovesNoState(TestRunSource source) {
+        Run passed = applied(1, source, 1, List.of(result(0, TestOutcome.PASS)));
+        List<Map<String, @Nullable Object>> before = stateOf(cases.getFirst());
+
+        applied(2, source, 2, List.of(result(0, TestOutcome.SKIP), result(1, TestOutcome.SKIP)));
+
+        assertThat(stateOf(cases.getFirst())).isEqualTo(before);
+        assertThat(stateOf(cases.getFirst()).getFirst()).containsEntry("last_run_id", passed.id());
+        assertThat(stateOf(cases.get(1))).isEmpty();
+
+        Run failed = applied(3, source, 3, List.of(result(0, TestOutcome.FAIL)));
+        assertThat(stateOf(cases.getFirst())).singleElement().satisfies(state -> assertThat(state)
+                .containsEntry("outcome", "FAIL").containsEntry("last_run_id", failed.id()).containsEntry("publish_seq", 3L));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10467")
+    @Test
+    @DisplayName("a skipped result takes no place in the window of the latest results of a case, so the passes on retry before it count")
+    void aSkipTakesNoPlaceInTheWindow() {
+        String id = cases.getFirst();
+        published(1, milestone, List.of(new Result(id, 1, TestOutcome.PASS, true, 2, 10L, null)));
+        published(2, milestone, List.of(result(0, TestOutcome.SKIP)));
+        published(3, milestone, List.of(new Result(id, 1, TestOutcome.PASS, true, 2, 10L, null)));
+
+        assertThat(runs.flakyInWindow(project, milestone, List.of(id), 2)).isEqualTo(Map.of(id, 2));
+        assertThat(runs.flakyInWindow(project, milestone, List.of(id), 2, false)).isEqualTo(Map.of(id, 2));
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9991")
     @Test
     @DisplayName("the latest state of a case leaves a milestone; the other cases and the other milestone keep theirs")
     void aCaseStateIsDeleted() {
-        published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.SKIP)));
+        published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.ERROR)));
         published(2, later, List.of(result(0, TestOutcome.PASS)));
 
         ctx.txVoid(() -> runs.deleteCaseStates(project, milestone, List.of(cases.getFirst())));

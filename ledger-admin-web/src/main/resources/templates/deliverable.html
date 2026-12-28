@@ -60,7 +60,7 @@
         <th:block th:if="${r.publishedAt() != null}"><time th:replace="~{fragments :: time(${r.publishedAt()})}">t</time></th:block>
         <span th:each="c : ${r.results()}">
           <a class="code" th:href="@{/tests/{id}(id=${c.caseId()})}" th:text="${c.caseId()}">TC</a>
-          <span th:class="${c.outcome() == 'PASS'} ? 'badge badge-PASS' : 'badge badge-FAIL'" th:text="${c.outcome()}">PASS</span>
+          <span th:class="${@testPages.badgeClass(c.outcome())}" th:text="${@labels.testOutcome(c.outcome())}">PASS</span>
         </span>
         <span th:if="${#lists.isEmpty(r.results())}" class="hint" th:text="#{deliverable.runs.noCase}">None of the cases of the record ran.</span>
       </li>
