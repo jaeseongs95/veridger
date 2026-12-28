@@ -63,7 +63,7 @@ class UnreadableKeysAndLocationsTest {
     void anUnreadableKeyIsNotMissing() {
         Path keyFolder = fixture.properties().keyDirectory();
         AttachmentKeys keys = new AttachmentKeys(AttachmentSettings.properties(fixture.properties().directory(),
-                faults.wrap(keyFolder), fixture.keyId()), fixture.files(), new SecureRandom());
+                faults.wrap(keyFolder), fixture.keyId()), fixture.files(), new SecureRandom(), List::of);
         Path keyFile = keyFolder.resolve(fixture.keyId());
 
         faults.failing(Operation.READ_ATTRIBUTES, keyFile::equals);

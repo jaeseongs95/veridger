@@ -53,7 +53,7 @@ public final class AttachmentTestInitializer implements ApplicationContextInitia
                 DataSize.ofMegabytes(64), DataSize.ofMegabytes(512), DataSize.ofGigabytes(10), DataSize.ofMegabytes(64), Duration.ofMinutes(10),
                 Duration.ofHours(24), Duration.ofMinutes(1), List.of());
         PrivateFiles files = new PrivateFiles(new ServiceAccountProperties(WindowsServiceAccount.LOCAL_SERVICE));
-        String keyId = new AttachmentKeys(folders, files, new SecureRandom()).create();
+        String keyId = new AttachmentKeys(folders, files, new SecureRandom(), List::of).create();
         context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("ledger-test-attachments",
                 Map.of(McpTestSettings.ATTACHMENTS_DIRECTORY, directory.toString(),
                         McpTestSettings.ATTACHMENTS_KEY_DIRECTORY, keyDirectory.toString(),
