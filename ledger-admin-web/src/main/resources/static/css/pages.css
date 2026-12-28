@@ -2432,6 +2432,11 @@
     min-width: 0;
   }
 
+  /* the whole path of the choice: a path has few places to break, and on a narrow screen it must still fit */
+  #attachment-storage-chosen {
+    overflow-wrap: anywhere;
+  }
+
   :is(#attachment-summary .cell-code, .deliverable-ref-row, [data-attachment-file] .cell-code) {
     align-items: baseline;
   }
