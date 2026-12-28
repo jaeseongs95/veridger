@@ -124,7 +124,7 @@ public class PurposeChecks {
         TestRunRepository.Run run = state == null ? null : runOf.get(state.lastRunId());
         String commit = run == null ? null : run.ciCommit();
         return new Check(c.id(), c.title(), c.kindCode(), caseTags.stream().anyMatch(t -> BYPASS.equals(t.code())), standing,
-                commit, state == null ? null : state.resultAt(), commit != null && newest != null && !commit.equals(newest));
+                commit, state == null ? null : state.resultAt(), commit != null && newest != null && !Objects.equals(commit, newest));
     }
 
     private static Standing standingOf(List<Check> e2e) {

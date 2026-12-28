@@ -362,7 +362,7 @@ public class RecordChecks {
             TestCompletionWaiverRepository.Waiver found = DONE.contains(item.state()) ? waived.get(item.id()) : null;
             // a waiver decided on the counts of another milestone says nothing about this one
             TestCompletionWaiverRepository.Waiver waiver = found != null
-                    && Objects.requireNonNullElse(found.milestoneId(), milestoneId).equals(milestoneId) ? found : null;
+                    && (found.milestoneId() == null || Objects.equals(found.milestoneId(), milestoneId)) ? found : null;
             Standing standing = decide(waiver, !own.isEmpty() || !caseIds.isEmpty(), of, !parts.isEmpty(), uncovered.size(),
                     recheck.size(), dropped.size());
             List<String> counted = caseIds.stream().filter(of::containsKey).toList();
