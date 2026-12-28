@@ -1151,7 +1151,7 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
         assert (Path(dst).name, Path(src).parent) == ("failed.ndjson", Path(dst).parent)
         raise Noted("primary replace failure")
 
-    def fail_unlink(path: Any, *, dir_fd: int | None = None) -> None:
+    def fail_unlink(path: Any, **_folder: Any) -> None:
         unlink_calls.append(Path(path).name)
         raise OSError("cleanup unlink ebusy")
 
@@ -1559,10 +1559,10 @@ def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
         leaked.append(Path(src))
         raise NoNotes("rename refused")
 
-    def fail_unlink(path: Any, *, dir_fd: int | None = None) -> None:
-        if Path(path).name in {file.name for file in leaked}:
+    def fail_unlink(name: Any, *, dir_fd: int | None = None) -> None:
+        if Path(name).name in {file.name for file in leaked}:
             raise OSError("unlink refused")
-        real_unlink(path, dir_fd=dir_fd)
+        real_unlink(name, dir_fd=dir_fd)
 
     try:
         with monkeypatch.context() as patched:
