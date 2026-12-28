@@ -17,15 +17,17 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.files.PrivateTemp;
 import org.veridger.files.ProcessAccount;
-import org.veridger.files.ProcessRelease;
 import org.veridger.files.ProgramOutput;
 
 /**
@@ -350,11 +352,8 @@ public final class SystemHookAutostart implements HookAutostart {
                 stdout.start();
                 stderr.start();
                 process.getOutputStream().close();
+                // the wait of a Process ends when the process is gone with its handles, on Windows too, so its input can go then
                 exited = process.waitFor(timeout);
-                // on Windows waitFor returns for an exit code that is there, which can be before the command closed its input
-                if (exited && !ProcessRelease.await(List.of(process.toHandle()), GRACE)) {
-                    LOG.warn("an ended command still holds its files: {}", process.pid());
-                }
             } finally {
                 if (!exited) {
                     endProcessTree(process);
@@ -379,10 +378,10 @@ public final class SystemHookAutostart implements HookAutostart {
             tree.add(process.toHandle());
             addDescendants(tree);
             tree.forEach(ProcessHandle::destroy);
-            if (outlivesGrace(tree)) {
+            if (outlivesGrace(process, tree)) {
                 addDescendants(tree);
                 tree.forEach(ProcessHandle::destroyForcibly);
-                if (outlivesGrace(tree)) {
+                if (outlivesGrace(process, tree)) {
                     LOG.warn("the processes of an ended command have not all ended and closed their files: {}",
                             tree.stream().map(ProcessHandle::pid).toList());
                 }
@@ -394,14 +393,24 @@ public final class SystemHookAutostart implements HookAutostart {
         }
 
         /**
-         * Whether a process still runs or holds its files after {@link #GRACE}; an interrupt ends the wait and stays set for the
-         * caller.
+         * Whether a process of the tree still runs after {@link #GRACE}, for all of them. The command is waited for until it is gone
+         * with its handles; a descendant, which has no {@link Process}, until it has its exit code. An interrupt ends the wait and
+         * stays set for the caller.
          */
-        private static boolean outlivesGrace(Set<ProcessHandle> tree) {
+        private static boolean outlivesGrace(Process command, Set<ProcessHandle> tree) {
+            long deadline = System.nanoTime() + GRACE.toNanos();
             try {
-                return !ProcessRelease.await(tree, GRACE);
+                if (!command.waitFor(GRACE)) {
+                    return true;
+                }
+                CompletableFuture<?>[] exits = tree.stream().filter(member -> member.pid() != command.pid())
+                        .map(ProcessHandle::onExit).toArray(CompletableFuture<?>[]::new);
+                CompletableFuture.allOf(exits).get(Math.max(0L, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
+                return false;
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
+                return true;
+            } catch (ExecutionException | TimeoutException stillRunning) {
                 return true;
             }
         }

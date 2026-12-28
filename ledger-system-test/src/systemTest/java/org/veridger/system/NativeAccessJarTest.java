@@ -22,7 +22,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * <li>{@code WindowsAccountNames} for the accounts of Windows;</li>
  * <li>{@code WindowsPinnedDirectory} for a folder that is held while files are written into it (also when the resident hook jar
  * installs the hook);</li>
- * <li>{@code WindowsProcessExit} for the wait until an ended command of the hook installation has closed its files;</li>
  * <li>{@code WindowsIsolatedProcess} for the start of the resident program by the light hook client.</li>
  * </ul>
  * On a Windows host the packaged command line tool really makes the call: it asks for the service account to protect the secret
