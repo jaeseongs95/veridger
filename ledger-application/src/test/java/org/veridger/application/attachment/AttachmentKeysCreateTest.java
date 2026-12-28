@@ -242,6 +242,30 @@ class AttachmentKeysCreateTest {
         assertThatCode(() -> keys.requirePresent(List.of(), List.of(temp.resolve("earlier")))).doesNotThrowAnyException();
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8398")
+    @Test
+    @DisplayName("a key in a folder that the owner can select for the files is not read, directly or behind a link, and a start "
+            + "with such a key folder is refused; a key folder outside them is read")
+    void aKeyInASelectableFolderIsNotRead() throws IOException {
+        Path storage = Files.createDirectory(temp.resolve("att"));
+        Path selectable = Files.createDirectory(temp.resolve("selectable"));
+        Path inside = Files.createDirectory(selectable.resolve("keys"));
+        String keyId = keysIn(keyFolder, new SecureRandom()).create();
+        Files.copy(keyFolder.resolve(keyId), inside.resolve(keyId));
+        Files.copy(keyFolder.resolve(keyId), inside.resolve("key-a"));
+
+        refusedAsInTheStorage(() -> keys(storage, inside, new SecureRandom(), selectable).byId(keyId));
+        refusedAsInTheStorage(() -> keys(storage, inside, new SecureRandom(), selectable).requirePresent(List.of(keyId), List.of()));
+        Path link = temp.resolve("linked-keys");
+        DirectoryLinks.createDirectoryLink(link, inside);
+        try {
+            refusedAsInTheStorage(() -> keys(storage, link, new SecureRandom(), selectable).byId(keyId));
+        } finally {
+            Files.deleteIfExists(link);
+        }
+        assertThat(keys(storage, keyFolder, new SecureRandom(), selectable).byId(keyId).id()).isEqualTo(keyId);
+    }
+
     private static List<String> namesIn(Path folder) throws IOException {
         try (Stream<Path> files = Files.list(folder)) {
             return files.map(file -> file.getFileName().toString()).toList();
