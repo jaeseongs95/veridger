@@ -819,6 +819,10 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 if (length == 0) {
                     throw failure("GetFinalPathNameByHandleW", Native.getLastError(), target);
                 }
+                // the answer is a DWORD: one above Integer.MAX_VALUE reads as a negative int and is no length of a path
+                if (length < 0) {
+                    throw new IOException("GetFinalPathNameByHandleW gave no length that a path can have for " + target);
+                }
                 if (length < capacity) {
                     return String.valueOf(buffer, 0, length);
                 }
