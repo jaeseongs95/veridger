@@ -76,9 +76,8 @@ public class MilestonePages {
     }
 
     /** The readiness states in the order in which the question before a change names them. */
-    public List<String> confirmedStates() {
-        return List.of(MilestoneReadinessState.BLOCKED.name(), MilestoneReadinessState.READY_TO_CLOSE.name(),
-                MilestoneReadinessState.EMPTY.name());
+    public List<MilestoneReadinessState> confirmedStates() {
+        return List.of(MilestoneReadinessState.BLOCKED, MilestoneReadinessState.READY_TO_CLOSE, MilestoneReadinessState.EMPTY);
     }
 
     /** The heading of a work rule: its id, its level and its title. */

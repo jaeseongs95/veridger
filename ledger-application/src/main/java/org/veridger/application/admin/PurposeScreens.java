@@ -36,8 +36,8 @@ public class PurposeScreens {
             @Nullable String milestone, @Nullable String operationKey) {
     }
 
-    /** The purpose that a decision changed, and the action as the screens name it. */
-    public record Decided(String id, String action) {
+    /** The purpose that a decision changed, and the action. */
+    public record Decided(String id, PurposeAction action) {
     }
 
     private final ChoiceLists choices;
@@ -66,6 +66,6 @@ public class PurposeScreens {
         PurposeAction action = Tokens.parse("action", VisibleText.token(form.action()), PurposeAction.values());
         String id = decisions.decide(owner, form.project(), form.id(), action, form.version(),
                 FormOperationKey.forForm(form.operationKey())).id();
-        return new Decided(id, action.token());
+        return new Decided(id, action);
     }
 }

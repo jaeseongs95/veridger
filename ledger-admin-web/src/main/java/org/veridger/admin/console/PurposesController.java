@@ -47,7 +47,12 @@ public class PurposesController {
         shown.put("project", input.project());
         shown.put("milestone", input.milestone());
         String back = Links.address("/purposes", shown);
-        return FlashKeys.redirect(flash, new FlashKeys.FlashMessage("purposes.decided." + decided.action(), List.of(decided.id())),
-                back);
+        String message = switch (decided.action()) {
+            case CONFIRM -> "purposes.decided.confirm";
+            case REFUSE -> "purposes.decided.refuse";
+            case RETIRE -> "purposes.decided.retire";
+            case PROPOSE, PROPOSE_RETIRE -> throw new IllegalStateException("Not a decision of the owner: " + decided.action());
+        };
+        return FlashKeys.redirect(flash, new FlashKeys.FlashMessage(message, List.of(decided.id())), back);
     }
 }

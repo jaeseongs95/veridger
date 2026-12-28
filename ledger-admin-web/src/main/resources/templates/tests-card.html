@@ -39,7 +39,7 @@
           </td>
           <td>
             <span th:class="${i.standing().name() == 'MET'} ? 'badge badge-PASS' : (${i.standing().name() == 'NOT_RUN'} ? 'badge badge-PENDING' : 'badge badge-FAIL')"
-                  th:data-standing="${i.standing().name()}" th:text="#{'testsCard.items.standing.' + ${i.standing().name()}}">Met</span>
+                  th:data-standing="${i.standing().name()}" th:text="${@labels.itemStanding(i.standing())}">Met</span>
           </td>
         </tr>
         </tbody>

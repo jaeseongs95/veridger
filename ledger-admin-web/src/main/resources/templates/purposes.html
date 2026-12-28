@@ -3,6 +3,7 @@
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
 <!--/*@thymesVar id="milestone" type="java.lang.String"*/-->
 <!--/*@thymesVar id="milestones" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="milestoneListed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="purposes" type="java.util.List<org.veridger.database.repository.PurposeRepository.Purpose>"*/-->
 <!--/*@thymesVar id="checks" type="java.util.List<org.veridger.application.tests.PurposeChecks.PurposeCheck>"*/-->
 <!--/*@thymesVar id="operationKey" type="java.lang.String"*/-->
@@ -71,7 +72,7 @@
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{purposes.col.standing}">Standing</span>
-            <span th:text="#{'purposes.standing.' + ${c.standing().name()}}">Checked</span>
+            <span th:text="${@labels.purposeStanding(c.standing())}">Checked</span>
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{purposes.col.cases}">End-to-end cases</span>
@@ -126,7 +127,7 @@
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{purposes.col.state}">State</span>
-            <span th:text="#{'purposes.state.' + ${p.state().name()}}">Confirmed</span>
+            <span th:text="${@labels.purposeState(p.state())}">Confirmed</span>
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{purposes.col.proposal}">Waiting proposal</span>

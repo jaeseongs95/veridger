@@ -55,7 +55,7 @@
     <h2 id="deliverable-runs-heading" th:text="#{deliverable.runs}">Test runs on this commit</h2>
     <ul class="link-list">
       <li th:each="r : ${deliverableDetail.evidenceRuns()}">
-        <a th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="|#${r.runNo()}|">#1</a>
+        <a th:href="@{/tests/runs/{id}(id=${r.runId()})}" th:text="'#' + ${r.runNo()}">#1</a>
         <span th:if="${r.commit() != null}" class="cell-id" th:text="${#strings.abbreviate(r.commit(), 12)}">abc</span>
         <th:block th:if="${r.publishedAt() != null}"><time th:replace="~{fragments :: time(${r.publishedAt()})}">t</time></th:block>
         <span th:each="c : ${r.results()}">

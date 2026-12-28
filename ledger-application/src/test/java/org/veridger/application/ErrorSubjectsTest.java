@@ -4,8 +4,17 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Properties;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
@@ -114,5 +123,26 @@ class ErrorSubjectsTest {
         assertThat(reason(Locale.KOREAN, ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case"))
                 .startsWith("테스트 케이스의");
         assertThat(reason(Locale.KOREAN, ValidationReason.MUST_MATCH, "create")).isEqualTo("create 형식이어야 합니다");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8388")
+    @Test
+    @DisplayName("the files of both languages hold a text for every phrase and subject that the code names, and no other")
+    void theFilesHoldTheKeysThatTheCodeNames() throws IOException {
+        Set<String> named = new HashSet<>();
+        for (ErrorSubjects.Subject subject : ErrorSubjects.Subject.values()) {
+            named.add(subject.key());
+        }
+        for (ErrorPhrase phrase : ErrorPhrase.values()) {
+            named.add(phrase.messageKey());
+        }
+        for (String file : List.of("messages/ledger-subjects.properties", "messages/ledger-subjects_ko.properties")) {
+            Properties texts = new Properties();
+            try (InputStream in = Objects.requireNonNull(getClass().getClassLoader().getResourceAsStream(file), file);
+                    Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+                texts.load(reader);
+            }
+            assertThat(texts.stringPropertyNames()).as(file).containsExactlyInAnyOrderElementsOf(named);
+        }
     }
 }

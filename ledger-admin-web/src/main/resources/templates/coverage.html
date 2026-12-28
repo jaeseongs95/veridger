@@ -3,13 +3,14 @@
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
 <!--/*@thymesVar id="milestone" type="java.lang.String"*/-->
 <!--/*@thymesVar id="milestones" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="milestoneListed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="kind" type="java.lang.String"*/-->
 <!--/*@thymesVar id="standing" type="java.lang.String"*/-->
 <!--/*@thymesVar id="withoutRegression" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="coverage" type="org.veridger.application.tests.RecordChecks.Coverage"*/-->
 <!--/*@thymesVar id="standings" type="java.util.List<org.veridger.application.tests.RecordChecks.Standing>"*/-->
 <!--/*@thymesVar id="rows" type="java.util.List<org.veridger.application.tests.RecordChecks.Row>"*/-->
-<!--/*@thymesVar id="listing" type="java.lang.String"*/-->
+<!--/*@thymesVar id="listing" type="org.veridger.application.admin.RecordCoverageScreens.Listing"*/-->
 <!--/*@thymesVar id="listedRecord" type="java.lang.String"*/-->
 <!--/*@thymesVar id="entries" type="java.util.List<org.veridger.application.admin.RecordCoverageScreens.Entry>"*/-->
 <head th:replace="~{fragments :: head(#{recordCoverage.title})}"><title>Ledger admin</title></head>
@@ -63,7 +64,7 @@
         <thead role="rowgroup">
         <tr role="row">
           <th scope="col" role="columnheader" th:text="#{coverage.col.kind}">Kind</th>
-          <th scope="col" role="columnheader" th:each="s : ${standings}" th:text="#{'coverage.standing.' + ${s.name()}}">Confirmed</th>
+          <th scope="col" role="columnheader" th:each="s : ${standings}" th:text="${@labels.recordStanding(s)}">Confirmed</th>
           <th scope="col" role="columnheader" th:text="#{coverage.col.leftOut}">Left out</th>
           <th scope="col" role="columnheader" th:text="#{coverage.col.returned}">Results before a return</th>
         </tr>
@@ -77,7 +78,7 @@
                th:text="#{'entity.' + ${k.kind().token()}}">Issue</a>
           </th>
           <td role="cell" th:each="s : ${standings}">
-            <span class="cell-label" th:text="#{'coverage.standing.' + ${s.name()}}">Confirmed</span>
+            <span class="cell-label" th:text="${@labels.recordStanding(s)}">Confirmed</span>
             <a th:href="@{/coverage(project=${choice.selected()},milestone=${milestone},kind=${k.kind().token()},standing=${s.name()})}"
                th:text="${k.counts().get(s)}">0</a>
           </td>
@@ -105,7 +106,7 @@
   <section th:if="${coverage != null and listing != null}" id="coverage-list" class="card" aria-labelledby="coverage-list-heading">
     <div class="card-header">
       <h2 id="coverage-list-heading"
-          th:text="#{'coverage.list.' + ${listing}} + ${listedRecord == null ? '' : ' — ' + listedRecord} + ' (' + ${#lists.size(entries)} + ')'">List</h2>
+          th:text="${@labels.coverageListing(listing)} + ${listedRecord == null ? '' : ' — ' + listedRecord} + ' (' + ${#lists.size(entries)} + ')'">List</h2>
     </div>
     <p th:if="${entries.isEmpty()}" class="hint" th:text="#{coverage.list.none}">Nothing.</p>
     <ul th:unless="${entries.isEmpty()}" class="plain-list" aria-labelledby="coverage-list-heading">
@@ -146,7 +147,7 @@
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{coverage.col.standing}">Standing</span>
-            <span th:text="#{'coverage.standing.' + ${r.standing().name()}}">Confirmed</span>
+            <span th:text="${@labels.recordStanding(r.standing())}">Confirmed</span>
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{coverage.col.cases}">Cases</span>
