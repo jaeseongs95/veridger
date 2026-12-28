@@ -335,6 +335,8 @@ public class Labels {
             Map.entry("updates", "nav.updates"),
             Map.entry("oauth", "nav.oauth"),
             Map.entry("tests", "nav.tests"),
+            Map.entry("coverage", "recordCoverage.title"),
+            Map.entry("purposes", "purposes.title"),
             Map.entry("verifications", "nav.verifications"),
             Map.entry("reviews", "nav.reviews"),
             Map.entry("rule-sets", "nav.rule-sets"),
