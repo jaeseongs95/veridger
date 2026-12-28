@@ -238,7 +238,7 @@ class AdminFormScriptsTest {
                   + '<td>T</td><td>I-1</td><td>Issue</td><td>-</td><td>-</td></tr></tbody></table></div>');
                 const later = document.getElementById("later");
                 connectGrids(new AbortController().signal);
-                const id = "PG_LEDGER_MCP-I-12345";
+                const id = "ACME-I-12345";
                 const taken = await replaceAttentionRows(later, [{ title: "T", id }], new AbortController().signal);
                 await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
                 const cell = [...later.querySelectorAll(".tabulator-cell")].find((c) => c.textContent.trim() === id);

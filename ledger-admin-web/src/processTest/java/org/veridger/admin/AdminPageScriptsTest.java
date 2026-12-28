@@ -1003,19 +1003,28 @@ class AdminPageScriptsTest {
     void theViewerOfAnAttachmentFitsEveryScreen() throws Exception {
         String body = """
                 <main id="main"><dialog id="viewer" class="modal-dialog"><div class="modal-body">
-                <div class="attachment-viewer"><div class="attachment-viewer-bar">file.txt</div></div></div></dialog></main>
+                <div class="attachment-viewer"><div class="attachment-viewer-bar">file.txt</div></div></div></dialog>
+                <dialog id="other" class="modal-dialog"><div class="modal-body">text</div></dialog></main>
                 """;
         String scenario = """
-                const viewer = document.getElementById("viewer");
-                viewer.showModal();
-                const box = viewer.getBoundingClientRect();
+                const boxOf = (id) => {
+                  const dialog = document.getElementById(id);
+                  dialog.showModal();
+                  const box = dialog.getBoundingClientRect();
+                  dialog.close();
+                  return box;
+                };
+                const other = boxOf("other");
+                const box = boxOf("viewer");
                 window.t.done({ left: box.left, right: window.innerWidth - box.right, width: box.width,
-                  window: document.documentElement.clientWidth });
+                  otherLeft: other.left, otherWidth: other.width });
                 """;
         for (String windowSize : List.of("320,568", "390,844")) {
             JsonNode phone = runInFrames(page(body, false), scenario, windowSize);
-            assertThat(phone.get("width").asDouble()).as("the width at %s", windowSize).isEqualTo(phone.get("window").asDouble());
-            assertThat(phone.get("left").asDouble()).as("the left edge at %s", windowSize).isZero();
+            assertThat(phone.get("width").asDouble()).as("the width at %s", windowSize)
+                    .isEqualTo(phone.get("otherWidth").asDouble());
+            assertThat(phone.get("left").asDouble()).as("the left edge at %s", windowSize).isZero()
+                    .isEqualTo(phone.get("otherLeft").asDouble());
         }
         JsonNode wide = runInFrames(page(body, false), scenario, "1280,900");
         assertThat(wide.get("width").asDouble()).as("wider than a dialog of 800px").isGreaterThan(800);

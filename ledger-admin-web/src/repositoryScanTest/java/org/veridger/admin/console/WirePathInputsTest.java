@@ -106,7 +106,7 @@ class WirePathInputsTest {
                         Set.of("authorize", "handoff", "oauth", "presetId")),
                 Arguments.of("TestsController specifications", List.of(TestsController.SPEC_INPUTS), List.of("tests-case", "fragments"),
                         List.of(write + "TestLinkOperation"),
-                        Set.of("action", "entity", "item", "kind", "link_no", "milestone", "milestone_id", "mode", "pattern")),
+                        Set.of("action", "entity", "item", "kind", "milestone", "milestone_id", "mode", "pattern")),
                 Arguments.of("TestsController tags", List.of(TestsController.TAG_INPUTS), List.of("tests-cases"),
                         List.of(write + "TestTagOperation", write + "ConsoleTestService"),
                         Set.of("action", "from_milestone_id", "milestone_id", "to_milestone_id")),

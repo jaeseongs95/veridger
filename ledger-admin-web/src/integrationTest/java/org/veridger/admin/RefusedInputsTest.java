@@ -92,7 +92,7 @@ class RefusedInputsTest {
                 Arguments.of("{c}", "{c}/specs", Form.of("specId", "no id", "operationKey", "refused-spec"),
                         List.of("link-spec-error")),
                 Arguments.of("/tests/new?project={p}", "/tests", Form.of("project", "{p}", "kind", "UNIT", "title", "A title",
-                        "purpose", "A purpose", "milestoneIds", "no id", "operationKey", "refused-milestones"),
+                        "purpose", "A purpose", "milestoneIds", "   ", "operationKey", "refused-milestones"),
                         List.of("case-milestoneIds-error")),
                 Arguments.of("/codes", "/codes", Form.of("group", "ISSUE_CATEGORY", "code", "REFUSED", "nameKo", "거절",
                         "sortOrder", "1", "state", "NOPE"), List.of("state-error")),

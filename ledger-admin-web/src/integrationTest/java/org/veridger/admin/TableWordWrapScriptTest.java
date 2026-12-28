@@ -107,7 +107,7 @@ class TableWordWrapScriptTest {
                 if (inner.right > box.right + 1) { outside.push(child.textContent.trim().slice(0, 40)); }
               }
             }
-            const times = [...document.querySelectorAll(".table-wrap .tabulator-cell time[datetime]")].filter(shown);
+            const times = [...document.querySelectorAll(".table-wrap :is(td, .tabulator-cell) time[datetime]")].filter(shown);
             const tallTimes = times.filter((time) => {
               const range = document.createRange();
               range.selectNodeContents(time);

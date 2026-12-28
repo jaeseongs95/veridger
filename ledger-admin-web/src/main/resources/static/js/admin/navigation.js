@@ -12,8 +12,9 @@ import { returnTo, spotOf } from "./spot.js";
 
 // The code of the server's refusal of a form whose token is gone (AdminCode).
 const CSRF_REJECTED = "CSRF_REJECTED";
-// How many entries behind the current one keep their scroll position.
-export const KEPT_POSITIONS = 100;
+// How many entries behind the current one keep their scroll position: within the 50 entries that Chromium and Firefox keep in the
+// history of a tab, since the position of an entry that the browser has dropped is never used again.
+export const KEPT_POSITIONS = 48;
 
 /** The code of a refusal that the server answered with, as a problem (JSON) or as its error page. */
 function refusalCode(response, text) {

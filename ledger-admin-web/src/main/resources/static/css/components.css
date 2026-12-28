@@ -2525,6 +2525,12 @@
       width: min(800px, calc(100% - 2rem));
     }
 
+    /* the viewer of an attachment is wider than the others; on a phone it is the full-screen dialog of every other one */
+    dialog.modal-dialog:has(.attachment-viewer) {
+      width: min(72rem, calc(100% - 2 * var(--space-4)));
+      max-width: none;
+    }
+
     .modal-header {
       padding: var(--space-3) var(--space-5);
     }

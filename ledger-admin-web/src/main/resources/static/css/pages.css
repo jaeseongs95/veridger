@@ -2639,14 +2639,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* on a phone the viewer is the full-screen dialog of every other one; from a tablet on it is wider than the others */
-  @media (min-width: 37.5rem) {
-    dialog.modal-dialog:has(.attachment-viewer) {
-      width: min(72rem, calc(100% - 2 * var(--space-4)));
-      max-width: none;
-    }
-  }
-
   .attachment-viewer-bar {
     display: flex;
     flex-wrap: wrap;
