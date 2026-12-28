@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.SimpleFileServer;
@@ -995,6 +996,56 @@ class AdminPageScriptsTest {
         assertThat(result.get("scroll").asInt()).isLessThanOrEqualTo(result.get("width").asInt());
     }
 
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1709")
+    @Test
+    @DisplayName("the viewer of an attachment is the full-screen dialog of the others on a phone, and wider than the others and "
+            + "centered from a tablet on")
+    void theViewerOfAnAttachmentFitsEveryScreen() throws Exception {
+        String body = """
+                <main id="main"><dialog id="viewer" class="modal-dialog"><div class="modal-body">
+                <div class="attachment-viewer"><div class="attachment-viewer-bar">file.txt</div></div></div></dialog></main>
+                """;
+        String scenario = """
+                const viewer = document.getElementById("viewer");
+                viewer.showModal();
+                const box = viewer.getBoundingClientRect();
+                window.t.done({ left: box.left, right: window.innerWidth - box.right, width: box.width,
+                  window: document.documentElement.clientWidth });
+                """;
+        for (String windowSize : List.of("320,568", "390,844")) {
+            JsonNode phone = runInFrames(page(body, false), scenario, windowSize);
+            assertThat(phone.get("width").asDouble()).as("the width at %s", windowSize).isEqualTo(phone.get("window").asDouble());
+            assertThat(phone.get("left").asDouble()).as("the left edge at %s", windowSize).isZero();
+        }
+        JsonNode wide = runInFrames(page(body, false), scenario, "1280,900");
+        assertThat(wide.get("width").asDouble()).as("wider than a dialog of 800px").isGreaterThan(800);
+        assertThat(wide.get("left").asDouble()).as("centered").isCloseTo(wide.get("right").asDouble(), within(1.0));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1710")
+    @Test
+    @DisplayName("the text of the review guidelines and the choice of their file are written in the size of every field, and on a "
+            + "touch screen the button that chooses the file is as tall as a finger needs")
+    void theGuidelineFieldsHaveTheSizeOfAField() throws Exception {
+        String body = """
+                <main id="main"><form><textarea id="text" class="guidelines-text">Rules</textarea>
+                <input id="file" type="file"></form></main>
+                """;
+        String scenario = """
+                const file = document.getElementById("file");
+                window.t.done({ text: parseFloat(getComputedStyle(document.getElementById("text")).fontSize),
+                  file: parseFloat(getComputedStyle(file).fontSize),
+                  button: parseFloat(getComputedStyle(file, "::file-selector-button").minHeight),
+                  height: file.getBoundingClientRect().height });
+                """;
+        JsonNode result = runInFrames(page(body, false), scenario, "390,844", page -> page.setViewport(390, 844, true));
+
+        assertThat(result.get("text").asDouble()).isGreaterThanOrEqualTo(16);
+        assertThat(result.get("file").asDouble()).isGreaterThanOrEqualTo(16);
+        assertThat(result.get("button").asDouble()).isGreaterThanOrEqualTo(44);
+        assertThat(result.get("height").asDouble()).isGreaterThanOrEqualTo(44);
+    }
+
     /** A card whose link, code and project attribute are one long file name without a space. */
     private static String cardOfTextWithoutSpaces() {
         String token = "release-candidate-evidence-bundle-" + "0123456789abcdef".repeat(6) + ".tar.zst";
@@ -1631,7 +1682,8 @@ class AdminPageScriptsTest {
     @Test
     @DisplayName("in the forced colors of a high contrast theme, where backgrounds and shadows are gone, every chosen, current, "
             + "failed, inactive or fixed item still looks different from the others, on a wide page and in the cards of a phone, "
-            + "and the focus ring of each control has 3:1 on what is under it, whatever the themes of the system and of the page are")
+            + "and the focus ring of each control and the bar that says the page waits have 3:1 on what is under them, whatever the "
+            + "themes of the system and of the page are")
     void statesStayVisibleInForcedColors() throws Exception {
         String body = """
                 <main id="main">
@@ -1671,6 +1723,7 @@ class AdminPageScriptsTest {
                 <div class="veridger-grid tabulator"><div class="tabulator-table"><div class="tabulator-row" id="row">R1</div>
                   <div class="tabulator-row" id="row-marked" data-vg-selected>R2</div></div></div>
                 </main>
+                <div class="nav-progress" id="waiting"><div class="nav-progress-bar" id="waiting-bar"></div></div>
                 """;
         String scenario = COLORS + """
                 // what lies under an element without a background of its own, which looks like one with the same background
@@ -1700,6 +1753,7 @@ class AdminPageScriptsTest {
                   line: ratio(line, drawn(document.getElementById("milestone-tab"), 0)),
                   cards: getComputedStyle(document.getElementById("project")).display !== "table-row",
                   progress: [progress.forcedColorAdjust, progress.borderTopStyle].join(" "),
+                  waiting: ratio(drawn(document.getElementById("waiting-bar"), 0), drawn(document.getElementById("waiting"), 0)),
                   looks: [...document.querySelectorAll("#main [id]")].map((el) => [el.id, look(el)]) });
                 """;
         // the theme of the system and the one that was chosen on the page need not be the same
@@ -1726,6 +1780,8 @@ class AdminPageScriptsTest {
             assertThat(result.get("line").asDouble()).as("the line of a tab that is not chosen in %s", themes).isEqualTo(1);
             assertThat(result.get("progress").asString()).as("a gate keeps the colors of its bar and has an edge")
                     .isEqualTo("none solid");
+            assertThat(result.get("waiting").asDouble()).as("the bar that says the page waits, on its track, in %s", themes)
+                    .isGreaterThanOrEqualTo(3);
         }
     }
 

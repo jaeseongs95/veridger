@@ -342,6 +342,19 @@
     font-size: var(--text-base);
   }
 
+  /* the file choice is drawn like the other fields: the size of their text, and a button as tall as a field */
+  input[type="file"] {
+    font-family: var(--font-sans), sans-serif;
+    font-size: var(--text-base);
+    max-width: 100%;
+  }
+
+  input[type="file"]::file-selector-button {
+    font: inherit;
+    min-height: var(--control-h);
+    margin-inline-end: var(--space-2);
+  }
+
   input[type="checkbox"],
   input[type="radio"] {
     width: 20px;

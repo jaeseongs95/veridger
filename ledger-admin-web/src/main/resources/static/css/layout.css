@@ -804,6 +804,19 @@
 
   /* every link has the color of a link here, and shadows are gone, so the current one is filled */
   @media (forced-colors: active) {
+    /* the system colors draw no background of their own: the bar that says the page waits is filled with the color of a
+       selection, on a track with a line under it */
+    .nav-progress {
+      forced-color-adjust: none;
+      background: Canvas;
+      border-bottom: 1px solid CanvasText;
+    }
+
+    .nav-progress-bar {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
+
     :is(.nav-list a, .bottom-nav-item)[aria-current] {
       forced-color-adjust: none;
       background: Highlight;
