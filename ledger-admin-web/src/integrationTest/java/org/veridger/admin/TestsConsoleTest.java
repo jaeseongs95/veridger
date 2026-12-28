@@ -47,6 +47,7 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
@@ -86,6 +87,7 @@ class TestsConsoleTest {
     private final GrantService grants;
     private final ProjectAttributeService attributes;
     private final MilestoneService milestones;
+    private final MilestoneRepository milestoneRows;
     private final TestSyncService testSync;
     private final BatchService batch;
     private final RecordDeliverableService deliverables;
@@ -312,7 +314,10 @@ class TestsConsoleTest {
         assertThat(cases.milestoneLinks(project.project(), emptyMsId)).hasSize(2);
 
         // A closed milestone offers neither action
-        milestones.changeStatus(project.project(), seeds.readMilestone(project, emptyMsId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        // its linked cases have no result, so the console would refuse to close it: the fixture sets the status itself
+        jdbc.inTransaction(() -> {
+            milestoneRows.updateStatus(project.project(), emptyMsId, MilestoneStatus.CLOSED);
+        });
         assertThat(owner.perform(owner.get(workspace + emptyMsId)).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString()).contains("Module one check").doesNotContain("modal-link-cases", "modal-carry-over");
 

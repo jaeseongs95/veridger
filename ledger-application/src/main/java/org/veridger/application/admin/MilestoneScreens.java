@@ -103,14 +103,17 @@ public class MilestoneScreens {
         model.put("choice", choice);
         model.put("statusTab", statusTab);
         if (choice.selected() != null) {
+            List<Readiness> inOrder = milestones.readiness(choice.selected(), true);
             // the list shows the newest first: the order of the project, the last one first
-            List<Readiness> all = milestones.readiness(choice.selected(), true).reversed();
+            List<Readiness> all = inOrder.reversed();
             long activeCount = all.stream().filter(m -> m.status() == MilestoneStatus.ACTIVE).count();
             long closedCount = all.stream().filter(m -> m.status() == MilestoneStatus.CLOSED).count();
             long archivedCount = all.stream().filter(m -> m.status() == MilestoneStatus.ARCHIVED).count();
             List<Readiness> filtered = MilestoneTab.ALL.equals(statusTab) ? all
                     : all.stream().filter(m -> Objects.equals(m.status().name(), statusTab)).toList();
             model.put("milestones", filtered);
+            // whatever tab is shown
+            model.put("leftBehind", LeftBehindWork.of(inOrder));
             model.put("activeCount", activeCount);
             model.put("closedCount", closedCount);
             model.put("archivedCount", archivedCount);

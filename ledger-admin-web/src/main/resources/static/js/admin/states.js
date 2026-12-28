@@ -9,7 +9,7 @@ export const CODE_STATE = Object.freeze({ ACTIVE: "ACTIVE", INACTIVE: "INACTIVE"
 export const MILESTONE_STATUS = Object.freeze({ ACTIVE: "ACTIVE", ARCHIVED: "ARCHIVED" });
 
 /** How ready a milestone is to be closed, where a script tells it apart (MilestoneReadinessState). */
-export const MILESTONE_READINESS = Object.freeze({ READY_TO_CLOSE: "READY_TO_CLOSE", EMPTY: "EMPTY" });
+export const MILESTONE_READINESS = Object.freeze({ READY_TO_CLOSE: "READY_TO_CLOSE", EMPTY: "EMPTY", BLOCKED: "BLOCKED" });
 
 /** What a project does with a session that did not acknowledge its work rules (attribute rules_enforce). */
 export const RULES_ENFORCEMENT = Object.freeze({ NONE: "NONE", ACK: "ACK", CHECK: "CHECK" });

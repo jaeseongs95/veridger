@@ -179,17 +179,23 @@ class AdminUiRedesignTest {
         String milestoneId = jdbc.sql("SELECT id FROM milestone WHERE project_id = :p AND name = :n")
                 .param("p", project.project()).param("n", milestone).query(String.class).single();
         milestones.changeItemLink(project.project(), milestoneId, HistoryEntity.ISSUE, issue, true);
-        var unforcedArchive = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status",
+        var archive = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status",
                 "ARCHIVED", "tab", "ACTIVE");
-        browser.perform(browser.form("/milestones/status", unforcedArchive, csrf))
+        browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(status().isConflict());
-        var archive = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status", "ARCHIVED",
+        // asking to force it changes nothing about an open item
+        var forced = Form.of("project", project.project(), "milestoneId", milestoneId, "version", "0", "status", "ARCHIVED",
                 "force", "true", "tab", "ACTIVE");
+        browser.perform(browser.form("/milestones/status", forced, csrf))
+                .andExpect(status().isConflict());
+        assertThat(milestones.list(project.project(), false)).extracting(MilestoneService.Milestone::name)
+                .contains(milestone);
+        jdbc.sql("UPDATE issue SET status = 'VERIFIED' WHERE id = :id").param("id", issue).update();
         browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(redirectedUrl("/milestones?project=" + project.project() + "&status=ACTIVE"));
         // asked for again on the page as it is now: it has the state already
-        unforcedArchive.set("version", "1");
-        browser.perform(browser.form("/milestones/status", unforcedArchive, csrf))
+        archive.set("version", "1");
+        browser.perform(browser.form("/milestones/status", archive, csrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(browser.perform(browser.get("/milestones").param("project", project.project()).param("status", "ARCHIVED"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
@@ -209,7 +215,7 @@ class AdminUiRedesignTest {
         assertThat(milestones.list(project.project(), false)).extracting(MilestoneService.Milestone::name)
                 .containsExactlyInAnyOrder(milestone, "Current plan");
         var missing = Form.of("project", project.project(), "milestoneId", "missing", "status", "ARCHIVED",
-                "force", "true", "tab", "ACTIVE");
+                "tab", "ACTIVE");
         browser.perform(browser.form("/milestones/status", missing, csrf)).andExpect(status().isNotFound());
     }
 

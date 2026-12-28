@@ -13,6 +13,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.LeftBehindWork;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.PageSessions;
@@ -27,6 +28,7 @@ import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
+import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.springframework.stereotype.Service;
@@ -253,8 +255,11 @@ public class OverviewService {
         model.put("selectedAttentionAllHref", selectedKind == null ? null
                 : links.attentionHref(resolvedProject, selectedKind));
         String scope = console.base().project();
-        List<MilestoneService.Readiness> sorted = scope == null ? List.of()
-                : sortForOverview(milestones.readiness(scope, false));
+        // every status: whether a milestone has a later one is told by the closed and archived ones too
+        List<MilestoneService.Readiness> all = scope == null ? List.of() : milestones.readiness(scope, true);
+        model.put("leftBehind", LeftBehindWork.of(all));
+        List<MilestoneService.Readiness> sorted = sortForOverview(
+                all.stream().filter(m -> m.status() == MilestoneStatus.ACTIVE).toList());
         List<MilestoneService.Readiness> shown = sorted.size() > OVERVIEW_MILESTONE_LIMIT
                 ? sorted.subList(0, OVERVIEW_MILESTONE_LIMIT)
                 : sorted;
