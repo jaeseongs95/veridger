@@ -382,12 +382,54 @@ class VeridgerTestExecutionListenerTest {
         }
         Path joined = tmp.resolve("several-jvms.ndjson");
 
-        VeridgerRunParts.join(parts.toString(), new VeridgerRunParts.Output("results", VeridgerRunParts.RESULTS, joined.toString()),
-                VeridgerTestExecutionListener.DEFAULT_TOOL_NAME);
+        VeridgerRunParts.join(List.of(parts), null, joined, VeridgerTestExecutionListener.DEFAULT_TOOL_NAME);
 
         assertThat(withoutDurations(joined)).isEqualTo(withoutDurations(alone)).hasSize(4)
                 .anyMatch(line -> line.contains("\"part_count\":2"));
         assertThat(tmp.resolve("unused.ndjson")).doesNotExist();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8449")
+    @Test
+    @DisplayName("The name of the run stands before the names of the files of a JVM in the parts folder, and a run without one "
+            + "names them as before")
+    void partFilesNameTheirRun() throws IOException {
+        for (String run : List.of("20260102T030405006Z-0a1b2c3d", "")) {
+            Path own = Files.createDirectory(tmp.resolve(run.isEmpty() ? "without" : "with"));
+            Map<String, String> settings = new HashMap<>(
+                    ListenerRuns.settings(tmp, tmp.resolve("unused-manifest.ndjson"), tmp.resolve("unused.ndjson")));
+            settings.put(VeridgerTestExecutionListener.PROP_PARTS_DIR, own.toString());
+            settings.put(VeridgerTestExecutionListener.PROP_RUN_ID, run);
+
+            ListenerRuns.run(settings, DiskStoreTestCase.class);
+
+            try (Stream<Path> files = Files.list(own)) {
+                assertThat(files.map(file -> String.valueOf(file.getFileName())).toList()).hasSize(2)
+                        .allMatch(name -> name.startsWith(run.isEmpty() ? "jvm-" : run + "~jvm-"));
+            }
+        }
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8450")
+    @Test
+    @DisplayName("A dry run writes the manifest that the discovery writes, with the tests that the source switches off, and no result, "
+            + "and the results of an earlier run are gone")
+    void aDryRunWritesTheListOfTheDiscovery() throws IOException {
+        Path manifest = tmp.resolve("manifest.ndjson");
+        Path results = Files.writeString(tmp.resolve("results.ndjson"), "of the run before");
+        Path discovered = tmp.resolve("discovered.ndjson");
+        Map<String, String> settings = new HashMap<>(ListenerRuns.settings(tmp, manifest, results));
+        settings.put("junit.platform.execution.dryRun.enabled", "true");
+        Class<?>[] suites = { VeridgerJUnitDiscoveryTest.DiscoverableTestCase.class,
+                VeridgerJUnitDiscoveryTest.ParameterizedTestCase.class };
+
+        ListenerRuns.run(settings, suites);
+        VeridgerJUnitDiscovery.run(new String[] { "--out=" + discovered, "--root=" + tmp,
+                "--select-class=" + suites[0].getName(), "--select-class=" + suites[1].getName() });
+
+        assertThat(ManifestFiles.tests(manifest)).isNotEmpty().isEqualTo(ManifestFiles.tests(discovered));
+        assertThat(ManifestFiles.tests(manifest).values()).anyMatch(TestLine::disabled);
+        assertThat(results).doesNotExist();
     }
 
     /** The lines of a file in the order of their texts, but for how long the tests took. */
