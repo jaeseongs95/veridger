@@ -9,12 +9,15 @@ import java.time.Clock;
 import java.util.function.UnaryOperator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.veridger.client.ClientProcessConfiguration;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.files.WellKnownAccounts;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The sign-in of the commands: the credentials are kept in the home folder of the user, whose browser is opened. */
 @Configuration(proxyBeanMethods = false)
+@Import(ClientProcessConfiguration.class)
 class OAuthConfiguration {
 
     @Bean

@@ -9,7 +9,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.veridger.testing.Refusals.failedWith;
@@ -155,12 +154,13 @@ class TestCaseSaveOperationBoundaryUnitTest {
         });
         verify(rows).pinProject(P1);
         verify(rows, never()).pinSpec(any());
-        assertThat(historyOps(1)).containsExactly(HistoryOp.CREATE);
+        assertThat(historyOpsOfOneRow()).containsExactly(HistoryOp.CREATE);
     }
 
-    private List<HistoryOp> historyOps(int count) {
+    /** The operations of the history rows of a save that writes one row. */
+    private List<HistoryOp> historyOpsOfOneRow() {
         ArgumentCaptor<HistoryWriter.Entry> entries = ArgumentCaptor.captor();
-        verify(history, times(count)).append(any(), entries.capture());
+        verify(history).append(any(), entries.capture());
         return entries.getAllValues().stream().map(HistoryWriter.Entry::op).toList();
     }
 

@@ -40,9 +40,13 @@ class OAuthOffWritesNothingTest {
 
     private Map<String, Long> oauthState() {
         Map<String, Long> state = new TreeMap<>();
-        for (String table : OAUTH_TABLES) {
-            state.put(table, jdbc.sql("SELECT COUNT(*) FROM " + table).query(Long.class).single());
-        }
+        jdbc.sql("SELECT 'oauth_auth_code' AS name, COUNT(*) AS held FROM oauth_auth_code "
+                + "UNION ALL SELECT 'oauth_client', COUNT(*) FROM oauth_client "
+                + "UNION ALL SELECT 'oauth_refresh_token', COUNT(*) FROM oauth_refresh_token "
+                + "UNION ALL SELECT 'oauth_signing_key', COUNT(*) FROM oauth_signing_key "
+                + "UNION ALL SELECT 'oauth_token_family', COUNT(*) FROM oauth_token_family ")
+                .query((row, _) -> Map.entry(row.getString("name"), row.getLong("held"))).list()
+                .forEach(count -> state.put(count.getKey(), count.getValue()));
         for (String counter : List.of("OAUTH_SIGNING_KEY", "OAUTH_AUTH_CODE")) {
             state.put(counter, jdbc.sql("SELECT issued_no FROM id_counter WHERE name = :name").param("name", counter)
                     .query(Long.class).single());

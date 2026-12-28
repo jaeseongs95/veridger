@@ -368,7 +368,8 @@ export function startNavigation() {
       // the server shows again after a refusal is not the error page, and is shown as any page.
       const errorPage = incoming.querySelector("#main[data-error-page]");
       if (body && (response.status >= 500 || errorPage)) {
-        const said = errorPage?.querySelector('[role="alert"]')?.textContent?.trim();
+        const notice = errorPage?.querySelector('[role="alert"]');
+        const said = notice ? String(notice.textContent).trim() : undefined;
         // after a failure of the server, whether the change was saved is not known
         reportFailure(response.status >= 500 ? [said, status.dataset.writeFailed].filter(Boolean).join(" ") : said);
         return;

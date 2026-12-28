@@ -706,6 +706,8 @@ class BoundedTransportSessionRecoveryTest {
             }
         }
         assertThat(concurrentInit.activeSessionCount()).isEqualTo(2);
+        // another principal does not get the session, live as it is
+        assertThat(sendPost(concurrentInit, issuedA1, NOTIFICATION, callerB).statusCode().value()).isEqualTo(404);
 
         // A server that has no session factory yet recovers nothing
         BoundedStreamableServerTransportProvider withoutFactory = newTransport(SHARED_SECRET);

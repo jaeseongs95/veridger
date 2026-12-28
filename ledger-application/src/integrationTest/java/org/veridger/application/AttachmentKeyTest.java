@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -230,7 +231,7 @@ class AttachmentKeyTest {
         AttachmentStartCheck startCheck = s.bean(AttachmentStartCheck.class);
         AttachmentCheck check = s.bean(AttachmentCheck.class);
         AttachmentProperties properties = s.bean(AttachmentProperties.class);
-        String keyId = properties.activeKeyId();
+        String keyId = Objects.requireNonNull(properties.activeKeyId());
         byte[] body = Uploads.body(600, 41);
         Finished finished = Uploads.upload(flow, actor, body, 200);
         Path keys = properties.keyDirectory();

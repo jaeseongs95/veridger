@@ -4,7 +4,6 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
 import java.util.Properties;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,7 +23,7 @@ class RemoteAddressDocsTest {
     @ParameterizedTest
     @EnumSource(Language.class)
     @DisplayName("the usage text, the refusal text, the sign-in texts and the guides name https and the loopback hosts in both languages")
-    void theTextsTellTheAddressRule(Language language) throws IOException {
+    void theTextsTellTheAddressRule(Language language) {
         String suffix = language == Language.KO ? ".ko.md" : ".md";
         Properties bundle = (language == Language.KO ? Bundles.KOREAN : Bundles.ENGLISH).load();
 

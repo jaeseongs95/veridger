@@ -44,8 +44,6 @@ import org.veridger.testplatform.database.TestSql;
 @RequiredArgsConstructor
 class AdminUiRedesignTest {
 
-    private static final String REVIEWER = "codex:admin-ui-reviewer";
-
     private final MockMvc mvc;
 
     private final Seeds seeds;
@@ -97,12 +95,8 @@ class AdminUiRedesignTest {
     private void setIssueTime(String id, String timestamp) {
         LocalDateTime time = LocalDateTime.parse(timestamp);
         jdbc.sql("UPDATE issue SET updated_at = :time WHERE id = :id").param("time", time).param("id", id).update();
-        setHistoryTime("ISSUE", id, time);
-    }
-
-    private void setHistoryTime(String entity, String id, LocalDateTime time) {
-        jdbc.sql("UPDATE history SET occurred_at = :time WHERE entity = :entity AND entity_id = :id")
-                .param("time", time).param("entity", entity).param("id", id).update();
+        jdbc.sql("UPDATE history SET occurred_at = :time WHERE entity = 'ISSUE' AND entity_id = :id")
+                .param("time", time).param("id", id).update();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-7536")

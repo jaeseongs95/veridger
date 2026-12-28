@@ -2874,7 +2874,7 @@
   .guidelines-text {
     width: 100%;
     min-height: 24rem;
-    font-family: var(--font-mono);
+    font-family: var(--font-mono), monospace;
     font-size: var(--text-sm);
   }
 }

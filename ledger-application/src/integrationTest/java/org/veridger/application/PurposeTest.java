@@ -80,10 +80,10 @@ class PurposeTest {
     }
 
     /** Uploads one run of the CI made on {@code commit} with these results. */
-    private static void ranOn(Scenario s, String commit, List<String> caseIds, String outcome) {
+    private static void ranOn(Scenario s, String commit, List<String> caseIds) {
         CiCaller ci = TestRuns.ci(s, commit);
         s.bean(TestSyncService.class).resultsAsCi(ci, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(),
-                milestoneId(s), null, "ci-" + UUID.randomUUID(), "ci", caseIds.stream().map(id -> TestRuns.result(id, outcome))
+                milestoneId(s), null, "ci-" + UUID.randomUUID(), "ci", caseIds.stream().map(id -> TestRuns.result(id, "PASS"))
                         .toList(), Scenario.REASON));
     }
 
@@ -176,9 +176,9 @@ class PurposeTest {
         linkTo(s, purpose, bypass);
         String first = "1111111111111111111111111111111111111111";
         String second = "2222222222222222222222222222222222222222";
-        ranOn(s, first, List.of(flow, bypass), "PASS");
+        ranOn(s, first, List.of(flow, bypass));
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
-        ranOn(s, second, List.of(flow), "PASS");
+        ranOn(s, second, List.of(flow));
 
         PurposeCheck shown = checks(s).getFirst();
         assertThat(shown.standing()).isEqualTo(PurposeChecks.Standing.CHECKED);

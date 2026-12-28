@@ -293,14 +293,15 @@ class RecordCoverageTest {
         String why = "The second item is not needed any more.";
 
         assertThat(page(s, spec)).satisfies(model -> {
-            assertThat(((ItemStatusService.Choices) model.get("statusChoices")).testsBlocked()).isTrue();
+            assertThat(((ItemStatusService.Choices) Objects.requireNonNull(model.get("statusChoices"))).testsBlocked()).isTrue();
             assertThat(model.get("completionHolds")).isEqualTo(List.of(
                     new ConsoleTransitionService.Hold(ConsoleTransitionService.Held.ITEMS, "Ships")));
         });
         s.bean(ItemStatusService.class).change(TestOwners.OWNER, Scenario.uuid(), "spec", spec, s.spec(spec).version(),
                 "COMPLETED", Scenario.REASON, null, why);
         HistoryEntry completed = s.history(HistoryEntity.SPEC, spec).getLast();
-        assertThat(s.changes(completed.id()).entries().get("tests_waived").after()).isEqualTo(why);
+        Change waived = s.changes(Objects.requireNonNull(completed.id())).entries().get("tests_waived");
+        assertThat(Objects.requireNonNull(waived).after()).isEqualTo(why);
         assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.SPEC, spec))
                 .extracting(TestCompletionWaiverRepository.Waiver::reason).containsExactly(why);
 

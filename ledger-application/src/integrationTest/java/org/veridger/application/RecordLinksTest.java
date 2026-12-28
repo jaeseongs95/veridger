@@ -77,9 +77,9 @@ class RecordLinksTest {
     }
 
     /** The owner takes {@code action} on the purpose at the admin console. */
-    static PurposeResult ownerDecides(Scenario s, String purpose, String action) {
+    static void ownerDecides(Scenario s, String purpose, String action) {
         long version = s.bean(PurposeRepository.class).find(purpose).orElseThrow().version();
-        return s.bean(ConsolePurposeService.class).decide(TestOwners.OWNER, s.projectId(), purpose,
+        s.bean(ConsolePurposeService.class).decide(TestOwners.OWNER, s.projectId(), purpose,
                 PurposeAction.valueOf(action.toUpperCase(Locale.ROOT)), version, Scenario.uuid());
     }
 

@@ -53,7 +53,7 @@ public class FailingUploadService extends UploadService {
     }
 
     @Override
-    public Finished completeUpload(String actor, String attachmentId, @Nullable List<ClosedFile> closed) {
+    public Finished completeUpload(@Nullable String actor, String attachmentId, @Nullable List<ClosedFile> closed) {
         if (step == Step.COMPLETE_UPLOAD && armed.compareAndSet(true, false)) {
             throw new IllegalStateException("injected failure in completeUpload");
         }

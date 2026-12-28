@@ -108,7 +108,7 @@ class ResidentProgramTest {
     private void theLightClientLoadsOnlyJavaBase(HookJar jar, TestWorkspace workspace) throws IOException {
         Path classLog = workspace.work().resolve("client-class-load.log");
         // -Xshare:off: every class names the module it comes from (jrt:/java.base), where the shared archive would hide it
-        Run run = jar.start(HookJar.JAVA, List.of("-Xshare:off", "-Xlog:class+load:file=" + classLog), Map.of(), stdin, "codex")
+        Run run = jar.start(List.of("-Xshare:off", "-Xlog:class+load:file=" + classLog), Map.of(), stdin, "codex")
                 .run();
         assertThat(run.exit()).isZero();
         assertThat(run.err()).isEmpty();
@@ -176,7 +176,7 @@ class ResidentProgramTest {
     /** The word start, called as a host calls it, with pipes: they end with the shell and the client. */
     private static void startAsAHost(HookJar jar, TestWorkspace workspace) throws Exception {
         Path cwd = Files.createTempDirectory(workspace.work(), "host-pipes");
-        ProcessBuilder call = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "start");
+        ProcessBuilder call = jar.builder(List.of(), Map.of(), cwd, "start");
         call.command(inTheShellOfAHost(call.command()));
 
         ExecutorService readers = Executors.newFixedThreadPool(2);
@@ -336,7 +336,7 @@ class ResidentProgramTest {
      */
     private void jvmLogLinesNeverReachStdout(HookJar jar, TestWorkspace workspace) throws Exception {
         Path missingArchive = workspace.root().resolve("no-such-archive.jsa");
-        Run run = jar.start(HookJar.JAVA, List.of("-XX:SharedArchiveFile=" + missingArchive, "-Xshare:auto"), Map.of(), stdin, "codex")
+        Run run = jar.start(List.of("-XX:SharedArchiveFile=" + missingArchive, "-Xshare:auto"), Map.of(), stdin, "codex")
                 .run();
         assertThat(run.exit()).isZero();
         assertThat(run.err()).isEmpty();

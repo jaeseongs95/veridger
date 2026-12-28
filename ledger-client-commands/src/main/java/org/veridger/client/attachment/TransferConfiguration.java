@@ -5,18 +5,14 @@ package org.veridger.client.attachment;
 import java.net.http.HttpClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.veridger.client.HttpConnections;
+import org.springframework.context.annotation.Import;
+import org.veridger.client.ClientProcessConfiguration;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The transfers of the commands; {@link AttachmentTransfers} makes them for a program that is no command line. */
 @Configuration(proxyBeanMethods = false)
+@Import({ ClientProcessConfiguration.class, TransferEndpoint.class })
 class TransferConfiguration {
-
-    /** The one HTTP client of every request with the connections of this process; it ends with the program. */
-    @Bean
-    HttpClient httpClient() {
-        return HttpConnections.clientOfThisProcess();
-    }
 
     @Bean
     TransferHttp transferHttp(JsonMapper json, HttpClient httpClient) {

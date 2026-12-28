@@ -85,7 +85,7 @@ class JarProcessTest {
         jar.prepareResident(NON_DEFAULT_JVM, environment);
 
         for (Call call : calls(stamped)) {
-            Run run = jar.start(HookJar.JAVA, NON_DEFAULT_JVM, environment, call.stdin(), call.words()).run();
+            Run run = jar.start(NON_DEFAULT_JVM, environment, call.stdin(), call.words()).run();
             assertThat(channels(run)).as(call.name()).isEqualTo(channels(hook.run(call.words(), call.stdin())));
         }
         Run signed = jar.run(stamped, "claude");

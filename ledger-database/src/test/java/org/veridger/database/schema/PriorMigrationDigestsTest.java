@@ -50,7 +50,7 @@ class PriorMigrationDigestsTest {
     private static final Sha256 ALL_ZEROS = Sha256.of("0".repeat(64));
 
     /** The packaged files, read once: every verifier of the class loads them from here and not from the disk again. */
-    private static final ResourcePatternResolver PACKAGED_FILES = new HeldResources(SchemaProperties.DEFAULT_LOCATION);
+    private static final ResourcePatternResolver PACKAGED_FILES = new HeldResources();
     private static final List<MigrationFile> PACKAGED = MigrationFile.load(PACKAGED_FILES, SchemaProperties.DEFAULT_LOCATION);
     private static final Map<Integer, MigrationFile> PACKAGED_BY_VERSION = PACKAGED.stream()
             .collect(Collectors.toUnmodifiableMap(MigrationFile::version, Function.identity()));
@@ -235,14 +235,14 @@ class PriorMigrationDigestsTest {
         verifier(rows).verify();
     }
 
-    /** Answers the files of one location from memory, with their names. */
+    /** Answers the packaged migration files from memory, with their names. */
     private static final class HeldResources extends PathMatchingResourcePatternResolver {
 
         private final String pattern;
         private final Resource[] files;
 
-        HeldResources(String location) {
-            this.pattern = location + "*";
+        HeldResources() {
+            this.pattern = SchemaProperties.DEFAULT_LOCATION + "*";
             try {
                 this.files = Arrays.stream(super.getResources(pattern)).filter(Resource::isReadable)
                         .map(HeldResources::held).toArray(Resource[]::new);

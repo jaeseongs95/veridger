@@ -122,6 +122,21 @@ class DetailDialogsScriptTest {
         browser.settle();
     }
 
+    /** The dialog of the card is the one that is open, and the focus is in it. */
+    private static void assertOpenWithFocusInside(DevToolsBrowser browser, String card) {
+        JsonNode opened = state(browser);
+        assertThat(texts(opened.get("open"))).containsExactly("card-" + card);
+        assertThat(opened.get("inside").asBoolean()).as("the focus in the dialog of " + card).isTrue();
+    }
+
+    /** Escape closes the dialog of the card and gives the focus back to its button. */
+    private static void assertEscapeGivesFocusBack(DevToolsBrowser browser, String card) {
+        browser.press(Key.ESCAPE);
+        JsonNode closed = state(browser);
+        assertThat(texts(closed.get("open"))).isEmpty();
+        assertThat(closed.get("focus").asString()).isEqualTo("card-" + card + "-open");
+    }
+
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10403")
     @Test
     @DisplayName("the header of a task page has a button for each card in one order; a button opens its card in a dialog that "
@@ -145,15 +160,10 @@ class DetailDialogsScriptTest {
             for (String card : List.of("verification", "tests", "details", "milestones")) {
                 focus(browser, "card-" + card + "-open");
                 browser.press(Key.ENTER);
-                JsonNode opened = state(browser);
-                assertThat(texts(opened.get("open"))).containsExactly("card-" + card);
-                assertThat(opened.get("inside").asBoolean()).as("the focus in the dialog of " + card).isTrue();
+                assertOpenWithFocusInside(browser, card);
                 focus(browser, "card-details-open");
                 assertThat(state(browser).get("inside").asBoolean()).as("the page behind " + card + " takes no focus").isTrue();
-                browser.press(Key.ESCAPE);
-                JsonNode closed = state(browser);
-                assertThat(texts(closed.get("open"))).isEmpty();
-                assertThat(closed.get("focus").asString()).isEqualTo("card-" + card + "-open");
+                assertEscapeGivesFocusBack(browser, card);
             }
             focus(browser, "card-details-open");
             browser.press(Key.ENTER);
@@ -398,13 +408,8 @@ class DetailDialogsScriptTest {
                         .asBoolean()).as("%s is shown only in its open dialog", card).isFalse();
                 focus(browser, "card-" + card + "-open");
                 browser.press(Key.ENTER);
-                JsonNode opened = state(browser);
-                assertThat(texts(opened.get("open"))).containsExactly("card-" + card);
-                assertThat(opened.get("inside").asBoolean()).as("the focus in the dialog of " + card).isTrue();
-                browser.press(Key.ESCAPE);
-                JsonNode closed = state(browser);
-                assertThat(texts(closed.get("open"))).isEmpty();
-                assertThat(closed.get("focus").asString()).isEqualTo("card-" + card + "-open");
+                assertOpenWithFocusInside(browser, card);
+                assertEscapeGivesFocusBack(browser, card);
             }
         }
     }

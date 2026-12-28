@@ -42,7 +42,6 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.HistoryEntity;
-import org.veridger.domain.rule.HistoryOp;
 import org.veridger.testing.TestOwners;
 
 /** The links of test cases to the specifications they check: who writes them, what ends them, and what a reader sees. */
@@ -58,10 +57,9 @@ class TestCaseSpecLinkTest {
                 .results().getFirst();
     }
 
-    private static TestLinkResult unlink(Scenario s, String actor, String specId, int linkNo) {
-        return (TestLinkResult) s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.TestLink(
-                s.projectId(), "spec", specId, "remove", null, null, null, null, null, null, linkNo, Scenario.REASON)))
-                .results().getFirst();
+    private static void unlinkFirst(Scenario s, String actor, String specId) {
+        s.bean(BatchService.class).batch(actor, Scenario.uuid(), List.of(new BatchOpInput.TestLink(
+                s.projectId(), "spec", specId, "remove", null, null, null, null, null, null, 1, Scenario.REASON)));
     }
 
     /** The specifications that a case checks, as the case reads. */
@@ -79,9 +77,10 @@ class TestCaseSpecLinkTest {
         return s.bean(HistoryRepository.class).findByEntityAndEntityIdOrderById(HistoryEntity.TEST_SCOPE, specId).getLast();
     }
 
-    private String specWithItems(Scenario s, String title, String criteria) {
-        Map<String, String> fields = s.specFields(title);
-        fields.put("acceptance_criteria", criteria);
+    /** A new specification whose acceptance criteria have two items. */
+    private String cartSpecWithTwoItems(Scenario s) {
+        Map<String, String> fields = s.specFields("the cart");
+        fields.put("acceptance_criteria", "- adds an article\n- removes an article\n");
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, fields)).id();
     }
 
@@ -103,15 +102,15 @@ class TestCaseSpecLinkTest {
         assertThat(linked.linkNo()).isEqualTo(1);
         assertThat(linked.milestoneId()).as("a specification has no test scope").isNull();
         assertThat(specsOf(s, caseId)).containsExactly(specId);
-        assertThat(s.changes(lastChange(s, specId).id()).entries().get("link")).extracting(Change::after)
+        assertThat(s.changes(Objects.requireNonNull(lastChange(s, specId).id())).entries().get("link")).extracting(Change::after)
                 .isEqualTo("#1 INCLUDE CASE " + caseId);
         Expect.fails(() -> link(s, actor, specId, caseId, null), TransitionCode.NOTHING_CHANGES);
 
-        unlink(s, actor, specId, 1);
+        unlinkFirst(s, actor, specId);
         assertThat(specsOf(s, caseId)).isEmpty();
-        assertThat(s.changes(lastChange(s, specId).id()).entries().get("link")).extracting(Change::before)
+        assertThat(s.changes(Objects.requireNonNull(lastChange(s, specId).id())).entries().get("link")).extracting(Change::before)
                 .isEqualTo("#1 INCLUDE CASE " + caseId);
-        Expect.fails(() -> unlink(s, actor, specId, 1), LookupCode.NOT_FOUND);
+        Expect.fails(() -> unlinkFirst(s, actor, specId), LookupCode.NOT_FOUND);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-9912")
@@ -152,7 +151,7 @@ class TestCaseSpecLinkTest {
     @DisplayName("a link names the item of the acceptance criteria that its case checks, by its number; an item that is not there is not found")
     void aLinkNamesAnItem(Scenario s) {
         TestRuns.enable(s, MILESTONE);
-        String specId = specWithItems(s, "the cart", "- adds an article\n- removes an article\n");
+        String specId = cartSpecWithTwoItems(s);
         String adds = TestRuns.newCase(s, "a::adds").id();
         String removes = TestRuns.newCase(s, "a::removes").id();
 

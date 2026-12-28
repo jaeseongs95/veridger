@@ -323,30 +323,30 @@ class DeliverableScreensTest {
         Recorded r = Objects.requireNonNull(recorded);
         DeliverableService service = s.bean(DeliverableService.class);
 
-        assertRefused(() -> query(service, s, null, "not a code", null, null, null), ValidationReason.MUST_MATCH);
+        assertRefused(() -> query(service, s, "not a code", null, null, null), ValidationReason.MUST_MATCH);
         s.bean(CommonCodeService.class).set(new CodeCommand("DELIVERABLE_KIND", RETIRED_KIND, "옛 종류", "Old kind", null, null,
                 90, "INACTIVE"), TestOwners.OWNER);
-        ValidationIssue unknownKind = firstIssueOf(() -> query(service, s, null, "no_such_kind", null, null, null));
+        ValidationIssue unknownKind = firstIssueOf(() -> query(service, s, "no_such_kind", null, null, null));
         assertThat(unknownKind.path()).isEqualTo("kind");
         assertThat(unknownKind.reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE);
         assertThat(unknownKind.allowed()).as("the codes of the group, the retired one too")
                 .contains("code_change", "document", RETIRED_KIND).doesNotContain("no_such_kind");
-        assertThat(query(service, s, null, RETIRED_KIND, null, null, null).items()).as("a retired kind is accepted").isEmpty();
-        assertThat(query(service, s, null, "document", null, null, null).items()).extracting(DeliverableItem::id)
+        assertThat(query(service, s, RETIRED_KIND, null, null, null).items()).as("a retired kind is accepted").isEmpty();
+        assertThat(query(service, s, "document", null, null, null).items()).extracting(DeliverableItem::id)
                 .containsExactly(r.specRow());
-        assertRefused(() -> query(service, s, null, null, "unknown", null, null), ValidationReason.UNKNOWN_VALUE);
-        assertRefused(() -> query(service, s, null, null, null, "maybe", null), ValidationReason.UNKNOWN_VALUE);
-        assertRefused(() -> query(service, s, null, null, null, null, "x".repeat(121)),
+        assertRefused(() -> query(service, s, null, "unknown", null, null), ValidationReason.UNKNOWN_VALUE);
+        assertRefused(() -> query(service, s, null, null, "maybe", null), ValidationReason.UNKNOWN_VALUE);
+        assertRefused(() -> query(service, s, null, null, null, "x".repeat(121)),
                 ValidationReason.MUST_BE_AT_MOST_CHARS);
-        assertThat(query(service, s, null, null, null, null, "x".repeat(120)).items()).isEmpty();
+        assertThat(query(service, s, null, null, null, "x".repeat(120)).items()).isEmpty();
         assertThatThrownBy(() -> service.deliverables(new DeliverablesQuery("bad project!", null, null, null, null, null, null,
                 50, null), NO_DATES))
                 .satisfies(refusal("project_id", ValidationReason.MUST_MATCH, ProjectId.FORMAT.pattern()));
     }
 
-    private static Page<DeliverableItem> query(DeliverableService service, Scenario s, @Nullable String target,
+    private static Page<DeliverableItem> query(DeliverableService service, Scenario s,
             @Nullable String kind, @Nullable String check, @Nullable String attachment, @Nullable String targetId) {
-        return service.deliverables(new DeliverablesQuery(s.projectId(), null, target, kind, check, attachment, targetId, 50,
+        return service.deliverables(new DeliverablesQuery(s.projectId(), null, null, kind, check, attachment, targetId, 50,
                 null), NO_DATES);
     }
 

@@ -38,7 +38,7 @@ public class OwnerAccountEnvironmentPostProcessor implements EnvironmentPostProc
     public static final String STDIN = "stdin";
 
     /**
-     * The commands that declare the option: the schema migration and the first setup, which migrates ({@link ServerCommand#cliName}).
+     * The commands that declare the option: the schema migration and the first setup, which migrates ({@link ServerCommand#cliName()}).
      */
     private static final Set<String> COMMANDS = Set.of(ServerCommand.MIGRATE.cliName(), ServerCommand.SETUP.cliName());
 

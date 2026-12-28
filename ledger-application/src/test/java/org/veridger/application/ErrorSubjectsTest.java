@@ -66,10 +66,10 @@ class ErrorSubjectsTest {
         assertThat(text(Locale.KOREAN, TransitionCode.MILESTONE_NOT_ACTIVE, "task", "CLOSED")).contains("마일스톤 task은(는)");
     }
 
-    private static String reason(Locale locale, ValidationReason reason, String... args) {
+    private static String reason(ValidationReason reason, String... args) {
         ResourceBundleMessageSource bundles = bundles("messages/ledger-reasons", "messages/ledger-subjects");
         return bundles.getMessage(new DefaultMessageSourceResolvable(new String[] {reason.messageKey()},
-                ErrorSubjects.reasonArguments(reason, List.of(args))), locale);
+                ErrorSubjects.reasonArguments(reason, List.of(args))), Locale.KOREAN);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8372")
@@ -109,10 +109,10 @@ class ErrorSubjectsTest {
         assertThat(text(Locale.KOREAN, LookupCode.NOT_FOUND, "project", "disabled")).startsWith("프로젝트 disabled");
         assertThat(text(Locale.KOREAN, LookupCode.NOT_FOUND, "oauth", "disabled")).contains("(사용 안 함)");
 
-        assertThat(reason(Locale.KOREAN, ValidationReason.WRONG_TYPE, "String")).isEqualTo("문자열 형식이어야 합니다");
-        assertThat(reason(Locale.KOREAN, ValidationReason.EXISTS_ONLY_FOR, "create")).isEqualTo("생성에만 있습니다");
-        assertThat(reason(Locale.KOREAN, ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case"))
+        assertThat(reason(ValidationReason.WRONG_TYPE, "String")).isEqualTo("문자열 형식이어야 합니다");
+        assertThat(reason(ValidationReason.EXISTS_ONLY_FOR, "create")).isEqualTo("생성에만 있습니다");
+        assertThat(reason(ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case"))
                 .startsWith("테스트 케이스의");
-        assertThat(reason(Locale.KOREAN, ValidationReason.MUST_MATCH, "create")).isEqualTo("create 형식이어야 합니다");
+        assertThat(reason(ValidationReason.MUST_MATCH, "create")).isEqualTo("create 형식이어야 합니다");
     }
 }
