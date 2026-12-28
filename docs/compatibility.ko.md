@@ -45,6 +45,11 @@
 
 18.2.0은 소유자의 결정에 따라 JavaScript 테스트 리포터의 Vitest 2와 3 지원을 없앱니다. 두 버전에는 알려진 취약점이 있으며 해당 주 버전에는 수정된 릴리스가 없습니다. 리포터는 Vitest 4와 5를 지원하며, 매니페스트나 결과 파일을 쓰라는 설정에서 그보다 오래된 Vitest를 거부합니다([Vitest](test-adapters.ko.md#vitest)).
 
+18.2.0은 소유자의 결정에 따라 Java 테스트 어댑터의 Gradle 스크립트를 바꿉니다. 스크립트는 태스크를 추가하지 않습니다.
+태스크 `veridgerDiscoverTests`, `veridgerDiscover<Task>Cases`, `veridgerJoin<Task>Files`와, 출력 파일과 JUnit 태그를 지정하던
+Gradle 스크립트의 속성이 없어집니다. 시험 태스크가 남긴 것으로 `ledger-cli tests-join`이 파일을 씁니다. Gradle로 시험 목록을
+만들려면 이제 JUnit Platform 1.10 이상이 필요합니다([Gradle](test-adapters.ko.md#gradle)).
+
 18.2.0의 테스트 어댑터는 테스트가 가진 만큼 케이스 번호, 부분, 시도 횟수를 적습니다. 18.1.1 이하의 서버는 테스트 하나에 케이스
 번호가 100개를 넘거나, 결과의 부분이 200개를 넘거나, 시도가 100번을 넘는 파일을 거부하므로 어댑터보다 서버를 먼저 업그레이드합니다.
 

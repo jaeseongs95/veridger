@@ -2440,6 +2440,28 @@ test('a .each title names its rows through the element of an array row and the i
   assert.strictEqual(nameOf('row 0 was n'), null);
 }));
 
+test('the %$ and %O placeholders stand for any text, and a path ends where its framework ends it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8443', () => {
+  const root = newProject('each-grammar');
+  const load = (framework, titles) => discover.loadFileTests(writeFile(root, `src/${framework}.test.js`,
+    titles.map((title) => `test.each([[1]])('${title}', () => {});`)), { projectRoot: root, framework });
+  const titleOf = (source, title) => (source.find([title]) || { titles: [null] }).titles[0];
+  const jest = load('jest', ['case %$ done', 'shows %O here', 'hi $name. bye', 'costs $0.5 each', 'sum $0. end', 'at $a.b.']);
+  assert.strictEqual(titleOf(jest, 'case 3 done'), 'case %$ done');
+  assert.strictEqual(titleOf(jest, 'shows { a: 1 } here'), 'shows %O here');
+  assert.strictEqual(titleOf(jest, 'hi bob. bye'), 'hi $name. bye');
+  assert.strictEqual(titleOf(jest, 'hi bob bye'), null);
+  assert.strictEqual(titleOf(jest, 'costs 7.5 each'), 'costs $0.5 each');
+  assert.strictEqual(titleOf(jest, 'costs 7 each'), null);
+  assert.strictEqual(titleOf(jest, 'sum 7. end'), 'sum $0. end');
+  assert.strictEqual(titleOf(jest, 'sum 7 end'), null);
+  assert.strictEqual(titleOf(jest, 'at 7.'), 'at $a.b.');
+  assert.strictEqual(titleOf(jest, 'at 7'), null);
+  const vitest = load('vitest', ['case %$ done', 'hi $name. bye', 'costs $0.5 each']);
+  assert.strictEqual(titleOf(vitest, 'case 1 done'), 'case %$ done');
+  assert.strictEqual(titleOf(vitest, 'hi undefined bye'), 'hi $name. bye');
+  assert.strictEqual(titleOf(vitest, 'costs 7 each'), null);
+}));
+
 test('a number with an exponent or a leading point is read as one value, so a test whose skip option is such a number is skipped as node:test skips it', veridgerCase('PG_LEDGER_MCP-TC-UNIT-8417', () => {
   const root = newProject('option-numbers');
   const source = discover.loadFileTests(writeFile(root, 'src/options.test.js', [
