@@ -23,7 +23,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.veridger.files.PinnedDirectory;
@@ -394,15 +393,17 @@ public final class SystemHookAutostart implements HookAutostart {
         }
 
         /**
-         * Whether a process of the tree still runs after {@link #GRACE}, for all of them. The command is waited for until it is gone
-         * with its handles; a descendant, which has no {@link Process}, until it has its exit code. An interrupt ends the wait and
-         * stays set for the caller.
+         * Whether a process of the tree still runs: the command after {@link #GRACE}, a descendant {@link #GRACE} after the command
+         * has ended. The command is waited for until it is gone with its handles; a descendant, which has no {@link Process}, until
+         * it has its exit code. An interrupt ends the wait and stays set for the caller.
          */
         private static boolean outlivesGrace(Process command, Set<ProcessHandle> tree) {
-            CompletableFuture<?>[] exits = Stream.concat(Stream.of(command.onExit()),
-                    tree.stream().filter(member -> member.pid() != command.pid()).map(ProcessHandle::onExit))
-                    .toArray(CompletableFuture<?>[]::new);
             try {
+                if (!command.waitFor(GRACE)) {
+                    return true;
+                }
+                CompletableFuture<?>[] exits = tree.stream().filter(member -> member.pid() != command.pid())
+                        .map(ProcessHandle::onExit).toArray(CompletableFuture<?>[]::new);
                 CompletableFuture.allOf(exits).get(GRACE.toNanos(), TimeUnit.NANOSECONDS);
                 return false;
             } catch (InterruptedException interrupted) {
