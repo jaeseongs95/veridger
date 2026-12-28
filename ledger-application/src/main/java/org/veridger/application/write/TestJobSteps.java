@@ -172,10 +172,11 @@ class TestJobSteps {
         jobs.end(key, state, answer, now());
     }
 
+    /** The calls left, up to {@value #LEFT_AT_ONCE} more than the {@code held} ones that the caller will leave out. */
     @Transactional(readOnly = true)
-    public List<Key> left() {
+    public List<Key> left(int held) {
         Instant now = now();
-        return jobs.left(now.minus(WAITS_FOR), now.minus(LOST_AFTER), LEFT_AT_ONCE);
+        return jobs.left(now.minus(WAITS_FOR), now.minus(LOST_AFTER), LEFT_AT_ONCE + held);
     }
 
     /** Deletes the calls that are over for as long as the bytes of a read file are kept. */

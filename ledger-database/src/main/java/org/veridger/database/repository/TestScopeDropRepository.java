@@ -9,11 +9,13 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.TestScopeRepository.Owner;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.TestCaseState;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -178,6 +180,19 @@ public class TestScopeDropRepository {
             spec = spec.param("contains", LikePattern.contains(contains));
         }
         return spec.query((rs, _) -> rs.getString(1)).list();
+    }
+
+    /**
+     * Those of the cases that the owner lost in the milestone by a change that was not an edit of the case itself (a link, a test
+     * or a milestone took it out).
+     */
+    public Set<String> lostByOthers(Owner owner, String milestone, Collection<String> caseIds) {
+        return Set.copyOf(InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT d.case_id FROM test_scope_drop d "
+                + "JOIN history h ON h.id = d.history_id WHERE d.owner_entity = :entity AND d.owner_id = :id "
+                + "AND d.milestone_id = :milestone AND d.case_id IN (:ids) AND (h.entity <> :testCase OR h.op <> :edit)")
+                .param("entity", owner.entity()).param("id", owner.id()).param("milestone", milestone).param("ids", chunk)
+                .param("testCase", HistoryEntity.TEST_CASE.name()).param("edit", HistoryOp.EDIT.name())
+                .query((rs, _) -> rs.getString(1)).list()));
     }
 
     /** Who in a milestone lost each of the cases, in the order of the case. */

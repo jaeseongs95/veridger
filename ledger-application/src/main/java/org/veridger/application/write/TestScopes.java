@@ -28,6 +28,7 @@ import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
 import org.veridger.domain.rule.TestSelector;
+import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.rule.TestStanding;
 
 /**
@@ -201,6 +202,38 @@ class TestScopes {
         });
         byOwner.values().removeIf(List::isEmpty);
         return new Owed(project, milestone, byOwner);
+    }
+
+    /**
+     * What retiring {@code retiring} (still active here) takes from open work that names it but does not hold it: an issue
+     * or task whose links name a case outside their scope would otherwise stop asking for it without a word. The cases that
+     * the scope holds are those of {@link #owed}. A case that the links take out, or that the owner lost in that milestone already, is not
+     * recorded again. Links of the milestones of {@code renamed} are left out, as their case gets a new number there.
+     */
+    List<Owed> owedOutside(String project, TestCaseRepository.Case retiring, Set<String> renamed) {
+        String caseId = retiring.id();
+        List<TestScopeRepository.Link> named = scopes.linksOfCases(project, List.of(caseId)).stream()
+                .filter(l -> l.mode() == TestSelectorMode.INCLUDE && l.milestoneId() != null
+                        && !renamed.contains(l.milestoneId()))
+                .toList();
+        if (named.isEmpty()) {
+            return List.of();
+        }
+        Set<String> open = openOwners(named.stream()
+                .map(l -> new TestScopeRepository.Owner(l.ownerEntity(), l.ownerId())).toList());
+        Set<TestScopeDropRepository.Lost> lost = new HashSet<>(drops.ofCases(project, List.of(caseId)));
+        Set<String> tagCodes = TestTags.codes(tags.tagsOfCases(project, List.of(caseId)).getOrDefault(caseId, List.of()));
+        Map<String, Map<TestScopeRepository.Owner, List<String>>> byMilestone = new LinkedHashMap<>();
+        for (TestScopeRepository.Link link : named) {
+            TestScopeRepository.Owner owner = new TestScopeRepository.Owner(link.ownerEntity(), link.ownerId());
+            String milestone = Objects.requireNonNull(link.milestoneId());
+            if (open.contains(owner.id()) && !lost.contains(new TestScopeDropRepository.Lost(owner, milestone, caseId))
+                    && scopes.membersAmong(owner, List.of(caseId)).isEmpty()
+                    && matchesSingle(rules(scopes.links(project, owner)), retiring, tagCodes)) {
+                byMilestone.computeIfAbsent(milestone, _ -> new LinkedHashMap<>()).put(owner, List.of(caseId));
+            }
+        }
+        return byMilestone.entrySet().stream().map(e -> new Owed(project, e.getKey(), e.getValue())).toList();
     }
 
     private static List<String> unmet(Collection<String> caseIds, Map<String, TestStanding> standing) {

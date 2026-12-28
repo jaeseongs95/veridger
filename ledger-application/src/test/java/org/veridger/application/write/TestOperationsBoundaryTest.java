@@ -316,7 +316,8 @@ class TestOperationsBoundaryTest {
             CaseMilestones caseMilestones = new CaseMilestones(catalog, mock(TestRunRepository.class),
                     mock(TestMilestonePin.class), milestoneRows, scoping, mock(TestStandings.class));
             operation = new TestLinkOperation(tools, milestones, scopes, mock(TestItemRepository.class), subjects, newLinks,
-                    new ScopeLinkChange(tools, milestones, milestoneRows, scopes, scoping, caseMilestones, newLinks));
+                    new ScopeLinkChange(tools, milestones, milestoneRows, scopes, scoping, caseMilestones, newLinks),
+                    mock(ItemChecks.class));
             when(milestones.milestone("P1", "M1", null)).thenReturn(new TestMilestones.Milestone("M1", "1.0"));
             when(scopes.links("P1", OWNER)).thenReturn(List.of());
             issueOf("P1");
@@ -614,7 +615,8 @@ class TestOperationsBoundaryTest {
         TestMilestones milestones = new TestMilestones(mock(ProjectAttributeService.class), mock(MilestoneRepository.class));
         TestLinkOperation scope = new TestLinkOperation(new WriteTools(mock(WriteGate.class), mock(ReceiptService.class),
                 mock(Rows.class), mock(HistoryWriter.class), CLOCK), milestones, mock(TestScopeRepository.class),
-                mock(TestItemRepository.class), mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class));
+                mock(TestItemRepository.class), mock(LinkSubjects.class), mock(NewLinks.class), mock(ScopeLinkChange.class),
+                mock(ItemChecks.class));
 
         refusedForTab(() -> scope.prepare(new TestLinkCommand("op", "P1", "\t", "ACME-I-0001", "add", null, null, null,
                 "KIND", "UNIT", null, null, null)), "entity");

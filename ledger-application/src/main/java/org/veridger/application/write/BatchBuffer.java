@@ -291,7 +291,7 @@ final class BatchBuffer {
         return -(index + 1L);
     }
 
-    private static long resolve(long placeholder, long[] realIds) {
+    static long resolve(long placeholder, long[] realIds) {
         return placeholder < 0 ? realIds[(int) (-placeholder - 1L)] : placeholder;
     }
 
