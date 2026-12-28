@@ -1120,18 +1120,27 @@ class Noted(OSError):
         self.notes.append(note)
 
 
+def _patch_unlink(patch: pytest.MonkeyPatch, fake: Callable[..., None]) -> None:
+    """Puts ``fake`` in the place of ``os.unlink``, which ``Path.unlink`` calls too. Where the system removes a name within an
+    open folder, the fake is listed in ``os.supports_dir_fd`` as well, so that the adapter takes the same way as with the real
+    function and the test reaches the removal of this system."""
+    if os.unlink in os.supports_dir_fd:
+        patch.setattr(vp.os, "supports_dir_fd", os.supports_dir_fd | {fake})
+    patch.setattr(vp.os, "unlink", fake)
+
+
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6979")
 def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    unlink_calls: list[Path] = []
-    real_unlink = Path.unlink
+    unlink_calls: list[str] = []
+    real_unlink = os.unlink
 
-    def tracking_unlink(self: Path, missing_ok: bool = False) -> None:
-        unlink_calls.append(self)
-        real_unlink(self, missing_ok=missing_ok)
+    def tracking_unlink(path: Any, *, dir_fd: int | None = None) -> None:
+        unlink_calls.append(Path(path).name)
+        real_unlink(path, dir_fd=dir_fd)
 
-    monkeypatch.setattr(Path, "unlink", tracking_unlink)
+    _patch_unlink(monkeypatch, tracking_unlink)
     target = tmp_path / "clean.ndjson"
     vp.write_ndjson_atomically(str(target), [vp.format_header_line()])
     assert target.is_file()
@@ -1142,24 +1151,21 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
         assert (Path(dst).name, Path(src).parent) == ("failed.ndjson", Path(dst).parent)
         raise Noted("primary replace failure")
 
-    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
-        # the cleanup must tolerate a temporary file that is already gone
-        assert missing_ok
-        unlink_calls.append(self)
+    def fail_unlink(path: Any, *, dir_fd: int | None = None) -> None:
+        unlink_calls.append(Path(path).name)
         raise OSError("cleanup unlink ebusy")
 
     monkeypatch.setattr(vp.os, "replace", fail_replace)
-    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    _patch_unlink(monkeypatch, fail_unlink)
     failed_target = tmp_path / "failed.ndjson"
     with pytest.raises(Noted, match="primary replace failure") as primary:
         vp.write_ndjson_atomically(str(failed_target), [vp.format_header_line()])
     assert len(unlink_calls) == 1
     [note] = primary.value.notes
     assert "cleanup unlink ebusy" in note
-    # Clean up the leftover temp file after monkeypatch restored by fixture
-    monkeypatch.setattr(Path, "unlink", real_unlink)
+    monkeypatch.undo()
     for leftover in unlink_calls:
-        leftover.unlink(missing_ok=True)
+        (tmp_path / leftover).unlink(missing_ok=True)
 
 
 @veridger_case("PG_LEDGER_MCP-TC-UNIT-6980")
@@ -1546,25 +1552,25 @@ class NoNotes(OSError):
 def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    real_unlink = Path.unlink
+    real_unlink = os.unlink
     leaked: list[Path] = []
 
     def fail_replace(src: Any, _dst: Any) -> None:
         leaked.append(Path(src))
         raise NoNotes("rename refused")
 
-    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
-        if self in leaked:
+    def fail_unlink(path: Any, *, dir_fd: int | None = None) -> None:
+        if Path(path).name in {file.name for file in leaked}:
             raise OSError("unlink refused")
-        real_unlink(self, missing_ok=missing_ok)
+        real_unlink(path, dir_fd=dir_fd)
 
-    monkeypatch.setattr(vp.os, "replace", fail_replace)
-    monkeypatch.setattr(Path, "unlink", fail_unlink)
     try:
-        with pytest.raises(NoNotes, match="rename refused"):
-            vp.write_ndjson_atomically(str(tmp_path / "out.ndjson"), [vp.format_header_line()])
+        with monkeypatch.context() as patched:
+            patched.setattr(vp.os, "replace", fail_replace)
+            _patch_unlink(patched, fail_unlink)
+            with pytest.raises(NoNotes, match="rename refused"):
+                vp.write_ndjson_atomically(str(tmp_path / "out.ndjson"), [vp.format_header_line()])
     finally:
-        monkeypatch.setattr(Path, "unlink", real_unlink)
         for path in leaked:
             path.unlink(missing_ok=True)
     said = capsys.readouterr().err
@@ -1836,20 +1842,20 @@ def test_what_fails_afterwards_never_replaces_the_first_error(tmp_path: Path, mo
 
     closed = io.StringIO()
     closed.close()
-    real_unlink = Path.unlink
+    real_unlink = os.unlink
 
     def fail_replace(_src: Any, _dst: Any) -> None:
         raise NoNotes("rename refused")
 
-    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
-        real_unlink(self, missing_ok=missing_ok)
+    def fail_unlink(path: Any, *, dir_fd: int | None = None) -> None:
+        real_unlink(path, dir_fd=dir_fd)
         raise OSError("unlink refused")
 
     kindless = _write(tmp_path, "test_kindless.py", "def test_one():\n    pass\n")
     for stream in (BrokenStream(), closed, None):
         with monkeypatch.context() as patched:
             patched.setattr(vp.os, "replace", fail_replace)
-            patched.setattr(Path, "unlink", fail_unlink)
+            _patch_unlink(patched, fail_unlink)
             patched.setattr(sys, "stderr", stream)
             with pytest.raises(NoNotes, match="rename refused"):
                 vp.write_ndjson_atomically(str(tmp_path / "out.ndjson"), [vp.format_header_line()])
