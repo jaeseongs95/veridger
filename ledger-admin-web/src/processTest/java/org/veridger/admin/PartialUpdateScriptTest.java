@@ -71,6 +71,11 @@ class PartialUpdateScriptTest {
                 <div style="height: 1200px"></div>
                 </main></body>`;
             };
+            // puts the page as the server sends it where the script stands, parsed as data: nothing of the text runs as code
+            window.t.show = (here, html) => {
+              const page = new DOMParser().parseFromString("<!DOCTYPE html><html>" + html + "</html>", "text/html");
+              here.before(...page.head.childNodes, ...page.body.childNodes);
+            };
             window.t.serve = () => {
               window.fetch = (url, { method = "GET", body, signal } = {}) => new Promise((resolve, reject) => {
                 const reply = (status, html, redirected = false, answered = url) => resolve({ ok: status < 400, status, redirected,
@@ -103,7 +108,7 @@ class PartialUpdateScriptTest {
             """;
 
     /** The page of the test, in the state its answers have by default. */
-    private static final String LIST = "<script>document.write(window.t.html()); window.t.serve();</script>";
+    private static final String LIST = "<script>window.t.show(document.currentScript, window.t.html()); window.t.serve();</script>";
 
     /** The assets of the console and the page of the test that runs, which each test writes anew. */
     private final Path work;
