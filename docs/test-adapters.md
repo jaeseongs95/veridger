@@ -16,11 +16,11 @@ Every release from 18.2.0 on provides the adapter of each language as a package 
 | JavaScript/TypeScript | `@jaeseongs95/veridger-test-adapter` | GitHub Packages (npm) | `jaeseongs95-veridger-test-adapter-<version>.tgz` |
 | Python | `veridger-pytest` | none: GitHub Packages has no registry for Python | `veridger_pytest-<version>-py3-none-any.whl` |
 
-The files of a [release](https://github.com/jaeseongs95/veridger/releases) need no login, and `SHA256SUMS` signs them (see [Verifying a release](installation.md#verifying-a-release)). The release 18.1.1 has the three files too, outside its signed list.
+The files of a [release](https://github.com/jaeseongs95/veridger/releases) need no login, and `SHA256SUMS` signs them (see [Verifying a release](installation.md#verifying-a-release)). The three files are part of a release from 18.2.0 on.
 
 ```sh
-npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.1.1.tgz
-pip install ./veridger_pytest-18.1.1-py3-none-any.whl
+npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.2.0.tgz
+pip install ./veridger_pytest-18.2.0-py3-none-any.whl
 ```
 
 GitHub Packages asks for a login also for a public package: the name of your account and a token with the scope `read:packages`, or `GITHUB_TOKEN` in a workflow. For Gradle:

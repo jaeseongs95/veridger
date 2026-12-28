@@ -16,11 +16,11 @@ Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `node:test`), 
 | JavaScript/TypeScript | `@jaeseongs95/veridger-test-adapter` | GitHub Packages(npm) | `jaeseongs95-veridger-test-adapter-<version>.tgz` |
 | Python | `veridger-pytest` | 없음: GitHub Packages에는 Python용 저장소가 없음 | `veridger_pytest-<version>-py3-none-any.whl` |
 
-[릴리스](https://github.com/jaeseongs95/veridger/releases)의 파일은 로그인 없이 받을 수 있고 `SHA256SUMS`로 서명되어 있습니다([릴리스 검증](installation.ko.md#릴리스-검증) 참고). 18.1.1 릴리스에도 세 파일이 있으며, 서명된 목록에는 들어 있지 않습니다.
+[릴리스](https://github.com/jaeseongs95/veridger/releases)의 파일은 로그인 없이 받을 수 있고 `SHA256SUMS`로 서명되어 있습니다([릴리스 검증](installation.ko.md#릴리스-검증) 참고). 세 파일은 18.2.0 릴리스부터 들어 있습니다.
 
 ```sh
-npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.1.1.tgz
-pip install ./veridger_pytest-18.1.1-py3-none-any.whl
+npm install --save-dev ./jaeseongs95-veridger-test-adapter-18.2.0.tgz
+pip install ./veridger_pytest-18.2.0-py3-none-any.whl
 ```
 
 GitHub Packages는 공개 패키지에도 로그인을 요구합니다. 계정 이름과 `read:packages` 권한이 있는 토큰을 쓰고, 워크플로에서는 `GITHUB_TOKEN`을 씁니다. Gradle에서는 다음과 같이 합니다.
