@@ -31,4 +31,17 @@ class RegisteredDriverTest {
     void aPasswordIsMaskedWhole(String url, String shown) {
         assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8409")
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "jdbc:sqlserver://host:1433;user=sa;password={a;b}}c};encrypt=true | jdbc:sqlserver://host:1433;user=sa;password=***;encrypt=true",
+        "jdbc:sqlserver://host:1433;user=sa;password={a;b};encrypt=true | jdbc:sqlserver://host:1433;user=sa;password=***;encrypt=true",
+        "jdbc:sqlserver://host:1433;Password = s3cret;encrypt=true | jdbc:sqlserver://host:1433;Password = ***;encrypt=true",
+        "jdbc:mysql://host/db?passwd=s3cret&ssl=true | jdbc:mysql://host/db?passwd=***&ssl=true",
+        "jdbc:sqlserver://host;password={open | jdbc:sqlserver://host;password=***"})
+    @DisplayName("a password parameter is masked whole, also one in braces that holds a semicolon or an escaped brace, one with spaces around its equals sign, and one named passwd")
+    void aPasswordParameterIsMaskedWhole(String url, String shown) {
+        assertThat(RegisteredDriver.sanitize(url)).isEqualTo(shown);
+    }
 }

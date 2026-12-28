@@ -95,11 +95,16 @@ public class TestJobRepository {
                 .param("author", key.authorId()).param("key", key.operationKey()).update();
     }
 
-    /** The calls that nobody carries out: they wait since before {@code waitingBefore} or were begun before {@code lostBefore}. */
+    /**
+     * The calls that nobody carries out: they wait since before {@code waitingBefore} or were begun before {@code lostBefore}.
+     * Each state is one range of {@code ix_tjob_state}, so the two are read apart and put together.
+     */
     public List<Key> left(Instant waitingBefore, Instant lostBefore, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT author_id, operation_key FROM test_job "
-                + "WHERE (state = :waiting AND changed_at < :before) OR (state = :running AND changed_at < :lost) "
-                + "ORDER BY changed_at, author_id, operation_key", ":row_count"))
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT author_id, operation_key FROM ("
+                + "SELECT author_id, operation_key, changed_at FROM test_job WHERE state = :waiting AND changed_at < :before "
+                + "UNION ALL "
+                + "SELECT author_id, operation_key, changed_at FROM test_job WHERE state = :running AND changed_at < :lost"
+                + ") left_job ORDER BY changed_at, author_id, operation_key", ":row_count"))
                 .param("waiting", TestJobState.WAITING.token()).param("before", UtcTime.toDb(waitingBefore))
                 .param("running", TestJobState.RUNNING.token()).param("lost", UtcTime.toDb(lostBefore))
                 .param("row_count", limit)
