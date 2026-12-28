@@ -64,8 +64,7 @@ class TestCaseSpecLinkTest {
 
     /** The specifications that a case checks, as the case reads. */
     private static List<String> specsOf(Scenario s, String caseId) {
-        return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "case", caseId, null, null, null, null), Set.of()).testCase()).checks().stream()
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, null, "case", caseId), Set.of()).testCase()).checks().stream()
                 .filter(c -> "spec".equals(c.entity())).map(TestReadService.CheckRef::id).toList();
     }
 
@@ -216,8 +215,7 @@ class TestCaseSpecLinkTest {
         TestRuns.publish(s, MILESTONE, "PASS", "a::met");
         TestRuns.publish(s, MILESTONE, "FAIL", "a::failed");
 
-        String milestoneId = Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(
-                s.projectId(), null, MILESTONE, "catalog", null, null, null, null, null), Set.of()).milestoneId());
+        String milestoneId = Objects.requireNonNull(s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "catalog", null), Set.of()).milestoneId());
         assertThat(casesOf(s, specId)).containsExactly(
                 new SpecCase(1, met, "UNIT", "a::met", "ACTIVE", false, null, null, false,
                         List.of(new CaseStanding(milestoneId, MILESTONE, "MET"))),

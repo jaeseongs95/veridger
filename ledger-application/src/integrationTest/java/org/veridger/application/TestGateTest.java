@@ -330,8 +330,7 @@ class TestGateTest {
 
     /** Whether the scope view of {@code ledger_tests} shows every case of the task as met. */
     private static boolean satisfied(Scenario s, String task) {
-        return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "links", task, null, null, null, null), Set.of()).tally()).satisfied();
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, null, "links", task), Set.of()).tally()).satisfied();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10001")

@@ -138,8 +138,7 @@ class RecordCoverageTest {
     }
 
     private static TestReadService.View read(Scenario s, String view, @Nullable String id) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, view, id, null, null, null,
-                null), Set.of());
+        return s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, null, view, id), Set.of());
     }
 
     private static TestReadService.LinksRow links(Scenario s, String id) {
@@ -449,8 +448,7 @@ class RecordCoverageTest {
         assertThat(Objects.requireNonNull(shown.test()).name()).contains("f::one");
         assertThat(shown.checks()).containsExactly(new TestReadService.CheckRef("spec", spec));
         assertThat(shown.indirect()).containsExactly(new TestReadService.CheckRef("task", task));
-        TestReadService.View runs = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE,
-                "runs", null, null, null, null, null), Set.of());
+        TestReadService.View runs = s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "runs", null), Set.of());
         String run = Objects.requireNonNull(runs.runs()).getFirst().id();
         assertThat(Objects.requireNonNull(read(s, "run", run).results())).filteredOn(r -> r.caseId().equals(one))
                 .extracting(TestReadService.ResultRow::outcome).containsExactly("PASS");
@@ -559,7 +557,7 @@ class RecordCoverageTest {
                 Fields.of(Scenario.taskFieldsIn(other, "elsewhere")), Scenario.REASON)).id();
         s.link("spec_task", spec, foreign);
         String reader = s.actorWith("read");
-        TestReadService.Query query = new TestReadService.Query(s.projectId(), null, null, "case", one, null, null, null, null);
+        TestReadService.Query query = TestRuns.query(s.projectId(), null, null, "case", one);
 
         TestReadService.CaseRow hidden = Objects.requireNonNull(s.bean(McpCatalogReadService.class).tests(reader, query)
                 .testCase());

@@ -77,8 +77,7 @@ class TestCaseMigrationTest {
     }
 
     private static CaseRow read(Scenario s, String caseId) {
-        return Objects.requireNonNull(s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null,
-                "case", caseId, null, null, null, null), Set.of()).testCase());
+        return Objects.requireNonNull(s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, null, "case", caseId), Set.of()).testCase());
     }
 
     private static void specLink(Scenario s, String spec, String caseId) {
@@ -87,8 +86,7 @@ class TestCaseMigrationTest {
     }
 
     private static TestReadService.View scopeOf(Scenario s, String task) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, "links", task, null,
-                null, null, null), Set.of());
+        return s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "links", task), Set.of());
     }
 
     private static List<HistoryEntry> history(Scenario s, HistoryEntity entity, String id) {

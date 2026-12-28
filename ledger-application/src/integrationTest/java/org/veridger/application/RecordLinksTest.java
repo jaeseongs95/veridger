@@ -104,8 +104,7 @@ class RecordLinksTest {
     }
 
     private static TestReadService.View read(Scenario s, String view, String id) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, view, id, null, null, null,
-                null), Set.of());
+        return s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, null, view, id), Set.of());
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10376")

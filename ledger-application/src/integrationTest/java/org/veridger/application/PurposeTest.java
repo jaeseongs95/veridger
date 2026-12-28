@@ -187,4 +187,22 @@ class PurposeTest {
                 tuple(bypass, true, first, true));
         assertThat(shown.endToEnd()).allSatisfy(check -> assertThat(check.at()).isNotNull());
     }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10480")
+    @Test
+    @DisplayName("a case is marked as of another commit only when the latest run of the milestone has a commit to compare with: after a run without one, nothing is marked")
+    void aRunWithoutACommitMarksNothing(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        String purpose = RecordLinksTest.purpose(s, "Only buyers who paid get the goods");
+        String flow = testCase(s, "E2E", "pn::flow", List.of(), true);
+        testCase(s, "E2E", "pn::other", List.of(), true);
+        linkTo(s, purpose, flow);
+        String first = "3333333333333333333333333333333333333333";
+        ranOn(s, first, List.of(flow));
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        TestRuns.publish(s, MILESTONE, "PASS", "pn::other");
+
+        assertThat(checks(s).getFirst().endToEnd()).extracting(Check::caseId, Check::commit, Check::otherCommit)
+                .containsExactly(tuple(flow, first, false));
+    }
 }

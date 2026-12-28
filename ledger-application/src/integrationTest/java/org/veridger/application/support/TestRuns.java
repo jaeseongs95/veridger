@@ -18,6 +18,7 @@ import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.ci.CiTokenService;
+import org.veridger.application.read.TestReadService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
@@ -203,6 +204,13 @@ public final class TestRuns {
 
     public static ResultInput result(String caseId, String outcome) {
         return new ResultInput(caseId, outcome, null, null, 5L, null, null);
+    }
+
+    /** A query of {@code ledger_tests} for one view and, where the view takes one, one id, with no other filter. */
+    public static TestReadService.Query query(String project, @Nullable String milestoneId, @Nullable String milestone, String view,
+            @Nullable String id) {
+        return new TestReadService.Query(project, milestoneId, milestone, view, id, null, null, null, null, null, null, null, null,
+                null, null, null);
     }
 
     /** Uploads one run of the project for {@code milestone} in which the case of every title has {@code outcome}. */

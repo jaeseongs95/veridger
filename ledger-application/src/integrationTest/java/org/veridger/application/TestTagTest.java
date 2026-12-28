@@ -75,8 +75,8 @@ class TestTagTest {
     }
 
     private static TestReadService.View tags(Scenario s, int maxRows, @Nullable String cursor) {
-        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, "tags", null, null, null,
-                maxRows, cursor), Set.of());
+        return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, null, "tags",
+                null, null, null, null, null, null, null, null, null, maxRows, cursor, null), Set.of());
     }
 
     /** The last change of the tags of the case in its history. */
@@ -263,8 +263,7 @@ class TestTagTest {
 
         Expect.fails(() -> batch.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(rule(s, task(s), "SLOW"))),
                 ValidationCode.CODE_INVALID);
-        TestReadService.View scope = s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE,
-                "links", task, null, null, null, null), Set.of());
+        TestReadService.View scope = s.bean(TestReadService.class).read(TestRuns.query(s.projectId(), null, MILESTONE, "links", task), Set.of());
         assertThat(scope.gaps()).extracting(TestReadService.GapRow::caseId).containsExactly(saved.id());
     }
 }

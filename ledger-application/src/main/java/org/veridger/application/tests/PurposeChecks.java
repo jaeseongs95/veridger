@@ -63,7 +63,7 @@ public class PurposeChecks {
     /**
      * A case linked to a purpose: whether it tries a way around it, how it stands in the milestone (null when the case is not of
      * the milestone), and the commit and time of the run that gave its latest result. {@code otherCommit} tells that this commit
-     * is not the one of the latest run of the milestone.
+     * is not the one of the latest run of the milestone; when either commit is not known, nothing is compared and it is false.
      */
     public record Check(String caseId, String title, String kind, boolean bypass, @Nullable TestStanding standing,
             @Nullable String commit, @Nullable Instant at, boolean otherCommit) {
@@ -124,7 +124,7 @@ public class PurposeChecks {
         TestRunRepository.Run run = state == null ? null : runOf.get(state.lastRunId());
         String commit = run == null ? null : run.ciCommit();
         return new Check(c.id(), c.title(), c.kindCode(), caseTags.stream().anyMatch(t -> BYPASS.equals(t.code())), standing,
-                commit, state == null ? null : state.resultAt(), commit != null && !Objects.equals(commit, newest));
+                commit, state == null ? null : state.resultAt(), commit != null && newest != null && !commit.equals(newest));
     }
 
     private static Standing standingOf(List<Check> e2e) {

@@ -43,14 +43,6 @@ public class TestReadService {
             @Nullable String priority, @Nullable String specId, @Nullable String tag, @Nullable Boolean withoutTest,
             @Nullable String contains,
             @Nullable Boolean unmetOnly, @Nullable Integer maxRows, @Nullable String cursor, @Nullable Boolean unlinked) {
-
-        /** Convenience constructor without the filters of the catalog other than a text. */
-        public Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
-                @Nullable String view, @Nullable String id, @Nullable String contains, @Nullable Boolean unmetOnly,
-                @Nullable Integer maxRows, @Nullable String cursor) {
-            this(project, milestoneId, milestone, view, id, null, null, null, null, null, null, contains, unmetOnly, maxRows,
-                    cursor, null);
-        }
     }
 
     /** The test that checks a case, as the last sync of its suite gave it. */
