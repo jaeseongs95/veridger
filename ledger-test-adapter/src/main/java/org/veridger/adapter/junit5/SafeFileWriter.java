@@ -306,7 +306,7 @@ final class SafeFileWriter {
         }
 
         private boolean isTheFile(BasicFileAttributes found) throws IOException {
-            return key != null ? key.equals(found.fileKey()) : anchor != null && sameFile(path);
+            return key != null ? Objects.equals(key, found.fileKey()) : anchor != null && sameFile(path);
         }
 
         /** Whether the file at {@code file} is the one that the second name leads to. */
