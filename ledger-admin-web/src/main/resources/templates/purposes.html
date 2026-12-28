@@ -71,7 +71,7 @@
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{purposes.col.standing}">Standing</span>
-            <span th:text="#{'purposes.standing.' + ${c.standing().name()}}">Checked</span>
+            <span th:text="${@labels.purposeStanding(c.standing())}">Checked</span>
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{purposes.col.cases}">End-to-end cases</span>
@@ -126,7 +126,7 @@
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{purposes.col.state}">State</span>
-            <span th:text="#{'purposes.state.' + ${p.state().name()}}">Confirmed</span>
+            <span th:text="${@labels.purposeState(p.state())}">Confirmed</span>
           </td>
           <td role="cell">
             <span class="cell-label" th:text="#{purposes.col.proposal}">Waiting proposal</span>

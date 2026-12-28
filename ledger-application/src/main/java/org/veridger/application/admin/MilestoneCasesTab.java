@@ -30,7 +30,7 @@ import org.veridger.domain.value.PageCursor;
 public class MilestoneCasesTab {
 
     /** The choice of the test cases that the milestone, or work in it, lost before they were met. */
-    private static final String DROPPED_VIEW = "dropped";
+    public static final String DROPPED_VIEW = "dropped";
 
     /** A test case that a milestone, or work in it, lost before it was met: what each of them lost it by. */
     public record DroppedCase(String caseId, String title, List<DroppedTestView> drops) {

@@ -14,9 +14,13 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.MilestoneCasesTab;
+import org.veridger.application.admin.RecordCoverageScreens;
 import org.veridger.application.admin.SessionListSort;
 import org.veridger.application.admin.SessionListStatus;
 import org.veridger.application.read.CatalogService.CodeView;
+import org.veridger.application.tests.PurposeChecks;
+import org.veridger.application.tests.RecordChecks;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.rule.AdrStatus;
@@ -32,6 +36,8 @@ import org.veridger.domain.rule.CoverageStanding;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneCaseView;
+import org.veridger.domain.rule.MilestoneItemView;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
@@ -41,6 +47,7 @@ import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.ProvidedPreset;
+import org.veridger.domain.rule.PurposeState;
 import org.veridger.domain.rule.RelationEnd;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.SpecStatus;
@@ -802,6 +809,96 @@ public class Labels {
         return message(key, standing.name());
     }
 
+    /** Where a record stands by its test cases. */
+    public String recordStanding(RecordChecks.Standing standing) {
+        return text(switch (standing) {
+            case WAIVED -> "coverage.standing.WAIVED";
+            case NO_CASE -> "coverage.standing.NO_CASE";
+            case FAILED -> "coverage.standing.FAILED";
+            case NOT_RUN -> "coverage.standing.NOT_RUN";
+            case PARTIAL -> "coverage.standing.PARTIAL";
+            case CONFIRMED -> "coverage.standing.CONFIRMED";
+            case CONFIRMED_UNSPLIT -> "coverage.standing.CONFIRMED_UNSPLIT";
+        });
+    }
+
+    /** The heading of a list of the coverage page. */
+    public String coverageListing(RecordCoverageScreens.Listing listing) {
+        return text(switch (listing) {
+            case LEFT_OUT -> "coverage.list.LEFT_OUT";
+            case RETURNED_RESULTS -> "coverage.list.RETURNED_RESULTS";
+            case CASES -> "coverage.list.CASES";
+            case CASES_LEFT_OUT -> "coverage.list.CASES_LEFT_OUT";
+            case ITEMS_WITHOUT_CASE -> "coverage.list.ITEMS_WITHOUT_CASE";
+            case RECHECK -> "coverage.list.RECHECK";
+            case DROPPED_ITEMS -> "coverage.list.DROPPED_ITEMS";
+        });
+    }
+
+    /** Where an item of a record stands by its test cases. */
+    public String itemStanding(RecordChecks.ItemStanding standing) {
+        return text(switch (standing) {
+            case MET -> "testsCard.items.standing.MET";
+            case FAILED -> "testsCard.items.standing.FAILED";
+            case NOT_RUN -> "testsCard.items.standing.NOT_RUN";
+            case NO_CASE -> "testsCard.items.standing.NO_CASE";
+        });
+    }
+
+    /** Where a purpose stands in a milestone. */
+    public String purposeStanding(PurposeChecks.Standing standing) {
+        return text(switch (standing) {
+            case NO_TEST -> "purposes.standing.NO_TEST";
+            case FAILED -> "purposes.standing.FAILED";
+            case NOT_RUN -> "purposes.standing.NOT_RUN";
+            case CHECKED -> "purposes.standing.CHECKED";
+        });
+    }
+
+    /** The state of a purpose. */
+    public String purposeState(PurposeState state) {
+        return text(switch (state) {
+            case PROPOSED -> "purposes.state.PROPOSED";
+            case CONFIRMED -> "purposes.state.CONFIRMED";
+            case RETIRED -> "purposes.state.RETIRED";
+        });
+    }
+
+    /**
+     * The choice of what a tab of a milestone shows, with its number of rows. {@code token} is that of a
+     * {@link MilestoneItemView}, of a {@link MilestoneCaseView}, or the one of the dropped test cases.
+     */
+    public String milestoneView(String token, long count) {
+        Optional<MilestoneItemView> items = Tokens.find(token, MilestoneItemView.values());
+        if (items.isPresent()) {
+            return text(switch (items.orElseThrow()) {
+                case OPEN -> "milestones.view.open";
+                case UNVERIFIED -> "milestones.view.unverified";
+                case ALL -> "milestones.view.all";
+            }, count);
+        }
+        if (MilestoneCasesTab.DROPPED_VIEW.equals(token)) {
+            return text("milestones.view.dropped", count);
+        }
+        MilestoneCaseView cases = Tokens.find(token, MilestoneCaseView.values())
+                .orElseThrow(() -> new IllegalArgumentException("No view of a milestone is " + token));
+        return text(switch (cases) {
+            case UNMET -> "milestones.view.unmet";
+            case FAILED -> "milestones.view.failed";
+            case NOT_RUN -> "milestones.view.not_run";
+            case ALL -> "milestones.view.all";
+        }, count);
+    }
+
+    /** The heading of a group of the milestones that an action is confirmed for; the script puts the number at {@code {0}}. */
+    public String milestoneGroup(MilestoneReadinessState state) {
+        return text(switch (state) {
+            case BLOCKED -> "milestones.confirm.group.BLOCKED";
+            case READY_TO_CLOSE -> "milestones.confirm.group.READY_TO_CLOSE";
+            case EMPTY -> "milestones.confirm.group.EMPTY";
+        }, "{0}");
+    }
+
     /** Localized label for a {@link TestRunSource}. */
     public String testRunSource(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
@@ -1279,6 +1376,11 @@ public class Labels {
         }
         String key = keys.get(value);
         return key == null ? value : message(key, value);
+    }
+
+    /** The text of a key that has to exist. */
+    private String text(String key, Object... arguments) {
+        return messages.getMessage(key, arguments.length == 0 ? null : arguments, LocaleContextHolder.getLocale());
     }
 
     private String message(String key, String fallback) {

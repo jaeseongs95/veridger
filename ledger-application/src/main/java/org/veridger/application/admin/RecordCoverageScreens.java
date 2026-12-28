@@ -82,7 +82,7 @@ public class RecordCoverageScreens {
         Listing listing = VisibleText.token(request.list()).isEmpty() ? null
                 : Tokens.parseName("list", request.list(), Listing.values());
         String record = VisibleText.text("record", request.record(), false, true);
-        model.put("listing", listing == null ? null : listing.name());
+        model.put("listing", listing);
         model.put("listedRecord", record);
         RecordChecks.Coverage coverage = project == null || !asked.listed() ? null : milestone == null ? checks.project(project)
                 : checks.milestone(project, milestones.milestone(project, null, milestone).id());
