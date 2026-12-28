@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.util.AbstractList;
 import java.util.List;
 import java.util.Objects;
@@ -208,9 +210,12 @@ class SafeFileWriterTest {
 
         assertThatThrownBy(() -> SafeFileWriter.writeLinesAtomically(out.resolve("results.ndjson").toString(), List.of("x"),
                 (temporary, _) -> {
+                    FileTime made = Files.readAttributes(temporary, BasicFileAttributes.class).creationTime();
                     Files.move(out, aside);
                     Files.createDirectory(out);
                     Files.writeString(temporary, "of someone else");
+                    // made within the same tick of the clock, as files made one after the other often are
+                    Files.setAttribute(temporary, "basic:creationTime", made);
                     throw primary;
                 }, Files::deleteIfExists)).isSameAs(primary);
 
@@ -239,9 +244,10 @@ class SafeFileWriterTest {
         }
     }
 
+    /** The temporary file in the folder, not the second name that tells it where the system gives files no key. */
     private static Path fileIn(Path folder) throws IOException {
         try (Stream<Path> files = Files.list(folder)) {
-            return files.findFirst().orElseThrow();
+            return files.filter(file -> file.getFileName().toString().endsWith(".tmp")).findFirst().orElseThrow();
         }
     }
 
