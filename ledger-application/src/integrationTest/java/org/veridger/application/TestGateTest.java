@@ -39,7 +39,9 @@ import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestSyncCommand.TestInput;
+import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
@@ -566,5 +568,44 @@ class TestGateTest {
         TestRuns.publish(s, next, "PASS", "m::one");
         complete(s, task);
         assertThat(s.task(task).state()).isEqualTo(TaskState.COMPLETED);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10490")
+    @Test
+    @DisplayName("a named case that was retired after it was met keeps no task from completing and is listed as retired, and a "
+            + "task whose links name only retired cases, also one that left their milestone, is completed with a reason of the author")
+    void aRetiredNamedCaseKeepsNothingFromCompleting(Scenario s) {
+        enable(s);
+        TestRuns.attribute(s, "test_gate", "Y");
+        String next = "15.2.0";
+        s.ensureMilestone(next);
+        sync(s, "r::kept", "r::retired", "r::gone");
+        publish(s, "PASS", "r::kept", "r::retired", "r::gone");
+        String retired = TestRuns.caseId(s, "r::retired");
+        String gone = TestRuns.caseId(s, "r::gone");
+        String kept = taskIn(s);
+        scopeOfCase(s, kept, "r::kept");
+        linkCase(s, kept, "INCLUDE", retired, null);
+        String emptied = taskIn(s);
+        linkCase(s, emptied, "INCLUDE", gone, null);
+        retire(s, retired);
+        retire(s, gone);
+
+        complete(s, kept);
+        assertThat(s.task(kept).state()).isEqualTo(TaskState.COMPLETED);
+
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        milestones.changeItemLink(s.projectId(), milestoneId(s, next), HistoryEntity.TASK, emptied, true);
+        milestones.changeItemLink(s.projectId(), milestoneId(s, MILESTONE), HistoryEntity.TASK, emptied, false);
+        assertThat(refusalOf(s, emptied)).containsEntry("retired", List.of(gone)).containsEntry("outside", List.of())
+                .containsEntry("milestone_left", List.of("true"));
+        complete(s, emptied, WAIVER);
+        assertThat(s.task(emptied).state()).isEqualTo(TaskState.COMPLETED);
+    }
+
+    private static void retire(Scenario s, String caseId) {
+        s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(),
+                caseId, 0L, null, null, null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null,
+                Scenario.REASON));
     }
 }

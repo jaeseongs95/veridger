@@ -174,7 +174,7 @@ class AdminScreensAndServicesBoundaryTest {
         // the status of the gate counts the standings of the scope, as the gate does
         TestScopeRepository.Owner scoped = new TestScopeRepository.Owner("TASK", "P1-T-1");
         when(testGate.status(HistoryEntity.TASK, "P1-T-1", ProjectId.of("P1"))).thenAnswer(_ -> new TestGate.Status(true, "m-1",
-                TestTally.of(testGate.standingsOf(scoped, "P1", "m-1").values()), List.of(), List.of(), false));
+                TestTally.of(testGate.standingsOf(scoped, "P1", "m-1").values()), List.of(), List.of(), List.of(), false, false));
         TestsCards.TestsCardView noMembersCard = (TestsCards.TestsCardView) Objects.requireNonNull(
                 screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(noMembersCard.milestoneId()).isEqualTo("m-1");

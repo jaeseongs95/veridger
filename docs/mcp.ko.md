@@ -217,7 +217,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 프로젝트가 테스트 케이스를 쓰고 테스트 게이트가 켜져 있으면(`ledger_projects`의 `tests_enabled`와 `test_gate`) 이슈·작업의
 같은 완료에는 테스트 범위(연결, `op=test_link`)도 필요합니다. 범위에는 범위 마일스톤에 활성 상태로 연결된 케이스가 하나 이상 있고, 그 케이스가 모두 충족돼야
 합니다. 케이스 연결 시점(`linked_seq`) 및 검수자의 마지막 재작업 반려 뒤에 게시된 결과로 통과한 케이스만 충족으로 봅니다. 그렇지 않으면
-(이슈·작업에 테스트 범위가 없을 때도) `TESTS_INCOMPLETE`로 거절됩니다. 조사, 문서, 설치처럼 케이스가 없는 일은 `tests_waived_reason`을 주고 완료하며, 검수자가 그 사유를 판단합니다. 충족되지 않은 케이스가 있으면 사유를 주어도 거절되고, 소유자만 관리 웹에서 사유를 적고 완료할 수 있습니다. 사유는 판단 당시의 집계와
+(이슈·작업에 테스트 범위가 없을 때도) `TESTS_INCOMPLETE`로 거절됩니다. 조사, 문서, 설치처럼 케이스가 없는 일은 `tests_waived_reason`을 주고 완료하며, 검수자가 그 사유를 판단합니다. 충족되지 않은 케이스가 있으면 사유를 주어도 거절되고, 소유자만 관리 웹에서 사유를 적고 완료할 수 있습니다. 은퇴한 지정 케이스는 세지 않으며, 범위가 은퇴한 케이스만 지정하는 일은 `tests_waived_reason`을 주고 완료합니다. 사유는 판단 당시의 집계와
 함께 남고, 검수자가 검증하거나 다시 전이할 때까지 `ledger_attention`에 `RESOLVED_TESTS_WAIVED` 또는
 `DONE_TESTS_WAIVED`로 나옵니다. 완료 뒤에 게시된 결과에서 범위의 케이스가 실패하면, 이후
 결과가 그 케이스를 충족할 때까지 `RESOLVED_THEN_FAILED` 또는 `DONE_THEN_FAILED`로 나옵니다. 두 게이트는 따로라서 소유자가 두 사유를 모두 적어야 할 수 있습니다. 사유가 케이스를 충족시키지는 않으므로,
@@ -356,7 +356,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 | `VERIFY_NEEDS_REVIEWER_LOGIN` | 해당 프로젝트의 활성 `verify` 권한이 있는 세션에서 `ledger_review` 또는 `ledger_review_correct`로 검증을 지정·철회·정정합니다. `ledger_transition`, `ledger_correct`, `ledger_batch`로는 할 수 없습니다. |
 | `SAME_SESSION` | 해당 기록의 독립성 요건을 충족하는 검토자에게 맡깁니다. |
 | `VERIFICATION_REQUIRED` | 프로젝트가 검증 기록을 요구하는데 그 이슈·작업에 통과한 최신 기록이 없습니다. `error.details`가 이유를 알려 줍니다: `NONE`(기록 없음), `LATEST_FAILED`(최신 기록 실패, 철회했어도 해당), `STALE_AFTER_RETURN`(통과한 최신 기록이 마지막 재작업 반려보다 오래됨). 작업을 점검해 `ledger_record_verification`(`result` `PASS`)으로 기록한 뒤 다시 완료합니다. 점검 없이 완료하는 것은 소유자가 관리 웹에서 사유를 적을 때만 됩니다. 완료하지 않고 산출물만 남기려면 `mark_done`을 생략합니다. |
-| `TESTS_INCOMPLETE` | 프로젝트의 테스트 게이트가 켜져 있고, 이슈·작업에 테스트 범위가 없거나 범위에 충족되지 않은 활성 연결 케이스가 있거나 일치하는 케이스가 하나도 없습니다. `error.details`에 `target`, `milestone_id`(범위가 없으면 생략), `members`, `not_run`, `fail`, `error`, `skip`, `unstable`이 있습니다. 테스트 범위를 정하고 결과를 게시합니다. 케이스가 없는 일이면 `tests_waived_reason`을 줍니다. 충족되지 않은 케이스가 있으면 소유자만 관리 웹에서 사유를 적고 완료할 수 있습니다. |
+| `TESTS_INCOMPLETE` | 프로젝트의 테스트 게이트가 켜져 있고, 이슈·작업에 테스트 범위가 없거나 범위에 충족되지 않은 활성 연결 케이스가 있거나 일치하는 케이스가 하나도 없습니다. `error.details`에 `target`, `milestone_id`(범위가 없으면 생략), `members`, `not_run`, `fail`, `error`, `skip`, `unstable`, `outside`(범위에 들 수 없는 지정 케이스), `retired`(은퇴한 지정 케이스로, 완료를 막지 않습니다), `milestone_left`가 있습니다. 테스트 범위를 정하고 결과를 게시합니다. 케이스가 없는 일이면 `tests_waived_reason`을 줍니다. 충족되지 않은 케이스가 있으면 소유자만 관리 웹에서 사유를 적고 완료할 수 있습니다. |
 | `CASES_NOT_RETURNED` | 이슈·작업을 반려한 검수자가 다시 넣으라고 한 테스트케이스가 테스트 범위에 없거나 충족되지 않았습니다. `error.details`에 `target`과 `cases`가 있습니다. `op=test_link`로 다시 넣고 결과를 게시하거나, 검수자에게 지정을 거두어 달라고 요청합니다. |
 | `ITEMS_NOT_RETURNED` | 명세나 작업을 반려한 검수자가 되돌아와야 한다고 지정한 항목 중 본문에 다시 없거나, 연결된 케이스가 없거나, 그 케이스가 충족되지 않은 것이 있습니다. 항목을 되돌리고 `op=test_link`로 케이스를 연결해 결과를 게시하거나, 검수자에게 지정을 거두어 달라고 요청합니다. |
 | `COVERAGE_INCOMPLETE` | 프로젝트의 커버리지 막기가 켜져 있고, 기록이 어느 마일스톤에서 `CONFIRMED`, `CONFIRMED_UNSPLIT`, `WAIVED`가 아닙니다. `error.details`에 `target`, `milestone`, `standing`이 있습니다. 항목마다 케이스를 연결해 결과를 게시하고 `ledger_tests`의 `view=coverage`로 확인합니다. 케이스에 대한 연결이 없는 일이면 `tests_waived_reason`을 줍니다. 케이스가 아직 확인하지 못한 일은 소유자만 관리 웹에서 이유를 적고 완료하며, 어느 쪽이든 그 완료는 면제로 남습니다. |
