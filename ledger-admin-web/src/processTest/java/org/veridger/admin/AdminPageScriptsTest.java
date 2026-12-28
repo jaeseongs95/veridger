@@ -1006,18 +1006,22 @@ class AdminPageScriptsTest {
                 <div class="attachment-viewer"><div class="attachment-viewer-bar">file.txt</div></div></div></dialog>
                 <dialog id="other" class="modal-dialog"><div class="modal-body">text</div></dialog></main>
                 """;
+        // the dialogs are laid out in the window less the gutter that the page keeps for its scroll bar
         String scenario = """
+                const area = document.createElement("div");
+                area.style.cssText = "position: fixed; left: 0; right: 0; top: 0; height: 1px";
+                document.body.append(area);
                 const boxOf = (id) => {
                   const dialog = document.getElementById(id);
                   dialog.showModal();
                   const box = dialog.getBoundingClientRect();
+                  const edge = area.getBoundingClientRect().right;
                   dialog.close();
-                  return box;
+                  return { left: box.left, right: edge - box.right, width: box.width };
                 };
                 const other = boxOf("other");
                 const box = boxOf("viewer");
-                window.t.done({ left: box.left, right: window.innerWidth - box.right, width: box.width,
-                  otherLeft: other.left, otherWidth: other.width });
+                window.t.done({ left: box.left, right: box.right, width: box.width, otherLeft: other.left, otherWidth: other.width });
                 """;
         for (String windowSize : List.of("320,568", "390,844")) {
             JsonNode phone = runInFrames(page(body, false), scenario, windowSize);
