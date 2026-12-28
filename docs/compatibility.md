@@ -49,6 +49,10 @@ every existing link of a case to a specification and every selector of a test sc
 the host updater move the folder of an existing installation once, and a folder that `local.yaml` names stays where it is
 ([the key folder moves in 18.2.0](operations.md#the-key-folder-moves-in-1820)).
 
+18.2.0 drops the support of Vitest 2 and 3 by the JavaScript test reporter, by a decision of the owner: both have known
+vulnerabilities and no fixed release in their major versions. The reporter supports Vitest 4 and 5, and refuses an older Vitest when it
+is asked to write a manifest or a results file ([Vitest](test-adapters.md#vitest)).
+
 The test adapters of 18.2.0 write as many case numbers, parts and attempts as a test has. A server of 18.1.1 or earlier refuses a
 file with more than 100 case numbers on a test, more than 200 parts of a result or more than 100 attempts, so upgrade the server
 before the adapters.
