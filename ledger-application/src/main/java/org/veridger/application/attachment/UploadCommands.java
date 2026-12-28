@@ -29,14 +29,15 @@ public final class UploadCommands {
 
     /**
      * One file of an {@code artifact_begin} call: a file that is sent afterwards tells its size and SHA-256, one whose {@code text}
-     * comes with the call has neither, since the server measures it.
+     * comes with the call has neither, since the server measures it. {@link AttachmentFlow} refuses a file that has neither a text
+     * nor a size before it is declared.
      */
     public record NewFile(@Nullable String fileName, @Nullable String mediaType, @Nullable Long size, @Nullable String sha256,
             @Nullable String text) {
 
         BeginFile declared() {
             byte[] bytes = bytes();
-            return bytes == null ? new BeginFile(fileName, mediaType, size == null ? 0L : size, sha256)
+            return bytes == null ? new BeginFile(fileName, mediaType, Objects.requireNonNull(size), sha256)
                     : new BeginFile(fileName, mediaType, bytes.length, Sha256.ofBytes(bytes).hex());
         }
 

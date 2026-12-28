@@ -503,11 +503,36 @@ public class UploadService {
         return uploadStatusFor(owner, binding, uploadId);
     }
 
-    /** The row of an upload of the author named by a signed upload ticket, who must still hold a live write grant. */
+    /**
+     * The row of an upload of the author named by a signed upload ticket, who must still hold a live write grant. An open upload
+     * that expired is refused before its body is read.
+     */
     @Transactional(readOnly = true)
     public UploadStaging ticketUpload(AuthorId owner, TicketBinding binding, String uploadId) {
         gate.requireAnyLiveWriteGrant(owner);
-        return findOwnedUpload(owner, binding, uploadId);
+        UploadStaging row = findOwnedUpload(owner, binding, uploadId);
+        if (row.state() == UploadState.STAGING && !now().isBefore(row.expiresAt())) {
+            throw new ConflictException(ConflictCode.ARTIFACT_EXPIRED, List.of(uploadId));
+        }
+        return row;
+    }
+
+    /**
+     * Takes the empty file of an upload ticket: it holds no chunk, so the row keeps that it was sent in its last chunk SHA-256, the
+     * SHA-256 of nothing. Answers false when it was taken before.
+     */
+    @Transactional
+    public boolean takeEmptyTicketFile(AuthorId owner, TicketBinding binding, String uploadId) {
+        gate.requireAnyLiveWriteGrant(owner);
+        UploadStaging row = findOwnedUpload(owner, binding, uploadId);
+        return uploads.takeEmpty(row.id(), row.declaredSha256(), now());
+    }
+
+    /** Whether the bundle is sealed: its files are kept as an attachment. */
+    @Transactional(readOnly = true)
+    public boolean sealed(String attachmentId) {
+        List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
+        return rows.isEmpty() ? keptAttachments.find(attachmentId).isPresent() : rows.getFirst().state() == UploadState.COMPLETED;
     }
 
     /**

@@ -208,6 +208,20 @@ public class UploadStagingRepository {
         return rows == 1;
     }
 
+    /**
+     * Records that the empty file of an open upload was sent: it has no chunk, so its last chunk SHA-256 is set to
+     * {@code emptySha256}. Answers false when it was recorded before or the upload is not open.
+     */
+    public boolean takeEmpty(String id, Sha256 emptySha256, Instant updatedAt) {
+        return jdbc.sql("UPDATE upload_staging SET last_chunk_sha256 = ?, updated_at = ? "
+                + "WHERE id = ? AND state = ? AND declared_size = 0 AND next_sequence = 0 AND last_chunk_sha256 IS NULL")
+                .param(emptySha256.hex())
+                .param(UtcTime.toDb(updatedAt))
+                .param(id)
+                .param(UploadState.STAGING.name())
+                .update() == 1;
+    }
+
     /** Extends the expiry of every open file of the same bundle together so no file expires before its siblings finish. */
     public void extendBundle(String attachmentId, Instant expiresAt, Instant updatedAt) {
         jdbc.sql("UPDATE upload_staging SET expires_at = ?, updated_at = ? WHERE attachment_id = ? AND state = ?")

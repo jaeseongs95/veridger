@@ -13,11 +13,13 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.RevokeCommand;
 import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.mcp.support.AttachmentCalls;
 import org.veridger.mcp.support.AttachmentCalls.Begin;
 import org.veridger.mcp.support.AttachmentCalls.BeginFile;
 import org.veridger.mcp.support.AttachmentCalls.Read;
@@ -136,6 +138,48 @@ class PlainUploadTest {
         assertThat(http.put(broken, large).body()).contains("\"sealed\":true");
         assertThat(stored(session, http, author, staged.attachmentId(), 0)).isEqualTo(large);
         assertThat(stored(session, http, author, staged.attachmentId(), 1)).isEqualTo(large);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10476")
+    @Test
+    @DisplayName("a file to be sent afterwards without a size is refused; an empty file is taken once like any other, and its "
+            + "ticket again is refused; a file of an upload that expired is refused before its body is read")
+    void aTicketFileIsTakenOnceWhileItsUploadIsOpen(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String author = scenario.actorWith("web-once", "issue");
+        session.refused("artifact_begin", Begin.ofBundle(UUID.randomUUID().toString(),
+                List.of(new BeginFile("no-size.bin", "application/octet-stream", null, AttachmentCalls.sha256(file(3)), null)),
+                author), "files[0].size", "required");
+
+        byte[] small = file(300);
+        StagedUpload staged = StagedUpload.begin(session, author, new byte[0], small);
+        String empty = staged.files().get(0).ticket();
+        assertThat(http.put(empty, new byte[0]).body()).contains("\"sealed\":false");
+        assertThat(http.put(empty, new byte[0]).body()).contains("ARTIFACT_CHUNK_CONFLICT");
+        assertThat(http.put(staged.files().get(1).ticket(), small).body()).contains("\"sealed\":true");
+
+        StagedUpload expired = StagedUpload.begin(session, author, new byte[0], small);
+        scenario.bean(JdbcClient.class).sql("UPDATE upload_staging SET expires_at = created_at WHERE attachment_id = ?")
+                .param(expired.attachmentId()).update();
+        assertThat(http.put(expired.files().get(0).ticket(), new byte[0]).body()).contains("ARTIFACT_EXPIRED");
+        assertThat(http.put(expired.files().get(1).ticket(), small).body()).contains("ARTIFACT_EXPIRED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10477")
+    @Test
+    @DisplayName("a bundle of a text and a file is sealed by the request of its file, and the same artifact_begin again tells that it "
+            + "is sealed")
+    void theSameBeginTellsThatAMixedBundleIsSealed(McpSession session, Scenario scenario, TransferHttp http) throws Exception {
+        String author = scenario.actorWith("web-mixed", "issue");
+        byte[] small = file(300);
+        Begin call = Begin.ofBundle(UUID.randomUUID().toString(), List.of(BeginFile.ofText("notes.md", "# 메모\n"),
+                BeginFile.of("file.bin", "application/octet-stream", small)), author);
+        AttachmentOutputs.Begun begun = session.ok("artifact_begin", call, AttachmentOutputs.Begun.class);
+        assertThat(begun.sealed()).isFalse();
+
+        assertThat(http.put(begun.files().get(1).uploadTicket(), small).body()).contains("\"sealed\":true");
+
+        assertThat(session.ok("artifact_begin", call, AttachmentOutputs.Begun.class).sealed()).isTrue();
+        assertThat(stored(session, http, author, begun.attachmentId(), 1)).isEqualTo(small);
     }
 
     private static long received(McpSession session, TransferHttp http, String ticket, String uploadId) throws Exception {
