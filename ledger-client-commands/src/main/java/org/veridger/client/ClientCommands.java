@@ -11,10 +11,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.ResourcePropertySource;
 import org.veridger.client.mcp.OAuthCallbacks;
@@ -38,30 +42,39 @@ public final class ClientCommands implements AutoCloseable {
     /** The base names of the messages of the client side ({@code spring.messages.basename}). */
     public static final List<String> BASENAMES = List.of("commandline-messages", "client-messages");
 
+    /** The setting that holds the port of the loopback address that the browser of a sign-in comes back to. */
+    public static final String CALLBACK_PORT = "veridger.client.callback-port";
+
     private static final Set<String> LOG_FLAGS = Set.of("debug", "trace");
     private static final String LOG_SETTINGS = "logging.";
 
     private final GenericApplicationContext context;
 
     /**
-     * @param callbacks  where the browser of a sign-in comes back to
-     * @param connection the server that this PC is connected with
-     * @param setup      registers what the program adds to the application of the commands
+     * @param callbackPort the port of the loopback address that the browser of a sign-in comes back to, asked when a sign-in begins
+     * @param connection   the server that this PC is connected with
+     * @param setup        registers what the program adds to the application of the commands
      */
-    public ClientCommands(OAuthCallbacks callbacks, SavedConnection connection, Consumer<GenericApplicationContext> setup) {
+    public ClientCommands(IntSupplier callbackPort, SavedConnection connection, Consumer<GenericApplicationContext> setup) {
         AnnotationConfigApplicationContext commands = new AnnotationConfigApplicationContext();
         commands.setClassLoader(ClientCommands.class.getClassLoader());
         try {
-            commands.setEnvironment(CallSettings.only(new ResourcePropertySource(new ClassPathResource("client-tool.properties"))));
+            ConfigurableEnvironment environment = CallSettings.only(new ResourcePropertySource(new ClassPathResource("client-tool.properties")));
+            environment.getPropertySources().addLast(port(callbackPort));
+            commands.setEnvironment(environment);
         } catch (IOException notInTheJar) {
             throw new UncheckedIOException(notInTheJar);
         }
-        commands.registerBean(OAuthCallbacks.class, () -> callbacks);
         commands.registerBean(SavedConnection.class, () -> connection);
         setup.accept(commands);
         commands.register(ClientConfiguration.class);
         commands.refresh();
         this.context = commands;
+    }
+
+    /** The sign-ins of the commands that wait for a browser; the program hands them what comes back to {@link OAuthCallbacks#PATH}. */
+    public OAuthCallbacks callbacks() {
+        return context.getBean(OAuthCallbacks.class);
     }
 
     /**
@@ -101,6 +114,15 @@ public final class ClientCommands implements AutoCloseable {
 
     private CliMessages messages(CommandRequest request) {
         return context.getBean(CliMessages.class).in(Locale.forLanguageTag(request.language()));
+    }
+
+    private static PropertySource<IntSupplier> port(IntSupplier callbackPort) {
+        return new PropertySource<>("program", callbackPort) {
+            @Override
+            public @Nullable Object getProperty(String name) {
+                return CALLBACK_PORT.equals(name) ? getSource().getAsInt() : null;
+            }
+        };
     }
 
     @Override

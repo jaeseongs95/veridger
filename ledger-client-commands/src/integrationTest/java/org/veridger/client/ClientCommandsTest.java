@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
-import org.veridger.client.mcp.OAuthCallbacks;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.testing.RecordingOutput;
 import org.veridger.hookclient.CommandRequest;
@@ -71,7 +70,7 @@ class ClientCommandsTest {
             }
         };
 
-        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(), _ -> { });
+        try (ClientCommands commands = new ClientCommands(() -> 0, _ -> Optional.empty(), _ -> { });
                 ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<Integer> running = pool.submit(() -> commands.run(convertIn("first", "en"), held));
             assertThat(firstSpeaks.await(60, TimeUnit.SECONDS)).as("%s", first.warnings()).isTrue();
@@ -97,7 +96,7 @@ class ClientCommandsTest {
         Files.writeString(directory.resolve("data.bin"), "data");
         RecordingOutput output = new RecordingOutput();
 
-        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(), _ -> { })) {
+        try (ClientCommands commands = new ClientCommands(() -> 0, _ -> Optional.empty(), _ -> { })) {
             assertThat(commands.run(new CommandRequest(List.of("attachments-prepare", "data.bin"), directory.toString(), "en", Map.of(),
                     Map.of("java.net.useSystemProxies", "true"), ""), output)).isZero();
         }
@@ -112,7 +111,7 @@ class ClientCommandsTest {
         Files.writeString(directory.resolve("data.bin"), "data");
         AtomicInteger applications = new AtomicInteger();
 
-        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(),
+        try (ClientCommands commands = new ClientCommands(() -> 0, _ -> Optional.empty(),
                 _ -> applications.incrementAndGet())) {
             for (Map<String, String> given : List.of(Map.<String, String>of(), Map.of("https.proxyHost", "proxy.example"),
                     Map.of("javax.net.ssl.trustStoreType", "PKCS12"))) {
@@ -132,7 +131,7 @@ class ClientCommandsTest {
         Files.writeString(directory.resolve("data.bin"), "data");
         Files.writeString(directory.resolve("broken.yaml"), "ledger.mcp.token: \"the-secret\n  - [");
 
-        try (ClientCommands commands = new ClientCommands(new OAuthCallbacks(() -> 0), _ -> Optional.empty(), _ -> { })) {
+        try (ClientCommands commands = new ClientCommands(() -> 0, _ -> Optional.empty(), _ -> { })) {
             for (String file : List.of("absent.yaml", "broken.yaml")) {
                 RecordingOutput output = new RecordingOutput();
                 assertThat(commands.run(new CommandRequest(List.of("attachments-prepare", "data.bin", "--spring.config.location=" + file),

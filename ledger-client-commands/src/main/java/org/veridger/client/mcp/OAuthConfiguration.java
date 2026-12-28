@@ -10,6 +10,8 @@ import java.util.function.UnaryOperator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
+import org.veridger.client.ClientCommands;
 import org.veridger.client.ClientProcessConfiguration;
 import org.veridger.commandline.ProcessUser;
 import org.veridger.files.WellKnownAccounts;
@@ -24,6 +26,12 @@ class OAuthConfiguration {
     OAuthTokenCache oauthTokenCache(JsonMapper json, ProcessUser processUser) {
         return new OAuthTokenCache(json, processUser, userHomeDirectory(), WellKnownAccounts.host(), UnaryOperator.identity(),
                 OAuthTokenCache.LOCK_WAIT);
+    }
+
+    /** The sign-ins that wait for the browser; the program that runs the commands says on which port it serves their address. */
+    @Bean
+    OAuthCallbacks oauthCallbacks(Environment environment) {
+        return new OAuthCallbacks(() -> environment.getRequiredProperty(ClientCommands.CALLBACK_PORT, Integer.class));
     }
 
     /** What the state and the code verifier of a sign-in are made of; a {@code @Bean} method because it is a class of the JDK. */

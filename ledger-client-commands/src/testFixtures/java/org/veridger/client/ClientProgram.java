@@ -10,7 +10,6 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.GenericApplicationContext;
-import org.veridger.client.mcp.OAuthCallbacks;
 import org.veridger.commandline.CliException;
 import org.veridger.commandline.CliOutput;
 import org.veridger.commandline.testing.OpenCli;
@@ -47,9 +46,9 @@ public final class ClientProgram implements OpenCli {
     /** @param setup what the test registers in the application of the commands */
     public ClientProgram(Caller caller, Consumer<GenericApplicationContext> setup) {
         this.caller = caller;
-        this.commands = new ClientCommands(new OAuthCallbacks(() -> {
+        this.commands = new ClientCommands(() -> {
             throw new IllegalStateException("no browser comes back to this program");
-        }), _ -> Optional.empty(), setup);
+        }, _ -> Optional.empty(), setup);
     }
 
     @Override
