@@ -3,9 +3,10 @@
 package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -88,11 +89,11 @@ class TestScopesUnitTest {
 
         service.updateCaseInMilestone("p1", "ms1", active, Set.of(), true);
 
-        verify(scopes).linksOfMilestone("p1", "ms1");
-        verify(scopes).ownersOfCases("p1", List.of(active.id()));
+        // what is read to find the changes is free; the writes are the behaviour
         verify(scopes).addMember(gains, "p1", "ms1", active.id());
         verify(scopes).removeMember(loses, active.id());
-        verifyNoMoreInteractions(scopes);
+        verify(scopes, times(1)).addMember(any(), any(), any(), any());
+        verify(scopes, times(1)).removeMember(any(), any());
     }
 
     private static TestScopeRepository.Link kindRule(TestScopeRepository.Owner owner, String kind) {
