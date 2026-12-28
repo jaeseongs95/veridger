@@ -45,6 +45,10 @@ tasks.jar {
     archiveFileName = "ledger-test-adapter.jar"
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
+    // the jar is handed out on its own (Maven, the SDK), so it carries the license that it is under
+    from(rootDir.resolve("LICENSE")) {
+        into("META-INF")
+    }
 }
 
 tasks.test {

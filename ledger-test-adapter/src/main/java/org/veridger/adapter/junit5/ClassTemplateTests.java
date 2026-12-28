@@ -45,10 +45,14 @@ public final class ClassTemplateTests implements PostDiscoveryFilter {
     /** The tests of this very node by their ids, so that a test counts once when a launcher has this filter twice. */
     private record Seen(WeakReference<TestDescriptor> template, Map<UniqueId, WeakReference<TestDescriptor>> tests) {
 
-        /** Whether a plan has made this identifier of the node: it holds the very source of the node, and every discovery makes one. */
-        boolean isOf(TestIdentifier identifier) {
+        /**
+         * The node of the template when a plan has made this identifier of it (it holds the very source of the node, and every
+         * discovery makes one), or empty. The node is held from here on, so it cannot be collected while its tests are read.
+         */
+        Optional<TestDescriptor> templateOf(TestIdentifier identifier) {
             TestDescriptor node = template.get();
-            return node != null && node.getSource().orElse(null) == identifier.getSource().orElse(null);
+            return node != null && node.getSource().orElse(null) == identifier.getSource().orElse(null) ? Optional.of(node)
+                    : Optional.empty();
         }
     }
 
@@ -99,8 +103,9 @@ public final class ClassTemplateTests implements PostDiscoveryFilter {
         List<TemplateTest> tests = new ArrayList<>();
         synchronized (SEEN) {
             for (TestIdentifier identifier : templates) {
-                SEEN.getOrDefault(identifier.getUniqueIdObject(), List.of()).stream().filter(seen -> seen.isOf(identifier))
-                        .flatMap(ClassTemplateTests::left).forEach(tests::add);
+                for (Seen seen : SEEN.getOrDefault(identifier.getUniqueIdObject(), List.of())) {
+                    seen.templateOf(identifier).ifPresent(template -> left(seen, template).forEach(tests::add));
+                }
             }
         }
         // the plan keeps the nodes, and nothing after the first line here reads it
@@ -108,9 +113,11 @@ public final class ClassTemplateTests implements PostDiscoveryFilter {
         return tests;
     }
 
-    /** The tests that no filter took out: such a node has no way to the template any more. */
-    private static Stream<TemplateTest> left(Seen seen) {
-        TestDescriptor template = seen.template().get();
+    /**
+     * The tests of {@code template}, a node that is held, that no filter took out: such a node has no way to the template any more.
+     * A node that stands in no template has none ({@link #outermostTemplate} null) and is never one of them.
+     */
+    private static Stream<TemplateTest> left(Seen seen, TestDescriptor template) {
         return seen.tests().values().stream().map(Reference::get).filter(Objects::nonNull)
                 .filter(test -> outermostTemplate(test) == template)
                 .map(test -> new TemplateTest(test.getUniqueId(), (MethodSource) test.getSource().orElseThrow(),

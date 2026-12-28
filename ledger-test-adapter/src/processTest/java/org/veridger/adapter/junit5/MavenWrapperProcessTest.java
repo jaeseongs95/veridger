@@ -74,7 +74,24 @@ class MavenWrapperProcessTest {
                         Files.writeString(output, FRESH, StandardCharsets.UTF_8);
                     } else if (LINK.equals(write)) {
                         Path elsewhere = Files.writeString(Path.of(output + ".elsewhere"), FRESH, StandardCharsets.UTF_8);
-                        Files.createSymbolicLink(output, elsewhere);
+                        try {
+                            Files.createSymbolicLink(output, elsewhere);
+                        } catch (FileSystemException refused) {
+                            // an account of Windows that may not link a file still links a folder (a junction), which is a link
+                            // all the same; this process has the classes of the test alone, so it asks cmd.exe itself
+                            Path folder = Files.createDirectories(Path.of(output + ".folder"));
+                            Process junction = new ProcessBuilder(Objects.requireNonNullElse(System.getenv("ComSpec"), "cmd.exe"),
+                                    "/d", "/c", "mklink", "/J", output.toString(), folder.toString())
+                                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                            try {
+                                if (junction.waitFor() != 0) {
+                                    throw new IOException("mklink /J failed after " + refused.getMessage());
+                                }
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new IOException("interrupted while mklink /J ran", interrupted);
+                            }
+                        }
                     }
                 }
             }
@@ -126,25 +143,13 @@ class MavenWrapperProcessTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1704")
     @ParameterizedTest
     @EnumSource(MavenWrapper.class)
-    @DisplayName("a link to a file that stands at an output after the Maven run fails the wrapper")
+    @DisplayName("a link that stands at an output after the Maven run fails the wrapper: a link to a file, or to a folder where the account may not link a file")
     void aLinkInPlaceOfAWrittenOutputFails(MavenWrapper wrapper) throws Exception {
-        assumeTrue(makesFileLinks(), "this account may not create a link to a file");
-
         Run run = run(wrapper, tmp, wrapper.text(tmp.resolve("manifest.ndjson")), wrapper.text(tmp.resolve("results.ndjson")),
                 LINK, 0);
 
         assertThat(run.exit()).as("exit of the wrapper:%n%s", run.output()).isNotZero();
         assertThat(run.output()).contains("expected manifest output is a link");
-    }
-
-    private boolean makesFileLinks() throws IOException {
-        Path target = Files.writeString(tmp.resolve("probe-target"), "probe", StandardCharsets.UTF_8);
-        try {
-            Files.createSymbolicLink(tmp.resolve("probe-link"), target);
-            return true;
-        } catch (FileSystemException refused) {
-            return false;
-        }
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-CLI-1607")
