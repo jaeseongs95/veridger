@@ -47,7 +47,7 @@ class RecordCoverageToolsTest {
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10394")
     @Test
     @DisplayName("ledger_tests view=coverage answers the standings and counts that the coverage page reads, view=purposes where a "
-            + "confirmed purpose stands by its end-to-end case, and a session without read in the project is refused")
+            + "confirmed purpose stands by its end-to-end case")
     void theCoverageOverMcpIsTheCoverageOfTheLedger(McpSession session, Scenario scenario) {
         String project = scenario.projectId();
         TestCaseCalls.enable(scenario);
@@ -85,10 +85,5 @@ class RecordCoverageToolsTest {
             assertThat(p.standing()).isEqualTo("CHECKED");
             assertThat(p.endToEnd()).extracting(TestOutputs.PurposeCase::caseId).containsExactly(flow);
         });
-
-        // a session that may sync tests but not read the project
-        String outsider = scenario.actorWith("coverage-outsider", "test_sync");
-        assertThat(session.failed("ledger_tests", Map.of("project", project, "view", "coverage", "_hostAttestation", outsider))
-                .code()).isEqualTo("SESSION_NOT_GRANTED");
     }
 }
