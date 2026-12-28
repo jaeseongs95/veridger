@@ -92,6 +92,7 @@ class HookInstallOptionsTest {
         assertThat(HookInstallOptions.parse(List.of("-h")).help()).isTrue();
         assertThat(HookInstallOptions.parse(List.of("--help")).help()).isTrue();
         assertThat(HookInstallOptions.parse(List.of("--repo=no repository", "--help", "--unknown")).help()).isTrue();
+        assertThat(HookInstallOptions.parse(List.of("--unknown", "-h", "--repo=no repository")).help()).isTrue();
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-6930")
