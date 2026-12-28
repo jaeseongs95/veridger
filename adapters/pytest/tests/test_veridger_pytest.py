@@ -2466,3 +2466,52 @@ class TestInheritsInit(WithInit):
     harmless = _write(tmp_path, "test_harmless.py", f"{UNIT_MODULE}def helper(pytestmark):\n    return pytestmark\n\n\n"
                       "def test_one():\n    pytestmark = 1\n    assert pytestmark\n")
     assert list(_static_tests(tmp_path, harmless)) == ["test_harmless.test_one"]
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8413")
+def test_the_paths_that_a_conftest_leaves_out_are_read_as_pytest_reads_them(tmp_path: Path) -> None:
+    conftest = SimpleNamespace(__file__=str(tmp_path / "pkg" / "conftest.py"),
+                               collect_ignore=["sub/test_text.py", Path("elsewhere") / "test_path.py", tmp_path / "test_abs.py"])
+
+    listed = vp._OfTheFolders([conftest])._listed("collect_ignore")
+
+    # a text is relative to the folder of the conftest.py, a path object is taken as it is, also a relative one
+    assert listed == [os.path.abspath(tmp_path / "pkg" / "sub" / "test_text.py"), str(Path("elsewhere") / "test_path.py"),
+                      str(tmp_path / "test_abs.py")]
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8414")
+def test_a_backslash_in_the_name_of_a_folder_stays_where_the_system_separates_with_a_slash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "sep", "/")
+    assert vp.split_nodeid("we\\ird/test_x.py::test_a") == ("we\\ird/test_x.py", "test_a")
+    monkeypatch.setattr(os, "sep", "\\")
+    assert vp.split_nodeid("pkg\\test_x.py::test_a") == ("pkg/test_x.py", "test_a")
+
+
+@veridger_case("PG_LEDGER_MCP-TC-UNIT-8415")
+def test_a_temporary_file_is_removed_only_from_the_folder_it_was_made_in(tmp_path: Path) -> None:
+    made = tmp_path / "out" / ".veridger-adapter-1.tmp"
+    made.parent.mkdir()
+    made.write_text("mine", encoding="utf-8")
+    created = os.lstat(made)
+    vp._remove_created(made, created)
+    assert not made.exists()
+
+    # another file of the same name in its place is not this program's: it stays
+    made.write_text("theirs", encoding="utf-8")
+    other = tmp_path / "other"
+    other.write_text("x", encoding="utf-8")
+    with pytest.raises(OSError, match="no longer at this path"):
+        vp._remove_created(made, os.lstat(other))
+    assert made.read_text(encoding="utf-8") == "theirs"
+
+    # a folder above that leads elsewhere by now is refused before anything is removed
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    victim = elsewhere / made.name
+    victim.write_text("theirs", encoding="utf-8")
+    shutil.rmtree(made.parent)
+    _link_or_junction(made.parent, elsewhere)
+    with pytest.raises(OSError):
+        vp._remove_created(made, os.lstat(victim))
+    assert victim.read_text(encoding="utf-8") == "theirs"

@@ -512,7 +512,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest \
 - 시험의 프레임워크가 여럿이면 `--suite`가 필수입니다. `--framework`는 모든 시험에 프레임워크 하나를 줍니다.
 - `--unnumbered`는 파일을 쓰지 않고 번호 없는 시험을 나열합니다. `--out`과 `--unnumbered`가 모두 없으면 개수와 앞쪽 시험을 출력합니다.
 - JUnit 5, JUnit 4, TestNG는 Java 파일의 import로 구분합니다.
-- JavaScript와 Python 파일은 그 언어로 읽습니다. 스캐너가 자신이 담고 있는 `veridger-js-discover.js`를 `node`(18 이상)로, `veridger_discover.py`를 `python3`이나 `python`(3.10 이상) 가운데 `PATH`에서 먼저 나오는 것으로 실행하므로, 켜 둔 가상 환경을 씁니다. 런타임이 없으면 무엇을 시도했는지 알립니다. 그 언어는 `--lang`으로 뺄 수 있습니다.
+- JavaScript와 Python 파일은 그 언어로 읽습니다. 스캐너가 자신이 담고 있는 `veridger-js-discover.js`를 `node`(22 이상)로, `veridger_discover.py`를 `python3`이나 `python`(3.10 이상) 가운데 `PATH`에서 먼저 나오는 것으로 실행하므로, 켜 둔 가상 환경을 씁니다. 런타임이 없으면 무엇을 시도했는지 알립니다. 그 언어는 `--lang`으로 뺄 수 있습니다.
 - `.git`, `node_modules`, `build`, `target`, `.venv` 같은 도구와 빌드의 폴더, 2 MiB보다 큰 파일은 건너뛰고 링크는 따라가지 않습니다.
 - `--ci --project=<id> --operation-key=<key>`는 CI 자격 증명으로 매니페스트를 동기화합니다. 키는 CI 작업 ID처럼 실행마다 하나를 정합니다. 실패 뒤 같은 키로 같은 명령을 다시 실행해도 두 번 동기화하지 않습니다.
 

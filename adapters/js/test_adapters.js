@@ -917,7 +917,7 @@ test('the migration script takes the paths that discovery takes, writes its answ
     [{ root: `--root=${file}` }, /not a directory/], [{ files: `--files0-from=${listOf('stepped.txt', steppedOut)}` }, /step back out/],
     [{ files: `--files0-from=${listOf('linked.txt', path.join(link, 'a.test.js'))}` }, /symlink or junction/],
     [{ files: `--files0-from=${listOf('left.txt', path.join('..', path.basename(outside), 'kept.json'))}` }, /leaves the project root/],
-    [{ more: `--sdk=${outside}` }, /--sdk path is not a file/], [{ more: `--sdk=${path.join(root, 'absent.js')}` }, /ENOENT/],
+    [{ more: `--sdk=${outside}` }, /--sdk path is not a file/], [{ more: `--sdk=${path.join(root, 'absent.js')}` }, /--sdk path does not exist/],
     [{ more: `--sdk=${path.join(link, 'veridger-sdk.js')}` }, /symlink or junction/], [{ more: 'badarg' }, /unknown argument: "badarg"/],
     [{ more: given.root }, /given twice/], [{ root: '--sdk=sdk.js' }, /--root=<path> is required/]
   ]) {
