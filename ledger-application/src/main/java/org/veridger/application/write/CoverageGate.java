@@ -4,12 +4,15 @@ package org.veridger.application.write;
 
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.tests.RecordChecks;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestMilestonePin;
+import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.rule.HistoryEntity;
@@ -23,6 +26,9 @@ import org.veridger.domain.value.ProjectId;
  * linked, also only by a rule, and is not checked yet only the owner lets through at the admin console, for a reason too. A
  * record let through for a reason keeps it as a waiver of its completion with the counts it was decided on
  * ({@link CompletionWaivers}), so the coverage shows it as waived.
+ *
+ * <p>A completion pins the test summaries of the milestones it reads ({@link #pin}) before any gate reads a standing, so a
+ * publication or a change of links in one of them cannot slip between the reading and the completion.
  */
 @Component
 @RequiredArgsConstructor
@@ -31,6 +37,8 @@ class CoverageGate {
     private final ProjectAttributeService attributes;
     private final MilestoneRepository milestones;
     private final RecordChecks checks;
+    private final TestScopeRepository scopes;
+    private final TestMilestonePin milestonePin;
 
     /** A record let through for a reason: the first milestone that did not check it, and the counts of its cases there. */
     record Waived(String milestoneId, TestTally tally) {
@@ -38,6 +46,27 @@ class CoverageGate {
 
     /** A milestone of a record that does not check it, and how the record stands there. */
     record Unchecked(MilestoneRepository.Stored milestone, RecordChecks.Row row) {
+    }
+
+    /**
+     * Pins the test summaries of every milestone that holds the record and of the milestone that its test scope reads, in the order
+     * of their ids ({@code LockOrder}), while the gate of its project is on. The test gate pins the milestone of the scope again,
+     * which holds already.
+     */
+    void pin(HistoryEntity entity, String id, ProjectId project) {
+        if (attributes.of(project.value()).coverageGateOff()) {
+            return;
+        }
+        TreeSet<String> ids = new TreeSet<>();
+        milestones.milestonesForItem(project.value(), entity, id).forEach(m -> ids.add(m.id()));
+        if (entity == HistoryEntity.ISSUE || entity == HistoryEntity.TASK) {
+            List<TestScopeRepository.Link> links = scopes.links(project.value(), new TestScopeRepository.Owner(entity.name(), id));
+            String scopeMilestone = links.isEmpty() ? null : links.getFirst().milestoneId();
+            if (scopeMilestone != null) {
+                ids.add(scopeMilestone);
+            }
+        }
+        ids.forEach(milestone -> milestonePin.pin(project.value(), milestone));
     }
 
     /** The milestones of the record that do not check it; none while the gate of its project is off. */

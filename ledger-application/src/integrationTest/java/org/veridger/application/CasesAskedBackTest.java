@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.admin.ItemStatusService;
+import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
 import org.veridger.application.support.LedgerServiceTest;
@@ -31,12 +32,14 @@ import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.TransitionResult;
+import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseDemandRepository;
 import org.veridger.database.repository.TestScopeRepository.Owner;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -153,6 +156,27 @@ class CasesAskedBackTest {
         refusedFor(s, task, one(s));
         removeRule(s, task, 2);
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10471")
+    @ParameterizedTest
+    @ValueSource(strings = {"Y", "N"})
+    @DisplayName("a case asked back is met only in the milestone of the work: once the work left the milestone that its links read, "
+            + "the results there do not bring the case back, with the test gate on or off")
+    void aCaseAskedBackIsNotMetInAMilestoneTheWorkLeft(String gate, Scenario s) {
+        String task = reportedWithoutTwo(s, gate);
+        returned(s, task, one(s));
+        removeRule(s, task, 2);
+        TestRuns.publish(s, MILESTONE, "PASS", "b::kept", "b::one");
+        String next = "18.3.0";
+        s.ensureMilestone(next);
+        MilestoneService milestones = s.bean(MilestoneService.class);
+        milestones.changeItemLink(s.projectId(), s.bean(MilestoneRepository.class).find(s.projectId(), next).orElseThrow().id(),
+                HistoryEntity.TASK, task, true);
+        milestones.changeItemLink(s.projectId(), s.bean(MilestoneRepository.class).find(s.projectId(), MILESTONE).orElseThrow().id(),
+                HistoryEntity.TASK, task, false);
+
+        refusedFor(s, task, one(s));
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10356")

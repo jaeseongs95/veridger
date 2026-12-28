@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,6 +43,8 @@ import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand;
+import org.veridger.application.write.ConsoleTestService;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
@@ -56,6 +59,7 @@ import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.TestLinkResult;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.database.repository.TestItemRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -764,5 +768,102 @@ class RecordCoverageTest {
         assertThat(links(s, spec).items()).extracting(TestReadService.ItemRow::standing)
                 .as("the case is not of the second milestone of the specification")
                 .containsExactly(RecordChecks.ItemStanding.NOT_RUN);
+    }
+    private static void retire(Scenario s, String caseId) {
+        TestCaseRepository.Case c = s.bean(TestCaseRepository.class).findCase(caseId).orElseThrow();
+        s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), caseId, c.version(),
+                c.title(), null, c.purpose(), null, null, null, null, null, null, null, List.of(), "RETIRED",
+                "Retired by the owner in the console", Scenario.uuid()));
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10472")
+    @Test
+    @DisplayName("an item has a case only through a link to a case that counts: the item of a retired case is without a case, so "
+            + "the record is partly checked and not confirmed")
+    void anItemOfARetiredCaseHasNoCase(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "x::one", "x::two");
+        TestRuns.publish(s, MILESTONE, "PASS", "x::one", "x::two");
+        String spec = specIn(s, "two items", "1. Pays\n2. Ships\n");
+        link(s, "spec", spec, TestRuns.caseId(s, "x::one"), 1);
+        link(s, "spec", spec, TestRuns.caseId(s, "x::two"), 2);
+        assertThat(row(s, spec).standing()).isEqualTo(Standing.CONFIRMED);
+
+        retire(s, TestRuns.caseId(s, "x::two"));
+
+        assertThat(row(s, spec)).extracting(Row::standing, Row::itemsWithoutCase, Row::casesLeftOut)
+                .containsExactly(Standing.PARTIAL, 1, 1);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10473")
+    @Test
+    @DisplayName("a waiver belongs to the completion it was given for: once the record was taken up again and completed without one, "
+            + "its cases decide how it stands, and a failed case shows as failed, not waived")
+    void aWaiverEndsWithItsCompletion(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        TestRuns.attribute(s, "test_gate", "N");
+        String spec = specIn(s, "document first", "Works");
+        String why = "A document; no test can check it.";
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, completion(s, "spec", spec, s.spec(spec).version(), why));
+        assertThat(row(s, spec).standing()).isEqualTo(Standing.WAIVED);
+
+        TestRuns.attribute(s, "coverage_gate", "N");
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.move("spec", spec, s.spec(spec).version(), "ACTIVE", null));
+        TestRuns.sync(s, MILESTONE, "w::one");
+        TestRuns.publish(s, MILESTONE, "FAIL", "w::one");
+        link(s, "spec", spec, TestRuns.caseId(s, "w::one"), null);
+        completeSpec(s, spec);
+
+        assertThat(row(s, spec)).extracting(Row::standing, Row::waiverReason).containsExactly(Standing.FAILED, null);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10474")
+    @Test
+    @DisplayName("carrying a link to an item that another link names already does not forget an item taken out of the text: the "
+            + "reviewer still sees it as lost")
+    void aCarryToANamedItemKeepsTheLostItem(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "c::one", "c::two");
+        TestRuns.publish(s, MILESTONE, "PASS", "c::one", "c::two");
+        String spec = specIn(s, "lost item", "1. Pays\n2. Ships\n");
+        int first = link(s, "spec", spec, TestRuns.caseId(s, "c::one"), 1).linkNo();
+        link(s, "spec", spec, TestRuns.caseId(s, "c::two"), 2);
+        edit(s, spec, "1. Ships\n");
+        assertThat(row(s, spec).droppedItems()).isEqualTo(1);
+
+        carry(s, spec, first);
+
+        assertThat(row(s, spec)).extracting(Row::standing, Row::droppedItems).containsExactly(Standing.PARTIAL, 1);
+        assertThat(listed(s, "spec", "DROPPED_ITEMS", spec)).extracting(RecordCoverageScreens.Entry::text).containsExactly("Pays");
+    }
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10475")
+    @Test
+    @DisplayName("with the coverage gate on, a completion pins the test summary of every milestone of the record before it reads "
+            + "how the record stands, so no publication slips between the reading and the completion")
+    void aCompletionPinsTheMilestonesItReads(Scenario s) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "coverage_gate", "Y");
+        TestRuns.attribute(s, "test_gate", "N");
+        String second = "18.9.1";
+        s.ensureMilestone(second);
+        TestRuns.sync(s, MILESTONE, "p::one");
+        TestRuns.publish(s, MILESTONE, "PASS", "p::one");
+        String spec = specIn(s, "in two milestones", "Works");
+        String secondId = s.bean(MilestoneRepository.class).find(s.projectId(), second).orElseThrow().id();
+        s.bean(MilestoneService.class).changeItemLink(s.projectId(), secondId, HistoryEntity.SPEC, spec, true);
+        link(s, "spec", spec, TestRuns.caseId(s, "p::one"), null);
+        s.ctx().spy().clear();
+
+        assertThatThrownBy(() -> completeSpec(s, spec)).isInstanceOfSatisfying(TransitionException.class,
+                e -> assertThat(e.code()).isEqualTo(TransitionCode.COVERAGE_INCOMPLETE));
+
+        List<String> statements = List.copyOf(s.ctx().spy().statements());
+        List<Integer> pins = IntStream.range(0, statements.size())
+                .filter(i -> statements.get(i).startsWith("UPDATE test_ms_summary SET version = version")).boxed().toList();
+        int firstRead = IntStream.range(0, statements.size())
+                .filter(i -> statements.get(i).contains("test_case_state")).findFirst().orElseThrow();
+        assertThat(pins).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(pins.get(1)).isLessThan(firstRead);
     }
 }

@@ -92,6 +92,7 @@ class CompletionGates {
      * @param itemText the text that holds the items of a specification or a task; an issue has none
      */
     Passed check(WriteContext ctx, Completion completion, @Nullable String itemText, Reasons reasons) {
+        pin(completion);
         Optional<String> verification = verification(ctx, completion, reasons);
         TestGate.Status tests = tests(ctx, completion, reasons);
         WorkRuleCheckGate.WaiverPlan rules = rules(ctx, completion, reasons.rules());
@@ -130,9 +131,18 @@ class CompletionGates {
      * issue is saved and the caller authorized ({@link #rules}).
      */
     Passed checkIssue(WriteContext ctx, Completion completion, Reasons reasons) {
+        pin(completion);
         Optional<String> verification = verification(ctx, completion, reasons);
         TestGate.Status tests = tests(ctx, completion, reasons);
         return new Passed(verification.orElse(null), tests, coverage(ctx, completion, reasons), null, null);
+    }
+
+    /** Pins the milestones that the coverage of a completion reads, before the first gate reads a standing. */
+    private void pin(Completion completion) {
+        LifecycleState to = completion.to();
+        if (to == IssueStatus.RESOLVED || to == SpecStatus.COMPLETED || to == TaskState.COMPLETED) {
+            coverageGate.pin(completion.entity(), completion.id(), completion.project());
+        }
     }
 
     /** The work rules of a completion: what was not checked and is waived for {@code reason}, or null. */
