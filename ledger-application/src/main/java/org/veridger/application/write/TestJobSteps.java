@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.attachment.ConditionalOnAttachments;
@@ -70,6 +71,7 @@ class TestJobSteps {
     private final ReceiptService receipts;
     private final TestIngestProperties limits;
     private final LedgerJson json;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     /** The call as it stands, and whether this request brought it. */
@@ -108,6 +110,8 @@ class TestJobSteps {
         }
         Job job = new Job(key, operation, project.value(), file, request, TestJobState.WAITING, 0, null, now(), null);
         if (jobs.insert(job)) {
+            // whoever hears this does so after the commit, so no work is begun on a row that is not there
+            events.publishEvent(new TestJobs.Begun(key));
             return answer(job, true);
         }
         Job winner = jobs.find(key).orElseThrow(

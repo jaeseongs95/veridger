@@ -399,7 +399,7 @@ grants is told nothing and cannot read them. Agents only read the guidelines; no
 2. The same call with the same `operationKey` tells where the work stands. When the work is over it gives the answer that the call gives without `background`, or fails with the refusal of the work.
 3. After a refusal, send the corrected call with a new `operationKey`.
 
-The work is done once, however often the call is sent. It goes on after a restart of the server, and the permission of the author is checked again when it is done. A call without `background` is answered when its work is done, as before.
+The work is done once, however often the call is sent. It goes on after a restart of the server, and the permission of the author is checked again when it is done. A call that was answered gets the same answer also after its file has been deleted. A call without `background` is answered when its work is done, as before.
 
 ## Attachments
 
@@ -432,7 +432,7 @@ The history and detail views retain source references on older records.
   curl -T report.pdf -H "X-Veridger-Upload: <uploadTicket>" https://mcp.example.com/attachments/upload-chunk
   ```
 
-  The body is the file and nothing else (`-T`, not a form). The answer gives `attachmentId`, `uploadId`, `size`, `sha256` and `sealed`: the last file of the bundle seals it, so `artifact_finish` is not needed. A ticket stores its file once: the same request again is `409 ARTIFACT_CHUNK_CONFLICT`. A body of another size or SHA-256 than declared is `409 ARTIFACT_HASH_MISMATCH`, one that ends early `409 ARTIFACT_INCOMPLETE`; send the whole file again, and the server passes over the bytes it holds. When the right file is still refused, wrong bytes were stored before it: begin again with a new `operationKey`.
+  The body is the file and nothing else (`-T`, not a form). The answer gives `attachmentId`, `uploadId`, `size`, `sha256` and `sealed`: the last file of the bundle seals it, so `artifact_finish` is not needed. A ticket stores its file once: the same request again, or a second one that runs at the same time, is `409 ARTIFACT_CHUNK_CONFLICT`. A file of 0 bytes is sent too, with an empty body; until then the requests do not seal the bundle. A body of another size or SHA-256 than declared is `409 ARTIFACT_HASH_MISMATCH`, one that ends early `409 ARTIFACT_INCOMPLETE`; send the whole file again, and the server passes over the bytes it holds. When the right file is still refused, wrong bytes were stored before it: begin again with a new `operationKey`.
 - **Server address.** `--url` is the address of the server, `scheme://host[:port]`; an MCP address such as `https://host/mcp` is reduced to
   its `scheme://host[:port]`, so the path is ignored. Without `--url` the CLI uses the `transferUrl` of the data object that `artifact_begin`
   or `artifact_read` gave, and without that it goes to the local server (`http://127.0.0.1:` and the MCP port of the installation). `--url` always wins.

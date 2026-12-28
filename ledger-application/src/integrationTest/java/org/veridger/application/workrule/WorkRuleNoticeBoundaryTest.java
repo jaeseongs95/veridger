@@ -140,7 +140,7 @@ class WorkRuleNoticeBoundaryTest {
                 new TestCaseSaveResult(WriteStatus.COMMITTED, p1, "P-TC-UNIT-0001", "UNIT", "Title", "ACTIVE", 1L,
                         List.of("M1"), hid, author, "ledger_author"),
                 new TestSyncResult(WriteStatus.COMMITTED, p1, "backend", List.of("M1"), 1, 1, 0, List.of(), 0, List.of(), 1,
-                        0, hid, author, "ledger_author", null),
+                        0, hid, author, "ledger_author", null, null),
                 new TestResultsResult(WriteStatus.COMMITTED, p1, "M1", "RUN1", "k", false, 1, 0, 0, 0, 0, 1, 1,
                         0, hid, author, "ledger_author", "COMPLETE", null),
                 new TestLinkResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,

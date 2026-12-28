@@ -109,7 +109,7 @@ class WriteOpsBoundaryTest {
                 9L, AUTHOR.value(), "author");
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
                 WriteStatus.COMMITTED, "P1", "backend", List.of("m-1"), 1, 1, 0, List.of(), 0, List.of(), 1, 0, 10L,
-                AUTHOR.value(), "author", null);
+                AUTHOR.value(), "author", null, null);
         WriteResult.TestResultsResult runRes = new WriteResult.TestResultsResult(
                 WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", false,
                 1, 0, 0, 0, 0, 1, 1, 0, 11L, AUTHOR.value(), "author", "PUBLISHED", null);

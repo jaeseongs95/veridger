@@ -6,9 +6,9 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.veridger.application.write.TestJobs;
 
 /**
@@ -27,8 +27,8 @@ public class TestJobRunner {
         this.executor = executor;
     }
 
-    /** Has a call carried out that was just accepted. */
-    @EventListener
+    /** Has a call carried out whose acceptance is committed. */
+    @TransactionalEventListener
     public void begin(TestJobs.Begun accepted) {
         jobs.ifAvailable(service -> service.handTo(executor, accepted.key()));
     }

@@ -20,7 +20,6 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import org.veridger.application.json.LedgerJson;
@@ -42,7 +41,7 @@ class TestJobsRunningTest {
         TestManifestService manifests = mock(TestManifestService.class);
         LedgerJson json = mock(LedgerJson.class, RETURNS_DEEP_STUBS);
         when(json.readStored(any(), eq(TestSyncCommand.class), any())).thenReturn(mock(TestSyncCommand.class));
-        TestJobs jobs = new TestJobs(steps, manifests, mock(TestIngestService.class), json, mock(ApplicationEventPublisher.class));
+        TestJobs jobs = new TestJobs(steps, manifests, mock(TestIngestService.class), json);
         Key key = new Key("claude:a", "op-1");
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         when(steps.begin(key)).thenReturn(Optional.of(new Job(key, ReceiptOperation.TEST_SYNC, "p1", "ingest-1", "{}",
@@ -67,7 +66,7 @@ class TestJobsRunningTest {
         TestManifestService manifests = mock(TestManifestService.class);
         LedgerJson json = mock(LedgerJson.class, RETURNS_DEEP_STUBS);
         when(json.readStored(any(), eq(TestSyncCommand.class), any())).thenReturn(mock(TestSyncCommand.class));
-        TestJobs jobs = new TestJobs(steps, manifests, mock(TestIngestService.class), json, mock(ApplicationEventPublisher.class));
+        TestJobs jobs = new TestJobs(steps, manifests, mock(TestIngestService.class), json);
         Key key = new Key("claude:a", "op-2");
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         when(steps.begin(key)).thenReturn(Optional.of(new Job(key, ReceiptOperation.TEST_SYNC, "p1", "ingest-1", "{}",
@@ -90,7 +89,7 @@ class TestJobsRunningTest {
     void aWaitingCallIsHandedOnce() {
         TestJobSteps steps = mock(TestJobSteps.class);
         TestJobs jobs = new TestJobs(steps, mock(TestManifestService.class), mock(TestIngestService.class),
-                mock(LedgerJson.class), mock(ApplicationEventPublisher.class));
+                mock(LedgerJson.class));
         Key key = new Key("claude:a", "op-3");
         when(steps.left()).thenReturn(List.of(key));
 
@@ -107,5 +106,25 @@ class TestJobsRunningTest {
         };
         assertThatThrownBy(() -> jobs.handTo(full, key)).isInstanceOf(RejectedExecutionException.class);
         assertThat(jobs.left()).as("given back").containsExactly(key);
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-UNIT-8439")
+    @Test
+    @DisplayName("an Error of the Java machine in the work ends the call as an internal error instead of leaving it running")
+    void anErrorEndsTheCall() {
+        TestJobSteps steps = mock(TestJobSteps.class);
+        TestManifestService manifests = mock(TestManifestService.class);
+        LedgerJson json = mock(LedgerJson.class, RETURNS_DEEP_STUBS);
+        when(json.readStored(any(), eq(TestSyncCommand.class), any())).thenReturn(mock(TestSyncCommand.class));
+        TestJobs jobs = new TestJobs(steps, manifests, mock(TestIngestService.class), json);
+        Key key = new Key("claude:a", "op-4");
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        when(steps.begin(key)).thenReturn(Optional.of(new Job(key, ReceiptOperation.TEST_SYNC, "p1", "ingest-1", "{}",
+                TestJobState.RUNNING, 1, null, now, now)));
+        when(manifests.syncAccepted(any(), any())).thenThrow(new StackOverflowError("too deep"));
+
+        assertThatThrownBy(() -> jobs.carryOut(key)).isInstanceOf(StackOverflowError.class);
+
+        verify(steps).end(eq(key), eq(TestJobState.REFUSED), any());
     }
 }

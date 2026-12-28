@@ -130,6 +130,33 @@ public class UploadService {
         return gate.openWithAnyGrant(actor, Channel.AUTHOR).author();
     }
 
+    /** Refuses an {@code actor} who may not upload, before a word is said about the input. */
+    @Transactional(readOnly = true)
+    public void requireUploader(@Nullable String actor) {
+        requireWriter(actor);
+    }
+
+    /**
+     * Refuses who may not send chunks, before a word is said about the input: an {@code actor} without a write grant, or,
+     * without an actor, an {@code uploadId} that opens nothing.
+     */
+    @Transactional(readOnly = true)
+    public void requireChunkSender(@Nullable String actor, @Nullable String uploadId) {
+        if (actor == null) {
+            findOwnedUpload(null, Objects.requireNonNullElse(uploadId, ""));
+        } else {
+            requireWriter(actor);
+        }
+    }
+
+    /** Refuses an {@code actor} without a grant, before a word is said about the input; without an actor the id decides. */
+    @Transactional(readOnly = true)
+    public void requireStatusCaller(@Nullable String actor) {
+        if (actor != null) {
+            requireReaderCaller(actor);
+        }
+    }
+
     /**
      * Read-only pre-flight for {@link AttachmentFlow#begin}: verifies caller identity and grant, validates input,
      * resolves idempotent operation-key replay/conflict, and checks file-size and quota limits before disk space is
@@ -375,6 +402,31 @@ public class UploadService {
         return recordFor(owner, row, storedBytes, chunkBytes, chunkSha256);
     }
 
+    /**
+     * Records the last chunk of a file that is sent whole: one conditional update of the row, which moves it only while it is
+     * open, not expired and without this chunk, so of requests that run at the same time exactly one succeeds.
+     */
+    @Transactional
+    public UploadCommands.Received claimLastChunk(UploadStaging row, long storedBytes, int chunkBytes, Sha256 chunkSha256) {
+        Instant now = now();
+        Instant expiresAt = now.plus(properties.uploadTtl());
+        long received = row.receivedBytes() + chunkBytes;
+        if (!uploads.advance(row.id(), row.nextSequence(), storedBytes, received, chunkSha256, expiresAt, now)) {
+            throw refusedMove(row.id(), now);
+        }
+        uploads.extendBundle(row.attachmentId(), expiresAt, now);
+        return new UploadCommands.Received(row.nextSequence(), received);
+    }
+
+    /** Why a conditional update moved no row: the upload expired, or another request moved it. */
+    private ConflictException refusedMove(String uploadId, Instant now) {
+        UploadStaging current = uploads.findById(uploadId).orElseThrow(() -> notFound(uploadId));
+        if (current.state() == UploadState.STAGING && !now.isBefore(current.expiresAt())) {
+            return new ConflictException(ConflictCode.ARTIFACT_EXPIRED, List.of(uploadId));
+        }
+        return new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of("Upload state changed concurrently"));
+    }
+
     private UploadCommands.Received recordFor(@Nullable AuthorId caller, UploadStaging row, long storedBytes,
             int chunkBytes, Sha256 chunkSha256) {
         Instant now = now();
@@ -409,7 +461,10 @@ public class UploadService {
     @Transactional(readOnly = true)
     public Optional<FinishPlan> planTicketFinish(AuthorId owner, String attachmentId) {
         gate.requireAnyLiveWriteGrant(owner);
-        boolean missing = uploads.findByAttachmentId(attachmentId).stream().anyMatch(row -> row.receivedBytes() < row.declaredSize());
+        // an empty file has no byte to miss: it counts once it was sent
+        boolean missing = uploads.findByAttachmentId(attachmentId).stream()
+                .anyMatch(row -> row.receivedBytes() < row.declaredSize() || row.state() == UploadState.STAGING
+                        && row.declaredSize() == 0 && row.lastChunkSha256() == null);
         return missing ? Optional.empty() : Optional.of(planFinishFor(owner, attachmentId));
     }
 
@@ -519,13 +574,28 @@ public class UploadService {
 
     /**
      * Takes the empty file of an upload ticket: it holds no chunk, so the row keeps that it was sent in its last chunk SHA-256, the
-     * SHA-256 of nothing. Answers false when it was taken before.
+     * SHA-256 of nothing. Answers false when it was taken before; one that expired is refused by the same update that takes it.
      */
     @Transactional
     public boolean takeEmptyTicketFile(AuthorId owner, TicketBinding binding, String uploadId) {
         gate.requireAnyLiveWriteGrant(owner);
         UploadStaging row = findOwnedUpload(owner, binding, uploadId);
-        return uploads.takeEmpty(row.id(), row.declaredSha256(), now());
+        Instant now = now();
+        if (uploads.takeEmpty(row.id(), row.declaredSha256(), now)) {
+            return true;
+        }
+        ConflictException refused = refusedMove(row.id(), now);
+        if (refused.code() == ConflictCode.ARTIFACT_EXPIRED) {
+            throw refused;
+        }
+        return false;
+    }
+
+    /** Keeps that the empty text of a call was sent; nothing when the upload has it already or is complete. */
+    @Transactional
+    public void takeEmptyFile(@Nullable String actor, String uploadId) {
+        UploadStaging row = findOwnedUpload(optionalWriter(actor), uploadId);
+        uploads.takeEmpty(row.id(), row.declaredSha256(), now());
     }
 
     /** Whether the bundle is sealed: its files are kept as an attachment. */

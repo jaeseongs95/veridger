@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -167,6 +168,27 @@ class AgentPipeTest {
 
     private List<Received> calls() {
         return received.stream().filter(request -> request.body().contains("tools/")).toList();
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10511")
+    @Test
+    @DisplayName("an input of the agent that fails while it is read is left as a closed one: the failure goes on and the "
+            + "session ends at the server")
+    void aFailingInputEndsTheSession() throws Exception {
+        try (InputStream broken = new SequenceInputStream(input(INITIALIZE, INITIALIZED), new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the agent's pipe broke");
+            }
+        })) {
+            AgentPipe pipe = pipe(new ByteArrayOutputStream());
+
+            assertThatThrownBy(() -> pipe.run(broken)).isInstanceOf(IOException.class).hasMessage("the agent's pipe broke");
+        }
+
+        assertThat(sessionEnd.await(HANGS_SECONDS, TimeUnit.SECONDS)).isTrue();
+        assertThat(received).filteredOn(request -> "DELETE".equals(request.method())).singleElement()
+                .extracting(Received::session).isEqualTo("session-1");
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-10269")

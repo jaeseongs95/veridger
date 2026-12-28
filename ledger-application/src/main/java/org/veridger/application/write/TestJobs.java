@@ -12,7 +12,6 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.json.LedgerJson;
@@ -30,8 +29,8 @@ import org.veridger.domain.value.AuthorId;
 /**
  * Syncs or publishes an uploaded test file apart from the call that asks for it. The call is accepted and answered at once; the
  * same call sent again tells where the work stands and, once it is over, gets its answer or its refusal. An accepted call is told
- * in the event {@link Begun}: who hears it hands the key to {@link #carryOut}; calls that a stopped server left are found with
- * {@link #left}.
+ * in the event {@link Begun}, once it is committed: who hears it hands the key to {@link #carryOut}; calls that a stopped server
+ * left are found with {@link #left}.
  *
  * <p>Carrying a call out twice is harmless: the write has a receipt under the operation key, and the reading of a file goes on
  * where it stopped. So a call that was cut off is begun again. It opens no transaction: each step is one of {@link TestJobSteps}.
@@ -46,14 +45,13 @@ public class TestJobs {
     private final TestManifestService manifests;
     private final TestIngestService results;
     private final LedgerJson json;
-    private final ApplicationEventPublisher events;
 
     /** The calls that threads of this server carry out now. */
     private final Set<Key> carried = ConcurrentHashMap.newKeySet();
     /** The calls that this server handed to a thread and that have not ended there: each is handed once. */
     private final Set<Key> handed = ConcurrentHashMap.newKeySet();
 
-    /** A call was accepted and stored: its work is to be carried out, on a thread of whoever hears this. */
+    /** A call was accepted and stored: its work is to be carried out after the commit, on a thread of whoever hears this. */
     public record Begun(Key key) {
     }
 
@@ -100,9 +98,6 @@ public class TestJobs {
 
     private <R> Outcome<R> outcome(TestJobSteps.Accepted accepted, Class<R> type) {
         Job job = accepted.job();
-        if (accepted.first()) {
-            events.publishEvent(new Begun(job.key()));
-        }
         String row = "test_job " + job.key().operationKey();
         return switch (job.state()) {
             case WAITING, RUNNING -> new Outcome.Accepted<>(job.key(), accepted.progress(), accepted.first());
@@ -130,8 +125,8 @@ public class TestJobs {
 
     /**
      * Does the work of the call and keeps its answer or its refusal; nothing when it is over or somebody else does it. A failure
-     * that is no refusal of the ledger ends the call too, as an internal error, so that it does not stay running, and goes on to the
-     * thread that carried it out.
+     * that is no refusal of the ledger, an {@link Error} included, ends the call too, as an internal error, so that it does
+     * not stay running, and goes on to the thread that carried it out.
      */
     public void carryOut(Key key) {
         try {
@@ -142,7 +137,7 @@ public class TestJobs {
                     steps.end(key, TestJobState.DONE, json.write(answer).text());
                 } catch (LedgerException refused) {
                     steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(refused)).text());
-                } catch (RuntimeException failed) {
+                } catch (RuntimeException | Error failed) {
                     LOG.error("the call {} of {} failed and is ended as an internal error", key.operationKey(), key.authorId());
                     steps.end(key, TestJobState.REFUSED, json.write(StoredRefusal.of(
                             new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()))).text());
