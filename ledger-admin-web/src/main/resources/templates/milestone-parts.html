@@ -108,8 +108,9 @@
       <ul class="milestone-modal-list" data-ms-left-list></ul>
     </div>
     <div class="milestone-modal-groups" data-ms-many>
-      <section th:each="state : ${@milestonePages.confirmedStates()}" th:attr="data-ms-group=${state}" hidden>
-        <h3 data-ms-group-title th:attr="data-pattern=${@labels.milestoneGroup(state)}">Ready to close</h3>
+      <section th:each="state : ${@milestonePages.confirmedStates()}" th:with="pattern=${@labels.milestoneGroup(state)}"
+               th:attr="data-ms-group=${state}" hidden>
+        <h3 data-ms-group-title th:attr="data-pattern=${pattern}">Ready to close</h3>
         <ul class="milestone-modal-list" data-ms-group-list></ul>
       </section>
     </div>
