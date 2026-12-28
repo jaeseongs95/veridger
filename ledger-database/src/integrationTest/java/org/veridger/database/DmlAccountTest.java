@@ -146,8 +146,8 @@ class DmlAccountTest {
     @EnumSource(CaseRecords.class)
     void theApplicationAccountMovesDropsAndDemandsToANewCaseNumber(CaseRecords records) throws SQLException {
         String sql = switch (records) {
-            case SCOPE_DROPS -> "UPDATE test_scope_drop SET case_id = case_id WHERE 1 = 0";
-            case CASE_DEMANDS -> "UPDATE test_case_demand SET case_id = case_id WHERE 1 = 0";
+            case SCOPE_DROPS -> "UPDATE test_scope_drop SET case_id = case_id WHERE case_id = ''";
+            case CASE_DEMANDS -> "UPDATE test_case_demand SET case_id = case_id WHERE case_id = ''";
         };
         try (Connection c = shared.app().getConnection(); Statement s = c.createStatement()) {
             assertThat(s.executeUpdate(sql)).isZero();
