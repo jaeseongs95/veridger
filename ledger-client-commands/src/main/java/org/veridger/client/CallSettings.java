@@ -20,6 +20,7 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.DefaultResourceLoader;
+import org.springframework.core.io.DescriptiveResource;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.util.ResourceUtils;
@@ -85,6 +86,8 @@ final class CallSettings extends StandardEnvironment {
     /** The files of a call: a relative path starts at its folder, and the class path has none of the settings of this process. */
     private static final class CallFiles extends DefaultResourceLoader {
 
+        private static final String CALL_SETTINGS = "call-settings/";
+
         private final Path folder;
 
         CallFiles(Path folder) {
@@ -95,8 +98,11 @@ final class CallSettings extends StandardEnvironment {
         @Override
         public Resource getResource(String location) {
             if (location.startsWith(CLASSPATH_URL_PREFIX)) {
-                String name = StringUtils.trimLeadingCharacter(location.substring(CLASSPATH_URL_PREFIX.length()), '/');
-                return new ClassPathResource("call-settings/" + name, getClassLoader());
+                String name = StringUtils.cleanPath(CALL_SETTINGS
+                        + StringUtils.trimLeadingCharacter(location.substring(CLASSPATH_URL_PREFIX.length()), '/'));
+                // a name that climbs out of the folder of the call settings would reach the settings of this process
+                return name.startsWith(CALL_SETTINGS) ? new ClassPathResource(name, getClassLoader())
+                        : new DescriptiveResource(location);
             }
             String path = location.startsWith(ResourceUtils.FILE_URL_PREFIX)
                     ? location.substring(ResourceUtils.FILE_URL_PREFIX.length()) : "/";
