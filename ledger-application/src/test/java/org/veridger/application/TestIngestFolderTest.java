@@ -7,6 +7,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
@@ -77,7 +80,7 @@ class TestIngestFolderTest {
     @Test
     @DisplayName("the stream of the chunks refuses a range outside the buffer before anything else, as every InputStream does: "
             + "for no bytes, and at its end")
-    void theStreamChecksTheRangeFirst() throws IOException {
+    void theStreamChecksTheRangeFirst() throws IOException, ReflectiveOperationException {
         StoreFixture fixture = StoreFixture.create();
         try {
             TestIngestStore store = new TestIngestStore(fixture.store(), fixture.keys(), fixture.storageKeys());
@@ -94,7 +97,13 @@ class TestIngestFolderTest {
         }
     }
 
-    private static void refusesABadRange(InputStream in) {
+    private static void refusesABadRange(InputStream in) throws ReflectiveOperationException {
+        // a caller that no compiler checks, as one through reflection or another language on the JVM, may give no buffer
+        MethodHandle read = MethodHandles.publicLookup().findVirtual(InputStream.class, "read",
+                MethodType.methodType(int.class, byte[].class, int.class, int.class));
+        assertThatThrownBy(() -> {
+            int ignored = (int) read.invoke(in, (byte[]) null, 0, 0);
+        }).isInstanceOf(NullPointerException.class);
         byte[] four = new byte[4];
         for (int[] range : new int[][] {{-1, 2}, {5, 0}, {2, 3}, {0, -1}}) {
             assertThatThrownBy(() -> in.read(four, range[0], range[1])).isInstanceOf(IndexOutOfBoundsException.class);
