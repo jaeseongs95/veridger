@@ -180,8 +180,7 @@ class ConsoleTestServiceTest {
                 catalogOnly.id()).getLast().operationKey()).value()).isEqualTo(carryKey);
 
         // Closed milestone refuses new linked case creation
-        s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true,
-                TestOwners.OWNER);
+        s.storeMilestoneStatus(milestoneId, MilestoneStatus.CLOSED);
         Expect.fails(() -> console.createCase(TestOwners.OWNER,
                 newCase(s, "MANUAL", "Closed Case", milestoneId)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
@@ -346,7 +345,7 @@ class ConsoleTestServiceTest {
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner("TASK", scopedTask(s));
         assertThat(scopes.members(owner)).hasSize(3);
         MilestoneService milestones = s.bean(MilestoneService.class);
-        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.storeMilestoneStatus(milestoneId, MilestoneStatus.CLOSED);
 
         changeState(s, TestRuns.caseId(s, "k::retired"), TestCaseState.RETIRED);
         TestCaseRepository.Case untagged = s.bean(TestCaseRepository.class)
@@ -354,7 +353,7 @@ class ConsoleTestServiceTest {
         s.bean(ConsoleTestService.class).editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), untagged.id(),
                 untagged.version(), untagged.title(), null, untagged.purpose(), null, null, null, null, null, null, null,
                 List.of(), TestCaseState.ACTIVE.name(), OWNER_REASON, Scenario.uuid()));
-        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), s.readMilestone(milestoneId), MilestoneStatus.ACTIVE, TestOwners.OWNER);
 
         assertThat(scopes.members(owner)).containsExactly(TestRuns.caseId(s, "k::kept"));
         assertThat(s.bean(TestRunRepository.class).summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(2);

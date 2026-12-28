@@ -424,7 +424,7 @@ class TestScopeReviewTest {
         MilestoneService milestones = s.bean(MilestoneService.class);
         String closed = milestones.list(s.projectId(), true).stream().filter(m -> MILESTONE.equals(m.name())).findFirst()
                 .orElseThrow().id();
-        milestones.changeStatus(s.projectId(), s.readMilestone(closed), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        s.storeMilestoneStatus(closed, MilestoneStatus.CLOSED);
         String other = projectForTests(s);
 
         move(s, task, other, batched);

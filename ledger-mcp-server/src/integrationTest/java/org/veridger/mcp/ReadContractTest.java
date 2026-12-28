@@ -497,7 +497,41 @@ class ReadContractTest {
         expected.put("open_tasks", 5L);
         expected.put("total_tasks", 6L);
         expected.put("closed_without_verification", 2L);
+        // no milestone is earlier than this one with items
+        expected.put("open_earlier", 0L);
         return expected;
+    }
+
+    @VeridgerCase("PG_LEDGER_MCP-TC-INT-10486")
+    @Test
+    @DisplayName("ledger_projects and ledger_stats give open_earlier: an open item of an earlier milestone counts for a later one that does not hold it, and not for its own")
+    void openWorkOfAnEarlierMilestoneIsReportedAsOpenEarlier(McpSession session, Scenario scenario) {
+        Seed seed = Seed.onDemand(session, scenario);
+        seed.milestone();
+        var milestones = scenario.bean(MilestoneService.class);
+        String earlier = "Earlier Scope";
+        String later = "Later Scope";
+        milestones.add(seed.project(), earlier, null);
+        milestones.add(seed.project(), later, null);
+        session.ok("ledger_task_save", Args.from(session.mapper(),
+                Calls.TaskSave.create(seed.project(), "left behind", Scenario.AUTHOR)).with("milestone", earlier),
+                WriteOutputs.Saved.class);
+
+        CallToolResult listed = session.call("ledger_projects",
+                Args.of().with("project", seed.project()).with("include_milestones", true));
+        assertThat(listed.isError()).isFalse();
+        Map<String, Long> openEarlier = new TreeMap<>();
+        session.mapper().valueToTree(listed.structuredContent()).path("data").path("items").get(0).path("milestones")
+                .forEach(milestone -> {
+                    assertThat(milestone.path("open_earlier").isNumber()).isTrue();
+                    openEarlier.put(milestone.path("name").asString(), milestone.path("open_earlier").asLong());
+                });
+        assertThat(openEarlier).containsOnly(Map.entry("M1", 0L), Map.entry(earlier, 0L), Map.entry(later, 1L));
+        CallToolResult stats = session.call("ledger_stats",
+                Args.of().with("project", seed.project()).with("milestone", later));
+        assertThat(stats.isError()).isFalse();
+        assertThat(session.mapper().valueToTree(stats.structuredContent()).path("data").path("readiness")
+                .path("open_earlier").asLong()).isEqualTo(1L);
     }
 
     @VeridgerCase("PG_LEDGER_MCP-TC-INT-0532")
@@ -517,7 +551,7 @@ class ReadContractTest {
         milestones.add(seed.project(), closedName, null);
         String closedId = milestones.list(seed.project(), true).stream()
                 .filter(m -> closedName.equals(m.name())).findFirst().orElseThrow().id();
-        milestones.changeStatus(seed.project(), new ReadMilestone(closedId, 0L), MilestoneStatus.CLOSED, true,
+        milestones.changeStatus(seed.project(), new ReadMilestone(closedId, 0L), MilestoneStatus.CLOSED,
                 org.veridger.testing.TestOwners.OWNER);
 
         var activeOnly = session.readItems(session.call("ledger_projects",

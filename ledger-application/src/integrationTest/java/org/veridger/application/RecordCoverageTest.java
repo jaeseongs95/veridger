@@ -656,7 +656,7 @@ class RecordCoverageTest {
 
         String open = taskIn(s, "open", "Done when it works");
         assertThatThrownBy(() -> s.bean(MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(milestoneId(s)),
-                MilestoneStatus.CLOSED, false, TestOwners.OWNER)).isInstanceOfSatisfying(TransitionException.class, e -> {
+                MilestoneStatus.CLOSED, TestOwners.OWNER)).isInstanceOfSatisfying(TransitionException.class, e -> {
                     assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_READY);
                     assertThat(e.args().get(2)).contains("coverage_incomplete=1");
                 });

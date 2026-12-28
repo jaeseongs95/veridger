@@ -195,7 +195,7 @@ class MilestoneLockRaceTest {
         String milestoneId = milestoneId(s);
         MilestoneService milestones = s.bean(MilestoneService.class);
         HeldTransaction<Boolean> close = HeldTransaction.start(s.ctx(), () -> milestones.changeStatus(s.projectId(),
-                s.readMilestone(milestoneId), MilestoneStatus.CLOSED, true, TestOwners.OWNER));
+                s.readMilestone(milestoneId), MilestoneStatus.CLOSED, TestOwners.OWNER));
         Optional<ErrorCode> outcome = close.commitAgainst(write);
         assertThat(milestones.list(s.projectId(), true)).filteredOn(m -> MILESTONE.equals(m.name()))
                 .extracting(MilestoneService.Milestone::status).containsExactly(MilestoneStatus.CLOSED);
@@ -240,14 +240,6 @@ class MilestoneLockRaceTest {
     private static String milestoneId(Scenario s) {
         return s.bean(MilestoneService.class).list(s.projectId(), true).stream().filter(m -> MILESTONE.equals(m.name()))
                 .findFirst().orElseThrow().id();
-    }
-
-    /** A second project with an active milestone of the same name, where the author may change tasks. */
-    private static String projectWithMilestone(Scenario s) {
-        String target = s.otherProject();
-        s.bean(MilestoneService.class).add(target, MILESTONE, null);
-        s.grant(Scenario.AUTHOR, target, "issue", "spec", "task");
-        return target;
     }
 
     /** A task with a free-form id, which may move to another project. */

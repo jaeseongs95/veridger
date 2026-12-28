@@ -122,11 +122,12 @@ public class CatalogService {
 
     /**
      * A milestone of a project listing; the milestones of a project are listed by {@code sortOrder}, the first first.
-     * {@code version} is what a change of the milestone names as the version it was decided on.
+     * {@code version} is what a change of the milestone names as the version it was decided on. {@code openEarlier} counts the
+     * open items of earlier milestones that neither this milestone nor a later one holds.
      */
     public record MilestoneView(String milestoneId, String name, long sortOrder, @Nullable String description,
             String status, long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks,
-            long totalTasks, long closedUnverified, long version) {}
+            long totalTasks, long closedUnverified, long version, long openEarlier) {}
 
     /** A project as listed with its milestones; {@code milestones} is {@code null} when not requested. */
     public record ProjectListing(ProjectView project, @Nullable List<MilestoneView> milestones) {
@@ -183,7 +184,8 @@ public class CatalogService {
                                 .map(r -> new MilestoneView(r.id(), r.name(), r.sortOrder(), r.description(),
                                         r.status().name(),
                                         r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(),
-                                        r.openTasks(), r.totalTasks(), r.closedUnverified(), r.version()))
+                                        r.openTasks(), r.totalTasks(), r.closedUnverified(), r.version(),
+                                        r.openEarlier()))
                                 .toList()));
     }
 

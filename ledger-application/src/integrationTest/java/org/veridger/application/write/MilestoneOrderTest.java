@@ -188,7 +188,7 @@ class MilestoneOrderTest {
         assertThat(order(s, s.projectId())).containsExactly(first, second);
 
         s.bean(org.veridger.application.admin.MilestoneService.class).changeStatus(s.projectId(), s.readMilestone(second),
-                org.veridger.domain.rule.MilestoneStatus.CLOSED, true, org.veridger.testing.TestOwners.OWNER);
+                org.veridger.domain.rule.MilestoneStatus.CLOSED, org.veridger.testing.TestOwners.OWNER);
         run(s, move(s, second, null, null, "first"));
         assertThat(order(s, s.projectId())).containsExactly(second, first);
     }
