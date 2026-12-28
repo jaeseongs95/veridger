@@ -213,7 +213,7 @@ final class SafeFileWriter {
             rejectExistingLinksAlongAncestors(parent);
             rejectSymlinkOrDirectoryTarget(target);
             replacer.move(temp, target);
-            guard.moved();
+            guard.moved(target);
         }
     }
 
@@ -239,31 +239,49 @@ final class SafeFileWriter {
      * A temporary file in a folder without links above it, which is removed at the end unless it was moved. When a link or another
      * folder has taken the place of one of its folders, the path leads elsewhere and the file there is another one: nothing is
      * removed then, and the failure names what is left.
+     *
+     * <p>The file is told from another one of its name by its key. Where the system gives no key (Windows), a second name of the
+     * file, a hard link beside it ending in {@code .id}, tells it: the system compares the files themselves
+     * ({@link Files#isSameFile}), which a time of making cannot do, for files made within the same tick of the clock share it.
+     * Where no such link can be made, the file is never removed and the failure names it. The link is removed with the file, and
+     * after a move once it is a name of the moved file.
      */
     static final class TemporaryFile implements AutoCloseable {
         private final Path path;
         private final TempCleaner cleaner;
-        private final Object identity;
-        private boolean moved;
+        private final @Nullable Object key;
+        private final @Nullable Path anchor;
+        private @Nullable Path target;
 
         TemporaryFile(Path path, TempCleaner cleaner) throws IOException {
             this.path = path;
             this.cleaner = cleaner;
-            this.identity = identityOf(Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
+            this.key = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
+            this.anchor = key == null ? anchorOf(path) : null;
         }
 
-        /** What tells the file from another one of its name: its key, or where the system gives none, the time when it was made. */
-        private static Object identityOf(BasicFileAttributes attributes) {
-            return Objects.requireNonNullElseGet(attributes.fileKey(), attributes::creationTime);
+        /** The second name of the file, or null where the file system makes none. */
+        private static @Nullable Path anchorOf(Path path) {
+            try {
+                return Files.createLink(path.resolveSibling(path.getFileName() + ".id"), path);
+            } catch (IOException | UnsupportedOperationException notMade) {
+                return null;
+            }
         }
 
-        void moved() {
-            moved = true;
+        void moved(Path target) {
+            this.target = target;
         }
 
         @Override
         public void close() throws IOException {
-            if (moved) {
+            if (target != null) {
+                if (anchor != null && !sameFile(target)) {
+                    throw new IOException("the second name of the written file was not removed: " + anchor);
+                }
+                if (anchor != null) {
+                    cleaner.deleteIfExists(anchor);
+                }
                 return;
             }
             try {
@@ -272,10 +290,32 @@ final class SafeFileWriter {
                 throw new IOException("the temporary file was not removed, for its folder was replaced: " + path, replaced);
             }
             BasicFileAttributes found = readNoFollowOrNull(path);
-            if (found != null && !(found.isRegularFile() && Objects.equals(identity, identityOf(found)))) {
+            if (found == null) {
+                if (anchor != null && readNoFollowOrNull(anchor) != null) {
+                    throw new IOException("the temporary file is gone, and its second name was not removed: " + anchor);
+                }
+                return;
+            }
+            if (!found.isRegularFile() || !isTheFile(found)) {
                 throw new IOException("the temporary file was not removed, for another one has taken its place: " + path);
             }
             cleaner.deleteIfExists(path);
+            if (anchor != null) {
+                cleaner.deleteIfExists(anchor);
+            }
+        }
+
+        private boolean isTheFile(BasicFileAttributes found) throws IOException {
+            return key != null ? Objects.equals(key, found.fileKey()) : anchor != null && sameFile(path);
+        }
+
+        /** Whether the file at {@code file} is the one that the second name leads to. */
+        private boolean sameFile(Path file) throws IOException {
+            try {
+                return Files.isSameFile(file, Objects.requireNonNull(anchor));
+            } catch (NoSuchFileException gone) {
+                return false;
+            }
         }
     }
 
