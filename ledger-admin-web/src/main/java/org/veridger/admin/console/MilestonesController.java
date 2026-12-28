@@ -67,19 +67,19 @@ public class MilestonesController {
     @PostMapping("/milestones/status")
     String status(@RequestParam String project, @RequestParam String milestoneId,
             @RequestParam(required = false) Long version, @RequestParam String status,
-            @RequestParam(defaultValue = "false") boolean force, @RequestParam(defaultValue = "") String tab,
+            @RequestParam(defaultValue = "") String tab,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        var result = screens.changeStatus(project, new ReadMilestone(milestoneId, version), status, force, tab, owner,
+        var result = screens.changeStatus(project, new ReadMilestone(milestoneId, version), status, tab, owner,
                 pages.failure(request, "milestones"));
         return saved(project, FlashKeys.milestoneTab(tab), FlashKeys.milestoneStatus(result), flash);
     }
 
     @PostMapping("/milestones/status/bulk")
     String bulkStatus(@RequestParam String project, @RequestParam MultiValueMap<String, String> params,
-            @RequestParam String status, @RequestParam(defaultValue = "false") boolean force,
+            @RequestParam String status,
             @RequestParam(defaultValue = "") String tab, OwnerIdentity owner, HttpServletRequest request,
             RedirectAttributes flash) {
-        var result = screens.changeStatuses(project, params.get("milestoneIds"), params.get("versions"), status, force,
+        var result = screens.changeStatuses(project, params.get("milestoneIds"), params.get("versions"), status,
                 tab, owner, pages.failure(request, "milestones", Map.of(),
                         Pages.keeping("chosenMilestones", FormSelections.pairs(params.get("milestoneIds"), params.get("versions")))));
         return saved(project, FlashKeys.milestoneTab(tab), FlashKeys.milestoneStatus(result), flash);

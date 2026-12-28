@@ -58,22 +58,22 @@ public class MilestoneScreens {
     }
 
     public MilestoneService.BulkStatusResult changeStatus(String project, ReadMilestone read, String status,
-            boolean force, @Nullable String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
+            @Nullable String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
         String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        boolean changed = milestones.changeStatus(project, read, target, force, actor);
+        boolean changed = milestones.changeStatus(project, read, target, actor);
         return new MilestoneService.BulkStatusResult(target, changed ? List.of(String.valueOf(read.milestoneId())) : List.of(),
                 changed ? 0 : 1);
     }
 
     /** Changes the status of the selected milestones: the version of the first is the first of {@code versions}, and so on. */
     public MilestoneService.BulkStatusResult changeStatuses(String project, @Nullable List<String> milestoneIds,
-            @Nullable List<String> versions, String status, boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
+            @Nullable List<String> versions, String status, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
         String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
-        return milestones.changeStatuses(project, read(milestoneIds, versions), target, force, actor);
+        return milestones.changeStatuses(project, read(milestoneIds, versions), target, actor);
     }
 
     private static List<ReadMilestone> read(@Nullable List<String> milestoneIds, @Nullable List<String> versions) {

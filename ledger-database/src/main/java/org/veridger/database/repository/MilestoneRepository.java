@@ -59,10 +59,15 @@ public class MilestoneRepository {
     /** An item of the project that may be linked to a milestone, and whether it is linked to it already. */
     public record LinkCandidate(String id, String title, String state, boolean linked) {}
 
+    /**
+     * The readiness of one milestone. {@code openEarlier} counts the open issues, specifications and tasks of the earlier
+     * milestones of the project (a smaller sort order) that neither this milestone nor a later one holds: work that was left
+     * behind.
+     */
     public record Readiness(String id, String name, @Nullable String description, MilestoneStatus status,
             long openIssues, long totalIssues, long openSpecs, long totalSpecs, long openTasks, long totalTasks,
             long sortOrder, long testsUnmet, long testsTotal, long unverifiedIssues, long unverifiedSpecs,
-            long unverifiedTasks, long version) {
+            long unverifiedTasks, long version, long openEarlier) {
 
         /** The items that were rejected, merged or cancelled, which count as done although nobody verified them. */
         public long closedUnverified() {
@@ -196,7 +201,7 @@ public class MilestoneRepository {
                             rs.getLong("sort_order"), rs.getLong("tests_unmet"),
                             rs.getLong("tests_total"), rs.getLong("unverified_issues"),
                             rs.getLong("unverified_specs"), rs.getLong("unverified_tasks"),
-                            rs.getLong("version"))))
+                            rs.getLong("version"), rs.getLong("open_earlier"))))
                     .list()
                     .forEach(entry -> out.computeIfAbsent(entry.getKey(), ignored -> new ArrayList<>())
                             .add(entry.getValue()));
